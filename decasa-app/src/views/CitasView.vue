@@ -1,10 +1,15 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
 import { hoyBogota } from '@/utils/fechas'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { useVisitasStore } from '@/stores/visitas'
 import api from '@/api'
+import { getVisitas, cerrarVisita, cancelarVisita } from '@/api/visitas'
+import VisitaTarjeta from '@/components/citas/VisitaTarjeta.vue'
+import VisitaFormulario from '@/components/citas/VisitaFormulario.vue'
 import { useTextosNegocio, rellenar, datosEmpresa } from '@/utils/textosNegocio'
 import {
   CalendarDaysIcon,
@@ -104,6 +109,15 @@ const badges = computed(() => ({
 }))
 
 // ── Calendario ────────────────────────────────────────────────────────────────
+
+// Map: "YYYY-MM-DD" → visitas[] (las canceladas no se marcan)
+const diasConVisitas = computed(() => {
+  const map = {}
+  visitas.value.forEach(v => {
+    if (v.fecha && v.estado !== 'cancelada') (map[v.fecha] ??= []).push(v)
+  })
+  return map
+})
 
 // Map: "YYYY-MM-DD" → citas[]
 const diasConCitas = computed(() => {
@@ -233,7 +247,129 @@ function formatFecha(iso) {
   return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-onMounted(cargar)
+// ── Visitas asignadas ────────────────────────────────────────────────────────
+// Pedido del usuario (2026-11-30): visitas y tareas que alguien le asigna a otra
+// persona (ej. ir a la casa de un cliente a cotizar una restauración). Se marcan
+// en el calendario y quien la hace la cierra: realizada o no realizada, con qué
+// pasó. Detalle en docs/PROYECTO.md §6.15.
+
+const route         = useRoute()
+const visitasStore  = useVisitasStore()
+const seccion       = ref('citas')   // citas | visitas
+const visitas       = ref([])
+const cargandoVis   = ref(false)
+const visTab        = ref('mias')    // mias | asigne | cerradas
+const verTodas      = ref(false)     // supervisor: las de todos
+const resaltada     = ref(null)      // id de la que abrió un aviso
+const formVisita    = ref(null)      // { visita: null | {...} } abierto
+const cierre        = ref(null)      // { visita, modo: realizada|no_realizada|cancelar, texto, orden }
+const cerrando      = ref(false)
+
+const yo = computed(() => auth.usuario?.id)
+
+async function cargarVisitas() {
+  cargandoVis.value = true
+  try {
+    const { data } = await getVisitas(verTodas.value ? 'todas' : 'mias')
+    visitas.value = data
+  } catch (e) {
+    if (e.response?.status !== 401) toast.error('No se pudieron cargar las visitas')
+  } finally {
+    cargandoVis.value = false
+  }
+}
+watch(verTodas, cargarVisitas)
+
+const visitasPorTab = computed(() => {
+  const pend = visitas.value.filter(v => v.estado === 'pendiente')
+  return {
+    mias:     pend.filter(v => v.asignado_a_id === yo.value),
+    // Con "ver todas" el supervisor ve aquí las pendientes de los demás.
+    asigne:   pend.filter(v => v.asignado_a_id !== yo.value && (verTodas.value || v.asignado_por_id === yo.value)),
+    cerradas: visitas.value.filter(v => v.estado !== 'pendiente')
+      .sort((a, b) => (b.cerrada_at ?? '').localeCompare(a.cerrada_at ?? '')),
+  }
+})
+
+const visitasMostradas = computed(() => {
+  if (vista.value === 'calendario' && diaSeleccionado.value) {
+    return visitas.value.filter(v => v.fecha === diaSeleccionado.value && v.estado !== 'cancelada')
+  }
+  return visitasPorTab.value[visTab.value]
+})
+
+// En el calendario con un día escogido salen las citas y las visitas de ese día.
+const citasDelDia = computed(() => (vista.value === 'calendario' && diaSeleccionado.value) ? citasMostradas.value : [])
+
+function reemplazarVisita(v) {
+  const i = visitas.value.findIndex(x => x.id === v.id)
+  if (i === -1) visitas.value.unshift(v)
+  else visitas.value[i] = v
+  visitasStore.cargar()
+}
+
+function alGuardarVisita(v) {
+  formVisita.value = null
+  reemplazarVisita(v)
+  // Lo que asigné a otro sale en "Que asigné"; lo mío, en "Para mí".
+  if (v.estado === 'pendiente') visTab.value = v.asignado_a_id === yo.value ? 'mias' : 'asigne'
+}
+
+function abrirCierre(visita, modo) {
+  cierre.value = { visita, modo, texto: '', orden: visita.orden?.referencia ?? '' }
+}
+
+const textoCierre = computed(() => ({
+  realizada:    { titulo: 'Visita realizada',    etiqueta: '¿Qué pasó? (opcional)',     ph: 'Ej: se cotizó en $1.200.000, lo piensa', boton: 'Marcar realizada', cls: 'bg-green-600 hover:bg-green-700' },
+  no_realizada: { titulo: 'No se realizó',       etiqueta: '¿Por qué no se hizo? *',    ph: 'Ej: no había nadie en la casa',          boton: 'Marcar no realizada', cls: 'bg-red-600 hover:bg-red-700' },
+  cancelar:     { titulo: 'Cancelar la visita',  etiqueta: 'Motivo (opcional)',         ph: 'Ej: la clienta ya no la necesita',       boton: 'Cancelar visita', cls: 'bg-red-600 hover:bg-red-700' },
+}[cierre.value?.modo] ?? {}))
+
+const cierreListo = computed(() => cierre.value && (cierre.value.modo !== 'no_realizada' || cierre.value.texto.trim()))
+
+async function confirmarCierre() {
+  if (!cierreListo.value) return
+  const { visita, modo, texto, orden } = cierre.value
+  cerrando.value = true
+  try {
+    const { data } = modo === 'cancelar'
+      ? await cancelarVisita(visita.id, texto.trim() || null)
+      : await cerrarVisita(visita.id, {
+          estado: modo, resultado: texto.trim() || null,
+          ...(modo === 'realizada' && orden.trim() && orden.trim() !== visita.orden?.referencia ? { orden: orden.trim() } : {}),
+        })
+    reemplazarVisita(data)
+    cierre.value = null
+    toast.success(modo === 'cancelar' ? 'Visita cancelada' : 'Listo, ya quedó marcada')
+  } catch (e) {
+    const errs = e.response?.data?.errors
+    toast.error(errs ? Object.values(errs)[0][0] : (e.response?.data?.message || 'No se pudo guardar'))
+  } finally {
+    cerrando.value = false
+  }
+}
+
+// Al llegar desde un aviso (?visita=ID): abrir Visitas y señalarla.
+async function abrirDesdeAviso() {
+  const id = Number(route.query.visita)
+  if (!id) return
+  seccion.value = 'visitas'
+  vista.value = 'lista'
+  diaSeleccionado.value = null
+  const v = visitas.value.find(x => x.id === id)
+  if (v) {
+    visTab.value = v.estado !== 'pendiente' ? 'cerradas' : (v.asignado_a_id === yo.value ? 'mias' : 'asigne')
+    resaltada.value = id
+    await nextTick()
+    document.getElementById(`visita-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+watch(() => route.query.visita, abrirDesdeAviso)
+
+onMounted(async () => {
+  await Promise.all([cargar(), cargarVisitas()])
+  abrirDesdeAviso()
+})
 </script>
 
 <template>
@@ -242,13 +378,38 @@ onMounted(cargar)
     <div class="flex items-center justify-between mb-4">
       <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
         <CalendarDaysIcon class="w-6 h-6 text-blue-600" />
-        Mis citas
+        {{ seccion === 'citas' ? 'Mis citas' : 'Visitas' }}
       </h1>
       <button
+        v-if="seccion === 'citas'"
         @click="abrirForm"
         class="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
       >
         <PlusIcon class="w-4 h-4" /> Nueva cita
+      </button>
+      <button
+        v-else
+        @click="formVisita = { visita: null }"
+        class="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+      >
+        <PlusIcon class="w-4 h-4" /> Asignar visita
+      </button>
+    </div>
+
+    <!-- Citas con clientes / visitas y tareas asignadas -->
+    <div class="flex rounded-xl bg-gray-100 p-1 mb-3 gap-1">
+      <button
+        v-for="s in [{ key: 'citas', label: 'Citas' }, { key: 'visitas', label: 'Visitas' }]"
+        :key="s.key"
+        @click="seccion = s.key; diaSeleccionado = null"
+        :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors relative',
+          seccion === s.key ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700']"
+      >
+        {{ s.label }}
+        <span
+          v-if="s.key === 'visitas' && visitasPorTab.mias.length > 0"
+          class="absolute -top-1 -right-1 bg-amber-500 text-white text-[10px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-0.5"
+        >{{ visitasPorTab.mias.length > 9 ? '9+' : visitasPorTab.mias.length }}</span>
       </button>
     </div>
 
@@ -270,8 +431,36 @@ onMounted(cargar)
       </button>
     </div>
 
+    <!-- Tabs de visitas -->
+    <template v-if="seccion === 'visitas' && !(vista === 'calendario' && diaSeleccionado)">
+      <div class="flex rounded-xl bg-gray-100 p-1 mb-2 gap-1">
+        <button
+          v-for="t in [
+            { key: 'mias',     label: 'Para mí' },
+            { key: 'asigne',   label: verTodas ? 'De otros' : 'Que asigné' },
+            { key: 'cerradas', label: 'Cerradas' },
+          ]"
+          :key="t.key"
+          @click="visTab = t.key"
+          :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors relative',
+            visTab === t.key ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700']"
+        >
+          {{ t.label }}
+          <span
+            v-if="t.key !== 'cerradas' && visitasPorTab[t.key].length > 0"
+            :class="['absolute -top-1 -right-1 text-white text-[10px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-0.5',
+              t.key === 'mias' ? 'bg-amber-500' : 'bg-gray-400']"
+          >{{ visitasPorTab[t.key].length > 9 ? '9+' : visitasPorTab[t.key].length }}</span>
+        </button>
+      </div>
+      <label v-if="auth.isSupervisor" class="flex items-center gap-2 text-xs text-gray-500 mb-4 px-1">
+        <input v-model="verTodas" type="checkbox" class="rounded" /> Ver las de todos
+      </label>
+      <div v-else class="mb-4" />
+    </template>
+
     <!-- Tabs (estado) -->
-    <div class="flex rounded-xl bg-gray-100 p-1 mb-4 gap-1">
+    <div v-if="seccion === 'citas'" class="flex rounded-xl bg-gray-100 p-1 mb-4 gap-1">
       <button
         v-for="t in [
           { key: 'activas',     label: 'Activas' },
@@ -328,7 +517,7 @@ onMounted(cargar)
               'w-full h-full flex flex-col items-center justify-center rounded-lg text-xs font-medium transition-colors',
               diaSeleccionado === celda.fecha
                 ? 'bg-blue-600 text-white'
-                : diasConCitas[celda.fecha]
+                : (diasConCitas[celda.fecha] || diasConVisitas[celda.fecha])
                   ? 'bg-blue-50 text-blue-700 hover:bg-blue-100'
                   : 'text-gray-600 hover:bg-gray-100',
               celda.fecha === fechaHoy && diaSeleccionado !== celda.fecha
@@ -336,10 +525,16 @@ onMounted(cargar)
             ]"
           >
             {{ celda.dia }}
-            <span
-              v-if="diasConCitas[celda.fecha]"
-              :class="['block w-1.5 h-1.5 rounded-full', diaSeleccionado === celda.fecha ? 'bg-white' : 'bg-blue-500']"
-            />
+            <span class="flex gap-0.5 h-1.5">
+              <span
+                v-if="diasConCitas[celda.fecha]"
+                :class="['block w-1.5 h-1.5 rounded-full', diaSeleccionado === celda.fecha ? 'bg-white' : 'bg-blue-500']"
+              />
+              <span
+                v-if="diasConVisitas[celda.fecha]"
+                :class="['block w-1.5 h-1.5 rounded-full', diaSeleccionado === celda.fecha ? 'bg-amber-200' : 'bg-amber-500']"
+              />
+            </span>
           </button>
           <div v-else />
         </div>
@@ -347,7 +542,8 @@ onMounted(cargar)
 
       <!-- Leyenda -->
       <div class="flex items-center gap-3 mt-3 text-[10px] text-gray-400">
-        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Con citas</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Citas</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Visitas</span>
         <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm ring-1 ring-blue-400 inline-block" /> Hoy</span>
       </div>
     </div>
@@ -359,15 +555,54 @@ onMounted(cargar)
       <button @click="diaSeleccionado = null" class="ml-auto text-blue-500 hover:underline">Ver todas</button>
     </div>
 
+    <!-- ── Día escogido en el calendario: citas y visitas de ese día ──────── -->
+    <template v-if="vista === 'calendario' && diaSeleccionado">
+      <div v-if="cargando || cargandoVis" class="flex justify-center py-12">
+        <IconoS class="w-8 h-8 text-blue-500" />
+      </div>
+      <div v-else-if="!citasDelDia.length && !visitasMostradas.length" class="text-center py-14">
+        <CalendarDaysIcon class="w-12 h-12 text-gray-300 mx-auto mb-2" />
+        <p class="text-gray-400 text-sm">No hay citas ni visitas este día</p>
+      </div>
+      <div v-else-if="visitasMostradas.length" class="space-y-3 mb-5">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Visitas</p>
+        <VisitaTarjeta
+          v-for="v in visitasMostradas" :key="'v' + v.id" :id="`visita-${v.id}`" :visita="v"
+          @realizada="abrirCierre($event, 'realizada')" @no-realizada="abrirCierre($event, 'no_realizada')"
+          @cancelar="abrirCierre($event, 'cancelar')" @editar="formVisita = { visita: $event }"
+        />
+      </div>
+      <p v-if="!cargando && citasDelDia.length" class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Citas</p>
+    </template>
+
+    <!-- ── Visitas (lista) ─────────────────────────────────────────────────── -->
+    <template v-else-if="seccion === 'visitas'">
+      <div v-if="cargandoVis && !visitas.length" class="flex justify-center py-12">
+        <IconoS class="w-8 h-8 text-blue-500" />
+      </div>
+      <div v-else-if="visitasMostradas.length === 0" class="text-center py-14">
+        <CalendarDaysIcon class="w-12 h-12 text-gray-300 mx-auto mb-2" />
+        <p class="text-gray-400 text-sm">
+          {{ visTab === 'mias' ? 'No tienes visitas pendientes' : visTab === 'asigne' ? 'No hay visitas asignadas pendientes' : 'Todavía no hay visitas cerradas' }}
+        </p>
+      </div>
+      <div v-else class="space-y-3">
+        <VisitaTarjeta
+          v-for="v in visitasMostradas" :key="v.id" :id="`visita-${v.id}`" :visita="v" :resaltada="resaltada === v.id"
+          @realizada="abrirCierre($event, 'realizada')" @no-realizada="abrirCierre($event, 'no_realizada')"
+          @cancelar="abrirCierre($event, 'cancelar')" @editar="formVisita = { visita: $event }"
+        />
+      </div>
+    </template>
+
     <!-- Estado carga -->
+    <template v-if="seccion === 'citas' || (vista === 'calendario' && diaSeleccionado)">
     <div v-if="cargando" class="flex justify-center py-12">
-      <IconoS class="w-8 h-8 text-blue-500" />
+      <IconoS v-if="!diaSeleccionado" class="w-8 h-8 text-blue-500" />
     </div>
-    <div v-else-if="citasMostradas.length === 0" class="text-center py-14">
+    <div v-else-if="citasMostradas.length === 0 && !diaSeleccionado" class="text-center py-14">
       <CalendarDaysIcon class="w-12 h-12 text-gray-300 mx-auto mb-2" />
-      <p class="text-gray-400 text-sm">
-        {{ diaSeleccionado ? 'No hay citas este día' : 'No hay citas en esta sección' }}
-      </p>
+      <p class="text-gray-400 text-sm">No hay citas en esta sección</p>
     </div>
 
     <!-- Lista -->
@@ -474,7 +709,47 @@ onMounted(cargar)
         </div>
       </div>
     </div>
+    </template>
   </div>
+
+  <!-- ── Asignar / editar visita ───────────────────────────────────────────── -->
+  <VisitaFormulario
+    v-if="formVisita"
+    :visita="formVisita.visita"
+    @cerrar="formVisita = null"
+    @guardada="alGuardarVisita"
+  />
+
+  <!-- ── Realizada / no realizada / cancelar ───────────────────────────────── -->
+  <Teleport to="body">
+    <div v-if="cierre" class="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center" @click.self="cierre = null">
+      <div class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl px-4 pt-4 pb-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-gray-800">{{ textoCierre.titulo }}</h2>
+          <button @click="cierre = null" class="p-1 text-gray-400 hover:text-gray-600" aria-label="Cerrar">
+            <XMarkIcon class="w-5 h-5" />
+          </button>
+        </div>
+        <p class="text-sm text-gray-600">
+          {{ cierre.visita.titulo }}<template v-if="cierre.visita.nombre_cliente"> · {{ cierre.visita.nombre_cliente }}</template>
+        </p>
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">{{ textoCierre.etiqueta }}</label>
+          <textarea v-model="cierre.texto" rows="3" maxlength="2000" :placeholder="textoCierre.ph"
+                    class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white resize-none focus:outline-none focus:border-blue-400" />
+        </div>
+        <div v-if="cierre.modo === 'realizada'">
+          <label class="block text-xs font-semibold text-gray-600 mb-1">¿Salió una orden? <span class="font-normal text-gray-400">(opcional)</span></label>
+          <input v-model="cierre.orden" type="text" maxlength="30" placeholder="Ej: R-1098"
+                 class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-blue-400" />
+        </div>
+        <button @click="confirmarCierre" :disabled="cerrando || !cierreListo"
+                :class="['w-full py-3 text-white text-sm font-bold rounded-xl transition-colors disabled:opacity-50', textoCierre.cls]">
+          {{ cerrando ? 'Guardando…' : textoCierre.boton }}
+        </button>
+      </div>
+    </div>
+  </Teleport>
 
   <!-- ── Panel nueva cita manual ─────────────────────────────────────────────── -->
   <div v-if="mostrarForm" class="fixed inset-0 z-50 flex flex-col justify-end">

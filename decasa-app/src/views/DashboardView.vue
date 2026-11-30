@@ -6,6 +6,7 @@ import { useDespachoStore } from '@/stores/despacho'
 import { useSurtidosStore } from '@/stores/surtidos'
 import { usePasosStore } from '@/stores/pasos'
 import { useConsultasStore } from '@/stores/consultas'
+import { useVisitasStore } from '@/stores/visitas'
 import { useNotificacionesStore } from '@/stores/notificaciones'
 import { useModulosStore } from '@/stores/modulos'
 import RedesHerramientas from '@/components/RedesHerramientas.vue'
@@ -49,6 +50,7 @@ const despacho     = useDespachoStore()
 const surtidos     = useSurtidosStore()
 const pasos        = usePasosStore()
 const consultas    = useConsultasStore()
+const visitas      = useVisitasStore()
 const notif        = useNotificacionesStore()
 // Los nombres y los iconos los pone la empresa; lo escrito aquí es el repuesto.
 const modulos      = useModulosStore()
@@ -108,7 +110,7 @@ const CATALOGO = () => [
   { modulo: 'redes',        label: 'Redes',        icon: ChatBubbleLeftRightIcon,   to: { name: 'redes' },        ve: () => auth.tieneAccesoRedes },
   { modulo: 'costos',       label: 'Costos',       icon: CalculatorIcon,            to: { name: 'costos' },       ve: () => !sup() && auth.puedeCostos },
   { modulo: 'mis-pasos',    label: 'Mis pasos',    icon: ClipboardDocumentCheckIcon, to: { name: 'mis-pasos' },   ve: () => auth.tieneAccesoPasos, badge: pasos.pendientesCount },
-  { modulo: 'citas',        label: 'Citas',        icon: CalendarDaysIcon,          to: { name: 'citas' },        ve: () => true },
+  { modulo: 'citas',        label: 'Citas',        icon: CalendarDaysIcon,          to: { name: 'citas' },        ve: () => true, badge: visitas.pendientesCount },
   { modulo: 'caja',         label: 'Caja',         icon: BanknotesIcon,             to: { name: 'caja' },         ve: () => auth.puedeCaja },
   // El supervisor los tiene en este orden desde antes (y Surtir y Traslado
   // por separado: Surtir aterriza en "Nuevo surtido").

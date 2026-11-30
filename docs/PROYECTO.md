@@ -1109,6 +1109,24 @@ Niveles: propio (`/encargos/mios`), `acceso_encargos` (ver), `revisa_encargos` (
   BD: **antes de migrar `productos`, `inventario`, variantes, `tiendas` o
   `herramientas`, lee [`contrato-agentes.md`](contrato-agentes.md)**.
 - `CitaController`: citas presenciales o por mensaje; recordatorios diarios.
+- **Visitas asignadas** (Citas → pestaña Visitas, 2026-11-30): `VisitaController`, modelo
+  `Visita`, tabla `visitas` (migración `2026_11_30_000001_crear_visitas`, solo crea). Una
+  visita o tarea que alguien le asigna a otra persona (caso real: quien va a las casas a
+  cotizar restauraciones). Tabla aparte de `citas` a propósito: esa la llenan los agentes vía
+  Redes y no se tocó. Cualquiera asigna a cualquiera activo que use el programa
+  (`GET /visitas/personas`); fecha y hora opcionales (sin fecha = "cuando pueda", no sale en
+  el calendario); cliente, teléfono, dirección (abre Maps) y orden opcional por número
+  ("R-1098", "4301"; si no existe, 422). La marca **Realizada** o **No realizada** quien la
+  hace o un supervisor (`POST /visitas/{id}/cerrar`, la razón es obligatoria si no se hizo;
+  al marcarla realizada se puede anotar la orden que salió); edita/reasigna quien la asignó,
+  quien la hace o un supervisor (`PATCH`), cancela quien la asignó o un supervisor. Lista:
+  las que me asignaron + las que asigné; el supervisor puede "Ver las de todos" (`?ver=todas`).
+  Avisos (grupo "Visitas asignadas" de `TiposNotificacion`): `visita_asignada` a quien la
+  hace, `visita_cambio` al reasignar o cancelar, `visita_cerrada` a quien la asignó y
+  `visita_recordatorio` el día de la visita (en `RecordatoriosCitas`, 8:00). En el calendario
+  van con punto ámbar (citas en azul); con un día escogido salen las dos. El botón Citas del
+  Inicio lleva el número de visitas pendientes de la persona (`stores/visitas`). El aviso
+  abre `/citas?visita=ID` y la señala. Tests en `VisitasAsignadasTest`.
 - **Catálogo público** (`/catalogo/:seccion`) y **catálogos visuales** tipo
   revista (`/c`, `/c/:slug`, gestionados en Gestión → Catálogos, con QR).
   Cada hoja tiene **nombre** (interno, 2026-10-30: lo usa Elena para saber qué hoja

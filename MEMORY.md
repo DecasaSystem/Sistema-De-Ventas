@@ -1252,6 +1252,17 @@ escribiendo precios (Fase 1b).
   tiene `acceso_entregas` no la puede entregar él (igual que hoy); al supervisor le sigue llegando "Asignar
   fecha de entrega". Elena sigue diciendo "Lista para entregar", no "lista para recoger": el usuario
   decidió dejarlo así (2026-11-28). Tests al final de `EntregaPorProductoTest`.
+- **Visitas asignadas en Citas** (usuario, 2026-11-30, **sin subir**, rama
+  `claude/strange-wright-3123ba`, trae **migración** `2026_11_30_000001_crear_visitas`, solo crea tabla).
+  Pedido: los vendedores le asignan a quien va a las casas a cotizar restauraciones "visitar a tal
+  cliente"; no es cita con hora fija, se marca en el calendario y se cierra Realizada / No realizada
+  con la razón. Decisiones del usuario ese día: se asigna **a cualquiera activo** (que use el
+  programa), **orden opcional por número**, y **número de pendientes en el botón Citas del Inicio**.
+  Tabla aparte de `citas` (esa la llenan los agentes por Redes; no se tocó el contrato). Detalle en
+  `docs/PROYECTO.md` §6.15. Por defecto mío (**falta confirmar**): fecha y hora opcionales; la razón
+  solo es obligatoria al no realizarla; cancela quien la asignó o un supervisor; quien la hace también
+  puede reasignarla o cambiarle la fecha; el supervisor ve todas con "Ver las de todos"; recordatorio
+  a las 8:00 del día de la visita; una cerrada no se reabre (no hay "deshacer").
 - **Filtro por vendedor en Órdenes** (usuario, 2026-11-27, **subido a `main`** ese día, sin migración).
   `GET /ordenes?vendedor_id=` trae lo que vendió **y lo que le compartieron** (`covendedor_id`), encima de
   `visiblesPara` (nunca abre órdenes de otra tienda). La lista del menú sale de `GET /ordenes/vendedores`:

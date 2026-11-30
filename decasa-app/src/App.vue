@@ -9,6 +9,7 @@ import { useDespachoStore } from '@/stores/despacho'
 import { useSurtidosStore } from '@/stores/surtidos'
 import { usePasosStore } from '@/stores/pasos'
 import { useConsultasStore } from '@/stores/consultas'
+import { useVisitasStore } from '@/stores/visitas'
 import { useModulosStore } from '@/stores/modulos'
 import { useSurtidosSocket } from '@/composables/useSurtidosSocket'
 import { useCargaGlobal } from '@/composables/useCargaGlobal'
@@ -85,6 +86,7 @@ const despacho = useDespachoStore()
 const surtidos = useSurtidosStore()
 const pasos    = usePasosStore()
 const consultasStore = useConsultasStore()
+const visitasStore = useVisitasStore()
 // Cómo llama esta empresa a cada módulo. Se pide una vez y queda guardado.
 const modulos = useModulosStore()
 const { conectar: conectarSurtidos } = useSurtidosSocket()
@@ -256,6 +258,8 @@ watch(() => auth.isAuthenticated, (isAuth) => {
   if (auth.isSupervisor || auth.usuario?.rol === 'vendedor') {
     consultasStore.cargar()
   }
+  // Visitas asignadas (Citas): a cualquiera se le puede asignar una.
+  visitasStore.cargar()
 }, { immediate: true })
 
 
@@ -277,6 +281,7 @@ watch(() => auth.usuario?.id, (id, oldId) => {
       if (['consulta_costo_nueva', 'consulta_costo_respondida', 'consulta_costo_mensaje'].includes(n.tipo)) {
         if (auth.isSupervisor || auth.usuario?.rol === 'vendedor') consultasStore.cargar()
       }
+      if (n.tipo?.startsWith('visita_')) visitasStore.cargar()
       if (n.tipo === 'despacho_asignado' && auth.usuario?.rol === 'conductor') {
         despacho.cargarMisEntregas()
       }
@@ -703,6 +708,7 @@ function destinoNotificacion(tipo, datos) {
     return { name: 'inventario', query: ids?.length ? { abrir: ids.join(',') } : {} }
   }
   if (datos.compra_id)        return { name: 'compras' }
+  if (datos.visita_id)        return { name: 'citas', query: { visita: datos.visita_id } }
   if (datos.cita_id)          return { name: 'citas' }
   if (datos.conversacion_id || tipo === 'redes')     return { name: 'redes' }
   if (datos.comision_id || tipo === 'comisiones')    return { name: 'comisiones' }

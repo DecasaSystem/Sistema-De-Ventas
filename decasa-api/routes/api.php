@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CitaController;
+use App\Http\Controllers\VisitaController;
 use App\Http\Controllers\RedesController;
 use App\Http\Controllers\AgentePedidosController;
 use App\Http\Controllers\ClienteController;
@@ -1079,6 +1080,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/citas',          [CitaController::class, 'index']);
     Route::post('/citas',         [CitaController::class, 'store']);
     Route::patch('/citas/{id}',   [CitaController::class, 'update']);
+
+    // Visitas y tareas asignadas a otra persona (Citas → Visitas). Las literales antes que {id}.
+    Route::get('/visitas',                     [VisitaController::class, 'index']);
+    Route::get('/visitas/pendientes/cuantas',  [VisitaController::class, 'cuantasPendientes']);
+    Route::get('/visitas/personas',            [VisitaController::class, 'personas']);
+    Route::post('/visitas',                    [VisitaController::class, 'store']);
+    Route::patch('/visitas/{id}',              [VisitaController::class, 'update'])->whereNumber('id');
+    Route::post('/visitas/{id}/cerrar',        [VisitaController::class, 'cerrar'])->whereNumber('id');
+    Route::post('/visitas/{id}/cancelar',      [VisitaController::class, 'cancelar'])->whereNumber('id');
 
     // Caja de tienda
     // Módulo Caja (ModulosDeVenta).

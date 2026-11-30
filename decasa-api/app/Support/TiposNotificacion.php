@@ -138,6 +138,12 @@ class TiposNotificacion
             'descripcion' => 'Clientes de WhatsApp e Instagram que pide pasar Elena y los recordatorios de citas.',
             'tipos'       => ['redes', 'cita_recordatorio'],
         ],
+        'visitas' => [
+            'nombre'      => 'Visitas asignadas',
+            'descripcion' => 'Cuando alguien le asigna una visita o tarea (Citas), el recordatorio del día, si se la cambian o cancelan, y cómo terminó una que esta persona asignó.',
+            'tipos'       => ['visita_asignada', 'visita_cambio', 'visita_cerrada', 'visita_recordatorio'],
+            'aviso'       => 'Si es quien hace las visitas, sin este aviso no se entera de las que le asignan.',
+        ],
         'encargos' => [
             'nombre'      => 'Encargos y herramientas',
             'descripcion' => 'Cuando toca revisar los encargos y los descuentos por herramienta perdida.',
@@ -262,6 +268,8 @@ class TiposNotificacion
             'agotados'         => $surte || (bool) $u->notif_stock,
             'telas'            => (bool) $u->acceso_telas || $produce,
             'redes'            => (bool) $u->acceso_redes,
+            // A cualquiera activo se le puede asignar una visita.
+            'visitas'          => true,
             'encargos'         => $encargos,
             'comisiones'       => (bool) $u->acceso_comisiones,
             'finanzas'         => (bool) $u->acceso_finanzas,
