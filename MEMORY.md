@@ -1252,7 +1252,7 @@ escribiendo precios (Fase 1b).
   tiene `acceso_entregas` no la puede entregar él (igual que hoy); al supervisor le sigue llegando "Asignar
   fecha de entrega". Elena sigue diciendo "Lista para entregar", no "lista para recoger": el usuario
   decidió dejarlo así (2026-11-28). Tests al final de `EntregaPorProductoTest`.
-- **Visitas asignadas en Citas** (usuario, 2026-11-30, **sin subir**, rama
+- **Visitas asignadas en Citas** (usuario, 2026-11-30, **subido a `main`** ese día, commit 41cb6b9d, rama
   `claude/strange-wright-3123ba`, trae **migración** `2026_11_30_000001_crear_visitas`, solo crea tabla).
   Pedido: los vendedores le asignan a quien va a las casas a cotizar restauraciones "visitar a tal
   cliente"; no es cita con hora fija, se marca en el calendario y se cierra Realizada / No realizada
