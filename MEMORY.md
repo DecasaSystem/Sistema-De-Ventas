@@ -1815,12 +1815,16 @@ Decisiones del dueño del 2026-10-08:
   red caída o 502/503, permisos viejos en localStorage (`fetchMe` se traga errores), un 401 por detrás
   cierra todos los perfiles, `window.open(blob)` después de un `await` en modo instalado. Nada de eso
   se arregló todavía: primero mirar qué dicen los `[front]`.
-- **Seleccionar texto cerraba el modal** (usuario, 2026-11-30, **sin subir**, sin migración, solo front).
+- **Seleccionar texto cerraba el modal** (usuario, 2026-11-30, **subido a `main`**, 8c38e21f, sin migración, solo front).
   Apretar dentro del panel (texto, campo) y soltar un poco afuera manda el `click` al ancestro común,
   que es el fondo con `@click.self`: el modal se cerraba al seleccionar para copiar. Arreglado para
   todos los modales en `utils/clicSinArrastre.js` (instalado en `main.js`): un clic sobre un elemento
   que tapa casi toda la pantalla solo cuenta si se apretó y se soltó en ese mismo elemento. Un modal
   nuevo no necesita nada; no hacer arreglos modal por modal.
+  Mismo día (usuario, **sin subir**): en Órdenes, copiar de una tarjeta abría la orden. El mismo
+  archivo descarta el clic si el mouse se movió (o fue doble/triple clic), quedó texto seleccionado
+  dentro y lo tocado no es botón, enlace o campo: vale para todas las listas con `@click` en la
+  tarjeta. No se puede evitar que el PRIMER clic de un doble clic abra la tarjeta.
 - **"Hay una versión nueva, recarga"** (2026-10-30, **sin subir**, sin migración, solo front).
   Queja: a alguien el Excel de Listas le bajaba el de octubre; tenía la app abierta desde
   antes de subirlo (en el celular queda abierta días) y su versión no conocía ese libro. Los
