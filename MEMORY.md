@@ -1805,6 +1805,16 @@ Decisiones del dueño del 2026-10-08:
   205 px) se ve borrosa igual: hay que subirla mejor.
   Trampa de entorno: ese día `vite build` del worktree se caía con "Illegal instruction" (exit
   132), también con el código de `main`; para revisar un .vue sirve `@vue/compiler-sfc`.
+- **Errores que salen solo en el PWA del celular** (usuario, 2026-11-30, **sin subir**, sin migración).
+  Le salían al asignar fechas de entrega y en otros sitios que no recuerda; en el PC no. No había cómo
+  verlos. Hecho: registro de errores del front (`utils/registroErrores.js` → `POST /api/errores-front`,
+  `ErrorFrontController`, solo log). **Para diagnosticar: Render → Logs, buscar `[front]`** (o
+  `chrome://inspect` con el Android por USB). Causas probables según el código, sin confirmar: versión
+  vieja abierta días cuyos chunks ya dan 404 en Vercel (el SW además borra el caché viejo al cambiar
+  `CACHE_NAME`), axios sin `timeout` y mensajes genéricos ("Error al guardar las fechas") que esconden
+  red caída o 502/503, permisos viejos en localStorage (`fetchMe` se traga errores), un 401 por detrás
+  cierra todos los perfiles, `window.open(blob)` después de un `await` en modo instalado. Nada de eso
+  se arregló todavía: primero mirar qué dicen los `[front]`.
 - **"Hay una versión nueva, recarga"** (2026-10-30, **sin subir**, sin migración, solo front).
   Queja: a alguien el Excel de Listas le bajaba el de octubre; tenía la app abierta desde
   antes de subirlo (en el celular queda abierta días) y su versión no conocía ese libro. Los

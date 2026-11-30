@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { iniciarPeticion, terminarPeticion } from '@/composables/useCargaGlobal'
+import { registrarErrorDePeticion } from '@/utils/registroErrores'
 
 const api = axios.create({
   baseURL: '/api',
@@ -40,6 +41,9 @@ api.interceptors.response.use(
   },
   (err) => {
     if (err.config?.contadaEnBarra) terminarPeticion()
+    // Red caída, timeout, 5xx, 401/403/429: al registro de errores (lo que en
+    // el celular se ve como "Error al guardar…" y no dice qué pasó).
+    registrarErrorDePeticion(err)
     if (err.response?.status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('usuario')

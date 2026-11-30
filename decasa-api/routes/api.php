@@ -115,6 +115,10 @@ Route::get('/c/{slug}', [CatalogoPublicoController::class, 'visual'])->middlewar
 // ── VAPID public key (público — necesario antes de login para suscribir) ─────
 Route::get('/push/vapid-key', [PushSubscriptionController::class, 'vapidKey']);
 
+// ── Errores de la app (público: también lo que falla antes de entrar o al caerse
+// la sesión). Solo escribe en el log ("[front]" en Render). Ver ErrorFrontController.
+Route::post('/errores-front', [\App\Http\Controllers\ErrorFrontController::class, 'store'])->middleware('throttle:60,1');
+
 // ── Rutas protegidas ─────────────────────────────────────────────────────────
 Route::middleware('auth:sanctum')->group(function () {
 

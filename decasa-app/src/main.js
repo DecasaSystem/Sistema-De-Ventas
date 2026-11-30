@@ -7,10 +7,14 @@ import App from './App.vue'
 import router from './router'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 
+import { instalarRegistroErrores } from '@/utils/registroErrores'
+
 const app = createApp(App)
 
 app.use(createPinia())
 app.use(router)
+// Lo que falla en el celular llega al log del servidor ("[front]" en Render).
+instalarRegistroErrores(app, router)
 app.component('AppSpinner', AppSpinner)
 
 app.mount('#app')
