@@ -1821,7 +1821,7 @@ Decisiones del dueño del 2026-10-08:
   todos los modales en `utils/clicSinArrastre.js` (instalado en `main.js`): un clic sobre un elemento
   que tapa casi toda la pantalla solo cuenta si se apretó y se soltó en ese mismo elemento. Un modal
   nuevo no necesita nada; no hacer arreglos modal por modal.
-  Mismo día (usuario, **sin subir**): en Órdenes, copiar de una tarjeta abría la orden. El mismo
+  Mismo día (usuario, **subido a `main`**, 00ff4090): en Órdenes, copiar de una tarjeta abría la orden. El mismo
   archivo descarta el clic si el mouse se movió (o fue doble/triple clic), quedó texto seleccionado
   dentro y lo tocado no es botón, enlace o campo: vale para todas las listas con `@click` en la
   tarjeta. No se puede evitar que el PRIMER clic de un doble clic abra la tarjeta.

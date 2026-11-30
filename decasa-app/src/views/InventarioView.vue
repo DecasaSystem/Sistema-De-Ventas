@@ -1101,6 +1101,11 @@ async function cargarResumenCategoria({ silencioso = false } = {}) {
 const puedeVerPlata = computed(() => auth.isSupervisor && resumenCategoria.value?.valor != null)
 const mostrarPlata = computed(() => auth.usuario?.ver_valor_inventario !== false)
 const verPlataInventario = computed(() => puedeVerPlata.value && mostrarPlata.value)
+// El desglose "Por categoría" de "Todas" también lo esconde el interruptor
+// (usuario, 2026-11-30: "lo tengo apagado y me sigue saliendo"): con él
+// apagado, "Todas" se ve como una categoría sola. Quien no tiene el
+// interruptor (no supervisor) lo sigue viendo, en unidades.
+const verDesgloseCategorias = computed(() => !puedeVerPlata.value || mostrarPlata.value)
 const guardandoVerPlata = ref(false)
 async function alternarVerPlata() {
   if (guardandoVerPlata.value) return
@@ -2764,7 +2769,7 @@ onMounted(async () => {
         </div>
 
         <!-- "Todas": cuánto hay en cada categoría. Tocar una la abre. -->
-        <div v-if="!categoriaFiltro && resumenCategoria.por_categoria?.length" class="mt-3">
+        <div v-if="!categoriaFiltro && verDesgloseCategorias && resumenCategoria.por_categoria?.length" class="mt-3">
           <p class="text-xs text-gray-400 mb-1">
             Por categoría<span v-if="verPlataInventario"> · disponible para vender</span>
           </p>

@@ -402,6 +402,9 @@ async function cargarResumen() {
 const puedeVerPlata = computed(() => resumenReserva.value?.valor != null)
 const mostrarPlata  = computed(() => auth.usuario?.ver_valor_reserva !== false)
 const verPlata      = computed(() => puedeVerPlata.value && mostrarPlata.value)
+// Como en Inventario (usuario, 2026-11-30): con el interruptor apagado, el
+// desglose "Por categoría" de "Todas" también se esconde.
+const verDesgloseCategorias = computed(() => !puedeVerPlata.value || mostrarPlata.value)
 const guardandoVerPlata = ref(false)
 async function alternarVerPlata() {
   if (guardandoVerPlata.value) return
@@ -847,7 +850,7 @@ onMounted(async () => {
         </div>
 
         <!-- "Todas": cuánto hay en cada categoría. Tocar una la abre. -->
-        <div v-if="!categoriaFiltro && resumenReserva.por_categoria?.length" class="mt-3">
+        <div v-if="!categoriaFiltro && verDesgloseCategorias && resumenReserva.por_categoria?.length" class="mt-3">
           <p class="text-xs text-gray-400 mb-1">
             Por categoría<span v-if="verPlata"> · disponible para vender</span>
           </p>
