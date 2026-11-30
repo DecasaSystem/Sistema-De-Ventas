@@ -1805,7 +1805,7 @@ Decisiones del dueño del 2026-10-08:
   205 px) se ve borrosa igual: hay que subirla mejor.
   Trampa de entorno: ese día `vite build` del worktree se caía con "Illegal instruction" (exit
   132), también con el código de `main`; para revisar un .vue sirve `@vue/compiler-sfc`.
-- **Errores que salen solo en el PWA del celular** (usuario, 2026-11-30, **sin subir**, sin migración).
+- **Errores que salen solo en el PWA del celular** (usuario, 2026-11-30, **subido a `main`** ese día, commit 02c62d11, sin migración).
   Le salían al asignar fechas de entrega y en otros sitios que no recuerda; en el PC no. No había cómo
   verlos. Hecho: registro de errores del front (`utils/registroErrores.js` → `POST /api/errores-front`,
   `ErrorFrontController`, solo log). **Para diagnosticar: Render → Logs, buscar `[front]`** (o
@@ -1815,6 +1815,12 @@ Decisiones del dueño del 2026-10-08:
   red caída o 502/503, permisos viejos en localStorage (`fetchMe` se traga errores), un 401 por detrás
   cierra todos los perfiles, `window.open(blob)` después de un `await` en modo instalado. Nada de eso
   se arregló todavía: primero mirar qué dicen los `[front]`.
+- **Seleccionar texto cerraba el modal** (usuario, 2026-11-30, **sin subir**, sin migración, solo front).
+  Apretar dentro del panel (texto, campo) y soltar un poco afuera manda el `click` al ancestro común,
+  que es el fondo con `@click.self`: el modal se cerraba al seleccionar para copiar. Arreglado para
+  todos los modales en `utils/clicSinArrastre.js` (instalado en `main.js`): un clic sobre un elemento
+  que tapa casi toda la pantalla solo cuenta si se apretó y se soltó en ese mismo elemento. Un modal
+  nuevo no necesita nada; no hacer arreglos modal por modal.
 - **"Hay una versión nueva, recarga"** (2026-10-30, **sin subir**, sin migración, solo front).
   Queja: a alguien el Excel de Listas le bajaba el de octubre; tenía la app abierta desde
   antes de subirlo (en el celular queda abierta días) y su versión no conocía ese libro. Los

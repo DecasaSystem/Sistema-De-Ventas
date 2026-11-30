@@ -8,6 +8,10 @@ import router from './router'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 
 import { instalarRegistroErrores } from '@/utils/registroErrores'
+import { instalarClicSinArrastre } from '@/utils/clicSinArrastre'
+
+// Seleccionar texto en un modal y soltar el mouse afuera ya no lo cierra.
+instalarClicSinArrastre()
 
 const app = createApp(App)
 
