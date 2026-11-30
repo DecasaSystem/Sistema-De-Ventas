@@ -22,7 +22,7 @@ namespace App\Support;
  */
 final class AnexoRestauracionTexto
 {
-    public const VERSION = 'restauracion-2026-11';
+    public const VERSION = 'restauracion-2026-12';
 
     public const TITULO = 'Anexo informativo orden de pedido — Refacciones';
 
@@ -71,6 +71,8 @@ final class AnexoRestauracionTexto
                     'Una vez cancelado el 50% y definidas las telas, colores y características, no se podrán realizar cambios.',
                 ],
             ],
+            // Sección aparte, como en la orden de papel (usuario, 2026-11-30).
+            NoDevolucionesDeDinero::seccion(),
             [
                 'id'     => 'aceptacion',
                 'titulo' => 'Aceptación',

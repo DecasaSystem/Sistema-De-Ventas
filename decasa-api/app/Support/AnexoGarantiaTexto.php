@@ -15,7 +15,7 @@ namespace App\Support;
  */
 final class AnexoGarantiaTexto
 {
-    public const VERSION = '2026-10';
+    public const VERSION = '2026-12';
 
     public const TITULO = 'Garantías e instructivo de uso de los productos adquiridos en Decasa Muebles y Decoración';
 
@@ -112,6 +112,8 @@ final class AnexoGarantiaTexto
                     'Se recomienda verificar muy bien las medidas de escaleras, puertas y ascensores por donde su mueble va a ser ingresado al momento de la entrega, para que no se presente ninguna anomalía en el ingreso, pues De Casa Muebles y Decoración no se hace responsable.',
                 ],
             ],
+            // Sección aparte, como en la orden de papel (usuario, 2026-11-30).
+            NoDevolucionesDeDinero::seccion(),
         ];
     }
 

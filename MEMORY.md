@@ -274,6 +274,14 @@ La regla técnica que no hay que romper: al arreglar en el taller el producto se
 **reactiva** en la misma orden y se vuelve a entregar por el camino normal, **sin
 descontar stock otra vez** (`orden_items.cantidad_en_garantia`, `EntregaService`).
 
+- **"No se hacen devoluciones de dinero"** (usuario, 2026-11-30, **subido a `main`** ese día, trae **migración**
+  `2026_12_01_000001_no_se_hacen_devoluciones_en_los_anexos`, solo inserta versiones de los anexos).
+  La orden de papel lo traía y la del sistema no ("si no lo dice, nos toca devolverle el dinero").
+  Va en el PDF/imagen de la orden encima de las firmas y como sección aparte en los anexos de ventas
+  y restauraciones. Detalle en `docs/PROYECTO.md` §6.16. Ojo: el sistema sí tiene "Devolver plata" y
+  el reembolso de garantía; la leyenda no los cambió. Por defecto mío (**falta confirmar**): texto
+  "Los anticipos, abonos y pagos hechos a esta orden no se devuelven"; la declaración de diseños
+  especiales no la repite (se firma junto con el anexo).
 - **Las restauraciones firman su propio anexo** (usuario, 2026-11-17, **subido a `main`** ese día, trae
   **migración** `2026_11_17_000001_anexo_de_restauraciones`, solo agrega
   `anexos_garantia.plantilla`). Antes una restauración mostraba el anexo de ventas; ahora el

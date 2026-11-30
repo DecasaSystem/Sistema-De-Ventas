@@ -1157,6 +1157,16 @@ anexo ya no sirve para crearla (422 `anexo_desactualizado`) y completar un borra
 solo cuenta anexos de ventas (`AnexoGarantia::scopeDeVentas`). El anexo sigue siendo
 opcional en restauración.
 
+**"No se hacen devoluciones de dinero" (2026-11-30):** la orden de papel lo traía junto a
+la firma. Ahora el PDF de la orden (y la imagen, que sale de ese PDF) lo dice en un recuadro
+encima de las firmas, y los dos anexos lo traen como **sección aparte**
+(`Support/NoDevolucionesDeDinero`; en ventas al final, en restauraciones antes de
+"Aceptación"), que el cliente marca como leída antes de firmar. Fábrica pasó a `2026-12` /
+`restauracion-2026-12`; los anexos firmados con `2026-10` / `restauracion-2026-11` se leen
+sin la sección (`PlantillasDocumento::fabricaAnterior`). A las versiones guardadas en Gestión
+→ Documentos se la agrega la migración `2026_12_01_000001_no_se_hacen_devoluciones_en_los_anexos`
+como versión nueva. Se puede editar o quitar en Gestión → Documentos.
+
 **Firma remota de la orden (2026-10-09):** el enlace es "revisa tu pedido y fírmalo":
 el cliente ve la orden completa (sus datos, productos con tela/medida, foto del
 catálogo —la pone el servidor—, especificaciones y bocetos de lo personalizado,

@@ -177,7 +177,32 @@ final class PlantillasDocumento
         if ($fila) return ['version' => $fila->version, 'contenido' => self::conFaltantes($clave, $fila->contenido)];
 
         $fabrica = self::deFabrica($clave);
-        return $fabrica['version'] === $version ? $fabrica : $vigente;
+        if ($fabrica['version'] === $version) return $fabrica;
+
+        return self::fabricaAnterior($clave, $version) ?? $vigente;
+    }
+
+    /**
+     * Las versiones de fábrica de antes de "No se hacen devoluciones de dinero"
+     * (2026-11-30): el mismo texto sin esa sección. Así un anexo firmado con el
+     * texto viejo se sigue leyendo e imprimiendo como lo firmó el cliente.
+     * @return array{version:string,contenido:array}|null
+     */
+    private static function fabricaAnterior(string $clave, string $version): ?array
+    {
+        $anteriores = [
+            self::ANEXO              => '2026-10',
+            self::ANEXO_RESTAURACION => 'restauracion-2026-11',
+        ];
+        if (($anteriores[$clave] ?? null) !== $version) return null;
+
+        $contenido = self::deFabrica($clave)['contenido'];
+        $contenido['secciones'] = array_values(array_filter(
+            $contenido['secciones'],
+            fn ($s) => ($s['id'] ?? null) !== NoDevolucionesDeDinero::ID,
+        ));
+
+        return ['version' => $version, 'contenido' => $contenido];
     }
 
     /** Todas las versiones guardadas, de la más nueva a la más vieja, y al final la de fábrica. */

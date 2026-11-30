@@ -369,6 +369,11 @@
         @endif
     </div>
 
+    <!-- Como en la orden de papel, junto a las firmas (usuario, 2026-11-30). La imagen sale de este PDF. -->
+    <div style="border: 1px solid #374151; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; text-align: center;">
+        <p style="font-size: 11px; font-weight: bold; color: #111827; text-transform: uppercase; margin: 0; letter-spacing: 0.3px;">{{ \App\Support\NoDevolucionesDeDinero::TITULO }}</p>
+    </div>
+
     <!-- Firmas -->
     <div style="border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 10px;">
         <p style="font-size: 9px; font-weight: bold; color: #6b7280; text-transform: uppercase; margin: 0 0 6px 0;">Confirmación de la Orden</p>
