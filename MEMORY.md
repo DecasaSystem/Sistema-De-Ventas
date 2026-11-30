@@ -308,6 +308,14 @@ escribiendo precios (Fase 1b).
   La cifra con descuento la calcula el código (`negocio.conDescuentoEfectivo`).
 - Numeración: consecutivo por grupo (Armenia vs Pereira). FV2 y R (restauración
   pura) llevan serie propia. Borradores y "esperando precio" no gastan número.
+- **Pasarse de zona cambia el número** (usuario, 2026-11-30, **subido a `main`** ese día, sin migración): si
+  Editar orden pasa una venta normal a una tienda de la otra zona (Unicentro → Tienda Virtual),
+  toma el siguiente número de la zona nueva y las de la zona vieja hechas después **bajan uno**
+  (decisión del usuario: correr, no dejar hueco). `NumeracionOrdenes::alCambiarDeZona`, llamado
+  desde `OrdenController::update`; queda en el historial de cada orden movida. FV2 y R no
+  cambian (contador global). La **#1328** (pasada a Tienda Virtual el 28 nov con el número de
+  Pereira) se dejó así a pedido del usuario; revisada en producción: no se cuenta dos veces.
+  Tests al final de `ReasignarVendedorTest`.
 - Un vendedor no cambia plata solo: lo pide (`SolicitudCambio`) y un supervisor
   aprueba.
 - **Reasignar el vendedor se lleva la tienda** (dueño, 2026-10-16, caso R-1093:

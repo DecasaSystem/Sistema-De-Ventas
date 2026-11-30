@@ -488,4 +488,87 @@ class ReasignarVendedorTest extends TestCase
         $this->reasignar($orden, ['vendedor_id' => self::MARTHA, 'covendedor_id' => self::JORGE])->assertOk();
         $this->assertSame(self::MARTHA, (int) $orden->fresh()->vendedor_id);
     }
+
+    // ── Pasarse de zona: toma el número que sigue en la nueva (usuario, 2026-11-30) ──
+
+    /** Consecutivos de las dos zonas: Norte es Armenia, Unicentro es Pereira. */
+    private function conConsecutivos(): void
+    {
+        if (! Schema::hasColumn('ordenes', 'grupo_secuencia')) {
+            Schema::table('ordenes', fn (Blueprint $t) => $t->string('grupo_secuencia', 50)->nullable());
+        }
+        Schema::create('orden_secuencias', function (Blueprint $t) {
+            $t->string('grupo', 50)->primary(); $t->unsignedInteger('ultimo_numero')->default(0);
+        });
+        DB::table('orden_secuencias')->insert([
+            ['grupo' => 'armenia', 'ultimo_numero' => 4450],
+            ['grupo' => 'pereira', 'ultimo_numero' => 1330],
+        ]);
+    }
+
+    /** Venta normal de Pereira (Juan, Unicentro) con su consecutivo. */
+    private function ventaDePereira(int $numero): Orden
+    {
+        return $this->orden(self::JUAN, [
+            'tienda_id' => self::UNICENTRO, 'serie' => null, 'serie_numero' => null,
+            'numero_orden' => $numero, 'grupo_secuencia' => 'pereira',
+        ]);
+    }
+
+    public function test_al_pasarse_a_otra_zona_toma_el_numero_que_sigue_y_corre_los_de_la_vieja(): void
+    {
+        // El caso de la #1328: se hizo en Unicentro y se pasó a Tienda Virtual
+        // (Armenia). Se quedó con el número de Pereira; desde ahora toma el que
+        // sigue en Armenia y las de Pereira hechas después bajan uno.
+        $this->conConsecutivos();
+        $orden    = $this->ventaDePereira(1328);
+        $siguiente = $this->ventaDePereira(1329);
+        $ultima   = $this->ventaDePereira(1330);
+        $anterior = $this->ventaDePereira(1327);
+
+        $this->reasignar($orden, ['vendedor_id' => self::PAOLA])->assertOk();
+
+        $orden = $orden->fresh();
+        $this->assertSame(self::NORTE, (int) $orden->tienda_id);
+        $this->assertSame(4451, (int) $orden->numero_orden);
+        $this->assertSame('armenia', $orden->grupo_secuencia);
+        $this->assertSame(4451, (int) DB::table('orden_secuencias')->where('grupo', 'armenia')->value('ultimo_numero'));
+
+        $this->assertSame(1328, (int) $siguiente->fresh()->numero_orden, 'la de después baja uno');
+        $this->assertSame(1329, (int) $ultima->fresh()->numero_orden);
+        $this->assertSame(1327, (int) $anterior->fresh()->numero_orden, 'las de antes no se tocan');
+        $this->assertSame(1329, (int) DB::table('orden_secuencias')->where('grupo', 'pereira')->value('ultimo_numero'),
+            'la próxima de Pereira toma el número que quedó libre arriba');
+
+        $historial = DB::table('orden_ediciones')->where('orden_id', $orden->id)->pluck('cambios')->implode(' ');
+        $this->assertStringContainsString('#4451', $historial);
+        $this->assertSame(1, DB::table('orden_ediciones')->where('orden_id', $siguiente->id)->count(), 'la corrida queda en su historial');
+    }
+
+    public function test_dentro_de_la_misma_zona_no_cambia_el_numero(): void
+    {
+        $this->conConsecutivos();
+        $orden = $this->orden(self::PAOLA, ['serie' => null, 'serie_numero' => null,
+            'numero_orden' => 4440, 'grupo_secuencia' => 'armenia']);
+
+        $this->reasignar($orden, ['vendedor_id' => self::HENRY, 'tienda_id' => self::INDEP])->assertOk();
+
+        $this->assertSame(4440, (int) $orden->fresh()->numero_orden);
+        $this->assertSame(4450, (int) DB::table('orden_secuencias')->where('grupo', 'armenia')->value('ultimo_numero'));
+    }
+
+    public function test_una_fv2_no_cambia_de_numero_al_cambiar_de_zona(): void
+    {
+        // La FV2 lleva su contador global: no depende de la tienda.
+        $this->conConsecutivos();
+        $orden = $this->orden(self::PAOLA);
+
+        $this->reasignar($orden, ['vendedor_id' => self::JUAN])->assertOk();
+
+        $orden = $orden->fresh();
+        $this->assertSame(self::UNICENTRO, (int) $orden->tienda_id);
+        $this->assertSame('FV2', $orden->serie);
+        $this->assertSame(16, (int) $orden->serie_numero);
+        $this->assertNull($orden->numero_orden);
+    }
 }

@@ -3000,6 +3000,14 @@ class OrdenController extends Controller
                 }
 
                 $orden->update($updateOrden);
+
+                // Pasarse a una tienda de la otra zona (Pereira ↔ Armenia) le
+                // da el número que sigue allá y corre los de la zona vieja
+                // (usuario, 2026-11-30; ver NumeracionOrdenes::alCambiarDeZona).
+                if (array_key_exists('tienda_id', $updateOrden)
+                    && ($renumerada = NumeracionOrdenes::alCambiarDeZona($orden, $usuario))) {
+                    $cambios[] = $renumerada['cambio'];
+                }
             }
 
             $tocoAsignacion = collect(['vendedor_id', 'tienda_id', 'covendedor_id', 'es_compartida', 'tienda_abonada_id'])
