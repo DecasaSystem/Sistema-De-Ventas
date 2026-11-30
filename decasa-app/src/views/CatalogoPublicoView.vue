@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * La página que abre el cliente cuando le mandas el link.
  *
@@ -144,7 +145,7 @@ async function descargarActual() {
 
     <!-- ── Cargando ───────────────────────────────────────────────────── -->
     <div v-if="cargando" class="flex justify-center py-24">
-      <div class="w-7 h-7 border-2 border-[#9A5A30] border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-[#9A5A30]" />
     </div>
 
     <!-- ── Enlace que ya no sirve ─────────────────────────────────────── -->
@@ -169,7 +170,7 @@ async function descargarActual() {
             :disabled="descargando"
             class="absolute top-3.5 right-3.5 z-10 flex items-center gap-1.5 text-xs font-semibold bg-[#F6F1E9] rounded-full px-3 py-1.5 disabled:opacity-60"
             :aria-label="`Descargar la foto de ${abierto.nombre}`">
-            <span v-if="descargando" class="w-3.5 h-3.5 border-2 border-[#231C17] border-t-transparent rounded-full animate-spin" />
+            <IconoS v-if="descargando" class="w-3.5 h-3.5 text-[#231C17]" />
             <svg v-else class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
             Descargar
           </button>

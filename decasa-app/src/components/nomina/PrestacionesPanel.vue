@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 // Prestaciones sociales que se pagan: prima (junio y diciembre), cesantías
 // (al fondo, febrero), intereses (al trabajador, enero), vacaciones y
 // liquidaciones de quien se retira. Lo que se debe lo calcula el servidor con
@@ -198,7 +199,7 @@ watch([sub, ref_], () => {
     </div>
 
     <div v-if="cargando && !resumen && !vacaciones.length && !liquidaciones.length" class="flex justify-center py-10">
-      <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-blue-500" />
     </div>
 
     <!-- Prima, cesantías, intereses -->

@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * El visor tipo revista de un catálogo visual. Público, sin sesión.
  *
@@ -435,7 +436,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
 
     <!-- Cargando -->
     <div v-if="cargando" class="flex-1 flex items-center justify-center">
-      <div class="w-8 h-8 border-2 border-white/40 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-white" />
     </div>
 
     <!-- No existe -->
@@ -471,7 +472,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
           title="Descargar esta hoja"
           aria-label="Descargar esta hoja"
         >
-          <span v-if="descargando" class="w-4 h-4 border-2 border-white/60 border-t-transparent rounded-full animate-spin" />
+          <IconoS v-if="descargando" class="w-4 h-4 text-white" />
           <ArrowDownTrayIcon v-else class="w-5 h-5" />
         </button>
         <button

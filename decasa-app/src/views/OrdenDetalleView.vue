@@ -5088,7 +5088,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </div>
 
             <div v-else-if="numCargando" class="flex justify-center py-4">
-              <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              <IconoS class="w-8 h-8 text-blue-500" />
             </div>
 
             <div v-else-if="numPrevia" class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">

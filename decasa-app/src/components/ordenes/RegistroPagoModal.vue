@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, watch, computed, onMounted } from 'vue'
 import { registrarPago, getTiendas } from '@/api/ordenes'
 import api from '@/api'
@@ -339,7 +340,7 @@ async function submit() {
             Foto o PDF del comprobante <span class="text-red-500">*</span>
           </label>
           <p v-if="procesandoFotos" class="flex items-center justify-center gap-2 py-4 text-sm text-blue-700" aria-live="polite">
-            <span class="w-4 h-4 border-2 border-blue-300 border-t-blue-700 rounded-full animate-spin" aria-hidden="true" />
+            <IconoS class="w-4 h-4 text-blue-700" aria-hidden="true" />
             Procesando comprobante…
           </p>
           <div v-else-if="comprobantes.length" class="space-y-1.5">

@@ -11,6 +11,7 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import AppSpinner from '@/components/common/AppSpinner.vue'
+import IconoS from '@/components/common/IconoS.vue'
 import AjusteSeccion from './AjusteSeccion.vue'
 import AjusteInterruptor from './AjusteInterruptor.vue'
 import { useToast } from '@/composables/useToast'
@@ -423,7 +424,7 @@ onMounted(cargar)
       </p>
       <template v-else>
         <div v-if="cargandoCat" class="flex items-center gap-2 text-xs text-gray-400">
-          <ArrowPathIcon class="w-4 h-4 animate-spin" /> Leyendo Alegra…
+          <IconoS class="w-4 h-4 text-blue-500" /> Leyendo Alegra…
         </div>
         <div v-if="errorCat" class="flex items-start gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs text-red-700">
           <ExclamationTriangleIcon class="w-4 h-4 shrink-0" />

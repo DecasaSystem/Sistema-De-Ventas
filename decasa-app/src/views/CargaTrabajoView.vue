@@ -12,6 +12,7 @@
  * mismas reglas de las listas; aquí solo se pintan.
  */
 import { ref, computed, onMounted } from 'vue'
+import IconoS from '@/components/common/IconoS.vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -290,7 +291,8 @@ onMounted(async () => {
         class="p-2 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-50"
         title="Actualizar"
       >
-        <ArrowPathIcon :class="['w-4 h-4', refrescando ? 'animate-spin' : '']" />
+        <IconoS v-if="refrescando" class="w-4 h-4 text-blue-500" />
+        <ArrowPathIcon v-else class="w-4 h-4" />
       </button>
     </div>
 

@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 // Registrar un gasto en diez segundos, desde el celular: el monto primero,
 // la categoría en un toque, y lo demás solo si hace falta. Sirve también para
 // pagar un periodo de una plantilla (llega en `obligacion`).
@@ -254,7 +255,7 @@ async function guardar() {
                 </button>
               </div>
               <label class="w-16 h-16 rounded-lg border-2 border-dashed border-gray-200 flex items-center justify-center cursor-pointer text-gray-400">
-                <span v-if="subiendo" class="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS v-if="subiendo" class="w-4 h-4 text-blue-500" />
                 <CameraIcon v-else class="w-6 h-6" />
                 <input type="file" accept="image/*" multiple class="hidden" @change="agregarFotos" />
               </label>
@@ -269,7 +270,7 @@ async function guardar() {
           <button @click="emit('cerrar')" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl py-2.5">Cancelar</button>
           <button @click="guardar" :disabled="guardando || subiendo"
             class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl py-2.5 disabled:opacity-50 flex items-center justify-center gap-1.5">
-            <span v-if="guardando" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+            <IconoS v-if="guardando" class="w-3.5 h-3.5 text-white" />
             {{ guardando ? 'Guardando…' : 'Guardar' }}
           </button>
         </div>

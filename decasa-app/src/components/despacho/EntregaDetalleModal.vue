@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
@@ -923,7 +924,7 @@ async function guardarPagoYEntregar() {
 
                   <!-- Procesando: la foto grande tarda un momento -->
                   <p v-if="procesando[`p-${oi.id}`]" class="flex items-center justify-center gap-2 min-h-12 text-sm text-blue-700" aria-live="polite">
-                    <span class="w-4 h-4 border-2 border-blue-300 border-t-blue-700 rounded-full animate-spin" aria-hidden="true" />
+                    <IconoS class="w-4 h-4 text-blue-700" aria-hidden="true" />
                     Procesando foto…
                   </p>
 
@@ -1034,7 +1035,7 @@ async function guardarPagoYEntregar() {
                         <span class="font-normal text-gray-500">· puedes subir varias</span>
                       </p>
                       <p v-if="procesando[`pago-${i}`]" class="flex items-center justify-center gap-2 min-h-12 text-sm text-blue-700" aria-live="polite">
-                        <span class="w-4 h-4 border-2 border-blue-300 border-t-blue-700 rounded-full animate-spin" aria-hidden="true" />
+                        <IconoS class="w-4 h-4 text-blue-700" aria-hidden="true" />
                         Procesando foto…
                       </p>
                       <label

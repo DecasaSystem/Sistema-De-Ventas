@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Quién hizo el paso, cuánto tardó y cómo quedó.
  *
@@ -271,7 +272,7 @@ function estrellasDe(promedio) {
             </div>
 
             <div v-if="cargando" class="flex justify-center py-4">
-              <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              <IconoS class="w-8 h-8 text-blue-500" />
             </div>
 
             <div v-else class="mt-2 max-h-52 overflow-y-auto divide-y divide-gray-100 border border-gray-100 rounded-xl">

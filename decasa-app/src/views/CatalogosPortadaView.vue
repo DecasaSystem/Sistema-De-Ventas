@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * La portada de los catálogos visuales: todas las categorías en una grilla.
  *
@@ -43,7 +44,7 @@ const portada = (url) => cloudinaryOpt(url, 700, { calidad: 'best' })
     </header>
 
     <div v-if="cargando" class="flex justify-center py-20">
-      <div class="w-7 h-7 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-blue-500" />
     </div>
 
     <div v-else-if="!catalogos.length" class="max-w-md mx-auto text-center py-20 px-6">

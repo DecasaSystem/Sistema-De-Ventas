@@ -1544,6 +1544,13 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **Doble carga: un círculo con la S encima** (usuario, 2026-11-30, **subido a `main`** ese día, solo front). Una
+  pantalla con su propio círculo (`border-… rounded-full animate-spin`) no le avisa a la S global
+  (`CargandoS` en App.vue), que aparece encima a los 300 ms. Se cambiaron los 55 círculos que
+  quedaban (Nómina, Compras, Gestión, Proveedores, Encargos, catálogos, modales…) por `IconoS`,
+  que registra la carga y calla la global. **Toda carga nueva, también la de un botón "Guardando…",
+  va con `IconoS` (o `AppSpinner`), nunca con un círculo ni un ícono con `animate-spin`.**
+
 - **Nueva orden en blanco al seguir la orden a medio hacer** (2026-10-27, consola:
   `Cannot read properties of null (reading 'trim')` en NuevaOrdenView). Laravel convierte `''`
   en `null` en todo lo que recibe (`ConvertEmptyStringsToNull`, y `TrimStrings` recorta): el

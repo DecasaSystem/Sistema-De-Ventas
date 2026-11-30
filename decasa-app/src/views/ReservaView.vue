@@ -788,7 +788,7 @@ onMounted(async () => {
          que llega paginado; ver cargarResumen. -->
     <div class="bg-white border border-gray-200 rounded-xl p-3">
       <div v-if="cargandoResumen" class="flex items-center gap-2 text-xs text-gray-400 py-1">
-        <span class="w-3.5 h-3.5 border-2 border-gray-300 border-t-purple-500 rounded-full animate-spin" />
+        <IconoS class="w-3.5 h-3.5 text-purple-500" />
         Calculando el total...
       </div>
       <template v-else-if="resumenReserva">

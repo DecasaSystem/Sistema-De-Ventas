@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 // Los tipos de hora extra y recargo, con su porcentaje y la fecha desde la que
 // rige: igual que lo que paga la empresa por detrás, un cambio de ley se carga
 // "desde" y lo de antes sigue con el viejo. Lo ya pagado no se mueve (cada pago
@@ -173,7 +174,7 @@ async function crear() {
 
     <div v-if="abierto" class="px-4 pb-4 border-t border-gray-50 pt-3 space-y-4">
       <div v-if="cargando" class="flex justify-center py-6">
-        <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <template v-else>

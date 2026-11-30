@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -296,7 +297,7 @@ async function guardarRitmo() {
     </div>
 
     <div v-if="cargando" class="flex justify-center py-12">
-      <div class="w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-teal-500" />
     </div>
 
     <template v-else-if="trabajador">
@@ -614,7 +615,7 @@ async function guardarRitmo() {
                 @click="enviarRevista" :disabled="guardandoRevista || !revistaCuadra"
                 class="flex-1 bg-teal-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-teal-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoRevista" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoRevista" class="w-3.5 h-3.5 text-white" />
                 <!-- El botón dice qué falta, no solo que no se puede: sin eso,
                      en una lista larga hay que ir bajando a buscar cuál quedó
                      sin tocar. -->

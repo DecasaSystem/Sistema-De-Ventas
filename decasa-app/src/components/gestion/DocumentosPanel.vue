@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Gestión → Documentos: el texto de los documentos que el negocio entrega o
  * hace firmar, editable sin programador.
@@ -169,7 +170,7 @@ const esAnexo = computed(() => ['anexo_garantia', 'anexo_restauracion'].includes
             <span v-if="!d.fabrica" class="text-[11px] text-gray-400">{{ d.autor ?? 'Alguien' }} · {{ fecha(d.creado_at) }}</span>
           </div>
         </div>
-        <span v-if="abriendo === d.clave" class="w-4 h-4 mt-1 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0" />
+        <IconoS v-if="abriendo === d.clave" class="w-4 h-4 text-blue-500 mt-1 shrink-0" />
         <PencilSquareIcon v-else class="w-4 h-4 text-gray-300 shrink-0 mt-1" />
       </button>
     </section>

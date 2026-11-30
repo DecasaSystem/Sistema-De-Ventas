@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
@@ -298,7 +299,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
       <p v-if="!puedeTocarRoles" class="text-xs text-gray-500 bg-gray-100 rounded-xl px-3 py-2 mb-3">Los roles los crea y los cambia el super admin.</p>
 
       <div v-if="cargandoRoles" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -390,7 +391,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   :disabled="guardandoRol"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 active:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoRol" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoRol" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoRol ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -412,7 +413,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
       </div>
 
       <div v-if="cargando" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -515,7 +516,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   :disabled="guardando"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 active:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardando" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardando" class="w-3.5 h-3.5 text-white" />
                   {{ guardando ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>

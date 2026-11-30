@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
@@ -337,7 +338,7 @@ async function guardarComprado() {
       </div>
 
       <div v-if="cargandoPend" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else-if="!pendientes.length" class="text-center py-12 px-6">
@@ -417,7 +418,7 @@ async function guardarComprado() {
                   @click="guardarPedido" :disabled="guardandoPedido"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoPedido" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoPedido" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoPedido ? 'Guardando...' : 'Agregar' }}
                 </button>
               </div>
@@ -461,7 +462,7 @@ async function guardarComprado() {
       </div>
 
       <div v-if="cargandoHistorial" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <p v-else-if="!historial.length" class="text-center py-12 text-gray-400 text-sm">Todavía no hay compras registradas.</p>
@@ -541,7 +542,7 @@ async function guardarComprado() {
                 >
                   <input type="file" accept="image/*" capture="environment" class="hidden" @change="onFotoFactura" />
                   <span v-if="subiendoFactura" class="flex items-center gap-2">
-                    <span class="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" /> Subiendo...
+                    <IconoS class="w-4 h-4 text-blue-500" /> Subiendo...
                   </span>
                   <span v-else-if="formComprado.factura_foto_url" class="flex items-center gap-2 text-green-700 font-medium">
                     <CheckCircleIcon class="w-4 h-4" /> Foto lista — toca para cambiarla
@@ -560,7 +561,7 @@ async function guardarComprado() {
                 @click="guardarComprado" :disabled="guardandoComprado || subiendoFactura"
                 class="flex-1 bg-green-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoComprado" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoComprado" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoComprado ? 'Guardando...' : 'Confirmar compra' }}
               </button>
             </div>

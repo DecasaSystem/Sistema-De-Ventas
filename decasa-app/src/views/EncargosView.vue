@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
@@ -246,7 +247,7 @@ async function guardarDias() {
     </label>
 
     <div v-if="cargando" class="flex justify-center py-12">
-      <div class="w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-teal-500" />
     </div>
 
     <div v-else-if="!trabajadores.length" class="text-center py-12 px-6">

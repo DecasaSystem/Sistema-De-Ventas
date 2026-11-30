@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
@@ -1397,7 +1398,7 @@ async function quitarAjuste(id) {
     <!-- ═══════════ PAGOS ═══════════ -->
     <template v-if="tab === 'pagos'">
       <div v-if="cargandoPagos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <template v-else>
@@ -1432,7 +1433,7 @@ async function quitarAjuste(id) {
               @click="pagarTodos" :disabled="pagandoTodos"
               class="w-full bg-green-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
-              <span v-if="pagandoTodos" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              <IconoS v-if="pagandoTodos" class="w-3.5 h-3.5 text-white" />
               <CheckCircleIcon v-else class="w-4 h-4" />
               {{ pagandoTodos
                 ? (progresoPago ? `Registrando ${progresoPago.hechos} de ${progresoPago.de}...` : 'Registrando...')
@@ -1476,7 +1477,7 @@ async function quitarAjuste(id) {
                   @click="pagarPersona(persona)" :disabled="pagandoPersona === persona.usuario_id || pagandoTodos"
                   class="mt-3 w-full bg-green-600 text-white text-xs font-semibold rounded-lg px-3 py-2 hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-1"
                 >
-                  <span v-if="pagandoPersona === persona.usuario_id" class="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="pagandoPersona === persona.usuario_id" class="w-3 h-3 text-white" />
                   <CheckCircleIcon v-else class="w-3.5 h-3.5" />
                   {{ pagandoPersona === persona.usuario_id ? 'Guardando...' : `Pagar los ${persona.ciclos.length} ciclos · ${formatoPesos(persona.total)}` }}
                 </button>
@@ -1645,7 +1646,7 @@ async function quitarAjuste(id) {
                       @click.stop="pagarUno(p)" :disabled="pagandoClave === clave(p) || bloqueadoPorUnoViejo(persona, p)"
                       class="bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
                     >
-                      <span v-if="pagandoClave === clave(p)" class="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <IconoS v-if="pagandoClave === clave(p)" class="w-3 h-3 text-white" />
                       <CheckCircleIcon v-else class="w-3.5 h-3.5" />
                       {{ pagandoClave === clave(p) ? 'Guardando...' : 'Pagado' }}
                     </button>
@@ -1682,7 +1683,7 @@ async function quitarAjuste(id) {
       </p>
 
       <div v-if="cargandoEmpleados" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else-if="!empleadosActivos.length && !empleadosInactivos.length" class="text-center py-12 px-4">
@@ -2002,7 +2003,7 @@ async function quitarAjuste(id) {
                   @click="guardarEmpleado" :disabled="guardandoEmpleado"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoEmpleado" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoEmpleado" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoEmpleado ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -2040,7 +2041,7 @@ async function quitarAjuste(id) {
       </div>
 
       <div v-if="cargandoSueldos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -2177,7 +2178,7 @@ async function quitarAjuste(id) {
                   @click="guardarSueldo" :disabled="guardandoSueldo"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoSueldo" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoSueldo" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoSueldo ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -2204,7 +2205,7 @@ async function quitarAjuste(id) {
       </div>
 
       <div v-if="cargandoBonos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-purple-500" />
       </div>
 
       <div v-else class="space-y-3">
@@ -2469,7 +2470,7 @@ async function quitarAjuste(id) {
                   @click="guardarBono" :disabled="guardandoBono"
                   class="flex-1 min-h-12 bg-purple-600 text-white text-sm font-semibold rounded-xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoBono" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoBono" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoBono ? 'Guardando…' : 'Guardar bono' }}
                 </button>
               </div>
@@ -2556,7 +2557,7 @@ async function quitarAjuste(id) {
                 @click="guardarProduccion" :disabled="guardandoNovedad"
                 class="w-full bg-purple-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 <WrenchScrewdriverIcon v-else class="w-4 h-4" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar producción' }}
               </button>
@@ -2599,7 +2600,7 @@ async function quitarAjuste(id) {
                 @click="guardarFalta" :disabled="guardandoNovedad"
                 class="w-full bg-amber-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-amber-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar falta' }}
               </button>
             </div>
@@ -2634,7 +2635,7 @@ async function quitarAjuste(id) {
                 @click="guardarIncapacidad" :disabled="guardandoNovedad"
                 class="w-full bg-teal-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-teal-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar incapacidad' }}
               </button>
             </div>
@@ -2682,7 +2683,7 @@ async function quitarAjuste(id) {
                 @click="guardarHoraExtra" :disabled="guardandoNovedad || !tiposHoraExtra.length"
                 class="w-full bg-indigo-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 <ClockIcon v-else class="w-4 h-4" />
                 {{ guardandoNovedad ? 'Guardando...' : (editandoHoraExtra ? 'Guardar cambios' : 'Registrar horas extra') }}
               </button>
@@ -2760,7 +2761,7 @@ async function quitarAjuste(id) {
                 @click="guardarAjuste" :disabled="guardandoNovedad || !!ajusteVaAOtroLado || ajusteEsHoraExtra"
                 :class="['w-full text-white text-sm font-semibold rounded-xl px-4 py-2.5 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5', formAjuste.signo === 1 ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700']"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : (formAjuste.signo === 1 ? 'Registrar bono' : 'Registrar descuento') }}
               </button>
             </div>
@@ -2770,7 +2771,7 @@ async function quitarAjuste(id) {
               <p class="text-xs font-semibold text-gray-500 uppercase">Historial</p>
 
               <div v-if="cargandoHistorial" class="flex justify-center py-8">
-                <div class="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-amber-500" />
               </div>
 
               <template v-else>
@@ -2918,7 +2919,7 @@ async function quitarAjuste(id) {
 
             <div class="p-5 space-y-2.5">
               <div v-if="cargandoHistorial2" class="flex justify-center py-8">
-                <div class="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-green-500" />
               </div>
 
               <p v-else-if="!historial.length" class="text-center py-8 text-gray-400 text-sm">Todavía no se ha pagado nada.</p>
@@ -2986,7 +2987,7 @@ async function quitarAjuste(id) {
             </div>
 
             <div v-if="cargandoAdelanto || !resumenAdelanto" class="flex justify-center py-10">
-              <div class="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+              <IconoS class="w-8 h-8 text-green-500" />
             </div>
             <div v-else class="p-5 space-y-4">
               <div class="bg-gray-50 rounded-xl p-3 space-y-1.5 text-xs">
@@ -3080,7 +3081,7 @@ async function quitarAjuste(id) {
             <div class="p-5 space-y-4">
               <!-- Lo que ya debe -->
               <div v-if="cargandoPrest" class="flex justify-center py-4">
-                <div class="w-5 h-5 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-purple-500" />
               </div>
               <div v-else-if="prestamosDe.length" class="space-y-2">
                 <p class="text-[11px] font-semibold text-gray-400 uppercase">Lo que se le está descontando</p>
@@ -3208,7 +3209,7 @@ async function quitarAjuste(id) {
 
             <div class="p-5 space-y-4">
               <div v-if="cargandoAgregar" class="flex justify-center py-6">
-                <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-blue-500" />
               </div>
 
               <template v-else-if="porAgregar.length">
