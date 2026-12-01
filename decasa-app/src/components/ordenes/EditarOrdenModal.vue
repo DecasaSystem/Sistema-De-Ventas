@@ -6,7 +6,14 @@ import { getVariantes } from '@/api/inventario'
 import { getReservaInfo } from '@/api/reserva'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
+import { SPECS_TEMPLATES, resolverCategoria, camposParaModo } from '@/constants/specsConfig'
+import { piezasDeOpcion, precioPieza, enJuegos } from '@/utils/juegos'
+import { getPromocionesVigentes } from '@/api/promociones'
+import { promoParaItem, rebajaDePromo, textoHasta } from '@/utils/promociones'
+import { useAjustesSistema } from '@/utils/ajustesSistema'
+import { describirTrabajo, trabajosParaFormulario } from '@/utils/trabajosRestauracion'
+import { useAjustesDeclaracion, aplicaDeclaracion, limpiarFicha, faltaEnFicha } from '@/utils/declaracionEspeciales'
+import FichaEspecialEditor from '@/components/anexo/FichaEspecialEditor.vue'
 import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
@@ -265,6 +272,16 @@ function desmarcarEliminar(itemId) {
 const nuevoQuery      = ref('')
 const nuevoResultados = ref([])
 const nuevoBuscando   = ref(false)
+// "Agregar producto" es como agregarlo desde cero en Nueva orden (usuario,
+// 2026-12-01: "necesito todos los campos"): tela o medida, juego o pieza,
+// promoción de la tienda, descuento propio, obsequio, fecha prometida, mueble
+// único, trabajos de la restauración y la ficha de la declaración. Antes solo
+// se podía poner precio y cantidad, y lo demás había que corregirlo después.
+const ajustesSistema     = useAjustesSistema()
+const ajustesDeclaracion = useAjustesDeclaracion()
+// "Tela por definir" se puede apagar en Gestión → Ajustes (como en Nueva orden).
+const pideTela = computed(() => ajustesSistema.value.tela_por_definir !== false)
+
 function nuevoItemVacio() {
   return {
     producto_id: null, producto_nombre: '', producto_categoria: null, personalizable: false,
@@ -273,72 +290,111 @@ function nuevoItemVacio() {
     // esta marca, que lo separa de un "diseño especial" y lo hace aparecer en
     // el módulo de Restauración.
     es_restauracion: false, descripcion_trabajo: '',
+    // Los trabajos de la restauración, de la lista de Gestión → Ajustes, cada
+    // uno con su cantidad; `descripcion_trabajo` queda como notas. Se juntan en
+    // un solo texto al agregar (utils/trabajosRestauracion.js).
+    trabajos: trabajosParaFormulario(ajustesSistema.value.trabajos_restauracion),
+    // Diseño especial que ya está hecho (mueble único): no va al taller ni
+    // sale del inventario.
+    producto_unico: false,
     // Obsequio: el ítem vale $0 pero igual sale del inventario
     _regalo: false,
     // 'stock' | 'personalizado' | 'fabricar' | 'retapizar' (para productos de
     // catálogo). 'retapizar' es stock que además pasa por la fábrica a
     // cambiarle la tela: reserva como stock y produce como personalizado.
     modo: 'stock',
-    variante_id: null, variante_label: '', combo_config_id: null,
-    cantidad: 1, precio_unitario: '', stock_libre: null,
+    variante_id: null, variante_label: '', combo_config_id: null, _config_ids: [],
+    // Qué fila del selector se eligió: undefined = todavía nada, 'ninguna' =
+    // "sin especificar tela" a propósito. Igual que en Nueva orden, no elegir
+    // no puede ser lo que pasa por darle a Agregar sin mirar.
+    _eleccion: undefined,
+    // Se sabe la medida, la tela se escoge después desde la orden.
+    tela_por_definir: false,
+    cantidad: 1, precio_unitario: '', stock_libre: null, _stockBase: null,
+    // El producto como llega de la búsqueda: dice si se vende en juego.
+    _producto: null,
+    _piezas_por_juego: 0, _por_juego: true, _precio_juego: null, _precio_pieza: null,
+    // Descuento propio del producto: en pesos por unidad o en %.
+    _descuento_modo: 'monto', _descuento_valor: 0,
+    // La fecha que se le promete por este producto; arranca con la de la orden.
+    fecha_entrega_prom: fechaSugeridaVendedor.value || '',
     specs: {}, specs_notas: '', _telaSelections: {},
+    // La ficha que el cliente aprueba en la declaración de diseños especiales.
+    ficha_especial: {},
     boceto_urls: [], _subiendo: false,
   }
 }
 
-// Variantes (tela/color) del producto seleccionado para el ítem nuevo
-const nuevoVariantes        = ref([])
+// Variantes del producto elegido, como las ve Nueva orden (`para_venta`):
+// tela, tela × medida, talla y la medida sin tela ("1.40 · tela por definir").
+const nuevoVariantes         = ref([])
 const nuevoCargandoVariantes = ref(false)
 
-// Variantes configurables (combos): grupos de opciones con precio y stock propio
+// Variantes configurables (medidas, versiones): grupos de opciones con precio
 const nuevoVCGrupos = ref([])
-const nuevoVCSelec  = ref({})   // { tipo_variante_id: { opcion_nombre, tipo_nombre, precio_adicional, stock } }
+const nuevoVCSelec  = ref({})   // { tipo_variante_id: { config_id, opcion_nombre, tipo_nombre, precio_adicional, stock } }
+
+function claveVariante(v) {
+  return v._config_id ? `c${v._config_id}-v${v.id ?? 'x'}` : `v${v.id}`
+}
+
+/** Lo que se escribe en la orden de esa fila (el mismo texto de Nueva orden). */
+function textoVariante(v) {
+  if (v._tela_por_definir) return pideTela.value ? `${v._config_label} · tela por definir` : v._config_label
+  if (v.medida) return v.medida
+  return [v.marca, v.marca_tela, v.nombre_color, v._config_label].filter(Boolean).join(' · ')
+}
+
+function limpiarVarianteNuevo() {
+  const n = nuevoItem.value
+  n._eleccion        = undefined
+  n.variante_id      = null
+  n.variante_label   = ''
+  n.combo_config_id  = null
+  n._config_ids      = []
+  n.tela_por_definir = false
+  nuevoVCSelec.value = {}
+  if (n._stockBase != null) n.stock_libre = n._stockBase
+}
 
 async function cargarVariantesNuevo() {
   nuevoVariantes.value = []
   nuevoVCGrupos.value  = []
-  nuevoVCSelec.value   = {}
-  nuevoItem.value.variante_id = null
-  nuevoItem.value.variante_label = ''
-  if (!nuevoItem.value.producto_id) return
+  limpiarVarianteNuevo()
+  const id = nuevoItem.value.producto_id
+  if (!id) return
   nuevoCargandoVariantes.value = true
   try {
-    const { data } = await getVariantes(nuevoItem.value.producto_id, nuevoTiendaOrigen.value)
-    // Solo cuentan como variantes simples las de tela/color (no tallas ni configs)
-    nuevoVariantes.value = (data ?? []).filter(v => !v.medida && (v.marca_tela || v.nombre_color))
-    // Si no hay variantes simples, buscar variantes configurables (combos)
-    if (!nuevoVariantes.value.length) {
-      const { data: vc } = await api.get(`/productos/${nuevoItem.value.producto_id}/variante-configs`, {
-        params: { tienda_id: nuevoTiendaOrigen.value },
-      }).catch(() => ({ data: [] }))
-      // Mostrar todos los grupos con opciones (el stock puede estar a nivel base)
-      nuevoVCGrupos.value = (vc ?? []).filter(g => g.items?.length)
-    }
-  } catch {
-    nuevoVariantes.value = []
-    nuevoVCGrupos.value  = []
+    const [telas, vc] = await Promise.all([
+      getVariantes(id, nuevoTiendaOrigen.value, false, true).then(r => r.data ?? []).catch(() => []),
+      api.get(`/productos/${id}/variante-configs`, { params: { tienda_id: nuevoTiendaOrigen.value } })
+        .then(r => r.data ?? []).catch(() => []),
+    ])
+    if (nuevoItem.value.producto_id !== id) return   // se cambió de producto mientras cargaba
+    nuevoVariantes.value = telas
+    nuevoVCGrupos.value  = vc.filter(g => g.items?.length)
   } finally {
     nuevoCargandoVariantes.value = false
   }
 }
 
-// ¿Ya se eligió una opción en cada grupo de combo?
+// De stock: se escoge la fila con existencias (tela, medida). Para fabricar o
+// personalizar: la versión que se va a hacer (medida), sin mirar el stock.
+const nuevoMuestraFilas  = computed(() => nuevoEsStock.value && nuevoVariantes.value.length > 0)
+const nuevoMuestraGrupos = computed(() =>
+  !nuevoItem.value.es_custom && nuevoVCGrupos.value.length > 0
+  && (!nuevoEsStock.value || !nuevoVariantes.value.length)
+)
+
+// ¿Ya se eligió una opción en cada grupo?
 const nuevoVCCompleto = computed(() =>
   nuevoVCGrupos.value.length > 0 && nuevoVCGrupos.value.every(g => nuevoVCSelec.value[g.tipo_variante_id])
 )
 
-/**
- * ¿Hay que obligar a elegir variante?
- *
- * Solo si alguna variante tiene existencias. Hay muebles que llegaron a la
- * bodega sin que se supiera de qué tela eran, así que su stock quedó a nivel
- * del producto y no dentro de ninguna variante: todas marcan 0 mientras el
- * producto muestra 8 disponibles. Exigir una variante ahí vuelve el mueble
- * imposible de vender — no existe una que se pueda elegir.
- */
-const nuevoVarianteObligatoria = computed(() =>
-  nuevoVariantes.value.some(v => (v.stock_libre ?? 0) > 0)
-)
+/** Una fila del selector que no se puede vender (sin existencias). */
+function filaSinStock(v) {
+  return !nuevoItem.value._producto?.tiene_tallas && !v.personalizable && (v.stock_libre ?? 0) <= 0
+}
 
 // No se puede agregar un producto de stock sin stock disponible (usar "Para fabricar").
 const nuevoSinStock = computed(() =>
@@ -348,48 +404,246 @@ const nuevoSinStock = computed(() =>
   nuevoItem.value.stock_libre <= 0
 )
 
-function elegirOpcionVC(grupo, item) {
-  nuevoVCSelec.value = {
-    ...nuevoVCSelec.value,
-    [grupo.tipo_variante_id]: {
-      config_id: item.id,
-      opcion_nombre: item.opcion_nombre,
-      tipo_nombre: grupo.tipo?.nombre ?? '',
-      precio_adicional: Number(item.precio_adicional ?? 0),
-      stock: Number(item.stock_disponible ?? 0),
-    },
+function elegirVarianteNuevo(v) {
+  const n = nuevoItem.value
+  if (!v) {
+    // "Sin especificar tela": la orden saldrá sin decirla.
+    limpiarVarianteNuevo()
+    n._eleccion = 'ninguna'
+    if (n._producto?.precio_base != null) n.precio_unitario = Number(n._producto.precio_base)
+    aplicarJuegoNuevo()
+    return
   }
+  n._eleccion        = claveVariante(v)
+  n.variante_id      = v.id ?? null
+  n.combo_config_id  = v._config_id ?? null
+  n._config_ids      = v._config_id ? [v._config_id] : []
+  n.tela_por_definir = !!v._tela_por_definir && pideTela.value
+  n.variante_label   = textoVariante(v)
+  n.stock_libre      = v.stock_libre ?? 0
+  if (v.precio_variante != null) n.precio_unitario = Number(v.precio_variante)
+  aplicarJuegoNuevo()
+}
+
+function elegirOpcionVC(grupo, item) {
+  const ya = nuevoVCSelec.value[grupo.tipo_variante_id]?.config_id === item.id
+  const sel = { ...nuevoVCSelec.value }
+  // En lo que se fabrica la versión es opcional: tocarla otra vez la quita.
+  if (ya && !nuevoEsStock.value) delete sel[grupo.tipo_variante_id]
+  else sel[grupo.tipo_variante_id] = {
+    config_id: item.id,
+    opcion_nombre: item.opcion_nombre,
+    tipo_nombre: grupo.tipo?.nombre ?? '',
+    precio_adicional: Number(item.precio_adicional ?? 0),
+    stock: Number(item.stock_disponible ?? 0),
+  }
+  nuevoVCSelec.value = sel
   aplicarVCaItem()
 }
 
-// Vuelca la selección de combos al ítem nuevo (label y precio). El stock del
+// Vuelca la selección de opciones al ítem nuevo (label y precio). El stock del
 // ítem queda en el stock base del producto (igual que Nueva Orden).
 function aplicarVCaItem() {
+  const n = nuevoItem.value
   const sels = Object.values(nuevoVCSelec.value)
-  if (!sels.length) return
   // Sólo el valor ("1.60"): el tipo se llama "Cama Miami medidas" y repetirlo
   // al lado del producto estorba. Igual que en Nueva Orden.
-  nuevoItem.value.variante_label = sels.map(s => s.opcion_nombre).join(' · ')
+  n.variante_label = sels.map(s => s.opcion_nombre).join(' · ')
   // La casilla de la orden admite una sola opción; con dos elegidas se guarda
   // sólo el texto, que sí las lleva todas.
-  nuevoItem.value.combo_config_id = sels.length === 1 ? (sels[0].config_id ?? null) : null
+  n.combo_config_id = sels.length === 1 ? (sels[0].config_id ?? null) : null
+  n._config_ids     = sels.map(s => s.config_id).filter(Boolean)
+  n._eleccion       = sels.length ? 'grupos' : undefined
   const adic = sels.reduce((sum, s) => sum + (s.precio_adicional || 0), 0)
-  if (adic > 0) nuevoItem.value.precio_unitario = adic
+  if (adic > 0) n.precio_unitario = adic
+  else if (n._producto?.precio_base != null) n.precio_unitario = Number(n._producto.precio_base)
+  aplicarJuegoNuevo()
 }
 
-function elegirVarianteNuevo(v) {
-  if (!v) {
-    nuevoItem.value.variante_id = null
-    nuevoItem.value.variante_label = ''
+// ── Producto que se vende en juego (mesas de noche de a 2) ───────────────────
+// Se trabaja en la unidad que se escoja —juegos o piezas sueltas— y al guardar
+// todo pasa a piezas, que es como se cuenta el stock (ver utils/juegos.js).
+function aplicarJuegoNuevo() {
+  const n = nuevoItem.value
+  const k = n.es_custom ? 0 : piezasDeOpcion(n._producto, n.combo_config_id)
+  const eraPieza = n._piezas_por_juego && !n._por_juego
+  if (!k) {
+    n._piezas_por_juego = 0
+    n._por_juego = true
     return
   }
-  nuevoItem.value.variante_id = v.id
-  nuevoItem.value.variante_label = [v.marca, v.marca_tela, v.nombre_color].filter(Boolean).join(' · ')
-  nuevoItem.value.stock_libre = v.stock_libre ?? 0
-  if (v.precio_variante != null) nuevoItem.value.precio_unitario = v.precio_variante
+  n._piezas_por_juego = k
+  n._por_juego        = true
+  n._precio_juego     = Number(n.precio_unitario) || 0
+  n._precio_pieza     = precioPieza(n._producto, n._precio_juego, n.combo_config_id)
+  if (eraPieza) {
+    n._por_juego = false
+    n.precio_unitario = n._precio_pieza
+  }
+}
+
+/** Pasar entre "juego completo" y "piezas sueltas": cantidad y precio cambian de unidad. */
+function cambiarModoJuegoNuevo(porJuego) {
+  const n = nuevoItem.value
+  const k = n._piezas_por_juego
+  if (!k || n._por_juego === porJuego) return
+  if (!porJuego) {
+    // El precio del juego es el que haya quedado escrito.
+    n._precio_juego = Number(n.precio_unitario) || 0
+    n._precio_pieza = precioPieza(n._producto, n._precio_juego, n.combo_config_id)
+  }
+  const cant = parseInt(n.cantidad) || 1
+  n.cantidad        = porJuego ? Math.max(1, Math.floor(cant / k)) : cant * k
+  n.precio_unitario = porJuego ? n._precio_juego : n._precio_pieza
+  if ((n._descuento_modo ?? 'monto') === 'monto' && Number(n._descuento_valor)) {
+    n._descuento_valor = porJuego ? Number(n._descuento_valor) * k : Math.round(Number(n._descuento_valor) / k)
+  }
+  n._por_juego = porJuego
+}
+
+/** Cuántas piezas salen del inventario con la cantidad escrita. */
+function piezasDelNuevo(n) {
+  const cant = parseInt(n.cantidad) || 1
+  return n._piezas_por_juego && n._por_juego ? cant * n._piezas_por_juego : cant
+}
+
+/**
+ * Cantidad y precio como los guarda el servidor: siempre en piezas. Un juego
+ * de $900.000 sale como 2 piezas de $450.000 (hacia abajo al centavo, para
+ * que las piezas nunca sumen más que el juego). Igual que Nueva orden.
+ */
+function lineaNuevaParaEnviar(i) {
+  const k = i._piezas_por_juego
+  const cant = parseInt(i.cantidad) || 1
+  const precio = parseFloat(i.precio_unitario)
+  if (!k) return { cantidad: cant, precio_unitario: precio }
+  if (i._por_juego) {
+    return { cantidad: cant * k, precio_unitario: Math.floor(precio / k * 100) / 100, venta_juego: 'juego' }
+  }
+  return { cantidad: cant, precio_unitario: precio, venta_juego: 'pieza' }
+}
+
+// ── Promoción de la tienda (Inventario → Promociones) ─────────────────────────
+// La de la tienda de la orden, como al venderlo; la pone el sistema, y el
+// descuento propio se aplica sobre lo que queda.
+const promocionesVigentes = ref([])
+let pedidoPromos = 0
+async function cargarPromociones(tiendaDeLaOrden) {
+  const este = ++pedidoPromos
+  if (!tiendaDeLaOrden) { promocionesVigentes.value = []; return }
+  try {
+    const { data } = await getPromocionesVigentes(tiendaDeLaOrden)
+    if (este === pedidoPromos) promocionesVigentes.value = data ?? []
+  } catch {
+    if (este === pedidoPromos) promocionesVigentes.value = []
+  }
+}
+
+/** El ítem nuevo con la forma que entienden las promociones (utils/promociones). */
+function lineaDePromo(n) {
+  return {
+    producto_id:       n.es_custom ? null : n.producto_id,
+    variante_id:       n.variante_id,
+    _config_id:        n.combo_config_id,
+    _config_ids:       n._config_ids ?? [],
+    _regalo:           n._regalo,
+    _es_restauracion:  n.es_restauracion,
+    es_personalizado:  n.es_custom || n.modo === 'personalizado' || n.modo === 'fabricar',
+    _fabricar_pedido:  n.modo === 'fabricar',
+    _piezas_por_juego: n._piezas_por_juego,
+    _por_juego:        n._por_juego,
+    precio_unitario:   Number(n.precio_unitario) || 0,
+  }
+}
+function promoNuevo(n = nuevoItem.value) {
+  return promoParaItem(promocionesVigentes.value, lineaDePromo(n))
+}
+function precioConPromoNuevo(n = nuevoItem.value) {
+  return Math.max(0, (Number(n.precio_unitario) || 0) - rebajaDePromo(promoNuevo(n), lineaDePromo(n)))
+}
+/** Lo que paga el cliente por unidad: promoción y después el descuento propio. */
+function precioFinalNuevo(n = nuevoItem.value) {
+  if (n._regalo) return 0
+  const base  = precioConPromoNuevo(n)
+  const valor = Number(n._descuento_valor) || 0
+  if (!valor) return base
+  const rebaja = (n._descuento_modo ?? 'monto') === 'pct'
+    ? Math.round(base * Math.min(valor, 100) / 100)
+    : Math.round(valor)
+  return Math.max(0, base - rebaja)
+}
+
+// ── Trabajos de la restauración ──────────────────────────────────────────────
+const trabajoPropioNuevo = ref('')
+function marcarTrabajoNuevo(t) {
+  t.marcado = !t.marcado
+  if (t.marcado) t.cantidad = Math.max(1, Math.floor(Number(nuevoItem.value.cantidad) || 1))
+}
+function agregarTrabajoPropioNuevo() {
+  const nombre = trabajoPropioNuevo.value.trim()
+  if (!nombre) return
+  const n = nuevoItem.value
+  n.trabajos ??= []
+  const ya = n.trabajos.find(t => t.nombre.toLowerCase() === nombre.toLowerCase())
+  if (ya) { if (!ya.marcado) marcarTrabajoNuevo(ya) }
+  else n.trabajos.push({ nombre, marcado: true, cantidad: Math.max(1, Math.floor(Number(n.cantidad) || 1)), propio: true })
+  trabajoPropioNuevo.value = ''
+}
+function quitarTrabajoPropioNuevo(i) {
+  nuevoItem.value.trabajos.splice(i, 1)
+}
+const trabajoRestauracionNuevo = computed(() => {
+  const n = nuevoItem.value
+  return describirTrabajo(n.trabajos, n.descripcion_trabajo, n.cantidad)
+})
+
+// ── Declaración de diseños especiales ────────────────────────────────────────
+// Lo que no está en el catálogo (y lo personalizado, si está prendido en
+// Gestión → Ajustes) lleva una ficha que el cliente aprueba.
+const nuevoTipoItem = computed(() => {
+  const n = nuevoItem.value
+  if (n.es_restauracion) return 'restauracion'
+  if (n.es_custom) return n.producto_unico ? 'producto_unico' : 'diseno_especial'
+  if (n.modo === 'personalizado') return 'personalizado'
+  if (n.modo === 'fabricar') return 'fabricar'
+  if (n.modo === 'retapizar') return 'retapizar'
+  return 'catalogo'
+})
+const nuevoPideFicha = computed(() => aplicaDeclaracion(nuevoTipoItem.value, ajustesDeclaracion.value))
+
+/** Cambiar entre stock / personalizar / fabricar / llevar a fábrica. */
+function cambiarModoNuevo(modo) {
+  const n = nuevoItem.value
+  if (n.modo === modo) return
+  n.modo = modo
+  // Lo elegido para un modo no vale para el otro (la tela con stock no es la
+  // versión que se fabrica): se vuelve a escoger, con el precio del producto.
+  limpiarVarianteNuevo()
+  if (n._producto?.precio_base != null) n.precio_unitario = Number(n._producto.precio_base)
+  aplicarJuegoNuevo()
 }
 const nuevoItem        = ref(nuevoItemVacio())
 const nuevoTiendaOrigen = ref(null)   // tienda de la que sale el stock del ítem nuevo
+
+// La lista llega después de abrir (o la cambió un supervisor): se agregan los
+// que falten sin tocar lo marcado.
+watch(() => ajustesSistema.value.trabajos_restauracion, (nombres) => {
+  const n = nuevoItem.value
+  n.trabajos ??= []
+  for (const nombre of nombres ?? []) {
+    if (!n.trabajos.some(t => t.nombre.toLowerCase() === nombre.toLowerCase())) {
+      n.trabajos.push({ nombre, marcado: false, cantidad: parseInt(n.cantidad) || 1, propio: false })
+    }
+  }
+})
+// Ningún trabajo puede ser para más unidades de las que trae el cliente.
+watch(() => nuevoItem.value.cantidad, (nueva, vieja) => {
+  if (!nuevoItem.value.es_restauracion) return
+  const k = Math.max(1, Math.floor(Number(nueva) || 1))
+  for (const t of nuevoItem.value.trabajos ?? []) {
+    if (t.cantidad > k || t.cantidad === Number(vieja)) t.cantidad = k
+  }
+})
 
 // La Bodega Fábrica no viene en /tiendas: ese endpoint filtra es_fabrica. Se
 // pide aparte y se agrega a mano al selector, igual que en Nueva Orden, para
@@ -448,9 +702,14 @@ async function refrescarStockNuevo() {
   try {
     const { data } = await api.get(`/productos/${nuevoItem.value.producto_id}`, { params: { tienda_id: nuevoTiendaOrigen.value } })
     nuevoItem.value.stock_libre = (data.stock_disponible ?? 0) - (data.stock_reservado ?? 0)
+    nuevoItem.value._stockBase  = nuevoItem.value.stock_libre
+    // Con el producto completo se sabe si va en juego (y si lleva tallas).
+    nuevoItem.value._producto   = data
+    nuevoItem.value.personalizable = nuevoItem.value.personalizable || !!data.personalizable
   } catch {}
   // Las variantes y su stock dependen de la tienda → recargar
   await cargarVariantesNuevo()
+  aplicarJuegoNuevo()
 }
 watch(nuevoTiendaOrigen, refrescarStockNuevo)
 
@@ -469,6 +728,17 @@ const nuevoEsProduccion = computed(() =>
 const nuevoEsStock = computed(() =>
   !nuevoItem.value.es_custom && (nuevoItem.value.modo === 'stock' || nuevoItem.value.modo === 'retapizar')
 )
+// ¿Lleva especificaciones para el taller? Lo que se fabrica sí; la
+// restauración tiene sus trabajos y el mueble único no va a ningún taller.
+const nuevoLlevaSpecs = computed(() => {
+  const n = nuevoItem.value
+  if (n.es_restauracion) return false
+  if (n.es_custom) return !n.producto_unico
+  return n.modo === 'personalizado' || n.modo === 'fabricar'
+})
+// Los campos de la plantilla, como en Nueva orden: lo de catálogo no pide los
+// que solo tienen sentido en un diseño nuevo.
+const nuevoCamposSpecs = computed(() => camposParaModo(nuevoTemplate.value, !nuevoItem.value.es_custom))
 
 let nuevoDebounce = null
 async function onBuscarNuevo(term) {
@@ -491,13 +761,14 @@ function seleccionarNuevo(prod) {
   nuevoItem.value.personalizable     = !!prod.personalizable
   nuevoItem.value.precio_unitario    = prod.precio_base ?? ''
   nuevoItem.value.stock_libre        = (prod.stock_disponible ?? 0) - (prod.stock_reservado ?? 0)
+  nuevoItem.value._stockBase         = nuevoItem.value.stock_libre
+  nuevoItem.value._producto          = prod
   nuevoItem.value.es_custom          = false
   nuevoItem.value.modo               = 'stock'
-  nuevoItem.value.variante_id        = null
-  nuevoItem.value.variante_label     = ''
   nuevoQuery.value     = ''
   nuevoResultados.value = []
   cargarVariantesNuevo()
+  aplicarJuegoNuevo()
 }
 function iniciarDisenoEspecial() {
   nuevoItem.value = nuevoItemVacio()
@@ -515,12 +786,10 @@ function iniciarDisenoEspecial() {
 function toggleRegaloNuevo() {
   const n = nuevoItem.value
   n._regalo = !n._regalo
-  if (n._regalo) {
-    n._precioAntesRegalo = n.precio_unitario
-    n.precio_unitario    = 0
-  } else {
-    n.precio_unitario = n._precioAntesRegalo ?? ''
-  }
+  // El precio de lista se queda escrito (para devolvérselo si lo desmarcan):
+  // lo que vale $0 es lo que se cobra (precioFinalNuevo). Un descuento
+  // encima de un obsequio no significa nada.
+  if (n._regalo) n._descuento_valor = 0
 }
 
 /** Obsequiar (o dejar de obsequiar) un ítem que ya está en la orden. */
@@ -653,28 +922,41 @@ function hayNuevoSinAgregar() {
 function agregarNuevo() {
   const n = nuevoItem.value
   if (n.es_custom) {
-    if (!n.nombre_custom.trim()) { toast.error('Ponle un nombre al diseño especial.'); return false }
+    if (!n.nombre_custom.trim()) {
+      toast.error(n.es_restauracion ? 'Escribe qué mueble trae el cliente.' : 'Ponle un nombre al producto especial.')
+      return false
+    }
   } else if (!n.producto_id) {
     toast.error('Selecciona un producto.'); return false
   }
-  if (n.precio_unitario === '' || n.precio_unitario === null || Number(n.precio_unitario) < 0) {
+  if (!n._regalo && (n.precio_unitario === '' || n.precio_unitario === null || Number(n.precio_unitario) < 0)) {
     toast.error('Ingresa el precio del ítem.'); return false
   }
-
-  // Consolidar specs (campos del template + telas elegidas + notas)
-  const specs = { ...n.specs }
-  for (const key of Object.keys(n._telaSelections ?? {})) {
-    const tela = telaResumidaNuevo(key)
-    if (tela) specs[key] = tela
-  }
-  if (n.specs_notas) specs.notas = n.specs_notas
-  // El trabajo a realizar es lo que el taller necesita leer de una restauración
-  if (n.es_restauracion && n.descripcion_trabajo.trim()) {
-    specs.descripcion_trabajo = n.descripcion_trabajo.trim()
+  if (!(parseInt(n.cantidad) >= 1)) {
+    toast.error('La cantidad tiene que ser 1 o más.'); return false
   }
 
+  const esUnico         = n.es_custom && !n.es_restauracion && !!n.producto_unico
   const esPersonalizado = n.es_custom || n.modo === 'personalizado' || n.modo === 'fabricar'
   const retapizar       = !n.es_custom && n.modo === 'retapizar'
+
+  // Consolidar specs (campos del template + telas elegidas + notas). El mueble
+  // único no lleva: no va a ningún taller.
+  const specs = esUnico ? {} : { ...n.specs }
+  if (!esUnico) {
+    for (const key of Object.keys(n._telaSelections ?? {})) {
+      const tela = telaResumidaNuevo(key)
+      if (tela) specs[key] = tela
+    }
+    if (n.specs_notas) specs.notas = n.specs_notas
+  }
+  // El trabajo a realizar es lo que el taller necesita leer de una
+  // restauración: los trabajos marcados con su cantidad y las notas.
+  if (n.es_restauracion) {
+    delete specs.notas
+    const trabajo = trabajoRestauracionNuevo.value
+    if (trabajo) specs.descripcion_trabajo = trabajo
+  }
 
   if (!retapizar) delete specs.trabajo
   if (retapizar) {
@@ -694,37 +976,56 @@ function agregarNuevo() {
     }
   }
 
-  // Solo se exige variante si alguna tiene existencias: si el stock está a
-  // nivel del producto, no hay variante que elegir y se agrega tal cual.
-  if (!esPersonalizado && nuevoVarianteObligatoria.value && !n.variante_id) {
-    toast.error('Este producto tiene variantes con stock. Elige una antes de agregar.')
+  // De stock con telas o medidas: hay que escoger (o "sin especificar tela",
+  // a propósito), igual que en Nueva orden.
+  if (!esPersonalizado && nuevoMuestraFilas.value && n._eleccion === undefined) {
+    toast.error(n._producto?.tiene_tallas
+      ? 'Elige la talla antes de agregar.'
+      : 'Elige la tela o la medida antes de agregar (o "Sin especificar tela").')
     return false
   }
-  if (!esPersonalizado && nuevoVCGrupos.value.length && !nuevoVCCompleto.value) {
+  if (!esPersonalizado && nuevoMuestraGrupos.value && !nuevoVCCompleto.value) {
     toast.error('Este producto tiene variantes. Elige una opción de cada grupo.')
     return false
   }
 
-  // Validar stock solo para ítems de stock (no producción)
-  if (!esPersonalizado && n.stock_libre != null && (parseInt(n.cantidad) || 1) > n.stock_libre) {
-    toast.error(`Stock insuficiente: hay ${n.stock_libre} disponible(s) en la tienda seleccionada.`)
+  // Validar stock solo para ítems de stock (no producción). En juego, en piezas.
+  if (!esPersonalizado && n.stock_libre != null && piezasDelNuevo(n) > n.stock_libre) {
+    toast.error(n._piezas_por_juego
+      ? `Stock insuficiente: hay ${enJuegos(n.stock_libre, n._piezas_por_juego)} en la tienda seleccionada.`
+      : `Stock insuficiente: hay ${n.stock_libre} disponible(s) en la tienda seleccionada.`)
     return false
   }
+
+  const promo      = (!n._regalo && promoNuevo(n)) || null
+  const precioLista = Number(n.precio_unitario) || 0
+  const precioFinal = precioFinalNuevo(n)
+  const ficha       = nuevoPideFicha.value ? limpiarFicha(n.ficha_especial) : null
 
   const otraTienda = !esPersonalizado && nuevoTiendaOrigen.value && nuevoTiendaOrigen.value !== props.orden.tienda_id
   itemsNuevos.value.push({
     producto_id:      n.es_custom ? null : n.producto_id,
+    // La tela con stock solo en lo que sale de inventario; la medida o versión
+    // también en lo que se fabrica (es lo que se va a hacer).
     variante_id:      !esPersonalizado ? (n.variante_id || null) : null,
-    variante_label:   !esPersonalizado ? (n.variante_label || '') : '',
-    combo_config_id:  !esPersonalizado ? (n.combo_config_id || null) : null,
+    variante_label:   !n.es_custom ? (n.variante_label || '') : '',
+    combo_config_id:  !n.es_custom ? (n.combo_config_id || null) : null,
+    tela_por_definir: !esPersonalizado && !n.variante_id && !!n.tela_por_definir,
     nombre_custom:    n.es_custom ? n.nombre_custom.trim() : null,
     categoria_custom: n.es_custom ? (n.categoria_custom || null) : null,
     producto_nombre:  n.es_custom ? n.nombre_custom.trim() : n.producto_nombre,
+    // En la unidad que se vende (juegos o piezas); al guardar pasa a piezas.
     cantidad:         parseInt(n.cantidad) || 1,
-    precio_unitario:  parseFloat(n.precio_unitario),
+    precio_unitario:  precioFinal,
+    _precio_lista:    precioLista,
+    _piezas_por_juego: n._piezas_por_juego || 0,
+    _por_juego:       n._por_juego,
+    promocion_id:     promo?.id ?? null,
+    _promo_nombre:    promo ? (promo.nombre || 'Promoción') : '',
     es_personalizado: esPersonalizado,
     fabricar_pedido:  !n.es_custom && n.modo === 'fabricar',
     es_restauracion:  !!n.es_restauracion,
+    producto_unico:   esUnico,
     retapizar,
     tienda_origen_id: otraTienda ? nuevoTiendaOrigen.value : null,
     // La fábrica no está en tiendasLista (/tiendas la filtra), así que su
@@ -734,17 +1035,29 @@ function agregarNuevo() {
           ? 'Bodega Fábrica'
           : (tiendasLista.value.find(t => t.id === nuevoTiendaOrigen.value)?.nombre ?? ''))
       : null,
+    fecha_entrega_prom: n.fecha_entrega_prom || null,
     specs_personalizacion: Object.keys(specs).length ? specs : null,
+    ficha_especial:   ficha,
     boceto_urls:      [...n.boceto_urls],
     _regalo:          !!n._regalo,
     _tipo:            n.es_restauracion ? 'Restauración'
+                      : esUnico ? 'Mueble único'
                       : n.es_custom ? 'Diseño especial'
                       : (n.modo === 'fabricar' ? 'Para fabricar'
                       : (n.modo === 'personalizado' ? 'Personalizado'
                       : (retapizar ? trabajoInfo(n).label : 'Stock'))),
   })
+  // Se puede ver que falta, pero no frena: la ficha se completa también
+  // desde el detalle de la orden antes de mandarla a firmar.
+  if (nuevoPideFicha.value && faltaEnFicha(n.ficha_especial)) {
+    toast.info(`Agregado. A la ficha para el cliente le falta ${faltaEnFicha(n.ficha_especial)}.`)
+  }
   nuevoItem.value = nuevoItemVacio()
   nuevoQuery.value = ''
+  trabajoPropioNuevo.value = ''
+  nuevoVariantes.value = []
+  nuevoVCGrupos.value  = []
+  nuevoVCSelec.value   = {}
   return true
 }
 function quitarNuevo(idx) {
@@ -858,7 +1171,13 @@ watch(() => props.show, (v) => {
   itemsEliminar.value  = []
   itemsNuevos.value    = []
   nuevoItem.value      = nuevoItemVacio()
+  nuevoVariantes.value = []
+  nuevoVCGrupos.value  = []
+  nuevoVCSelec.value   = {}
+  trabajoPropioNuevo.value = ''
   nuevoTiendaOrigen.value = props.orden.tienda_id ?? null
+  // Las promociones son las de la tienda de la venta, como al crearla.
+  if (!props.soloPapeles) cargarPromociones(props.orden.tienda_id)
   cargarTiendas()
   nuevoQuery.value     = ''
   items.value = (props.orden.items ?? []).map(item => {
@@ -1301,14 +1620,20 @@ async function guardar() {
             nombre_custom:    i.nombre_custom ?? undefined,
             categoria_custom: i.categoria_custom ?? undefined,
             tienda_origen_id: i.tienda_origen_id ?? undefined,
-            cantidad:         parseInt(i.cantidad) || 1,
-            precio_unitario:  parseFloat(i.precio_unitario),
+            // En piezas si va en juego (cantidad, precio y venta_juego).
+            ...lineaNuevaParaEnviar(i),
             es_personalizado: i.es_personalizado || undefined,
             fabricar_pedido:  i.fabricar_pedido || undefined,
             es_restauracion:  i.es_restauracion || undefined,
+            producto_unico:   i.producto_unico || undefined,
             retapizar:        i.retapizar || undefined,
+            tela_por_definir: i.tela_por_definir || undefined,
             es_regalo:        i._regalo || undefined,
+            // Con qué promoción salió el precio (ya va rebajado arriba).
+            promocion_id:     i.promocion_id || undefined,
+            fecha_entrega_prom: i.fecha_entrega_prom || undefined,
             specs_personalizacion: i.specs_personalizacion ?? undefined,
+            ficha_especial:   i.ficha_especial || undefined,
             boceto_urls:      i.boceto_urls?.length ? i.boceto_urls : undefined,
           }))
         : undefined,
@@ -2186,28 +2511,38 @@ function solicitudEnviada() {
               </div>
 
               <!-- Ítems nuevos ya agregados -->
-              <div v-for="(ni, idx) in itemsNuevos" :key="idx" class="flex items-center gap-2 bg-white border border-blue-200 rounded-lg px-3 py-2">
+              <div v-for="(ni, idx) in itemsNuevos" :key="idx" class="flex items-start gap-2 bg-white border border-blue-200 rounded-lg px-3 py-2">
                 <div class="flex-1 min-w-0">
                   <p class="text-sm font-medium text-gray-800 truncate">
                     {{ ni.producto_nombre }}
-                    <span v-if="ni._tipo && ni._tipo !== 'Stock'" class="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                    <span v-if="ni._tipo && ni._tipo !== 'Stock'" class="ml-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full"
                       :class="{
                         'bg-purple-100 text-purple-700': ni._tipo === 'Personalizado',
-                        'bg-indigo-100 text-indigo-700': ni._tipo === 'Diseño especial',
+                        'bg-indigo-100 text-indigo-700': ni._tipo === 'Diseño especial' || ni._tipo === 'Restauración',
+                        'bg-gray-100 text-gray-700':     ni._tipo === 'Mueble único',
                         'bg-amber-100 text-amber-700':   ni._tipo === 'Para fabricar',
                         'bg-orange-100 text-orange-700': ni.retapizar,
                       }">{{ ni._tipo }}</span>
                   </p>
-                  <p v-if="ni.variante_label" class="text-[11px] text-purple-600">{{ ni.variante_label }}</p>
+                  <p v-if="ni.variante_label" class="text-xs text-purple-600">{{ ni.variante_label }}</p>
                   <p class="text-xs text-gray-500">
-                    × {{ ni.cantidad }} —
+                    × {{ ni.cantidad }}{{ ni._piezas_por_juego ? (ni._por_juego ? ' juego(s)' : ' pieza(s)') : '' }} —
                     <span v-if="ni._regalo" class="text-pink-600 font-semibold">Obsequio</span>
-                    <span v-else>${{ Number(ni.precio_unitario).toLocaleString('es-CO') }}</span>
+                    <template v-else>
+                      <span v-if="ni._precio_lista > ni.precio_unitario" class="line-through text-gray-400">${{ pesos(ni._precio_lista) }}</span>
+                      ${{ pesos(ni.precio_unitario) }}
+                    </template>
                     <span v-if="ni.tienda_origen_nombre" class="text-amber-600"> · desde {{ ni.tienda_origen_nombre }}</span>
                     <span v-if="ni.boceto_urls?.length" class="text-gray-400"> · {{ ni.boceto_urls.length }} foto(s)</span>
                   </p>
+                  <p v-if="ni._promo_nombre || ni.fecha_entrega_prom || ni.ficha_especial" class="text-xs text-gray-500">
+                    <span v-if="ni._promo_nombre" class="text-rose-700">🏷️ {{ ni._promo_nombre }}</span>
+                    <span v-if="ni._promo_nombre && ni.fecha_entrega_prom"> · </span>
+                    <span v-if="ni.fecha_entrega_prom">Entrega {{ textoHasta(ni.fecha_entrega_prom) }}</span>
+                    <span v-if="ni.ficha_especial"> · con ficha para el cliente</span>
+                  </p>
                 </div>
-                <button type="button" @click="quitarNuevo(idx)" class="p-1 text-red-400 hover:text-red-600 flex-shrink-0">
+                <button type="button" @click="quitarNuevo(idx)" class="p-1 text-red-400 hover:text-red-600 flex-shrink-0" title="Quitar">
                   <XMarkIcon class="w-4 h-4" />
                 </button>
               </div>
@@ -2238,13 +2573,16 @@ function solicitudEnviada() {
                       class="w-full text-left px-4 py-2.5 hover:bg-blue-50 transition-colors border-b border-gray-50 last:border-0"
                     >
                       <p class="text-sm font-medium text-gray-800">{{ prod.nombre }}</p>
-                      <p class="text-xs text-gray-400">{{ prod.categoria }}</p>
+                      <p class="text-xs text-gray-400">
+                        {{ prod.categoria }}
+                        <span v-if="prod.precio_base"> · ${{ pesos(prod.precio_base) }}</span>
+                      </p>
                     </button>
                   </div>
                 </div>
                 <button type="button" @click="iniciarDisenoEspecial"
                   class="w-full text-xs text-indigo-600 font-medium flex items-center justify-center gap-1 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50">
-                  <SparklesIcon class="w-3.5 h-3.5" /> Crear diseño especial (fuera de catálogo)
+                  <SparklesIcon class="w-3.5 h-3.5" /> Producto fuera de catálogo (diseño especial o mueble único)
                 </button>
                 <button type="button" @click="iniciarRestauracion"
                   class="w-full text-xs text-indigo-700 font-medium flex items-center justify-center gap-1 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50">
@@ -2253,59 +2591,101 @@ function solicitudEnviada() {
               </template>
 
               <!-- Paso 2: constructor del ítem -->
-              <div v-else class="space-y-2.5">
-                <div class="flex items-center justify-between">
-                  <p class="text-xs font-semibold text-blue-700 truncate">
+              <div v-else class="space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-sm font-semibold text-blue-700 truncate">
                     {{ nuevoItem.es_restauracion ? '🛠️ Mueble a restaurar'
-                       : nuevoItem.es_custom ? 'Diseño especial'
+                       : nuevoItem.es_custom ? 'Fuera de catálogo'
                        : nuevoItem.producto_nombre }}
                   </p>
-                  <button type="button" @click="nuevoItem = nuevoItemVacio()" class="text-[11px] text-gray-400 underline">Cambiar</button>
+                  <button type="button" @click="nuevoItem = nuevoItemVacio(); nuevoVariantes = []; nuevoVCGrupos = []" class="text-xs text-gray-500 underline flex-shrink-0">Cambiar</button>
                 </div>
 
-                <!-- Mueble a restaurar: nombre + trabajo a realizar -->
+                <!-- Mueble a restaurar: qué es, los trabajos y las notas -->
                 <template v-if="nuevoItem.es_restauracion">
-                  <p class="text-[11px] text-indigo-600 -mb-1">
+                  <p class="text-xs text-indigo-600 -mt-1">
                     Lo trae el cliente. No descuenta inventario y va directo a producción.
                   </p>
                   <input v-model="nuevoItem.nombre_custom" type="text" placeholder="Mueble (ej: Sofá 3 puestos, Silla comedor...)"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-                  <input v-model="nuevoItem.descripcion_trabajo" type="text" placeholder="Trabajo a realizar (ej: Tapizado + laca)"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Trabajos</label>
+                    <div class="space-y-1.5">
+                      <div v-for="(t, ti) in nuevoItem.trabajos" :key="t.nombre" class="flex items-center gap-2">
+                        <button type="button" @click="marcarTrabajoNuevo(t)"
+                          :class="['flex-1 text-left px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors',
+                            t.marcado ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-300 text-gray-600']">
+                          {{ t.marcado ? '✓ ' : '' }}{{ t.nombre }}
+                        </button>
+                        <input v-if="t.marcado && (parseInt(nuevoItem.cantidad) || 1) > 1" v-model.number="t.cantidad"
+                          type="number" min="1" :max="parseInt(nuevoItem.cantidad) || 1"
+                          class="w-16 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          title="Cuántas unidades llevan este trabajo" />
+                        <button v-if="t.propio" type="button" @click="quitarTrabajoPropioNuevo(ti)" class="p-1 text-gray-400 hover:text-red-500" title="Quitar">
+                          <XMarkIcon class="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div class="flex gap-2 mt-1.5">
+                      <input v-model="trabajoPropioNuevo" type="text" placeholder="Otro trabajo..."
+                        @keydown.enter.prevent="agregarTrabajoPropioNuevo"
+                        class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                      <button type="button" @click="agregarTrabajoPropioNuevo" :disabled="!trabajoPropioNuevo.trim()"
+                        class="px-3 rounded-lg border border-indigo-300 text-xs font-semibold text-indigo-700 disabled:opacity-40">Agregar</button>
+                    </div>
+                  </div>
+                  <textarea v-model="nuevoItem.descripcion_trabajo" rows="2" placeholder="Notas para el taller (ej: la pata trasera está suelta)"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                  <p v-if="trabajoRestauracionNuevo" class="text-xs text-gray-500">
+                    Queda así: <span class="text-gray-700">{{ trabajoRestauracionNuevo }}</span>
+                  </p>
                 </template>
 
-                <!-- Diseño especial: nombre + categoría -->
+                <!-- Fuera de catálogo: diseño especial (se fabrica) o mueble único (ya hecho) -->
                 <template v-else-if="nuevoItem.es_custom">
-                  <input v-model="nuevoItem.nombre_custom" type="text" placeholder="Nombre del producto especial"
+                  <input v-model="nuevoItem.nombre_custom" type="text" placeholder="Nombre del producto"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <input v-model="nuevoItem.categoria_custom" type="text" placeholder="Categoría (ej: sofá, mesa, cama...)"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <div class="flex gap-1.5">
+                    <button type="button" @click="nuevoItem.producto_unico = false"
+                      :class="['flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border', !nuevoItem.producto_unico ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-600 border-indigo-300']">
+                      <SparklesIcon class="w-3 h-3 inline -mt-0.5" /> Diseño especial (se fabrica)
+                    </button>
+                    <button type="button" @click="nuevoItem.producto_unico = true"
+                      :class="['flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border', nuevoItem.producto_unico ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-600 border-gray-300']">
+                      Mueble único (ya hecho)
+                    </button>
+                  </div>
+                  <p v-if="nuevoItem.producto_unico" class="text-xs text-gray-500 -mt-1">
+                    Ya existe y solo hay uno: no va al taller ni sale del inventario.
+                  </p>
                 </template>
 
-                <!-- Catálogo: modo stock / personalizar / fabricar -->
+                <!-- Catálogo: modo stock / personalizar / fabricar / llevar a fábrica -->
                 <div v-else class="flex gap-1.5 flex-wrap">
-                  <button type="button" @click="nuevoItem.modo = 'stock'"
+                  <button type="button" @click="cambiarModoNuevo('stock')"
                     :class="['px-2.5 py-1.5 rounded-lg text-xs font-semibold border', nuevoItem.modo === 'stock' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300']">
                     Stock
                   </button>
-                  <button v-if="nuevoItem.personalizable" type="button" @click="nuevoItem.modo = 'personalizado'"
+                  <button v-if="nuevoItem.personalizable" type="button" @click="cambiarModoNuevo('personalizado')"
                     :class="['px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1', nuevoItem.modo === 'personalizado' ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-purple-600 border-purple-300']">
                     <SparklesIcon class="w-3 h-3" /> Personalizar
                   </button>
-                  <button type="button" @click="nuevoItem.modo = 'fabricar'"
+                  <button type="button" @click="cambiarModoNuevo('fabricar')"
                     :class="['px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1', nuevoItem.modo === 'fabricar' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-600 border-amber-300']">
                     <WrenchScrewdriverIcon class="w-3 h-3" /> Para fabricar
                   </button>
                   <!-- El sofá que está en la tienda, pero en otra tela: se
                        aparta como stock y pasa por la fábrica antes de salir. -->
-                  <button type="button" @click="nuevoItem.modo = 'retapizar'"
+                  <button type="button" @click="cambiarModoNuevo('retapizar')"
                     :class="['px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1', nuevoItem.modo === 'retapizar' ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-orange-600 border-orange-300']">
                     🏭 Llevar a fábrica
                   </button>
                 </div>
 
-                <template v-if="nuevoItem.modo === 'retapizar'">
-                  <p class="text-[11px] text-orange-700 -mt-1">
+                <template v-if="nuevoItem.modo === 'retapizar' && !nuevoItem.es_custom">
+                  <p class="text-xs text-orange-700 -mt-1">
                     Se aparta el mueble del inventario de la tienda elegida y entra a producción antes de entregarlo.
                   </p>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -2320,68 +2700,88 @@ function solicitudEnviada() {
                   </div>
                 </template>
 
-                <!-- Variantes (tela/color) del producto — solo lo que sale de stock -->
-                <div v-if="nuevoEsStock && (nuevoVariantes.length || nuevoCargandoVariantes)">
-                  <label class="block text-[11px] text-gray-500 mb-1">
-                    Variante (tela/color) <span v-if="nuevoVarianteObligatoria" class="text-red-500">*</span>
-                    <span v-if="nuevoCargandoVariantes" class="text-gray-400">· cargando...</span>
+                <p v-if="nuevoCargandoVariantes" class="text-xs text-gray-400 flex items-center gap-1.5">
+                  <IconoS class="w-3 h-3" /> Cargando telas y medidas...
+                </p>
+
+                <!-- Tela / medida / talla — lo que sale de stock (como en Nueva orden) -->
+                <div v-if="nuevoMuestraFilas">
+                  <label class="block text-xs font-medium text-gray-600 mb-1">
+                    {{ nuevoItem._producto?.tiene_tallas ? 'Talla' : 'Tela o medida' }} <span class="text-red-500">*</span>
                   </label>
-                  <p v-if="!nuevoCargandoVariantes && !nuevoVarianteObligatoria && nuevoItem.stock_libre > 0"
-                    class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mb-1.5">
-                    Ninguna variante tiene existencias: el stock de este producto no está
-                    asignado a una tela/color. Se puede agregar sin elegir variante.
-                  </p>
-                  <div class="flex flex-wrap gap-1.5">
+                  <div class="space-y-1.5 max-h-56 overflow-y-auto">
                     <button
-                      v-for="v in nuevoVariantes" :key="v.id" type="button"
-                      @click="elegirVarianteNuevo(v)"
-                      :class="['px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
-                        nuevoItem.variante_id === v.id
-                          ? 'bg-purple-600 text-white border-purple-600'
-                          : (v.stock_libre > 0 ? 'bg-white text-gray-700 border-gray-300 hover:border-purple-400' : 'bg-gray-50 text-gray-400 border-gray-200')]"
+                      v-if="!nuevoItem._producto?.tiene_tallas"
+                      type="button" @click="elegirVarianteNuevo(null)"
+                      :class="['w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors',
+                        nuevoItem._eleccion === 'ninguna' ? 'border-blue-500 bg-white text-blue-700 font-semibold ring-1 ring-blue-500' : 'border-gray-200 bg-white text-gray-700']"
                     >
-                      {{ [v.marca_tela, v.nombre_color].filter(Boolean).join(' · ') }}
-                      <span class="ml-1 font-bold">{{ v.stock_libre ?? 0 }}</span>
+                      Sin especificar tela
+                      <span class="text-xs text-gray-400 ml-1">(stock base: {{ nuevoItem._stockBase ?? 0 }})</span>
+                    </button>
+                    <button
+                      v-for="v in nuevoVariantes" :key="claveVariante(v)" type="button"
+                      @click="elegirVarianteNuevo(v)"
+                      :disabled="filaSinStock(v)"
+                      :class="['w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors flex items-baseline gap-2',
+                        nuevoItem._eleccion === claveVariante(v)
+                          ? 'border-blue-500 bg-white text-blue-700 font-semibold ring-1 ring-blue-500'
+                          : (filaSinStock(v) ? 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed' : 'border-gray-200 bg-white text-gray-700')]"
+                    >
+                      <span class="flex-1 min-w-0">
+                        {{ textoVariante(v) }}
+                        <span v-if="v.precio_variante" class="text-xs text-blue-600 font-semibold ml-1">${{ pesos(v.precio_variante) }}</span>
+                      </span>
+                      <span :class="['text-xs font-semibold flex-shrink-0', (v.stock_libre ?? 0) > 0 ? 'text-green-700' : 'text-red-500']">
+                        {{ (v.stock_libre ?? 0) > 0 ? `${v.stock_libre} disp.` : 'Sin stock' }}
+                      </span>
                     </button>
                   </div>
                 </div>
 
-                <!-- Variantes configurables (combos) — grupos de opciones -->
-                <div v-if="nuevoEsStock && nuevoVCGrupos.length" class="space-y-2">
+                <!-- Opciones (medida, versión): con stock si sale de inventario;
+                     si se fabrica, la versión que se va a hacer (opcional). -->
+                <div v-if="nuevoMuestraGrupos" class="space-y-2">
                   <div v-for="g in nuevoVCGrupos" :key="g.tipo_variante_id">
-                    <label class="block text-[11px] text-gray-500 mb-1">
-                      {{ g.tipo?.nombre }} <span class="text-red-500">*</span>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">
+                      {{ g.tipo?.nombre }}
+                      <span v-if="nuevoEsStock" class="text-red-500">*</span>
+                      <span v-else class="font-normal text-gray-400">(opcional)</span>
                     </label>
                     <div class="flex flex-wrap gap-1.5">
                       <button
                         v-for="op in g.items" :key="op.id" type="button"
                         @click="elegirOpcionVC(g, op)"
                         :class="['px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
-                          nuevoVCSelec[g.tipo_variante_id]?.opcion_nombre === op.opcion_nombre
+                          nuevoVCSelec[g.tipo_variante_id]?.config_id === op.id
                             ? 'bg-purple-600 text-white border-purple-600'
-                            : ((op.stock_disponible ?? 0) > 0 ? 'bg-white text-gray-700 border-gray-300 hover:border-purple-400' : 'bg-gray-50 text-gray-400 border-gray-200')]"
+                            : (!nuevoEsStock || (op.stock_disponible ?? 0) > 0 ? 'bg-white text-gray-700 border-gray-300 hover:border-purple-400' : 'bg-gray-50 text-gray-400 border-gray-200')]"
                       >
                         {{ op.opcion_nombre }}
-                        <span v-if="op.precio_adicional > 0" class="text-emerald-600">${{ Number(op.precio_adicional).toLocaleString('es-CO') }}</span>
-                        <span class="ml-1 font-bold">{{ op.stock_disponible ?? 0 }}</span>
+                        <span v-if="op.precio_adicional > 0" :class="nuevoVCSelec[g.tipo_variante_id]?.config_id === op.id ? '' : 'text-emerald-600'">${{ pesos(op.precio_adicional) }}</span>
+                        <span v-if="nuevoEsStock" class="ml-1 font-bold">{{ op.stock_disponible ?? 0 }}</span>
                       </button>
                     </div>
                   </div>
                 </div>
 
                 <!-- Stock disponible (lo que sale de stock, cambio de tela incluido) -->
-                <p v-if="nuevoEsStock && nuevoItem.stock_libre != null && !(nuevoVCGrupos.length && !nuevoVCCompleto)"
+                <p v-if="nuevoEsStock && nuevoItem.stock_libre != null && !(nuevoMuestraGrupos && !nuevoVCCompleto) && !(nuevoMuestraFilas && nuevoItem._eleccion === undefined)"
                   class="text-xs" :class="nuevoItem.stock_libre > 0 ? 'text-green-700' : 'text-red-600'">
-                  {{ (nuevoItem.variante_id || nuevoVCGrupos.length) ? 'Stock de la variante' : 'Stock disponible' }}: <strong>{{ nuevoItem.stock_libre }}</strong>
+                  {{ nuevoItem._eleccion && nuevoItem._eleccion !== 'ninguna' ? 'Stock de lo elegido' : 'Stock disponible' }}:
+                  <strong>{{ nuevoItem._piezas_por_juego ? enJuegos(nuevoItem.stock_libre, nuevoItem._piezas_por_juego) : nuevoItem.stock_libre }}</strong>
                   <span v-if="nuevoItem.stock_libre <= 0"> — sin stock aquí; usa "Para fabricar" o elige otra tienda arriba.</span>
+                </p>
+                <p v-if="nuevoItem.tela_por_definir" class="text-xs text-amber-700">
+                  La tela se escoge después desde el detalle de la orden; no se despacha sin ella.
                 </p>
 
                 <!-- Cambio de tela: la tela nueva, notas y fotos del mueble -->
                 <template v-if="nuevoItem.modo === 'retapizar' && !nuevoItem.es_custom">
-                  <div class="space-y-1.5 bg-orange-50 rounded-lg border border-orange-200 p-2.5">
+                  <div class="space-y-1.5 bg-white rounded-lg border border-orange-200 p-2.5">
                     <template v-if="esCambioTela(nuevoItem)">
-                      <p class="text-[11px] font-semibold text-orange-800 uppercase">Tela nueva <span class="text-red-500">*</span></p>
-                      <p v-if="nuevoItem.variante_label" class="text-[11px] text-gray-500">
+                      <p class="text-xs font-semibold text-orange-800 uppercase">Tela nueva <span class="text-red-500">*</span></p>
+                      <p v-if="nuevoItem.variante_label" class="text-xs text-gray-500">
                         Tela actual: <span class="font-medium text-gray-700">{{ nuevoItem.variante_label }}</span>
                       </p>
                       <TelaPicker
@@ -2393,7 +2793,7 @@ function solicitudEnviada() {
                       />
                     </template>
                     <div>
-                      <label class="block text-[11px] text-gray-500 mb-0.5">
+                      <label class="block text-xs text-gray-500 mb-0.5">
                         <template v-if="esCambioTela(nuevoItem)">Notas para el taller</template>
                         <template v-else>
                           {{ trabajoInfo(nuevoItem).pregunta }}
@@ -2406,73 +2806,98 @@ function solicitudEnviada() {
                         class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"></textarea>
                     </div>
                   </div>
-                  <div class="space-y-1.5">
-                    <div class="flex flex-wrap gap-1.5">
-                      <div v-for="(url, fi) in nuevoItem.boceto_urls" :key="fi" class="relative w-14 h-14">
-                        <img :src="url" class="w-full h-full rounded-lg object-cover border border-gray-200" />
-                        <button type="button" @click="quitarNuevaFoto(fi)"
-                          class="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-red-500">
-                          <XMarkIcon class="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <label class="w-14 h-14 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center cursor-pointer hover:border-orange-400 text-gray-400">
-                        <PhotoIcon class="w-5 h-5" />
-                        <input type="file" accept="image/*" multiple class="hidden" @change="onNuevaFoto" />
-                      </label>
-                    </div>
-                    <p v-if="nuevoItem._subiendo" class="text-[11px] text-gray-400">Subiendo foto...</p>
-                  </div>
                 </template>
 
-                <!-- Specs + fotos (si va a producción) -->
-                <template v-if="nuevoEsProduccion">
-                  <div class="space-y-1.5 bg-white rounded-lg border border-gray-200 p-2.5">
-                    <p class="text-[11px] font-semibold text-gray-500 uppercase">Especificaciones</p>
-                    <div v-for="campo in nuevoTemplate.campos" :key="campo.key">
-                      <label class="block text-[11px] text-gray-500 mb-0.5">{{ campo.label }}</label>
+                <!-- Especificaciones para el taller (lo que se fabrica) -->
+                <div v-if="nuevoLlevaSpecs" class="space-y-2 bg-white rounded-lg border border-gray-200 p-2.5">
+                  <p class="text-xs font-semibold text-gray-500 uppercase">Especificaciones — {{ nuevoTemplate.titulo }}</p>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div v-for="campo in nuevoCamposSpecs" :key="campo.key" :class="campo.type === 'text' || campo.useVariantes ? 'col-span-2' : ''">
+                      <label class="block text-xs text-gray-500 mb-0.5">
+                        {{ campo.label }}{{ campo.unit ? ' (' + campo.unit + ')' : '' }}
+                      </label>
                       <TelaPicker
                         v-if="campo.useVariantes"
                         :seleccion="getTelaSelection(nuevoItem, campo.key)"
                         :etiqueta="campo.label"
+                        :producto-id="campo.key === 'tela' && !nuevoItem.es_custom ? nuevoItem.producto_id : null"
+                        :cantidad="nuevoItem.cantidad"
                       />
-                      <input v-else v-model="nuevoItem.specs[campo.key]" type="text"
+                      <select v-else-if="campo.type === 'select'" v-model="nuevoItem.specs[campo.key]"
+                        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">— seleccionar —</option>
+                        <option v-for="opt in campo.options" :key="opt" :value="opt">{{ opt }}</option>
+                      </select>
+                      <input v-else v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
+                        :placeholder="campo.placeholder" :min="campo.type === 'number' ? 1 : undefined"
                         class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                     </div>
-                    <div>
-                      <label class="block text-[11px] text-gray-500 mb-0.5">Notas / detalles</label>
-                      <textarea v-model="nuevoItem.specs_notas" rows="2"
-                        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
-                    </div>
                   </div>
+                  <div>
+                    <label class="block text-xs text-gray-500 mb-0.5">Notas / detalles</label>
+                    <textarea v-model="nuevoItem.specs_notas" rows="2"
+                      class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                  </div>
+                </div>
 
-                  <!-- Fotos / bocetos -->
-                  <div class="space-y-1.5">
-                    <div class="flex flex-wrap gap-1.5">
-                      <div v-for="(url, fi) in nuevoItem.boceto_urls" :key="fi" class="relative w-14 h-14">
-                        <img :src="url" class="w-full h-full rounded-lg object-cover border border-gray-200" />
-                        <button type="button" @click="quitarNuevaFoto(fi)"
-                          class="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-red-500">
-                          <XMarkIcon class="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <label class="w-14 h-14 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center cursor-pointer hover:border-blue-400 text-gray-400">
-                        <PhotoIcon class="w-5 h-5" />
-                        <input type="file" accept="image/*" multiple class="hidden" @change="onNuevaFoto" />
-                      </label>
+                <!-- Fotos / bocetos: lo que ve el taller (o la foto del mueble) -->
+                <div v-if="nuevoEsProduccion || nuevoItem.modo === 'retapizar'" class="space-y-1.5">
+                  <label class="block text-xs font-medium text-gray-600">
+                    {{ nuevoItem.es_restauracion || nuevoItem.producto_unico || nuevoItem.modo === 'retapizar' ? 'Fotos del mueble' : 'Bocetos y fotos' }}
+                    <span class="font-normal text-gray-400">({{ nuevoItem.boceto_urls.length }}/10)</span>
+                  </label>
+                  <div class="flex flex-wrap gap-1.5">
+                    <div v-for="(url, fi) in nuevoItem.boceto_urls" :key="fi" class="relative w-14 h-14">
+                      <img :src="cloudinaryOpt(url, 200)" class="w-full h-full rounded-lg object-cover border border-gray-200" />
+                      <button type="button" @click="quitarNuevaFoto(fi)"
+                        class="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-red-500">
+                        <XMarkIcon class="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <p v-if="nuevoItem._subiendo" class="text-[11px] text-gray-400">Subiendo foto...</p>
+                    <label v-if="nuevoItem.boceto_urls.length < 10" class="w-14 h-14 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center cursor-pointer hover:border-blue-400 text-gray-400">
+                      <PhotoIcon class="w-5 h-5" />
+                      <input type="file" accept="image/*" multiple class="hidden" @change="onNuevaFoto" />
+                    </label>
                   </div>
-                </template>
+                  <p v-if="nuevoItem._subiendo" class="text-xs text-gray-400 flex items-center gap-1.5">
+                    <IconoS class="w-3 h-3" /> Subiendo foto...
+                  </p>
+                </div>
+
+                <!-- Ficha para el cliente: la declaración de diseños especiales -->
+                <FichaEspecialEditor
+                  v-if="nuevoPideFicha"
+                  v-model="nuevoItem.ficha_especial"
+                  :specs="nuevoItem.specs"
+                  :nombre="nuevoItem.es_custom ? nuevoItem.nombre_custom : nuevoItem.producto_nombre"
+                  :bocetos="nuevoItem.boceto_urls.length"
+                />
+
+                <!-- Producto que viene en juego: se vende completo o por piezas -->
+                <div v-if="nuevoItem._piezas_por_juego" class="flex rounded-lg border border-gray-200 overflow-hidden text-xs font-medium">
+                  <button type="button" @click="cambiarModoJuegoNuevo(true)"
+                    :class="['flex-1 py-1.5 transition-colors', nuevoItem._por_juego ? 'bg-blue-600 text-white' : 'bg-white text-gray-600']">
+                    Juego completo ({{ nuevoItem._piezas_por_juego }} piezas)
+                  </button>
+                  <button type="button" @click="cambiarModoJuegoNuevo(false)"
+                    :class="['flex-1 py-1.5 transition-colors border-l border-gray-200', !nuevoItem._por_juego ? 'bg-blue-600 text-white' : 'bg-white text-gray-600']">
+                    Piezas sueltas
+                  </button>
+                </div>
 
                 <!-- Cantidad + precio -->
                 <div class="flex gap-2">
                   <div class="flex-1">
-                    <label class="block text-xs text-gray-500 mb-1">Cantidad</label>
+                    <label class="block text-xs text-gray-500 mb-1">
+                      {{ nuevoItem._piezas_por_juego ? (nuevoItem._por_juego ? 'Juegos' : 'Piezas') : 'Cantidad' }}
+                    </label>
                     <input v-model="nuevoItem.cantidad" type="number" min="1" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                   <div class="flex-1">
-                    <label class="block text-xs text-gray-500 mb-1">Precio unitario</label>
-                    <div v-if="nuevoItem._regalo" class="flex items-center gap-1.5 h-[38px] px-3 bg-pink-50 border border-pink-300 rounded-lg">
+                    <label class="block text-xs text-gray-500 mb-1">
+                      {{ nuevoItem._piezas_por_juego ? (nuevoItem._por_juego ? 'Precio por juego' : 'Precio por pieza') : 'Precio unitario' }}
+                    </label>
+                    <div v-if="nuevoItem._regalo" class="flex items-center gap-1.5 h-[38px] px-3 bg-white border border-pink-300 rounded-lg">
                       <GiftIcon class="w-4 h-4 text-pink-600 flex-shrink-0" />
                       <span class="text-sm font-semibold text-pink-700">Obsequio · $0</span>
                     </div>
@@ -2480,8 +2905,18 @@ function solicitudEnviada() {
                       v-else
                       v-model="nuevoItem.precio_unitario" permite-vacio
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+                    />
                   </div>
+                </div>
+
+                <!-- Promoción de la tienda: la pone el sistema, como al vender -->
+                <div v-if="!nuevoItem._regalo && promoNuevo()"
+                  class="text-xs border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-baseline gap-1.5 flex-wrap">
+                  <span class="font-semibold text-rose-700">🏷️ {{ promoNuevo().nombre || 'Promoción' }}</span>
+                  <span class="text-gray-400 line-through">${{ pesos(nuevoItem.precio_unitario) }}</span>
+                  <span class="text-gray-400">→</span>
+                  <span class="font-bold text-gray-800">${{ pesos(precioConPromoNuevo()) }}</span>
+                  <span v-if="promoNuevo().fecha_fin" class="text-gray-400">· hasta el {{ textoHasta(promoNuevo().fecha_fin) }}</span>
                 </div>
 
                 <!-- Obsequio. Vale $0 pero descuenta inventario igual: se
@@ -2498,6 +2933,58 @@ function solicitudEnviada() {
                     <GiftIcon class="w-4 h-4 text-pink-500" /> Obsequiar
                   </span>
                 </label>
+
+                <!-- Descuento del producto: en pesos (por unidad) o en %. Con
+                     promoción, se aplica sobre el precio de promoción. -->
+                <div v-if="!nuevoItem._regalo" class="flex items-center gap-2 flex-wrap">
+                  <label class="text-xs text-gray-500 flex-shrink-0">
+                    Descuento {{ nuevoItem._piezas_por_juego ? (nuevoItem._por_juego ? 'por juego' : 'por pieza') : 'c/u' }}
+                  </label>
+                  <div class="flex items-center gap-1">
+                    <button
+                      v-for="m in [{ v: 'monto', t: '$' }, { v: 'pct', t: '%' }]"
+                      :key="'nd' + m.v" type="button"
+                      @click="nuevoItem._descuento_modo = m.v; nuevoItem._descuento_valor = 0"
+                      :class="['w-8 h-8 rounded-lg text-sm font-bold border transition-colors',
+                        (nuevoItem._descuento_modo ?? 'monto') === m.v
+                          ? 'bg-gray-700 text-white border-gray-700'
+                          : 'bg-white text-gray-500 border-gray-300']"
+                    >{{ m.t }}</button>
+                  </div>
+                  <InputPesos
+                    v-if="(nuevoItem._descuento_modo ?? 'monto') !== 'pct'"
+                    v-model="nuevoItem._descuento_valor"
+                    placeholder="0"
+                    class="w-28 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <input
+                    v-else
+                    v-model.number="nuevoItem._descuento_valor"
+                    type="number" min="0" max="100" step="1" placeholder="0"
+                    class="w-20 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <div
+                    v-if="Number(nuevoItem._descuento_valor) && precioFinalNuevo() < precioConPromoNuevo()"
+                    class="text-xs bg-white border border-green-200 px-2 py-1 rounded-lg flex items-baseline gap-1.5 flex-shrink-0"
+                  >
+                    <span class="text-gray-400 line-through">${{ pesos(precioConPromoNuevo()) }}</span>
+                    <span class="text-gray-400">→</span>
+                    <span class="text-green-700 font-bold">${{ pesos(precioFinalNuevo()) }}</span>
+                  </div>
+                </div>
+
+                <!-- Fecha prometida de este producto -->
+                <div>
+                  <label class="block text-xs text-gray-500 mb-1">Fecha de entrega prometida de este producto</label>
+                  <input v-model="nuevoItem.fecha_entrega_prom" type="date"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+
+                <!-- Lo que suma a la orden, para confirmarlo antes de agregar -->
+                <p v-if="nuevoItem.precio_unitario !== '' || nuevoItem._regalo" class="text-sm text-gray-700 flex justify-between">
+                  <span>Suma a la orden</span>
+                  <span class="font-bold">${{ pesos(precioFinalNuevo() * (parseInt(nuevoItem.cantidad) || 1)) }}</span>
+                </p>
 
                 <p v-if="nuevoSinStock" class="text-xs text-red-600 text-center">
                   Sin stock disponible — no se puede agregar. Usa "Para fabricar" o elige otra tienda.

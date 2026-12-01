@@ -1943,6 +1943,18 @@ Decisiones del dueño del 2026-10-08:
   precio obligatorio (> 0); "No salió del inventario" y "Otro" quedan como `producto_unico`; la entrega
   nueva toma la fecha de la última entrega (no hoy); no registra el pago (se hace con "Registrar pago").
   Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-11-24.
+- **"Agregar producto" de Editar orden completo** (usuario, 2026-12-01, **subido a `main`** ese día, sin migración, rama
+  `claude/ordenes-agregar-producto-846f0d`). Queja: "solo me deja agregar producto normal… me toca agregarlo y
+  después ir a editarlo". Ahora pide lo mismo que Nueva orden: tela/medida/talla con el selector `para_venta`
+  (incluye "tela por definir"), versión (medida) en lo que se fabrica, juego o piezas sueltas, promoción de la
+  tienda de la orden, descuento propio ($ o %), obsequio, fecha prometida por producto, mueble único, trabajos de
+  restauración con cantidad, especificaciones con selects y la ficha de la declaración. El servidor antes
+  **descartaba** `producto_unico` (no estaba en la validación) y no tenía juego, tela por definir, promoción ni
+  ficha; tampoco apartaba la combinación tela × medida, y lo personalizado entraba al taller sin la fecha
+  prometida. No cambió ninguna regla de plata: el precio llega ya rebajado como en `store`. No se agregó
+  "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
+  desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
+  pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
 - **Revisión de cancelaciones y devoluciones** (2026-11-17, pedido del usuario; informe con 9
   problemas en la carpeta de notas de la sesión). **Todo arreglado y subido a `main` el 2026-11-17**
   (sin migración, rama `claude/upbeat-archimedes-cded7e`). Decisiones del usuario ese día: (1) cancelar

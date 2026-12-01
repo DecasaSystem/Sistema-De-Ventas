@@ -2018,6 +2018,15 @@ class OrdenController extends Controller
             'items_nuevos.*.boceto_urls'         => 'nullable|array|max:10',
             'items_nuevos.*.boceto_urls.*'       => 'nullable|string|max:500',
             'items_nuevos.*.fecha_entrega_prom'  => 'sometimes|nullable|date',
+            // Lo mismo que se puede decir de un producto en Nueva orden
+            // (usuario, 2026-12-01: "es como si estuviera agregando un
+            // producto desde cero"). Antes `producto_unico` se leía abajo pero
+            // la validación lo quitaba, y lo demás no existía al editar.
+            'items_nuevos.*.producto_unico'      => 'nullable|boolean',
+            'items_nuevos.*.venta_juego'         => 'nullable|in:juego,pieza',
+            'items_nuevos.*.tela_por_definir'    => 'nullable|boolean',
+            'items_nuevos.*.promocion_id'        => 'nullable|integer',
+            'items_nuevos.*.ficha_especial'      => 'nullable|array',
         ]);
 
         $orden = Orden::with(['items', 'items.producto:id,nombre'])->findOrFail($id);
@@ -2764,9 +2773,14 @@ class OrdenController extends Controller
             // ── Agregar ítems nuevos ──────────────────────────────────────────
             $origenesExternosEdit = [];   // [tienda_origen_id => ["Nombre (cant)", ...]]
             if (! empty($data['items_nuevos'])) {
+                // Las mismas reglas que al crear la orden (store): promoción de
+                // la tienda de la venta, "tela por definir" según Ajustes.
+                $promosNuevos = $this->promocionesDeLaVenta($data['items_nuevos'], (int) $orden->tienda_id);
+                $pideTelaNuevos = \App\Support\AjustesSistema::pideTela();
+
                 foreach ($data['items_nuevos'] as $nuevoData) {
                     $esCustom        = empty($nuevoData['producto_id']);                 // diseño especial (fuera de catálogo)
-                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false);   // ya hecho: ni stock ni taller
+                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false) && $esCustom;   // ya hecho: ni stock ni taller
                     $esPersonalizado = (bool) ($nuevoData['es_personalizado'] ?? false) || $esCustom;
                     $fabricarPedido  = (bool) ($nuevoData['fabricar_pedido'] ?? false) && ! $esCustom;
                     // De stock, pero se va a la fábrica a cambiarle la tela:
@@ -2791,12 +2805,30 @@ class OrdenController extends Controller
                             abort(422, $falta);
                         }
                         [$varianteDetalleNuevo, $specsNuevo] = OrdenItem::armarRetapizado($varianteDetalleNuevo, (array) $specsNuevo);
+                    } elseif ($varianteId && ! $esPersonalizado) {
+                        // Como al crear: la tela elegida queda también en las
+                        // specs (el motivo de la reserva y el acta la leen).
+                        $v = ProductoVariante::find($varianteId);
+                        $specsNuevo = array_merge((array) $specsNuevo, [
+                            'variante_marca' => $v?->marca_tela,
+                            'variante_color' => $v?->nombre_color,
+                        ]);
                     }
+
+                    // Producto que se vende en juego: la cantidad llega en piezas.
+                    $juegoNuevo = OrdenItem::datosDeJuego($nuevoData);
+                    if (is_string($juegoNuevo)) {
+                        abort(422, $juegoNuevo);
+                    }
+                    $comboNuevo = $esCustom ? null : ($nuevoData['combo_config_id'] ?? null);
+                    // Se sabe la medida, la tela se define después (como en Nueva orden).
+                    $telaPorDefinir = $pideTelaNuevos && ! empty($nuevoData['tela_por_definir'])
+                        && ! $varianteId && ! $esPersonalizado && ! $esUnico;
 
                     // Solo los ítems de stock verifican y reservan inventario —
                     // y no en un borrador, que no aparta nada hasta que se
                     // confirma.
-                    if (! $esPersonalizado && $orden->estado !== 'borrador') {
+                    if (! $esPersonalizado && ! $esUnico && $orden->estado !== 'borrador') {
                         if ($varianteId) {
                             $invV       = InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)->lockForUpdate()->first();
                             $stockLibre = $invV ? ($invV->cantidad_disponible - $invV->cantidad_reservada) : 0;
@@ -2828,8 +2860,9 @@ class OrdenController extends Controller
                         'variante_id'           => $varianteId,
                         // Agregar un ítem al editar tiene que guardar la variante
                         // igual que al crear la orden: antes se perdía.
-                        'combo_config_id'       => $esCustom ? null : ($nuevoData['combo_config_id'] ?? null),
+                        'combo_config_id'       => $comboNuevo,
                         'variante_detalle'      => $varianteDetalleNuevo,
+                        ...$juegoNuevo,
                         'nombre_custom'         => $esCustom ? ($nuevoData['nombre_custom'] ?? null) : null,
                         'categoria_custom'      => $esCustom ? ($nuevoData['categoria_custom'] ?? null) : null,
                         'cantidad'              => $cantidad,
@@ -2840,11 +2873,18 @@ class OrdenController extends Controller
                         'producto_unico'        => $esUnico,
                         'retapizar'             => $retapizar,
                         'es_regalo'             => (bool) ($nuevoData['es_regalo'] ?? false),
-                        'tienda_origen_id'      => $esPersonalizado ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
+                        'tienda_origen_id'      => ($esPersonalizado || $esUnico) ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
                         'specs_personalizacion' => $specsNuevo,
                         'boceto_url'            => $bocetos[0] ?? null,
                         'boceto_fotos'          => count($bocetos) > 1 ? $bocetos : null,
                         'fecha_entrega_prom'    => $nuevoData['fecha_entrega_prom'] ?? null,
+                        ...(Esquema::columna('orden_items', 'tela_por_definir') ? ['tela_por_definir' => $telaPorDefinir] : []),
+                        // Con qué promoción salió el precio (ya viene rebajado).
+                        ...$this->promocionDelItem($promosNuevos, $nuevoData, $varianteId, $comboNuevo),
+                        // La ficha que el cliente aprueba en la declaración.
+                        ...(($ficha = \App\Support\DeclaracionEspeciales::normalizarFicha($nuevoData['ficha_especial'] ?? null))
+                            && Esquema::columna('orden_items', 'ficha_especial')
+                            ? ['ficha_especial' => $ficha] : []),
                     ]);
 
                     // El cambio de tela entra al taller Y aparta stock (abajo,
@@ -2867,7 +2907,9 @@ class OrdenController extends Controller
                         Produccion::create([
                             'orden_item_id'    => $nuevoItem->id,
                             'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
-                            'fecha_compromiso' => null,
+                            // La fecha que se le prometió por este producto, si
+                            // se puso (igual que al crear); si no, la asigna el supervisor.
+                            'fecha_compromiso' => $nuevoData['fecha_entrega_prom'] ?? null,
                             'estado'           => 'pendiente',
                         ]);
                     } elseif ($orden->estado === 'borrador') {
@@ -2878,6 +2920,14 @@ class OrdenController extends Controller
                         if ($varianteId) {
                             InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)
                                 ->increment('cantidad_reservada', $cantidad);
+                            // Tela × medida: también la combinación, como al crear.
+                            // Antes se apartaba la tela pero no la medida.
+                            if ($comboNuevo) {
+                                InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                                    ->where('config_id', $comboNuevo)
+                                    ->where('tienda_id', $origenId)
+                                    ->increment('cantidad_reservada', $cantidad);
+                            }
                         }
                         Inventario::where('producto_id', $productoId)->where('tienda_id', $origenId)
                             ->increment('cantidad_reservada', $cantidad);
