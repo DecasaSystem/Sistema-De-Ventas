@@ -1955,6 +1955,14 @@ Decisiones del dueño del 2026-10-08:
   "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
   desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
   pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
+- **Buscador de Órdenes** (usuario, 2026-12-01, **subido a `main`** ese día, sin migración: "a veces es raro" y
+  "que salgan primero las activas y de último las entregadas"). Causa de lo raro: la pantalla no botaba las
+  respuestas viejas (escribir rápido dejaba la lista de lo anterior; ahora `pedidoLista` en `OrdenesView`), y
+  el número se comparaba también con el id interno (buscar "45" traía una orden que en pantalla es otra).
+  Ahora: el id solo cuenta en las que no tienen consecutivo; por número, exacta → empieza así → lo contiene;
+  el nombre se busca por palabras en cualquier orden y también en `contacto_nombre` (órdenes sin cliente); 7+
+  dígitos buscan además el celular. Siempre: activas, luego entregadas, al final canceladas (antes de fijadas y
+  fecha). Regla en `OrdenController::buscarPorClienteONumero`; tests en `BuscarOrdenPorNumeroTest`.
 - **Revisión de cancelaciones y devoluciones** (2026-11-17, pedido del usuario; informe con 9
   problemas en la carpeta de notas de la sesión). **Todo arreglado y subido a `main` el 2026-11-17**
   (sin migración, rama `claude/upbeat-archimedes-cded7e`). Decisiones del usuario ese día: (1) cancelar

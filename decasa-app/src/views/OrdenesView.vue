@@ -172,7 +172,14 @@ async function loadTiendas() {
  * @param {number}  porPagina  Cuántas traer; más de 20 sirve para rehacer de
  *   una vez lo que el usuario ya había bajado con el scroll.
  */
+// Cada búsqueda nueva lleva su número. Si una respuesta vieja llega después
+// de la nueva (se escribió rápido, o la red tardó), se bota: antes pisaba la
+// lista y salían las órdenes de lo que se había escrito antes (usuario,
+// 2026-12-01: "a veces es raro"). Bajar más páginas no abre búsqueda nueva.
+let pedidoLista = 0
+
 async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
+  const este = append ? pedidoLista : ++pedidoLista
   // Sin lista que mostrar, el spinner. Con lista, se recarga por debajo: si se
   // ocultara, la página se quedaría sin altura y el navegador devolvería el
   // scroll a cero.
@@ -198,6 +205,7 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     if (porEntregar.value) params.orden = 'entrega'
 
     const { data } = await getOrdenes(params)
+    if (este !== pedidoLista) return
 
     const list = data.data ?? []
     if (append) {
@@ -213,10 +221,13 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     // no, el scroll infinito volvería a pedir las que acaba de traer.
     currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
   } catch (e) {
-    if (page === 1 && ! ordenes.value.length) ordenes.value = []
+    if (este === pedidoLista && page === 1 && ! ordenes.value.length) ordenes.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    // La que se botó no apaga la carga de la que sigue en camino.
+    if (este === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -544,7 +555,7 @@ onUnmounted(() => {
       <input
         v-model="busqueda"
         @keyup.enter="buscar"
-        placeholder="Cliente, 2567, R-1098, FV2-45..."
+        placeholder="Cliente, celular, 2567, R-1098, FV2-45..."
         class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
     </div>

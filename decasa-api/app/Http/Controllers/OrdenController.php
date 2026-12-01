@@ -133,7 +133,15 @@ class OrdenController extends Controller
 
         $soloNumero = ctype_digit($limpio);
 
-        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero) {
+        // El nombre se busca palabra por palabra, en cualquier orden: "maria
+        // gomez" encuentra a "María Elena Gómez". Antes se buscaba el texto
+        // pegado y con el segundo nombre de por medio no salía nada.
+        $palabras = collect(preg_split('/\s+/u', mb_strtolower($limpio)))
+            ->filter(fn ($p) => $p !== '')
+            ->map(fn ($p) => '%' . $p . '%')
+            ->values();
+
+        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero, $palabras) {
             // Una anulada que soltó su número se sigue buscando por el que
             // tenía: es el que está en el papel del cliente.
             $q->whereRaw('LOWER(COALESCE(numero_anulado, "")) LIKE ?', [$term]);
@@ -141,14 +149,32 @@ class OrdenController extends Controller
             // Lo que se escribió es una serie ("R", "fv2", "R-10"): se busca en
             // ella y no en los nombres. Si no, "R" traía a todo cliente con
             // una erre en el nombre, y lo que se quería eran las restauraciones.
-            if (! $deSerie) {
-                $q->orWhereHas('cliente', fn ($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
+            // Un número solo tampoco es un nombre.
+            if (! $deSerie && ! $soloNumero) {
+                $q->orWhereHas('cliente', function ($c) use ($palabras) {
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(nombre) LIKE ?', [$p]);
+                });
+                // La orden sin cliente registrado lleva el nombre del contacto.
+                $q->orWhere(function ($c) use ($palabras) {
+                    $c->whereNull('cliente_id');
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(COALESCE(contacto_nombre, "")) LIKE ?', [$p]);
+                });
             }
 
             if ($soloNumero) {
                 $q->orWhereRaw('CAST(numero_orden AS CHAR) LIKE ?', ["%{$limpio}%"])
                   ->orWhereRaw('CAST(serie_numero AS CHAR) LIKE ?', ["%{$limpio}%"])
-                  ->orWhere('id', (int) $limpio);
+                  // El id de la base solo es "el número" de las que todavía no
+                  // tienen consecutivo (así las muestra `referencia`). Antes se
+                  // comparaba siempre: buscar "45" traía también una orden
+                  // cualquiera cuyo id interno era 45 y que en pantalla es #1290.
+                  ->orWhere(fn ($q2) => $q2->whereNull('numero_orden')->whereNull('serie_numero')->where('id', (int) $limpio));
+
+                // Un celular (7 dígitos o más): también el del cliente.
+                if (strlen($limpio) >= 7) {
+                    $q->orWhereHas('cliente', fn ($c) => $c->where('telefono', 'like', "%{$limpio}%"))
+                      ->orWhere('contacto_telefono', 'like', "%{$limpio}%");
+                }
             }
 
             if ($deSerie) {
@@ -161,18 +187,29 @@ class OrdenController extends Controller
             }
         });
 
-        // Lo que es exactamente lo que se escribió, arriba de lo parecido: quien
-        // busca "45" casi siempre quiere la 45, no la 1450. Va antes que el
-        // orden de siempre (fijadas, fecha), que sigue mandando dentro de cada grupo.
+        // Lo que más se parece a lo que se escribió, arriba: el número exacto,
+        // después los que empiezan así y al final los que solo lo contienen.
+        // Quien busca "45" quiere la 45; luego la 450 antes que la 2045.
         if ($soloNumero) {
             $n = (int) $limpio;
-            $query->orderByRaw('CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0 ELSE 1 END', [$n, $n]);
+            $query->orderByRaw(
+                'CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0
+                      WHEN CAST(numero_orden AS CHAR) LIKE ? OR CAST(serie_numero AS CHAR) LIKE ? THEN 1
+                      ELSE 2 END',
+                [$n, $n, "{$limpio}%", "{$limpio}%"]
+            );
         } elseif ($deSerie && $deSerie['numero'] !== '') {
             $query->orderByRaw(
                 'CASE WHEN serie = ? AND serie_numero = ? THEN 0 ELSE 1 END',
                 [$deSerie['serie'], (int) $deSerie['numero']]
             );
         }
+
+        // Al buscar, lo que sigue vivo va primero, después lo entregado y al
+        // final lo cancelado (usuario, 2026-12-01: "que salgan primero las que
+        // siguen activas y de último las entregadas"). Va después de qué tanto
+        // se parece el número y antes de lo fijado y la fecha.
+        $query->orderByRaw("CASE WHEN estado = 'cancelado' THEN 2 WHEN estado = 'entregado' THEN 1 ELSE 0 END");
     }
 
     /**
