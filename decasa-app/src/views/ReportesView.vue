@@ -624,11 +624,25 @@ onBeforeUnmount(() => {
             modoCustom ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300']"
         >Personalizado</button>
       </div>
-      <div v-if="modoCustom" class="flex gap-2 items-center">
-        <input v-model="desdeCustom" type="date" class="flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
-        <span class="text-gray-400 text-xs">→</span>
-        <input v-model="hastaCustom" type="date" class="flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
-        <button @click="aplicarCustom" class="bg-blue-600 text-white text-xs px-3 py-1.5 rounded-lg font-semibold">Aplicar</button>
+      <!-- Fechas a mano: Desde y Hasta en dos columnas y Aplicar debajo. En una
+           sola fila, a 390 px, "Aplicar" se salía de la tarjeta (los campos de
+           fecha del celular no se encogen). -->
+      <div v-if="modoCustom" class="space-y-2">
+        <div class="grid grid-cols-2 gap-2">
+          <label class="min-w-0">
+            <span class="block text-[11px] text-gray-500 mb-0.5">Desde</span>
+            <input v-model="desdeCustom" type="date" class="w-full min-w-0 rounded-lg border border-gray-300 px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </label>
+          <label class="min-w-0">
+            <span class="block text-[11px] text-gray-500 mb-0.5">Hasta</span>
+            <input v-model="hastaCustom" type="date" class="w-full min-w-0 rounded-lg border border-gray-300 px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </label>
+        </div>
+        <button
+          @click="aplicarCustom"
+          :disabled="!desdeCustom || !hastaCustom"
+          class="w-full bg-blue-600 text-white text-xs py-2 rounded-lg font-semibold disabled:opacity-40"
+        >Aplicar</button>
       </div>
       <!-- Tienda (solo supervisor) -->
       <select v-if="auth.isSupervisor" v-model="tiendaFiltro" @change="cargarTodo"
