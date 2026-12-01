@@ -100,7 +100,7 @@ onBeforeUnmount(() => { if (chart) chart.destroy() })
       >{{ p.label }}</button>
     </div>
 
-    <div v-if="loading" class="text-center text-gray-400 text-sm py-12">Cargando…</div>
+    <AppSpinner v-if="loading" />
     <div v-else-if="error" class="text-center text-red-500 text-sm py-12">{{ error }}</div>
 
     <template v-else-if="data">

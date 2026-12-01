@@ -1452,7 +1452,7 @@ onMounted(async () => {
             <button @click="mostrarHistorial = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="loadMovimientos" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="loadMovimientos" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="movimientos.length === 0" class="text-sm text-gray-400 text-center py-8">Sin movimientos</div>
             <div v-else v-for="m in movimientos" :key="m.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">
               <span class="mt-0.5 text-xs font-bold px-2 py-0.5 rounded-full shrink-0"

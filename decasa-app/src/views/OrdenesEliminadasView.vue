@@ -81,7 +81,7 @@ function nombreItem(i) {
       />
     </div>
 
-    <div v-if="cargando && !lista.length" class="text-center text-sm text-gray-400 py-8">Cargando…</div>
+    <AppSpinner v-if="cargando && !lista.length" />
 
     <EmptyState v-else-if="!lista.length" message="No hay órdenes eliminadas. Cuando un supervisor elimine una, quedará aquí." />
 

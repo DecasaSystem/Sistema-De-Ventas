@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, nextTick } from 'vue'
 import {
   XMarkIcon, PlusIcon, TrashIcon, PencilIcon, CheckIcon,
@@ -268,9 +269,7 @@ async function eliminarOpcion(tipo, opcion) {
               </button>
             </div>
 
-            <div v-if="loadingTipos" class="space-y-2">
-              <div v-for="i in 3" :key="i" class="h-10 bg-gray-100 rounded-lg animate-pulse" />
-            </div>
+            <div v-if="loadingTipos" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
             <div v-else-if="!tipos.length" class="text-sm text-gray-400 text-center py-4">
               No hay tipos creados aún.

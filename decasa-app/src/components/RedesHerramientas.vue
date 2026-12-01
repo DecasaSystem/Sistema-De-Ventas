@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Lo que el asesor tiene a mano mientras atiende: direcciones, horarios,
  * formas de pago, catálogos.
@@ -101,7 +102,7 @@ function iconoDe(h) {
 
       <div class="overflow-y-auto px-4 py-3 space-y-4">
 
-        <div v-if="cargando" class="text-xs text-gray-400 py-3 text-center">Cargando…</div>
+        <div v-if="cargando" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <!-- Lo que armó la empresa -->
         <section v-for="s in secciones" :key="s.nombre">

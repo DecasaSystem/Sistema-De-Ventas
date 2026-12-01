@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Qué avisos le llegan a esta persona (en la ficha de Trabajadores).
  *
@@ -84,7 +85,7 @@ onMounted(cargar)
       <BellIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
       <div class="flex-1 min-w-0">
         <p class="text-xs font-semibold text-gray-500 uppercase">Notificaciones</p>
-        <p v-if="cargando" class="text-sm text-gray-400">Cargando…</p>
+        <div v-if="cargando" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
         <p v-else-if="error" class="text-sm text-red-600">{{ error }}</p>
         <p v-else class="text-sm font-medium text-gray-800">
           <template v-if="!apagados.length">Le llegan todas</template>

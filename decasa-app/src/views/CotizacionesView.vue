@@ -122,12 +122,7 @@ onMounted(cargar)
     </div>
 
     <!-- Lista -->
-    <div v-if="loading" class="space-y-2">
-      <div v-for="n in 3" :key="n" class="bg-white rounded-xl p-4 animate-pulse">
-        <div class="h-3 bg-gray-100 rounded w-32 mb-2" />
-        <div class="h-2.5 bg-gray-100 rounded w-24" />
-      </div>
-    </div>
+    <AppSpinner v-if="loading" />
 
     <EmptyState
       v-else-if="!filtradas.length"

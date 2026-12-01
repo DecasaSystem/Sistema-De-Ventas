@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Qué avisos le llegan a una persona como URGENTES: rojos y fijados arriba de
  * la campana hasta que los ve o los borra, y en el celular se quedan en la
@@ -80,7 +81,7 @@ defineExpose({ recargar })
       <ExclamationTriangleIcon class="w-5 h-5 text-red-500 flex-shrink-0" />
       <div class="flex-1 min-w-0">
         <p class="text-xs font-semibold text-gray-500 uppercase">Avisos urgentes</p>
-        <p v-if="cargando" class="text-sm text-gray-400">Cargando…</p>
+        <div v-if="cargando" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
         <p v-else-if="error" class="text-sm text-red-600">{{ error }}</p>
         <p v-else class="text-sm font-medium text-gray-800">
           <template v-if="!marcados.length">Ninguno marcado</template>

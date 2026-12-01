@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Reportes → Producción: las órdenes atrasadas hoy, con gráficas.
  *
@@ -257,7 +258,7 @@ async function descargarExcel() {
 
 <template>
   <div class="space-y-3">
-    <p v-if="cargando" class="text-center py-8 text-gray-400 text-sm">Cargando…</p>
+    <div v-if="cargando" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
     <template v-else>
       <!-- Total + Excel -->

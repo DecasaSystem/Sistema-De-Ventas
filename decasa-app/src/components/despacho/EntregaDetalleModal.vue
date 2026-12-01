@@ -681,7 +681,7 @@ async function guardarPagoYEntregar() {
 
       <div class="relative flex-1 min-h-0 overflow-y-auto overscroll-contain">
 
-      <div v-if="cargando" class="p-8 text-center text-sm text-gray-400">Cargando…</div>
+      <div v-if="cargando" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
       <template v-else-if="item">
         <div class="px-4 py-5 sm:p-5 space-y-6">
