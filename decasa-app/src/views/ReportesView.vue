@@ -15,6 +15,7 @@ import {
   getStatsConductores,
 } from '@/api/stats'
 import api from '@/api'
+import { ChevronRightIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import DesglosePorTipo from '@/components/reportes/DesglosePorTipo.vue'
@@ -355,6 +356,44 @@ async function cargarTodo() {
   rebuildCharts(tabActivo.value)
   if (tabActivo.value === 'interesados') cargarInteresados()
 }
+
+// ── Hoja de una categoría ───────────────────────────────────────────────────
+// Tocar una categoría abre sus productos en una hoja (usuario, 2026-12-01).
+// Antes filtraba el "Top productos", que queda debajo de la gráfica, de todas
+// las categorías y del buscador: no se veía que algo hubiera cambiado.
+// Mientras está abierta, `productos` es el de la categoría; al cerrarla vuelve
+// el top general.
+const hojaCategoria      = ref(null)   // la categoría (fila de `categorias`)
+const topProductosEl     = ref(null)
+function verTopProductos() {
+  topProductosEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+const cargandoCategoria  = ref(false)
+
+async function abrirCategoria(cat) {
+  hojaCategoria.value = cat
+  cargandoCategoria.value = true
+  try { await filtrarPorCategoria(cat.categoria) } finally { cargandoCategoria.value = false }
+}
+async function cerrarCategoria() {
+  if (!hojaCategoria.value) return
+  hojaCategoria.value = null
+  await filtrarPorCategoria('')
+}
+async function ordenEnCategoria(tipo) {
+  cargandoCategoria.value = true
+  try { await cambiarOrdenProductos(tipo) } finally { cargandoCategoria.value = false }
+}
+function escHojaCategoria(e) { if (e.key === 'Escape') cerrarCategoria() }
+watch(hojaCategoria, v => {
+  document.body.style.overflow = v ? 'hidden' : ''
+  if (v) window.addEventListener('keydown', escHojaCategoria)
+  else window.removeEventListener('keydown', escHojaCategoria)
+})
+onBeforeUnmount(() => {
+  document.body.style.overflow = ''
+  window.removeEventListener('keydown', escHojaCategoria)
+})
 
 async function filtrarPorCategoria(cat) {
   categoriaFiltro.value = cat
@@ -961,6 +1000,18 @@ onBeforeUnmount(() => {
             <span :class="['block text-[11px] whitespace-nowrap', claseFiltro === c.v ? 'text-blue-100' : 'text-gray-400']">{{ copCompact(c.valor) }}</span>
           </button>
         </div>
+        <!-- Escoger una clase cambia la gráfica, las categorías y el top de abajo:
+             se dice aquí, junto a lo que se tocó, con un atajo al top
+             (usuario, 2026-12-01: no se enteraba de que algo había cambiado). -->
+        <div v-if="claseFiltro" class="-mt-2 flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2">
+          <p class="text-xs text-gray-700 min-w-0">
+            Mostrando solo <span class="font-semibold">{{ chipsClase.find(c => c.v === claseFiltro)?.label }}</span>
+          </p>
+          <div class="flex items-center gap-3 shrink-0">
+            <button type="button" @click="verTopProductos" class="text-xs font-semibold text-blue-600">Ver productos ↓</button>
+            <button type="button" @click="filtrarPorClase('')" class="text-xs text-gray-500 underline">Quitar</button>
+          </div>
+        </div>
 
         <!-- Stats por categoría -->
         <div v-if="categorias.length" class="bg-white rounded-xl shadow-sm p-4">
@@ -971,28 +1022,23 @@ onBeforeUnmount(() => {
             <canvas ref="donaCanvas"></canvas>
           </div>
 
-          <!-- Category cards -->
+          <!-- Category cards: cada una abre sus productos en una hoja -->
+          <p class="text-xs text-gray-500 mb-2">Toca una categoría para ver sus productos.</p>
           <div class="space-y-2">
-            <div
+            <button
               v-for="cat in categorias" :key="cat.categoria"
-              @click="filtrarPorCategoria(categoriaFiltro === cat.categoria ? '' : cat.categoria)"
-              :class="['flex items-center gap-3 rounded-xl px-3 py-2.5 cursor-pointer border transition-colors',
-                categoriaFiltro === cat.categoria
-                  ? 'bg-blue-50 border-blue-300'
-                  : 'bg-gray-50 border-transparent hover:bg-blue-50 hover:border-blue-200']"
+              type="button"
+              @click="abrirCategoria(cat)"
+              class="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left border border-gray-100 bg-gray-50 hover:border-blue-200 transition-colors"
             >
               <div class="flex-1 min-w-0">
                 <p class="text-sm font-medium text-gray-800 truncate">{{ cat.categoria }}</p>
-                <p class="text-xs text-gray-400">{{ cat.num_productos }} producto{{ cat.num_productos !== 1 ? 's' : '' }} · {{ cat.cantidad }} uds. vendidas</p>
+                <p class="text-xs text-gray-500">{{ cat.num_productos }} producto{{ cat.num_productos !== 1 ? 's' : '' }} · {{ cat.cantidad }} uds. vendidas</p>
               </div>
               <MoneyDisplay :amount="cat.valor_total" class="text-sm font-bold flex-shrink-0 text-blue-600" />
-            </div>
+              <ChevronRightIcon class="w-4 h-4 text-gray-400 shrink-0" />
+            </button>
           </div>
-
-          <p v-if="categoriaFiltro" class="text-xs text-center text-blue-600 mt-2 font-medium">
-            Filtro activo: {{ categoriaFiltro }} —
-            <button @click="filtrarPorCategoria('')" class="underline">Quitar filtro</button>
-          </p>
         </div>
 
         <!-- Buscar producto -->
@@ -1008,7 +1054,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Tabla top productos -->
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div ref="topProductosEl" class="bg-white rounded-xl shadow-sm overflow-hidden scroll-mt-4">
           <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <p class="text-sm font-semibold text-gray-700">
               <template v-if="busquedaProducto">Resultados: "{{ busquedaProducto }}"</template>
@@ -1053,6 +1099,83 @@ onBeforeUnmount(() => {
           <p v-if="!productos.length" class="text-center py-6 text-sm text-gray-400">Sin ventas en este período.</p>
         </div>
       </div>
+
+      <!-- Hoja de una categoría: sus productos más vendidos, a la vista apenas
+           se toca la categoría (antes había que bajar a buscar el top). -->
+      <Teleport to="body">
+        <Transition name="hoja-cat">
+          <div
+            v-if="hojaCategoria"
+            class="fixed inset-0 bg-black/40 z-[60] flex items-end sm:items-center justify-center sm:p-4"
+            @click.self="cerrarCategoria"
+          >
+            <div class="hoja-cat-panel bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl h-[85vh] sm:h-[78vh] flex flex-col shadow-xl overflow-hidden"
+                 role="dialog" aria-modal="true" :aria-label="hojaCategoria.categoria">
+              <div class="shrink-0 px-4 pt-2 pb-3 border-b border-gray-100">
+                <div class="sm:hidden mx-auto mb-2 h-1 w-10 rounded-full bg-gray-200"></div>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-base font-bold text-gray-800 truncate">{{ hojaCategoria.categoria }}</h3>
+                    <p class="text-xs text-gray-500">
+                      {{ hojaCategoria.num_productos }} producto{{ hojaCategoria.num_productos !== 1 ? 's' : '' }} ·
+                      {{ hojaCategoria.cantidad }} uds. vendidas
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <MoneyDisplay :amount="hojaCategoria.valor_total" class="text-base font-bold text-blue-600" />
+                    <button type="button" @click="cerrarCategoria"
+                            class="w-8 h-8 -mr-1 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                            aria-label="Cerrar">
+                      <XMarkIcon class="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+                <div class="mt-3 flex items-center justify-between gap-2">
+                  <p class="text-xs font-semibold text-gray-600">
+                    {{ productos.length >= 20 ? 'Los 20 más vendidos' : 'Más vendidos' }}
+                  </p>
+                  <div class="flex gap-0.5 bg-gray-100 rounded-lg p-0.5">
+                    <button
+                      v-for="o in [{ v: 'valor', l: 'Por $' }, { v: 'cantidad', l: 'Por unidades' }]"
+                      :key="o.v"
+                      type="button"
+                      @click="ordenEnCategoria(o.v)"
+                      :class="['text-xs font-semibold px-2 py-1 rounded-md transition-colors',
+                        ordenProductos === o.v ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500 hover:text-gray-700']"
+                    >{{ o.l }}</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex-1 overflow-y-auto overscroll-contain">
+                <div v-if="cargandoCategoria" class="flex justify-center py-12">
+                  <IconoS class="w-8 h-8 text-blue-500" />
+                </div>
+                <template v-else>
+                  <ul class="divide-y divide-gray-100">
+                    <li v-for="(p, i) in productos" :key="`${p.clase}-${p.producto_id ?? p.nombre}`"
+                      class="flex items-center gap-3 px-4 py-3">
+                      <span class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center flex-shrink-0">{{ i + 1 }}</span>
+                      <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-gray-800 flex items-center gap-1.5 min-w-0">
+                          <span class="truncate">{{ p.nombre }}</span>
+                          <span
+                            v-if="p.clase && p.clase !== 'catalogo'"
+                            :class="['shrink-0 text-[11px] font-semibold rounded-full px-1.5 py-0.5', CLASES_PRODUCTO[p.clase]?.cls]"
+                          >{{ CLASES_PRODUCTO[p.clase]?.label }}</span>
+                        </p>
+                        <p class="text-xs text-gray-500">x{{ p.cantidad }} uds.</p>
+                      </div>
+                      <MoneyDisplay :amount="p.valor_total" class="text-sm font-semibold flex-shrink-0" />
+                    </li>
+                  </ul>
+                  <p v-if="!productos.length" class="text-center py-10 text-sm text-gray-400">Sin ventas de esta categoría en el período.</p>
+                </template>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
 
       <!-- ══════ TAB: CARTERA ══════ -->
       <!-- La tienda elegida arriba manda: la lista y el Excel salen de ella. -->
@@ -1400,3 +1523,23 @@ onBeforeUnmount(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+/* Hoja de una categoría: sube desde abajo en el celular; en el PC aparece al centro. */
+.hoja-cat-enter-active,
+.hoja-cat-leave-active { transition: opacity .2s ease; }
+.hoja-cat-enter-active .hoja-cat-panel,
+.hoja-cat-leave-active .hoja-cat-panel { transition: transform .25s cubic-bezier(.32, .72, 0, 1); }
+.hoja-cat-enter-from,
+.hoja-cat-leave-to { opacity: 0; }
+.hoja-cat-enter-from .hoja-cat-panel,
+.hoja-cat-leave-to .hoja-cat-panel { transform: translateY(100%); }
+@media (min-width: 640px) {
+  .hoja-cat-enter-from .hoja-cat-panel,
+  .hoja-cat-leave-to .hoja-cat-panel { transform: translateY(16px) scale(.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hoja-cat-enter-active .hoja-cat-panel,
+  .hoja-cat-leave-active .hoja-cat-panel { transition: none; }
+}
+</style>
