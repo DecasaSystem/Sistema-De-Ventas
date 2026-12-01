@@ -1550,6 +1550,12 @@ Decisiones del dueño del 2026-10-08:
   quedaban (Nómina, Compras, Gestión, Proveedores, Encargos, catálogos, modales…) por `IconoS`,
   que registra la carga y calla la global. **Toda carga nueva, también la de un botón "Guardando…",
   va con `IconoS` (o `AppSpinner`), nunca con un círculo ni un ícono con `animate-spin`.**
+  2026-12-01 (**subido a `main`** ese día): lo mismo pasaba con los bloques grises que parpadean (`animate-pulse`) y
+  los textos "Cargando…" en lugar de una lista: tampoco callan la global. Se cambiaron 28 (Caja,
+  Cotizaciones, Cartera, Atrasos, Despacho, movimientos de Inventario/Reserva…). Quedan "Cargando…"
+  solo como nombre provisional en un título o texto de un botón. Revisado en Chrome sin backend
+  (servidor falso que tarda 60 s): las 44 pantallas muestran una sola carga. Las pestañas internas
+  (Nómina → Prestaciones…) no se pudieron probar así porque la pantalla no aparece sin datos.
 
 - **Nueva orden en blanco al seguir la orden a medio hacer** (2026-10-27, consola:
   `Cannot read properties of null (reading 'trim')` en NuevaOrdenView). Laravel convierte `''`

@@ -3961,9 +3961,7 @@ onMounted(async () => {
               </div>
 
               <!-- Cargando -->
-              <div v-if="vcCargando && !vcTiposAsignados.length" class="space-y-2">
-                <div v-for="i in 2" :key="i" class="h-20 bg-gray-100 rounded-xl animate-pulse" />
-              </div>
+              <div v-if="vcCargando && !vcTiposAsignados.length" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
               <template v-else>
                 <!-- Buscador: solo cuando la lista ya es larga -->
@@ -4374,7 +4372,7 @@ onMounted(async () => {
             <button @click="mostrarHistorial = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="movimientosLoading" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="movimientosLoading" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="movimientos.length === 0" class="text-sm text-gray-400 text-center py-8">Sin movimientos registrados</div>
             <div v-else v-for="m in movimientos" :key="m.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">
               <span
@@ -4424,7 +4422,7 @@ onMounted(async () => {
             <button @click="mostrarReservas = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="reservasLoading" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="reservasLoading" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
             <!-- El servidor atrapó un error suyo y lo manda escrito. Se
                  muestra tal cual: es para copiarlo y arreglarlo, no para

@@ -206,7 +206,7 @@ const variacion = h => ((h.precio_nuevo - h.precio_anterior) / (Number(h.precio_
           <!-- Historial de precios -->
           <div v-if="!esNuevo" class="pt-2">
             <h4 class="text-sm font-semibold text-gray-700 mb-1.5">Cambios de precio</h4>
-            <p v-if="cargandoHistorial" class="text-xs text-gray-400">Cargando…</p>
+            <div v-if="cargandoHistorial" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
             <p v-else-if="!historial.length" class="text-xs text-gray-400">Sin cambios registrados todavía.</p>
             <ol v-else class="rounded-xl border border-gray-200 divide-y divide-gray-100 max-h-48 overflow-y-auto">
               <li v-for="h in historial" :key="h.id" class="px-3 py-2">

@@ -1731,7 +1731,7 @@ onMounted(() => {
           >{{ guardandoAnticipo ? '…' : 'Guardar' }}</button>
         </div>
 
-        <p v-if="cargandoAnticipos" class="text-xs text-gray-400">Cargando…</p>
+        <div v-if="cargandoAnticipos" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
         <p v-else-if="!anticipos.length" class="text-xs text-gray-400">Nadie tiene anticipo de bonificación.</p>
 
         <div v-for="a in anticipos" :key="a.vendedor_id" class="border border-gray-100 rounded-xl p-3">
@@ -1811,7 +1811,7 @@ onMounted(() => {
 
       <!-- Quién cambió qué: metas, equipos, reemplazos, pagos. -->
       <div v-if="verBitacora" class="mb-4 border border-gray-100 rounded-xl p-3 bg-gray-50/60 max-h-72 overflow-y-auto">
-        <p v-if="cargandoBitacora" class="text-xs text-gray-400">Cargando…</p>
+        <div v-if="cargandoBitacora" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
         <p v-else-if="!bitacora.length" class="text-xs text-gray-400">Sin cambios registrados en {{ mesActual }}.</p>
         <ul v-else class="space-y-1.5">
           <li v-for="b in bitacora" :key="b.id" class="text-[11px] text-gray-600 leading-snug">

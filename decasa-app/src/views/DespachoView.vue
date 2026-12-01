@@ -1294,7 +1294,7 @@ onBeforeUnmount(() => {
 
           <!-- Expanded detail -->
           <div v-if="detalleExpandidoAsignado?.id === grupo[0]?.despacho_id" class="-mx-4 px-4 pb-4">
-            <div v-if="cargandoDetalleAsignado" class="py-4 text-center text-sm text-gray-400">Cargando...</div>
+            <div v-if="cargandoDetalleAsignado" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
             <template v-else>
               <div class="divide-y divide-gray-50 border-t border-gray-100">
                 <div
@@ -1378,7 +1378,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="cargandoHistorial" class="text-center py-8 text-sm text-gray-400">Cargando...</div>
+      <div v-if="cargandoHistorial" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
       <template v-else-if="historial.length === 0">
         <EmptyState message="No hay despachos completados" />

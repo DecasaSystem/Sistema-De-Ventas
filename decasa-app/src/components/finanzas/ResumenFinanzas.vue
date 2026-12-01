@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 // "¿Cómo vamos?" en cinco segundos: el semáforo, cuatro cifras, cuánto falta
 // para no perder, a dónde se va cada peso y lo próximo por pagar.
 import { ref, computed, watch } from 'vue'
@@ -446,7 +447,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
         <p class="text-sm font-semibold text-gray-800">Próximos pagos</p>
         <button @click="emit('ir', 'flujo')" class="text-xs font-semibold text-blue-600">Ver calendario</button>
       </div>
-      <p v-if="proximos === null" class="text-xs text-gray-400">Cargando…</p>
+      <div v-if="proximos === null" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
       <p v-else-if="!proximos.length" class="text-xs text-gray-400">Nada por pagar en los próximos días.</p>
       <ul v-if="proximos" class="divide-y divide-gray-100">
         <li v-for="(p, i) in proximos" :key="i" class="py-2 flex items-center gap-2.5">

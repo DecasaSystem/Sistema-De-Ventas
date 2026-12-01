@@ -2463,13 +2463,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </p>
 
         <!-- Cargando consulta -->
-        <div v-if="cargandoConsulta" class="flex items-center gap-2 py-1">
-          <div class="w-8 h-8 rounded-full bg-gray-100 animate-pulse flex-shrink-0" />
-          <div class="flex-1 space-y-1.5">
-            <div class="h-3 bg-gray-100 rounded animate-pulse w-32" />
-            <div class="h-2.5 bg-gray-100 rounded animate-pulse w-24" />
-          </div>
-        </div>
+        <div v-if="cargandoConsulta" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <!-- Estado de la consulta activa -->
         <div v-else-if="consultaActiva" class="flex items-start gap-3">
@@ -3171,7 +3165,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       <div v-if="pruebaEntregaVisible" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Pruebas de Entrega</p>
 
-        <div v-if="cargandoDespacho" class="text-sm text-gray-400">Cargando...</div>
+        <div v-if="cargandoDespacho" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <template v-else-if="despachoEntrega">
           <div class="grid grid-cols-2 gap-3">

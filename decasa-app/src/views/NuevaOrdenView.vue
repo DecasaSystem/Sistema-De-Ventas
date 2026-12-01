@@ -6055,7 +6055,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="space-y-1.5">
-            <div v-if="cargandoReceptores" class="text-xs text-gray-400">Cargando...</div>
+            <div v-if="cargandoReceptores" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
             <div v-else class="space-y-2">
               <label
                 v-for="r in receptoresCotizar"
@@ -6914,7 +6914,7 @@ onBeforeUnmount(() => {
         </p>
         <div v-else class="space-y-1.5">
           <label class="block text-xs font-semibold text-gray-700">Enviar consulta a <span class="text-red-500">*</span></label>
-          <div v-if="cargandoReceptores" class="text-xs text-gray-400">Cargando...</div>
+          <div v-if="cargandoReceptores" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
           <div v-else class="space-y-2">
             <label
               v-for="r in receptoresCotizar"

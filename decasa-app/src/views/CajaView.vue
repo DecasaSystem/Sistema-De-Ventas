@@ -363,12 +363,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
       </div>
     </div>
 
-    <!-- Skeleton -->
-    <div v-if="cargando" class="space-y-3 animate-pulse">
-      <div class="bg-white rounded-xl h-44 border border-gray-200" />
-      <div class="bg-white rounded-xl h-14 border border-gray-200" />
-      <div v-for="i in 5" :key="i" class="bg-white rounded-xl h-16 border border-gray-200" />
-    </div>
+    <AppSpinner v-if="cargando" />
 
     <template v-else>
 
@@ -436,7 +431,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
           </div>
         </div>
 
-        <div v-if="cargandoMovs" class="text-center py-6 text-gray-400 text-sm">Cargando...</div>
+        <div v-if="cargandoMovs" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
         <div v-else-if="movimientos.length === 0" class="bg-white rounded-xl border border-gray-200 p-8 text-center">
           <BanknotesIcon class="w-10 h-10 text-gray-300 mx-auto mb-2" />

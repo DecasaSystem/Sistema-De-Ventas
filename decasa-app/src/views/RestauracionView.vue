@@ -308,12 +308,7 @@ onMounted(async () => {
     <!-- Lista -->
     <div class="px-4 py-3 space-y-3">
 
-      <div v-if="loading" class="space-y-3">
-        <div v-for="n in 4" :key="n" class="bg-white rounded-2xl p-4 animate-pulse">
-          <div class="h-4 bg-gray-200 rounded w-1/2 mb-2"></div>
-          <div class="h-3 bg-gray-100 rounded w-3/4"></div>
-        </div>
-      </div>
+      <AppSpinner v-if="loading" />
 
       <div
         v-else-if="restauraciones.length === 0"

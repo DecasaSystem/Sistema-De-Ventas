@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed } from 'vue'
 import { XMarkIcon, PlusIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { TELAS_CATALOGO, marcasOrdenadas, tiposTelaDeM, coloresDeTela, cargarCatalogoDB } from '@/data/telasCatalogo'
@@ -253,9 +254,7 @@ async function eliminar(id, marcaN, tipoN, colorN) {
         <div>
           <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Entradas agregadas</p>
 
-          <div v-if="loadingDB" class="space-y-2">
-            <div v-for="i in 3" :key="i" class="h-10 bg-gray-100 rounded-lg animate-pulse" />
-          </div>
+          <div v-if="loadingDB" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
           <div v-else-if="dbEntradas.length === 0" class="text-sm text-gray-400 text-center py-4">
             No hay entradas nuevas aún.
