@@ -438,65 +438,129 @@ function buildLine() {
 }
 
 // ── Chart: barras horizontales vendedores ─────────────────────────────────────
-const vendMetrica = ref('total_vendido') // 'total_vendido' | 'ingresos'
+// ── Orden y filtros de Vendedores y Tiendas ───────────────────────────────────
+// Una sola barra manda en la gráfica y en el ranking (usuario, 2026-12-01).
+// Antes el botón "Total vendido / Cobrado" estaba en la gráfica y también
+// reordenaba la tabla sin avisar: con "Cobrado", la columna grande (vendido)
+// quedaba desordenada y salían en medio vendedores con $0 vendido que solo
+// cobraron abonos de órdenes viejas. Ahora se escoge por qué cifra, en qué
+// sentido, y se pueden esconder los que no tienen nada en el período.
+const CRITERIOS_VEND = [
+  { v: 'total_vendido',     l: 'Vendido',  plata: true },
+  { v: 'ingresos',          l: 'Cobrado',  plata: true },
+  { v: 'ordenes_totales',   l: 'Órdenes',  plata: false },
+  { v: 'ticket_promedio',   l: 'Ticket promedio', plata: true },
+  { v: 'cartera_pendiente', l: 'Por cobrar', plata: true },
+]
+const CRITERIOS_TIEND = [
+  { v: 'total_vendido',   l: 'Vendido',  plata: true },
+  { v: 'ingresos',        l: 'Cobrado',  plata: true },
+  { v: 'ordenes_totales', l: 'Órdenes',  plata: false },
+  { v: 'ticket_promedio', l: 'Ticket promedio', plata: true },
+  { v: 'meta',            l: '% de la meta', plata: false, pct: true },
+]
+const vendOrden     = ref('total_vendido')
+const vendDesc      = ref(true)           // true = de mayor a menor
+const vendSoloConMovimiento = ref(true)   // esconder a quien no tiene nada
+const vendCuantos   = ref(8)              // cuántos en la gráfica (0 = todos)
+const tiendOrden    = ref('total_vendido')
+const tiendDesc     = ref(true)
+const tiendSoloConVentas = ref(false)
 
-// De más a menos por la cifra que se está mirando. El backend ya los manda
-// ordenados por lo vendido, pero al cambiar el selector a "Cobrado" el número
-// del ranking dejaría de corresponder con la columna: el #1 no sería el de
-// arriba. Se reordena acá para que las dos cosas digan siempre lo mismo.
-const vendedoresOrdenados = computed(() =>
-  [...vendedores.value].sort((a, b) => (b[vendMetrica.value] ?? 0) - (a[vendMetrica.value] ?? 0))
-)
+/** La cifra por la que se ordena (en tiendas, "meta" es el % de la meta del mes). */
+function cifra(fila, criterio) {
+  if (criterio === 'meta') return Number(fila.meta_mes?.pct ?? -1)
+  return Number(fila[criterio] ?? 0)
+}
+/** Ordena con desempate por lo vendido y el nombre, para que el orden no salte. */
+function ordenar(lista, criterio, desc) {
+  const s = desc ? -1 : 1
+  return [...lista].sort((a, b) =>
+    (cifra(a, criterio) - cifra(b, criterio)) * s
+    || (Number(b.total_vendido ?? 0) - Number(a.total_vendido ?? 0))
+    || String(a.nombre).localeCompare(String(b.nombre), 'es'))
+}
+const sinMovimiento = v => !Number(v.total_vendido) && !Number(v.ingresos) && !Number(v.ordenes_totales)
+
+const vendedoresOrdenados = computed(() => ordenar(
+  vendSoloConMovimiento.value ? vendedores.value.filter(v => !sinMovimiento(v)) : vendedores.value,
+  vendOrden.value, vendDesc.value))
+const vendOcultos = computed(() => vendSoloConMovimiento.value ? vendedores.value.filter(sinMovimiento).length : 0)
+const vendedoresGrafica = computed(() => vendCuantos.value ? vendedoresOrdenados.value.slice(0, vendCuantos.value) : vendedoresOrdenados.value)
+const criterioVend = computed(() => CRITERIOS_VEND.find(c => c.v === vendOrden.value))
+
+/** Las columnas de cifras del ranking: la que manda primero. El ticket solo sale si se ordena por él. */
+const COLUMNAS_VEND = [
+  { v: 'total_vendido',     l: 'Vendido',  color: 'text-green-700' },
+  { v: 'ingresos',          l: 'Cobrado',  color: 'text-blue-600' },
+  { v: 'ordenes_totales',   l: 'Órdenes',  color: 'text-gray-700' },
+  { v: 'ticket_promedio',   l: 'Ticket',   color: 'text-gray-700' },
+  { v: 'cartera_pendiente', l: 'Por cobrar', color: 'text-red-500' },
+]
+const columnasVend = computed(() => {
+  const cols = COLUMNAS_VEND.filter(c => c.v !== 'ticket_promedio' || vendOrden.value === 'ticket_promedio')
+  const i = cols.findIndex(c => c.v === vendOrden.value)
+  return i > 0 ? [cols[i], ...cols.slice(0, i), ...cols.slice(i + 1)] : cols
+})
+
+const tiendasOrdenadas = computed(() => ordenar(
+  tiendSoloConVentas.value ? tiendasData.value.filter(t => Number(t.total_vendido) > 0) : tiendasData.value,
+  tiendOrden.value, tiendDesc.value))
+const criterioTiend = computed(() => CRITERIOS_TIEND.find(c => c.v === tiendOrden.value))
+
+/** Cómo se escribe la cifra en la gráfica según el criterio. */
+function formatoCifra(criterio, n) {
+  if (criterio.pct) return `${formatPct(n)}%`
+  return criterio.plata ? cop(n) : String(n)
+}
+function formatoEje(criterio) {
+  return v => criterio.pct ? `${v}%` : criterio.plata ? copCompact(v) : v
+}
 
 function buildVend() {
   if (vendChart) { vendChart.destroy(); vendChart = null }
-  if (!vendCanvas.value || !vendedoresOrdenados.value.length) return
-  const top = vendedoresOrdenados.value.slice(0, 8)
-  const usaTotal = vendMetrica.value === 'total_vendido'
+  if (!vendCanvas.value || !vendedoresGrafica.value.length) return
+  const top = vendedoresGrafica.value
+  const c = criterioVend.value
   vendChart = new Chart(vendCanvas.value, {
     type: 'bar',
     data: {
       labels: top.map(v => v.nombre.length > 18 ? v.nombre.slice(0, 16) + '…' : v.nombre),
-      datasets: [{ label: usaTotal ? 'Total vendido' : 'Cobrado', data: top.map(v => usaTotal ? v.total_vendido : v.ingresos), backgroundColor: usaTotal ? '#16a34a' : '#2563eb', borderRadius: 4 }],
+      datasets: [{ label: c.l, data: top.map(v => cifra(v, c.v)), backgroundColor: c.v === 'ingresos' ? '#2563eb' : c.v === 'cartera_pendiente' ? '#dc2626' : '#16a34a', borderRadius: 4 }],
     },
     options: {
       indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${cop(c.raw)}` } } },
-      scales: { x: { ticks: { callback: copCompact, font: { size: 10 } }, grid: { color: '#f3f4f6' } }, y: { ticks: { font: { size: 11 } }, grid: { display: false } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (x) => ` ${formatoCifra(c, x.raw)}` } } },
+      scales: { x: { ticks: { callback: formatoEje(c), font: { size: 10 } }, grid: { color: '#f3f4f6' } }, y: { ticks: { font: { size: 11 } }, grid: { display: false } } },
     },
   })
 }
 
-watch(vendMetrica, () => buildVend())
+watch([vendOrden, vendDesc, vendSoloConMovimiento, vendCuantos], () => nextTick(buildVend))
 
 // ── Chart: barras por tienda ──────────────────────────────────────────────────
 const TIENDA_COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
-const tiendMetrica = ref('total_vendido') // 'total_vendido' | 'ingresos'
-
-const tiendasOrdenadas = computed(() =>
-  [...tiendasData.value].sort((a, b) => (b[tiendMetrica.value] ?? 0) - (a[tiendMetrica.value] ?? 0))
-)
 
 function buildTiend() {
   if (tiendChart) { tiendChart.destroy(); tiendChart = null }
   if (!tiendasOrdenadas.value.length) return
   if (!tiendCanvas.value) return
-  const usaTotal = tiendMetrica.value === 'total_vendido'
+  const c = criterioTiend.value
   tiendChart = new Chart(tiendCanvas.value, {
     type: 'bar',
     data: {
       labels: tiendasOrdenadas.value.map(t => t.nombre),
-      datasets: [{ label: usaTotal ? 'Total vendido' : 'Cobrado', data: tiendasOrdenadas.value.map(t => usaTotal ? t.total_vendido : t.ingresos), backgroundColor: tiendasOrdenadas.value.map((_, i) => TIENDA_COLORS[i % TIENDA_COLORS.length]), borderRadius: 6 }],
+      datasets: [{ label: c.l, data: tiendasOrdenadas.value.map(t => Math.max(0, cifra(t, c.v))), backgroundColor: tiendasOrdenadas.value.map((_, i) => TIENDA_COLORS[i % TIENDA_COLORS.length]), borderRadius: 6 }],
     },
     options: {
       responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${cop(c.raw)}` } } },
-      scales: { x: { ticks: { font: { size: 11 } }, grid: { display: false } }, y: { ticks: { callback: copCompact, font: { size: 10 } }, grid: { color: '#f3f4f6' } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (x) => ` ${formatoCifra(c, x.raw)}` } } },
+      scales: { x: { ticks: { font: { size: 11 } }, grid: { display: false } }, y: { ticks: { callback: formatoEje(c), font: { size: 10 } }, grid: { color: '#f3f4f6' } } },
     },
   })
 }
 
-watch(tiendMetrica, () => buildTiend())
+watch([tiendOrden, tiendDesc, tiendSoloConVentas], () => nextTick(buildTiend))
 
 // ── Chart: dona por categoría (Productos) ─────────────────────────────────────
 function buildDona() {
@@ -749,24 +813,45 @@ onBeforeUnmount(() => {
       <!-- ══════ TAB: VENDEDORES ══════ -->
       <div v-show="tabActivo === 'vendedores' && auth.isSupervisor" class="space-y-4">
 
-        <!-- Gráfica horizontal -->
-        <div v-if="vendedores.length" class="bg-white rounded-xl shadow-sm p-4">
-          <div class="flex items-center justify-between mb-3">
-            <p class="text-sm font-semibold text-gray-700">Ventas por vendedor / supervisor</p>
-            <div class="flex rounded-lg border border-gray-200 overflow-hidden text-xs font-semibold">
-              <button
-                @click="vendMetrica = 'total_vendido'"
-                :class="vendMetrica === 'total_vendido' ? 'bg-green-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'"
-                class="px-3 py-1 transition-colors"
-              >Total vendido</button>
-              <button
-                @click="vendMetrica = 'ingresos'"
-                :class="vendMetrica === 'ingresos' ? 'bg-blue-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'"
-                class="px-3 py-1 border-l border-gray-200 transition-colors"
-              >Cobrado</button>
-            </div>
+        <!-- Orden y filtros: mandan en la gráfica y en el ranking -->
+        <div class="bg-white rounded-xl shadow-sm p-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <label class="flex-1 min-w-0">
+              <span class="sr-only">Ordenar por</span>
+              <select v-model="vendOrden" class="w-full text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-blue-500">
+                <option v-for="c in CRITERIOS_VEND" :key="c.v" :value="c.v">Ordenar por: {{ c.l }}</option>
+              </select>
+            </label>
+            <button type="button" @click="vendDesc = !vendDesc"
+                    class="shrink-0 text-xs font-semibold border border-gray-200 rounded-lg px-2.5 py-2 bg-white text-gray-700 hover:bg-gray-50">
+              {{ vendDesc ? 'Mayor a menor ↓' : 'Menor a mayor ↑' }}
+            </button>
           </div>
-          <div :style="{ height: `${Math.min(vendedores.length, 8) * 44 + 20}px` }">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-gray-700">
+              <input type="checkbox" v-model="vendSoloConMovimiento" class="w-4 h-4 rounded border-gray-300 text-blue-600" />
+              Esconder a quien no tiene nada
+              <span v-if="vendOcultos" class="text-gray-400">({{ vendOcultos }})</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-500">
+              Gráfica
+              <select v-model.number="vendCuantos" class="text-xs border border-gray-200 rounded-lg px-1.5 py-1 bg-white">
+                <option :value="5">Top 5</option>
+                <option :value="8">Top 8</option>
+                <option :value="10">Top 10</option>
+                <option :value="0">Todos</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Gráfica horizontal -->
+        <div v-if="vendedoresGrafica.length" class="bg-white rounded-xl shadow-sm p-4">
+          <p class="text-sm font-semibold text-gray-700 mb-3">
+            {{ criterioVend.l }} por vendedor
+            <span class="font-normal text-gray-400">· {{ vendCuantos ? `top ${Math.min(vendCuantos, vendedoresOrdenados.length)}` : 'todos' }}</span>
+          </p>
+          <div :style="{ height: `${vendedoresGrafica.length * 44 + 20}px` }">
             <canvas ref="vendCanvas"></canvas>
           </div>
         </div>
@@ -774,7 +859,10 @@ onBeforeUnmount(() => {
         <!-- Tabla ranking -->
         <div class="bg-white rounded-xl shadow-sm overflow-hidden">
           <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-            <p class="text-sm font-semibold text-gray-700">Ranking de ventas</p>
+            <p class="text-sm font-semibold text-gray-700">
+              Ranking por {{ criterioVend.l.toLowerCase() }}
+              <span class="font-normal text-gray-400">· {{ vendDesc ? 'mayor a menor' : 'menor a mayor' }}</span>
+            </p>
             <button
               @click="exportar('vendedores')"
               :disabled="exportandoTipo !== null"
@@ -794,11 +882,18 @@ onBeforeUnmount(() => {
                 <tr>
                   <th class="px-3 py-2 text-left">#</th>
                   <th class="px-3 py-2 text-left">Nombre</th>
+                  <!-- Tocar un encabezado ordena por esa columna; tocarlo otra vez la invierte.
+                       La columna que manda va primero (al lado del nombre, así en el
+                       celular no queda escondida a la derecha) y en azul con su flecha. -->
+                  <th v-for="h in columnasVend" :key="h.v"
+                      class="px-3 py-2 text-right whitespace-nowrap">
+                    <button type="button"
+                            @click="vendOrden === h.v ? (vendDesc = !vendDesc) : (vendOrden = h.v, vendDesc = true)"
+                            :class="vendOrden === h.v ? 'text-blue-700 font-bold' : 'hover:text-gray-700'">
+                      {{ h.l }}<span v-if="vendOrden === h.v"> {{ vendDesc ? '↓' : '↑' }}</span>
+                    </button>
+                  </th>
                   <th class="px-3 py-2 text-left">Tienda</th>
-                  <th class="px-3 py-2 text-right">Total vendido</th>
-                  <th class="px-3 py-2 text-right">Cobrado</th>
-                  <th class="px-3 py-2 text-right">Órdenes</th>
-                  <th class="px-3 py-2 text-right">Cartera</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
@@ -818,17 +913,18 @@ onBeforeUnmount(() => {
                     <span v-if="v.rol === 'supervisor'" class="ml-1 text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-semibold">Sup</span>
                     <span v-if="v.rol === 'ebanista'" class="ml-1 text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-semibold">Eba</span>
                   </td>
-                  <td class="px-3 py-2.5 text-gray-500 text-xs">{{ v.tienda }}</td>
-                  <td class="px-3 py-2.5 text-right font-bold text-green-700">{{ cop(v.total_vendido) }}</td>
-                  <td class="px-3 py-2.5 text-right font-semibold text-blue-600">
-                    {{ cop(v.ingresos) }}
+                  <!-- La columna que manda va primero y en negrita; las demás, normales. -->
+                  <td v-for="col in columnasVend" :key="col.v"
+                      :class="['px-3 py-2.5 text-right whitespace-nowrap', col.color,
+                        vendOrden === col.v ? 'font-bold' : 'font-normal text-xs']">
+                    <template v-if="col.v === 'ordenes_totales'">{{ v.ordenes_totales }}</template>
+                    <template v-else>{{ cop(v[col.v]) }}</template>
                     <!-- De qué es lo que cobró. La leyenda está encima de la
                          tabla; aquí el detalle va en el tooltip para no
                          ensanchar la fila. -->
-                    <DesglosePorTipo v-if="v.ingresos_por_tipo" :datos="v.ingresos_por_tipo" solo-barra />
+                    <DesglosePorTipo v-if="col.v === 'ingresos' && v.ingresos_por_tipo" :datos="v.ingresos_por_tipo" solo-barra />
                   </td>
-                  <td class="px-3 py-2.5 text-right text-gray-600">{{ v.ordenes_totales }}</td>
-                  <td class="px-3 py-2.5 text-right text-red-500 text-xs">{{ cop(v.cartera_pendiente) }}</td>
+                  <td class="px-3 py-2.5 text-gray-500 text-xs whitespace-nowrap">{{ v.tienda }}</td>
                 </tr>
               </tbody>
             </table>
@@ -846,23 +942,32 @@ onBeforeUnmount(() => {
           Salen todas para poder compararlas — el filtro de "{{ tiendaFiltroNombre }}" aplica en las demás pestañas.
         </p>
 
-        <!-- Gráfica barras -->
-        <div v-if="tiendasData.length" class="bg-white rounded-xl shadow-sm p-4">
-          <div class="flex items-center justify-between mb-3">
-            <p class="text-sm font-semibold text-gray-700">Ventas por tienda</p>
-            <div class="flex rounded-lg border border-gray-200 overflow-hidden text-xs font-semibold">
-              <button
-                @click="tiendMetrica = 'total_vendido'"
-                :class="tiendMetrica === 'total_vendido' ? 'bg-green-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'"
-                class="px-3 py-1 transition-colors"
-              >Total vendido</button>
-              <button
-                @click="tiendMetrica = 'ingresos'"
-                :class="tiendMetrica === 'ingresos' ? 'bg-blue-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'"
-                class="px-3 py-1 border-l border-gray-200 transition-colors"
-              >Cobrado</button>
-            </div>
+        <!-- Orden y filtros: mandan en la gráfica y en las tarjetas -->
+        <div class="bg-white rounded-xl shadow-sm p-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <label class="flex-1 min-w-0">
+              <span class="sr-only">Ordenar por</span>
+              <select v-model="tiendOrden" class="w-full text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-blue-500">
+                <option v-for="c in CRITERIOS_TIEND" :key="c.v" :value="c.v">Ordenar por: {{ c.l }}</option>
+              </select>
+            </label>
+            <button type="button" @click="tiendDesc = !tiendDesc"
+                    class="shrink-0 text-xs font-semibold border border-gray-200 rounded-lg px-2.5 py-2 bg-white text-gray-700 hover:bg-gray-50">
+              {{ tiendDesc ? 'Mayor a menor ↓' : 'Menor a mayor ↑' }}
+            </button>
           </div>
+          <label class="flex items-center gap-1.5 text-xs text-gray-700">
+            <input type="checkbox" v-model="tiendSoloConVentas" class="w-4 h-4 rounded border-gray-300 text-blue-600" />
+            Esconder las que no vendieron en el período
+          </label>
+        </div>
+
+        <!-- Gráfica barras -->
+        <div v-if="tiendasOrdenadas.length" class="bg-white rounded-xl shadow-sm p-4">
+          <p class="text-sm font-semibold text-gray-700 mb-3">
+            {{ criterioTiend.l }} por tienda
+            <span class="font-normal text-gray-400">· {{ tiendDesc ? 'mayor a menor' : 'menor a mayor' }}</span>
+          </p>
           <div class="h-48">
             <canvas ref="tiendCanvas"></canvas>
           </div>
