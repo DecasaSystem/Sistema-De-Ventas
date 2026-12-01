@@ -1345,7 +1345,7 @@ escribiendo precios (Fase 1b).
   apuntó al empezar, sigue figurando. El formulario dice "(opcional)". Consecuencia: un paso
   cerrado sin nadie no sale en la hoja de nadie. Si un día lo vuelven obligatorio, sería un
   interruptor en Gestión → Ajustes (no existe aún).
-- **Rediseño visual de Bonificaciones** (usuario, 2026-12-01, **sin subir**, sin migración, solo front, rama
+- **Rediseño visual de Bonificaciones** (usuario, 2026-12-01, **subido a `main`** ese día, ed239347, sin migración, solo front, rama
   `claude/bonificaciones-metas-modal-8160f7`). No cambió ninguna cifra ni regla. Metas/equipos/anticipos/historial en
   una hoja con pestañas; encabezado con Metas + Excel + menú ⋯ (Recalcular, Reglas, Ayuda); **una sola barra**
   Listas · Pendientes · Pagadas · Resumen ("Por vendedor" pasó a ser filtro de persona, vale en las tres); un solo

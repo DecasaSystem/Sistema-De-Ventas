@@ -461,6 +461,16 @@ function nombreMes(mes) {
   return `${MESES_LARGOS[m - 1]} ${a}`
 }
 
+/**
+ * Una parte del nombre del cliente para las listas en el celular: las dos
+ * primeras palabras, y en mayúscula solo la inicial (muchos vienen escritos
+ * TODO EN MAYÚSCULA). "MARIA FERNANDA GOMEZ LOPEZ" → "Maria Fernanda".
+ */
+function nombreCorto(nombre) {
+  const palabras = String(nombre ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  return palabras.map(p => p.charAt(0).toLocaleUpperCase('es') + p.slice(1).toLocaleLowerCase('es')).join(' ')
+}
+
 /** "diciembre 2026" → "Diciembre 2026", para títulos y selectores. */
 function mayuscula(s) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''
@@ -2392,35 +2402,48 @@ onMounted(() => {
                     <div
                       v-for="o in b.ordenes_listas"
                       :key="o.id"
-                      class="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2"
+                      class="flex items-start justify-between gap-2 text-xs bg-gray-50 rounded-lg px-3 py-2"
                     >
-                      <div class="flex items-center gap-2 min-w-0">
-                        <button
-                          v-if="o.orden_id"
-                          @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
-                          class="font-semibold text-blue-600 hover:text-blue-800 truncate"
-                        >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
-                        <span v-else class="font-semibold text-gray-600 truncate">Sin orden</span>
-                        <span
-                          v-if="o.sin_descontar_iva"
-                          class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0"
-                        >Sin restar IVA</span>
-                        <span
-                          v-if="o.forma_pago && o.forma_pago !== 'pool'"
-                          :class="['text-[11px] font-semibold px-1.5 py-0.5 rounded shrink-0', formaPago(o).clase]"
-                        >{{ formaPago(o).etiqueta }}</span>
-                        <!-- Por qué la base es menor que la orden: compartida o tarjeta -->
-                        <span v-if="o.es_compartida" class="text-[11px] font-semibold px-1.5 py-0.5 rounded shrink-0 bg-gray-100 text-gray-600">Compartida</span>
-                        <span
-                          v-if="Number(o.costo_datafono) > 0"
-                          class="text-[11px] font-semibold px-1.5 py-0.5 rounded shrink-0 bg-gray-100 text-gray-600"
-                          :title="`Pagó ${cop(o.pagado_tarjeta)} con tarjeta o Addi: la franquicia se lleva ${cop(o.costo_datafono)} y sobre eso no se bonifica`"
-                        >Tarjeta −{{ cop(o.costo_datafono) }}</span>
-                        <span class="text-gray-400 truncate">{{ fmtFecha(o.fecha_venta) }}</span>
+                      <!-- Número y cliente arriba; las marcas debajo. Antes iba la fecha y,
+                           en el celular, las marcas y la fecha se montaban unas encima de
+                           otras (usuario, 2026-12-01). El nombre largo se recorta. -->
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-baseline gap-1.5 min-w-0">
+                          <button
+                            v-if="o.orden_id"
+                            @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
+                            class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
+                          >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
+                          <span v-else class="font-semibold text-gray-600 shrink-0">Sin orden</span>
+                          <span class="text-gray-600 truncate" :title="o.cliente_nombre || fmtFecha(o.fecha_venta)">
+                            {{ nombreCorto(o.cliente_nombre) || fmtFecha(o.fecha_venta) }}
+                          </span>
+                        </div>
+                        <div
+                          v-if="o.sin_descontar_iva || (o.forma_pago && o.forma_pago !== 'pool') || o.es_compartida || Number(o.costo_datafono) > 0"
+                          class="flex flex-wrap gap-1 mt-1"
+                        >
+                          <span
+                            v-if="o.sin_descontar_iva"
+                            class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700"
+                          >Sin restar IVA</span>
+                          <span
+                            v-if="o.forma_pago && o.forma_pago !== 'pool'"
+                            :class="['text-[11px] font-semibold px-1.5 py-0.5 rounded', formaPago(o).clase]"
+                          >{{ formaPago(o).etiqueta }}</span>
+                          <!-- Por qué la base es menor que la orden: compartida o tarjeta -->
+                          <span v-if="o.es_compartida" class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">Compartida</span>
+                          <span
+                            v-if="Number(o.costo_datafono) > 0"
+                            class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600"
+                            :title="`Pagó ${cop(o.pagado_tarjeta)} con tarjeta o Addi: la franquicia se lleva ${cop(o.costo_datafono)} y sobre eso no se bonifica`"
+                          >Tarjeta −{{ cop(o.costo_datafono) }}</span>
+                        </div>
                       </div>
-                      <div class="text-right shrink-0 ml-2">
-                        <span class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</span>
-                        <span class="text-gray-400 ml-1">/ {{ cop(o.valor_orden) }}</span>
+                      <!-- Bonificación arriba y valor de la orden debajo, en vez de en una línea -->
+                      <div class="text-right shrink-0">
+                        <p class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</p>
+                        <p class="text-[11px] text-gray-400">de {{ cop(o.valor_orden) }}</p>
                       </div>
                     </div>
                     <!-- Las que todavía no cuentan, una por una: antes solo salía
@@ -2439,7 +2462,7 @@ onMounted(() => {
                             class="font-semibold text-blue-600 hover:text-blue-800 truncate"
                           >{{ o.referencia ?? 'Orden' }}</button>
                           <span v-else class="font-semibold text-gray-600 truncate">{{ o.referencia ?? 'Orden' }}</span>
-                          <span v-if="o.cliente" class="text-gray-400 truncate">{{ o.cliente }}</span>
+                          <span v-if="o.cliente" class="text-gray-500 truncate" :title="o.cliente">{{ nombreCorto(o.cliente) }}</span>
                         </div>
                         <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800">
                           {{ porQueNoCuenta(p, b, o) }}
