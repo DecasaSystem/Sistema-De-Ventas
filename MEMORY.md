@@ -1345,6 +1345,16 @@ escribiendo precios (Fase 1b).
   apuntó al empezar, sigue figurando. El formulario dice "(opcional)". Consecuencia: un paso
   cerrado sin nadie no sale en la hoja de nadie. Si un día lo vuelven obligatorio, sería un
   interruptor en Gestión → Ajustes (no existe aún).
+- **Rediseño visual de Bonificaciones** (usuario, 2026-12-01, **sin subir**, sin migración, solo front, rama
+  `claude/bonificaciones-metas-modal-8160f7`). No cambió ninguna cifra ni regla. Metas/equipos/anticipos/historial en
+  una hoja con pestañas; encabezado con Metas + Excel + menú ⋯ (Recalcular, Reglas, Ayuda); **una sola barra**
+  Listas · Pendientes · Pagadas · Resumen ("Por vendedor" pasó a ser filtro de persona, vale en las tres); un solo
+  selector de mes debajo (en Listas, "Todos los meses" = todo lo por pagar); independientes cerrados dentro de
+  Resumen; confirmar un pago es una hoja (`pedirConfirmacion`), no `confirm()`; sin degradados ni rellenos `*-50`,
+  nada a 10 px. Se dejó el nombre "Listas" (la Ayuda y `explicarListas.js` lo usan). Colores: verde = listo,
+  ámbar = falta algo, rojo = atrasado, morado = restauración. Su modo oscuro va en un `<style>` sin scoped con
+  `html.dark .bonificaciones-vista …`. Trampa: en `<style scoped>`, `:global(.dark) .x` Vue lo deja como `.dark`
+  a secas (pintaba toda la página); usar un bloque sin scoped.
 - Cotizador: Fase 1b (restauración) pendiente; constantes `ESCALA` y `× 0.70`
   en `AgentService` quedaron sin efecto y se pueden limpiar.
 

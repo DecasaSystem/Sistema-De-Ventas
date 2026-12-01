@@ -110,7 +110,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
 </script>
 
 <template>
-  <details v-if="resumen" class="rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2 group">
+  <details v-if="resumen" class="rounded-xl border border-gray-200 bg-white px-3 py-2 group">
     <summary class="flex items-center justify-between cursor-pointer list-none text-[11px]">
       <span class="font-semibold text-indigo-700 uppercase tracking-wide">Toda la tienda · {{ tienda }}</span>
       <span class="text-indigo-600">
@@ -138,7 +138,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
 
       <!-- Por tipo de orden -->
       <div v-if="tipos.length" class="space-y-0.5">
-        <p class="text-[10px] font-semibold text-gray-500 uppercase">Por tipo (valor real)</p>
+        <p class="text-[11px] font-semibold text-gray-500 uppercase">Por tipo (valor real)</p>
         <div v-for="t in tipos" :key="t.clave" class="flex justify-between">
           <span class="text-gray-600">{{ t.label }} · {{ t.ordenes }} {{ t.ordenes === 1 ? 'orden' : 'órdenes' }}</span>
           <span class="text-gray-700 tabular-nums">{{ cop(t.monto) }}</span>
@@ -147,7 +147,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
 
       <!-- La cuenta del pool -->
       <div v-if="p" class="space-y-0.5">
-        <p class="text-[10px] font-semibold text-gray-500 uppercase">
+        <p class="text-[11px] font-semibold text-gray-500 uppercase">
           Cuenta del pool{{ esTrimestral ? ' (va por trimestre)' : '' }}
         </p>
         <template v-if="!esTrimestral">
@@ -178,11 +178,11 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
               <span class="font-semibold text-gray-700">Pool</span>
               <span class="text-gray-700 tabular-nums font-semibold">{{ cop(p.pool) }}</span>
             </div>
-            <p v-if="cuentaEspecial.siguiente" class="text-[10px] text-blue-700">
+            <p v-if="cuentaEspecial.siguiente" class="text-[11px] text-blue-700">
               Le faltan {{ cop(cuentaEspecial.siguiente.falta) }} para el tramo del {{ num(cuentaEspecial.siguiente.pct) }}%
               (desde el {{ num(cuentaEspecial.siguiente.desde) }} % de la meta).
             </p>
-            <p v-if="!p.meta_cumplida && cuentaEspecial.bono > 0" class="text-[10px] text-gray-500">
+            <p v-if="!p.meta_cumplida && cuentaEspecial.bono > 0" class="text-[11px] text-gray-500">
               Al llegar a la meta, el equipo se lleva además un bono de {{ cop(cuentaEspecial.bono) }}.
             </p>
           </template>
@@ -193,7 +193,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
         </template>
         <!-- Trimestral: la cuenta entera, mes a mes -->
         <template v-else-if="tri">
-          <p class="text-[10px] text-gray-500">
+          <p class="text-[11px] text-gray-500">
             {{ nombreTrimestre(tri.trimestre) }}
             <span v-if="tri.cerrado" class="ml-1 px-1.5 rounded bg-gray-200 text-gray-700 font-semibold">liquidado: ya no cambia</span>
             <span v-else-if="tri.meses_restantes" class="ml-1 px-1.5 rounded bg-blue-100 text-blue-700 font-semibold">en curso · faltan {{ tri.meses_restantes }} {{ tri.meses_restantes === 1 ? 'mes' : 'meses' }}</span>
@@ -202,7 +202,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
           <!-- Mes a mes, con el saldo que se arrastra: lo que sobra un mes
                paga la deuda de otro; lo que falta se vuelve deuda. -->
           <div class="bg-white rounded-lg border border-indigo-100 overflow-hidden">
-            <div class="grid grid-cols-4 gap-1 px-2 py-1 bg-indigo-50 text-[10px] font-semibold text-gray-500">
+            <div class="grid grid-cols-4 gap-1 px-2 py-1 bg-gray-50 text-[11px] font-semibold text-gray-500">
               <span>Mes</span><span class="text-right">Cuenta</span><span class="text-right">Meta</span><span class="text-right">Saldo</span>
             </div>
             <div v-if="tri.deuda_en_ventas > 0" class="px-2 py-1 border-t border-indigo-50 grid grid-cols-4 gap-1 tabular-nums">
@@ -219,12 +219,12 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
                   {{ m.saldo >= 0 ? '+' : '−' }}{{ cop(Math.abs(m.saldo)) }}
                 </span>
               </div>
-              <p v-if="m.futuro" class="text-[10px] text-gray-400">No ha llegado.</p>
+              <p v-if="m.futuro" class="text-[11px] text-gray-400">No ha llegado.</p>
               <template v-else>
-                <p class="text-[10px] text-gray-400">
+                <p class="text-[11px] text-gray-400">
                   Este mes {{ m.diferencia >= 0 ? 'le sobraron' : 'le faltaron' }} {{ cop(Math.abs(m.diferencia)) }}<template v-if="m.deuda > 0">; queda debiendo {{ cop(m.deuda) }} para los meses siguientes</template>.
                 </p>
-                <p v-if="m.sin_mitad > 0" class="text-[10px] text-amber-700">+ {{ cop(m.sin_mitad) }} vendido sin el {{ pctMeta }} pagado (todavía no cuenta)</p>
+                <p v-if="m.sin_mitad > 0" class="text-[11px] text-amber-700">+ {{ cop(m.sin_mitad) }} vendido sin el {{ pctMeta }} pagado (todavía no cuenta)</p>
               </template>
             </div>
           </div>
@@ -245,7 +245,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
                 </div>
               </template>
               <template v-else>
-                <p class="text-[11px] text-red-800 bg-red-50 border border-red-100 rounded-lg px-2 py-1.5">
+                <p class="text-[11px] text-red-800 bg-white border border-red-200 rounded-lg px-2 py-1.5">
                   No cubrió los 3 meses<template v-if="tri.deuda_en_ventas > 0"> y la deuda que traía</template>: este trimestre
                   no bonifica. Pasan <strong>{{ cop(tri.deuda_en_ventas_final) }}</strong> de deuda al siguiente trimestre.
                 </p>
@@ -259,18 +259,18 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
                 </span>
               </div>
             </template>
-            <p v-if="!tri.cerrado" class="text-[10px] text-gray-400">Se liquida el {{ tri.se_liquida_el }}: ese día queda fijo, cumpla o no.</p>
+            <p v-if="!tri.cerrado" class="text-[11px] text-gray-400">Se liquida el {{ tri.se_liquida_el }}: ese día queda fijo, cumpla o no.</p>
           </div>
 
           <!-- Lo que falta -->
           <p v-if="!tri.cerrado && tri.meses_restantes && tri.falta_para_cobrar > 0"
-             class="text-[11px] text-blue-800 bg-blue-50 border border-blue-100 rounded-lg px-2 py-1.5">
+             class="text-[11px] text-blue-800 bg-white border border-blue-200 rounded-lg px-2 py-1.5">
             Para que el trimestre dé bonificación, en lo que queda hay que vender (con el {{ pctMeta }} pagado)
             <strong>{{ cop(tri.falta_para_cobrar) }}</strong>: las metas que faltan,
             lo que va por debajo<template v-if="tri.deficit_inicial > 0"> y la deuda que arrastra</template>.
           </p>
           <p v-else-if="!tri.cerrado && tri.meses_restantes && tri.pool_pagado > 0"
-             class="text-[11px] text-green-800 bg-green-50 border border-green-100 rounded-lg px-2 py-1.5">
+             class="text-[11px] text-green-800 bg-white border border-green-200 rounded-lg px-2 py-1.5">
             Va en positivo: lo que se venda de aquí en adelante agranda el pool.
           </p>
         </template>
@@ -280,7 +280,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
         </div>
         <!-- El reparto real: por los días que estuvo cada quien -->
         <div v-if="p.reparto?.length" class="pt-1 space-y-0.5">
-          <p class="text-[10px] font-semibold text-gray-500 uppercase">
+          <p class="text-[11px] font-semibold text-gray-500 uppercase">
             <template v-if="iguales">Reparto en partes iguales ({{ p.reparto.length }} personas)</template>
             <template v-else>Reparto por días ({{ p.dias_total }} días en total)</template>
           </p>
@@ -290,7 +290,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
             </span>
             <span class="text-gray-700 tabular-nums">{{ cop(r.parte) }}</span>
           </div>
-          <p class="text-[10px] text-gray-400">{{ iguales ? 'Pool ÷ los del equipo: lo mismo para todos, sin mirar los días.' : 'Pool × días de cada uno ÷ días de todos.' }}</p>
+          <p class="text-[11px] text-gray-400">{{ iguales ? 'Pool ÷ los del equipo: lo mismo para todos, sin mirar los días.' : 'Pool × días de cada uno ÷ días de todos.' }}</p>
         </div>
         <div v-else-if="p.integrantes > 0" class="flex justify-between">
           <span class="text-gray-400">÷ {{ p.integrantes }} integrantes{{ iguales ? '' : ' (por días si hubo reemplazos)' }}</span>
@@ -299,8 +299,8 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
 
         <!-- Quién cubrió a quién -->
         <div v-if="p.reemplazos?.length" class="pt-1 space-y-0.5">
-          <p class="text-[10px] font-semibold text-gray-500 uppercase">Reemplazos del mes</p>
-          <p v-for="(r, k) in p.reemplazos" :key="k" class="text-[11px] text-violet-800 bg-violet-50 border border-violet-100 rounded px-2 py-1">
+          <p class="text-[11px] font-semibold text-gray-500 uppercase">Reemplazos del mes</p>
+          <p v-for="(r, k) in p.reemplazos" :key="k" class="text-[11px] text-violet-800 bg-white border border-violet-200 rounded px-2 py-1">
             <strong>{{ r.quien }}</strong>
             <template v-if="r.reemplaza"> cubrió a {{ r.reemplaza }}</template>
             <template v-else> llegó a la tienda</template>
@@ -326,12 +326,12 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
               :key="f.clave"
               type="button"
               @click="filtroTipo = f.clave"
-              :class="['px-2 py-0.5 rounded-full border text-[10px] font-semibold',
+              :class="['px-2 py-0.5 rounded-full border text-[11px] font-semibold',
                 filtroTipo === f.clave ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200']"
             >{{ f.label }}</button>
           </div>
 
-          <p class="text-[10px] text-gray-500">
+          <p class="text-[11px] text-gray-500">
             {{ ordenesFiltradas.length }} {{ ordenesFiltradas.length === 1 ? 'orden' : 'órdenes' }} ·
             valor real {{ cop(totalFiltrado) }}
           </p>
@@ -347,7 +347,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
                 <span class="font-semibold text-gray-800">{{ o.referencia ?? ('#' + o.orden_id) }}</span>
                 <span class="tabular-nums text-gray-700">{{ cop(o.valor_real) }}</span>
               </div>
-              <div class="flex items-center justify-between gap-2 text-[10px] text-gray-500">
+              <div class="flex items-center justify-between gap-2 text-[11px] text-gray-500">
                 <span class="truncate">{{ o.cliente ?? 'Sin cliente' }} · {{ o.vendedores.join(', ') }}</span>
                 <span
                   :class="['shrink-0 font-semibold', o.cuenta ? 'text-green-700' : 'text-amber-700']"
@@ -355,13 +355,13 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
                 >{{ o.pct_pagado }}% pagado{{ o.cuenta ? '' : ' · no cuenta' }}</span>
               </div>
               <div v-if="POR_QUE[o.por_que] || o.valor_real !== o.valor_orden || reemplazoDelDia(o.fecha)" class="flex flex-wrap gap-1 mt-0.5">
-                <span v-if="reemplazoDelDia(o.fecha)" class="px-1.5 rounded text-[10px] bg-violet-100 text-violet-700">
+                <span v-if="reemplazoDelDia(o.fecha)" class="px-1.5 rounded text-[11px] bg-violet-100 text-violet-700">
                   {{ fechaCorta(o.fecha) }} · estaba {{ reemplazoDelDia(o.fecha).quien }}<template v-if="reemplazoDelDia(o.fecha).reemplaza"> por {{ reemplazoDelDia(o.fecha).reemplaza }}</template>
                 </span>
-                <span v-if="POR_QUE[o.por_que]" :class="['px-1.5 rounded text-[10px]', POR_QUE[o.por_que].cls]">
+                <span v-if="POR_QUE[o.por_que]" :class="['px-1.5 rounded text-[11px]', POR_QUE[o.por_que].cls]">
                   {{ POR_QUE[o.por_que].text }}
                 </span>
-                <span v-if="o.valor_real !== o.valor_orden" class="px-1.5 rounded text-[10px] bg-gray-100 text-gray-600">
+                <span v-if="o.valor_real !== o.valor_orden" class="px-1.5 rounded text-[11px] bg-gray-100 text-gray-600">
                   orden de {{ cop(o.valor_orden) }}
                 </span>
               </div>
@@ -379,7 +379,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
         <span class="text-gray-400">Lista para pagar</span>
         <span class="text-gray-500 tabular-nums">{{ cop(resumen.comision_lista) }}</span>
       </div>
-      <p class="text-[10px] text-gray-400 leading-snug">
+      <p class="text-[11px] text-gray-400 leading-snug">
         Suma de todos los de la tienda: pool, restauraciones y lo que abonan los independientes.
         Cada orden se cuenta una sola vez.
       </p>

@@ -215,7 +215,7 @@ const cobro = computed(() => {
         </div>
       </div>
 
-      <p class="text-[10px] text-gray-400 leading-snug mt-1">
+      <p class="text-[11px] text-gray-400 leading-snug mt-1">
         Sobre lo que se lleva la franquicia no bonifica nadie: por eso la base
         de la bonificación no es igual a lo vendido.
       </p>

@@ -28,7 +28,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
   <div class="rounded-lg border border-gray-100 overflow-hidden">
     <!-- Trimestral: los tres meses juntos -->
     <template v-if="q">
-      <p class="text-[10px] font-semibold text-gray-500 px-2.5 pt-2">Trimestre {{ q.trimestre }} de {{ tienda.tienda_nombre }}</p>
+      <p class="text-[11px] font-semibold text-gray-500 px-2.5 pt-2">Trimestre {{ q.trimestre }} de {{ tienda.tienda_nombre }}</p>
       <table class="w-full text-[11px] mt-1">
         <thead>
           <tr class="text-gray-400 text-left">
@@ -47,7 +47,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
           </tr>
         </tbody>
       </table>
-      <div class="px-2.5 py-1.5 border-t border-gray-100 text-[10px] text-gray-500 space-y-0.5">
+      <div class="px-2.5 py-1.5 border-t border-gray-100 text-[11px] text-gray-500 space-y-0.5">
         <p>"Cuenta" es lo vendido con la mitad pagada; el saldo va sumando (cuenta − meta) mes a mes.</p>
         <p v-if="Number(q.deficit_inicial) > 0">Deuda que traía del trimestre anterior: {{ cop(q.deuda_en_ventas) }} en ventas.</p>
         <p class="font-semibold text-gray-700">Pool del trimestre: {{ cop(q.pool_pagado) }}</p>
@@ -58,20 +58,20 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
     <template v-else>
       <div class="grid grid-cols-3 gap-1 px-2.5 py-2 text-center">
         <div>
-          <p class="text-[10px] text-gray-400">Meta</p>
+          <p class="text-[11px] text-gray-400">Meta</p>
           <p class="text-[11px] font-semibold text-gray-700">{{ cop(pool.meta) }}</p>
         </div>
         <div>
-          <p class="text-[10px] text-gray-400">Cuenta</p>
+          <p class="text-[11px] text-gray-400">Cuenta</p>
           <p class="text-[11px] font-semibold text-gray-800">{{ cop(pool.ventas_cuentan) }}</p>
         </div>
         <div>
-          <p class="text-[10px] text-gray-400">Pool</p>
+          <p class="text-[11px] text-gray-400">Pool</p>
           <p :class="['text-[11px] font-semibold', pool.meta_cumplida ? 'text-green-700' : 'text-red-600']">{{ cop(pool.pool) }}</p>
         </div>
       </div>
       <div v-if="pool.reparto?.length" class="border-t border-gray-100 px-2.5 py-1.5">
-        <p class="text-[10px] text-gray-400 mb-0.5">
+        <p class="text-[11px] text-gray-400 mb-0.5">
           {{ pool.reparto_modo === 'iguales' ? 'El pool se reparte en partes iguales' : `El pool se reparte por días (${pool.dias_total} días de todo el equipo)` }}
           · <span class="text-gray-500">solo el pool: lo que se paga es el total del mes</span>
         </p>
@@ -83,7 +83,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
           <span class="truncate">{{ x.nombre }} · {{ x.dias }} días</span>
           <span class="shrink-0 ml-2">{{ cop(x.parte) }}</span>
         </div>
-        <p v-for="(x, i) in pool.reemplazos ?? []" :key="i" class="text-[10px] text-gray-500 mt-0.5">
+        <p v-for="(x, i) in pool.reemplazos ?? []" :key="i" class="text-[11px] text-gray-500 mt-0.5">
           {{ x.reemplaza ? `${x.quien} cubrió a ${x.reemplaza} del ${dia(x.desde)}${x.hasta ? ' al ' + dia(x.hasta) : ''}` : `${x.quien} llegó el ${dia(x.desde)} (${x.tipo === 'traslado' ? 'traslado' : 'reemplazo'})` }}
         </p>
       </div>
