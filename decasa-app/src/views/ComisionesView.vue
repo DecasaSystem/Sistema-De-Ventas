@@ -507,6 +507,62 @@ const reglasListasDe = (mes, tiendaId = null, usuarioId = null) =>
   reglasPara(reglasListas.value[mes] ?? null, { tiendaId, usuarioId })
 
 /** De dónde sale lo de ese mes, en palabras (lo mismo que el Excel). */
+/**
+ * Lo que la persona cobra ese mes y no cuelga de sus propias órdenes, con las
+ * órdenes de los compañeros de donde sale (usuario, 2026-12-02: "Henry tiene
+ * 1.000.000 y le aparecen tres; el resto las tiene Flabio"). Al abrir el mes,
+ * sus órdenes + esto = lo del mes, así se puede sumar a mano.
+ *
+ *  - Independientes: cada restauración del bolsón le paga su % a cada uno.
+ *    Sus restauraciones ya salen en sus órdenes; aquí van las de los demás
+ *    (el otro independiente y los almacenes) con lo que le aporta cada una.
+ *  - Tienda con pool: la bonificación es de la tienda y se parte por días.
+ *    Lo que no sale de sus ventas sale de las de sus compañeros: se listan
+ *    las de ellos que están por pagar ese mes, con su parte a prorrata.
+ *
+ * No calcula plata nueva: el total es lo del mes menos lo de sus órdenes, y
+ * solo se reparte entre las órdenes de los compañeros para mostrarlo.
+ */
+function compartidoDelBloque(p, b) {
+  const deSusOrdenes = (b.ordenes_listas ?? []).reduce((s, o) => s + (Number(o.monto_comision) || 0), 0)
+  const falta = Math.round((Number(b.lista) || 0) - deSusOrdenes)
+  if (falta < 1) return null
+
+  let items = []
+  let titulo, nota
+  if (b.es_independiente) {
+    items = (b.independiente?.bolson_restauraciones ?? [])
+      .filter(o => !String(o.vendedor ?? '').startsWith(p.vendedor_nombre))
+      .map(o => ({ referencia: o.referencia, cliente: o.cliente, de: o.vendedor, valor: Number(o.valor) || 0 }))
+    titulo = 'Del bolsón: restauraciones de otros'
+    nota = 'Cada restauración del bolsón le paga su parte a cada independiente, la haya hecho quien la haya hecho.'
+  } else {
+    const deCompaneros = porPagar.value
+      .filter(otro => otro.vendedor_id !== p.vendedor_id)
+      .flatMap(otro => (otro.bloques ?? [])
+        .filter(x => x.mes === b.mes && x.tienda_id === b.tienda_id)
+        .flatMap(x => (x.ordenes_listas ?? []).filter(o => o.orden_id).map(o => ({
+          orden_id: o.orden_id,
+          referencia: o.orden_referencia ?? ('#' + o.orden_numero),
+          cliente: o.cliente_nombre,
+          de: otro.vendedor_nombre,
+          valor: Number(o.valor_orden) || 0,
+        }))))
+    // Una orden compartida entre dos compañeros sale una vez.
+    const vistas = new Set()
+    items = deCompaneros.filter(o => !vistas.has(o.orden_id) && vistas.add(o.orden_id))
+    titulo = 'Del equipo: ventas de sus compañeros'
+    nota = 'La bonificación es de la tienda y se parte por días: también le tocan las ventas de los demás. La parte de cada orden es a prorrata.'
+  }
+
+  // Lo que falta se reparte entre esas órdenes según su valor (en el bolsón
+  // es exacto: todas pagan el mismo %). El total que se muestra es siempre lo
+  // que falta, aunque el redondeo deje unos pesos de diferencia por orden.
+  const suma = items.reduce((s, o) => s + o.valor, 0)
+  items = items.map(o => ({ ...o, aporte: suma > 0 ? Math.round(falta * o.valor / suma) : 0 }))
+  return { titulo, nota, items, total: falta, deSusOrdenes: Math.round(deSusOrdenes) }
+}
+
 function porQueSale(p, b) {
   return explicacionDelBloque(p, b, reglasListasDe(b.mes, b.tienda_id, p.vendedor_id), tiendaDelBloque(b))
 }
@@ -2446,6 +2502,48 @@ onMounted(() => {
                         <p class="text-[11px] text-gray-400">de {{ cop(o.valor_orden) }}</p>
                       </div>
                     </div>
+                    <!-- Lo que cobra de las órdenes de otros (bolsón de los independientes
+                         o ventas de los compañeros en el pool), para que al sumar a mano
+                         dé lo del mes (usuario, 2026-12-02). -->
+                    <template v-for="c in [compartidoDelBloque(p, b)]" :key="'comp' + claveBloque(p, b)">
+                      <template v-if="c">
+                        <div class="flex items-baseline justify-between gap-2 pt-2">
+                          <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">{{ c.titulo }}</p>
+                          <span class="text-xs font-semibold text-green-700 shrink-0">+ {{ cop(c.total) }}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-500 leading-snug">{{ c.nota }}</p>
+                        <div
+                          v-for="o in c.items"
+                          :key="'c' + (o.orden_id ?? o.referencia)"
+                          class="flex items-start justify-between gap-2 text-xs rounded-lg px-3 py-2 border border-gray-200"
+                        >
+                          <div class="min-w-0 flex-1">
+                            <div class="flex items-baseline gap-1.5 min-w-0">
+                              <button
+                                v-if="o.orden_id"
+                                @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
+                                class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
+                              >{{ o.referencia }}</button>
+                              <span v-else class="font-semibold text-gray-700 shrink-0">{{ o.referencia }}</span>
+                              <span v-if="o.cliente" class="text-gray-600 truncate" :title="o.cliente">{{ nombreCorto(o.cliente) }}</span>
+                            </div>
+                            <p class="text-[11px] text-gray-500 truncate">de {{ o.de }}</p>
+                          </div>
+                          <div class="text-right shrink-0">
+                            <p class="font-semibold text-green-700">{{ cop(o.aporte) }}</p>
+                            <p class="text-[11px] text-gray-400">de {{ cop(o.valor) }}</p>
+                          </div>
+                        </div>
+                        <p v-if="!c.items.length" class="text-[11px] text-gray-500">
+                          Las órdenes de donde sale no están en este pago (ya se les pagó a los demás o no están listas).
+                        </p>
+                        <!-- La cuenta que se puede hacer a mano -->
+                        <div class="flex justify-between text-xs rounded-lg bg-gray-50 px-3 py-2">
+                          <span class="text-gray-600">Sus órdenes {{ cop(c.deSusOrdenes) }} + {{ b.es_independiente ? 'bolsón' : 'equipo' }} {{ cop(c.total) }}</span>
+                          <span class="font-bold text-gray-800">= {{ cop(b.lista) }}</span>
+                        </div>
+                      </template>
+                    </template>
                     <!-- Las que todavía no cuentan, una por una: antes solo salía
                          "3 todavía pendientes" y no se sabía cuáles (usuario, 2026-11-24). -->
                     <template v-if="(b.ordenes_pendientes ?? []).length">
@@ -2469,7 +2567,7 @@ onMounted(() => {
                         </span>
                       </div>
                     </template>
-                    <p v-if="b.es_independiente" class="text-[11px] text-gray-600">
+                    <p v-if="b.es_independiente && !compartidoDelBloque(p, b)" class="text-[11px] text-gray-600">
                       Además de sus órdenes cobra su parte del bolsón de restauraciones:
                       el total del mes ya lo incluye.
                     </p>
