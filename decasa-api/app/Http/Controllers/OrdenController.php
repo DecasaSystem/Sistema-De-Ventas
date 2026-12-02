@@ -133,7 +133,15 @@ class OrdenController extends Controller
 
         $soloNumero = ctype_digit($limpio);
 
-        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero) {
+        // El nombre se busca palabra por palabra, en cualquier orden: "maria
+        // gomez" encuentra a "María Elena Gómez". Antes se buscaba el texto
+        // pegado y con el segundo nombre de por medio no salía nada.
+        $palabras = collect(preg_split('/\s+/u', mb_strtolower($limpio)))
+            ->filter(fn ($p) => $p !== '')
+            ->map(fn ($p) => '%' . $p . '%')
+            ->values();
+
+        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero, $palabras) {
             // Una anulada que soltó su número se sigue buscando por el que
             // tenía: es el que está en el papel del cliente.
             $q->whereRaw('LOWER(COALESCE(numero_anulado, "")) LIKE ?', [$term]);
@@ -141,14 +149,32 @@ class OrdenController extends Controller
             // Lo que se escribió es una serie ("R", "fv2", "R-10"): se busca en
             // ella y no en los nombres. Si no, "R" traía a todo cliente con
             // una erre en el nombre, y lo que se quería eran las restauraciones.
-            if (! $deSerie) {
-                $q->orWhereHas('cliente', fn ($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
+            // Un número solo tampoco es un nombre.
+            if (! $deSerie && ! $soloNumero) {
+                $q->orWhereHas('cliente', function ($c) use ($palabras) {
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(nombre) LIKE ?', [$p]);
+                });
+                // La orden sin cliente registrado lleva el nombre del contacto.
+                $q->orWhere(function ($c) use ($palabras) {
+                    $c->whereNull('cliente_id');
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(COALESCE(contacto_nombre, "")) LIKE ?', [$p]);
+                });
             }
 
             if ($soloNumero) {
                 $q->orWhereRaw('CAST(numero_orden AS CHAR) LIKE ?', ["%{$limpio}%"])
                   ->orWhereRaw('CAST(serie_numero AS CHAR) LIKE ?', ["%{$limpio}%"])
-                  ->orWhere('id', (int) $limpio);
+                  // El id de la base solo es "el número" de las que todavía no
+                  // tienen consecutivo (así las muestra `referencia`). Antes se
+                  // comparaba siempre: buscar "45" traía también una orden
+                  // cualquiera cuyo id interno era 45 y que en pantalla es #1290.
+                  ->orWhere(fn ($q2) => $q2->whereNull('numero_orden')->whereNull('serie_numero')->where('id', (int) $limpio));
+
+                // Un celular (7 dígitos o más): también el del cliente.
+                if (strlen($limpio) >= 7) {
+                    $q->orWhereHas('cliente', fn ($c) => $c->where('telefono', 'like', "%{$limpio}%"))
+                      ->orWhere('contacto_telefono', 'like', "%{$limpio}%");
+                }
             }
 
             if ($deSerie) {
@@ -161,18 +187,29 @@ class OrdenController extends Controller
             }
         });
 
-        // Lo que es exactamente lo que se escribió, arriba de lo parecido: quien
-        // busca "45" casi siempre quiere la 45, no la 1450. Va antes que el
-        // orden de siempre (fijadas, fecha), que sigue mandando dentro de cada grupo.
+        // Lo que más se parece a lo que se escribió, arriba: el número exacto,
+        // después los que empiezan así y al final los que solo lo contienen.
+        // Quien busca "45" quiere la 45; luego la 450 antes que la 2045.
         if ($soloNumero) {
             $n = (int) $limpio;
-            $query->orderByRaw('CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0 ELSE 1 END', [$n, $n]);
+            $query->orderByRaw(
+                'CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0
+                      WHEN CAST(numero_orden AS CHAR) LIKE ? OR CAST(serie_numero AS CHAR) LIKE ? THEN 1
+                      ELSE 2 END',
+                [$n, $n, "{$limpio}%", "{$limpio}%"]
+            );
         } elseif ($deSerie && $deSerie['numero'] !== '') {
             $query->orderByRaw(
                 'CASE WHEN serie = ? AND serie_numero = ? THEN 0 ELSE 1 END',
                 [$deSerie['serie'], (int) $deSerie['numero']]
             );
         }
+
+        // Al buscar, lo que sigue vivo va primero, después lo entregado y al
+        // final lo cancelado (usuario, 2026-12-01: "que salgan primero las que
+        // siguen activas y de último las entregadas"). Va después de qué tanto
+        // se parece el número y antes de lo fijado y la fecha.
+        $query->orderByRaw("CASE WHEN estado = 'cancelado' THEN 2 WHEN estado = 'entregado' THEN 1 ELSE 0 END");
     }
 
     /**
@@ -2018,6 +2055,15 @@ class OrdenController extends Controller
             'items_nuevos.*.boceto_urls'         => 'nullable|array|max:10',
             'items_nuevos.*.boceto_urls.*'       => 'nullable|string|max:500',
             'items_nuevos.*.fecha_entrega_prom'  => 'sometimes|nullable|date',
+            // Lo mismo que se puede decir de un producto en Nueva orden
+            // (usuario, 2026-12-01: "es como si estuviera agregando un
+            // producto desde cero"). Antes `producto_unico` se leía abajo pero
+            // la validación lo quitaba, y lo demás no existía al editar.
+            'items_nuevos.*.producto_unico'      => 'nullable|boolean',
+            'items_nuevos.*.venta_juego'         => 'nullable|in:juego,pieza',
+            'items_nuevos.*.tela_por_definir'    => 'nullable|boolean',
+            'items_nuevos.*.promocion_id'        => 'nullable|integer',
+            'items_nuevos.*.ficha_especial'      => 'nullable|array',
         ]);
 
         $orden = Orden::with(['items', 'items.producto:id,nombre'])->findOrFail($id);
@@ -2764,9 +2810,14 @@ class OrdenController extends Controller
             // ── Agregar ítems nuevos ──────────────────────────────────────────
             $origenesExternosEdit = [];   // [tienda_origen_id => ["Nombre (cant)", ...]]
             if (! empty($data['items_nuevos'])) {
+                // Las mismas reglas que al crear la orden (store): promoción de
+                // la tienda de la venta, "tela por definir" según Ajustes.
+                $promosNuevos = $this->promocionesDeLaVenta($data['items_nuevos'], (int) $orden->tienda_id);
+                $pideTelaNuevos = \App\Support\AjustesSistema::pideTela();
+
                 foreach ($data['items_nuevos'] as $nuevoData) {
                     $esCustom        = empty($nuevoData['producto_id']);                 // diseño especial (fuera de catálogo)
-                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false);   // ya hecho: ni stock ni taller
+                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false) && $esCustom;   // ya hecho: ni stock ni taller
                     $esPersonalizado = (bool) ($nuevoData['es_personalizado'] ?? false) || $esCustom;
                     $fabricarPedido  = (bool) ($nuevoData['fabricar_pedido'] ?? false) && ! $esCustom;
                     // De stock, pero se va a la fábrica a cambiarle la tela:
@@ -2791,12 +2842,30 @@ class OrdenController extends Controller
                             abort(422, $falta);
                         }
                         [$varianteDetalleNuevo, $specsNuevo] = OrdenItem::armarRetapizado($varianteDetalleNuevo, (array) $specsNuevo);
+                    } elseif ($varianteId && ! $esPersonalizado) {
+                        // Como al crear: la tela elegida queda también en las
+                        // specs (el motivo de la reserva y el acta la leen).
+                        $v = ProductoVariante::find($varianteId);
+                        $specsNuevo = array_merge((array) $specsNuevo, [
+                            'variante_marca' => $v?->marca_tela,
+                            'variante_color' => $v?->nombre_color,
+                        ]);
                     }
+
+                    // Producto que se vende en juego: la cantidad llega en piezas.
+                    $juegoNuevo = OrdenItem::datosDeJuego($nuevoData);
+                    if (is_string($juegoNuevo)) {
+                        abort(422, $juegoNuevo);
+                    }
+                    $comboNuevo = $esCustom ? null : ($nuevoData['combo_config_id'] ?? null);
+                    // Se sabe la medida, la tela se define después (como en Nueva orden).
+                    $telaPorDefinir = $pideTelaNuevos && ! empty($nuevoData['tela_por_definir'])
+                        && ! $varianteId && ! $esPersonalizado && ! $esUnico;
 
                     // Solo los ítems de stock verifican y reservan inventario —
                     // y no en un borrador, que no aparta nada hasta que se
                     // confirma.
-                    if (! $esPersonalizado && $orden->estado !== 'borrador') {
+                    if (! $esPersonalizado && ! $esUnico && $orden->estado !== 'borrador') {
                         if ($varianteId) {
                             $invV       = InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)->lockForUpdate()->first();
                             $stockLibre = $invV ? ($invV->cantidad_disponible - $invV->cantidad_reservada) : 0;
@@ -2828,8 +2897,9 @@ class OrdenController extends Controller
                         'variante_id'           => $varianteId,
                         // Agregar un ítem al editar tiene que guardar la variante
                         // igual que al crear la orden: antes se perdía.
-                        'combo_config_id'       => $esCustom ? null : ($nuevoData['combo_config_id'] ?? null),
+                        'combo_config_id'       => $comboNuevo,
                         'variante_detalle'      => $varianteDetalleNuevo,
+                        ...$juegoNuevo,
                         'nombre_custom'         => $esCustom ? ($nuevoData['nombre_custom'] ?? null) : null,
                         'categoria_custom'      => $esCustom ? ($nuevoData['categoria_custom'] ?? null) : null,
                         'cantidad'              => $cantidad,
@@ -2840,11 +2910,18 @@ class OrdenController extends Controller
                         'producto_unico'        => $esUnico,
                         'retapizar'             => $retapizar,
                         'es_regalo'             => (bool) ($nuevoData['es_regalo'] ?? false),
-                        'tienda_origen_id'      => $esPersonalizado ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
+                        'tienda_origen_id'      => ($esPersonalizado || $esUnico) ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
                         'specs_personalizacion' => $specsNuevo,
                         'boceto_url'            => $bocetos[0] ?? null,
                         'boceto_fotos'          => count($bocetos) > 1 ? $bocetos : null,
                         'fecha_entrega_prom'    => $nuevoData['fecha_entrega_prom'] ?? null,
+                        ...(Esquema::columna('orden_items', 'tela_por_definir') ? ['tela_por_definir' => $telaPorDefinir] : []),
+                        // Con qué promoción salió el precio (ya viene rebajado).
+                        ...$this->promocionDelItem($promosNuevos, $nuevoData, $varianteId, $comboNuevo),
+                        // La ficha que el cliente aprueba en la declaración.
+                        ...(($ficha = \App\Support\DeclaracionEspeciales::normalizarFicha($nuevoData['ficha_especial'] ?? null))
+                            && Esquema::columna('orden_items', 'ficha_especial')
+                            ? ['ficha_especial' => $ficha] : []),
                     ]);
 
                     // El cambio de tela entra al taller Y aparta stock (abajo,
@@ -2867,7 +2944,9 @@ class OrdenController extends Controller
                         Produccion::create([
                             'orden_item_id'    => $nuevoItem->id,
                             'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
-                            'fecha_compromiso' => null,
+                            // La fecha que se le prometió por este producto, si
+                            // se puso (igual que al crear); si no, la asigna el supervisor.
+                            'fecha_compromiso' => $nuevoData['fecha_entrega_prom'] ?? null,
                             'estado'           => 'pendiente',
                         ]);
                     } elseif ($orden->estado === 'borrador') {
@@ -2878,6 +2957,14 @@ class OrdenController extends Controller
                         if ($varianteId) {
                             InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)
                                 ->increment('cantidad_reservada', $cantidad);
+                            // Tela × medida: también la combinación, como al crear.
+                            // Antes se apartaba la tela pero no la medida.
+                            if ($comboNuevo) {
+                                InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                                    ->where('config_id', $comboNuevo)
+                                    ->where('tienda_id', $origenId)
+                                    ->increment('cantidad_reservada', $cantidad);
+                            }
                         }
                         Inventario::where('producto_id', $productoId)->where('tienda_id', $origenId)
                             ->increment('cantidad_reservada', $cantidad);

@@ -14,6 +14,16 @@ php artisan event:cache 2>/dev/null || true
 
 # Los comandos artisan corren como root y pueden crear archivos en storage con
 # permisos de root. Re-chownear para que www-data (Apache) pueda escribir logs.
+#
+# El archivo de log se crea aquí, ya de www-data. Si no existía, el primero en
+# escribir lo creaba: Reverb y los comandos de la Shell de Render corren como
+# root, y un laravel.log de root deja a Apache sin poder escribir. Cada
+# petición que anota algo (las lentas, cualquier error) tumbaba con un 500 a
+# TODA la API (2026-12-02: /auth/me, notificaciones, comisiones… todo 500).
+# Pasa solo si LOG_CHANNEL no es stderr, pero no depende de que alguien lo
+# haya dejado bien en el panel.
+mkdir -p /var/www/html/storage/logs
+touch /var/www/html/storage/logs/laravel.log
 chown -R www-data:www-data /var/www/html/storage 2>/dev/null || true
 
 # Los tres procesos de fondo se relanzan si se caen. Antes se lanzaban una
