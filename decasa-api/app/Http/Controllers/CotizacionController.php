@@ -444,6 +444,10 @@ class CotizacionController extends Controller
             'fv2_sin_iva'  => 'nullable|boolean',
         ]);
 
+        // La fecha que se promete al cerrar no va en un día que ya pasó
+        // (App\Support\FechaPrometida): la orden nacería atrasada.
+        \App\Support\FechaPrometida::frenarSiYaPaso($data['fecha_sugerida_vendedor'] ?? null, [], 'fecha_sugerida_vendedor');
+
         if ($cotizacion->esta_vencida && ! $request->boolean('aceptar_cambios_precio')) {
             return response()->json([
                 'message' => 'Esta cotización está vencida. Revisa los precios antes de convertirla.',

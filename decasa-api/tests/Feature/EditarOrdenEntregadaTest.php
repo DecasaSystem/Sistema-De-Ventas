@@ -199,6 +199,9 @@ class EditarOrdenEntregadaTest extends TestCase
      */
     public function test_corregir_la_fecha_prometida_mueve_los_items_que_la_tenian(): void
     {
+        // Se escribió antes del 10 de noviembre: con el reloj de hoy esa fecha
+        // ya pasó y no se deja prometer (FechaPrometida).
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-01 15:00:00', 'UTC'));
         [$orden, $mesa] = $this->ordenEntregada('en_produccion');
         $orden->update(['fecha_sugerida_vendedor' => '2026-07-10']);
         $mesa->update(['fecha_entrega_prom' => '2026-07-10']);
@@ -226,6 +229,7 @@ class EditarOrdenEntregadaTest extends TestCase
     /** El modal manda también los ítems; la fecha no se anota dos veces. */
     public function test_el_supervisor_corrige_la_prometida_sin_cambio_doble_en_el_historial(): void
     {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-01 15:00:00', 'UTC'));
         [$orden, $mesa] = $this->ordenEntregada('en_produccion');
         $orden->update(['fecha_sugerida_vendedor' => '2026-07-10']);
         $mesa->update(['fecha_entrega_prom' => '2026-07-10']);

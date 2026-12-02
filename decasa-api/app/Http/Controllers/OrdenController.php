@@ -25,6 +25,7 @@ use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Models\Tienda;
 use App\Support\ConvierteImagenesPdf;
+use App\Support\FechaPrometida;
 use App\Support\StockMedida;
 use App\Support\StockVariantes;
 use App\Services\NumeracionOrdenes;
@@ -587,6 +588,23 @@ class OrdenController extends Controller
                 if (! empty($i['id']) && ! in_array((int) $i['id'], $idsBorrador, true)) {
                     return response()->json(['message' => 'Uno de los productos no es de este borrador.'], 422);
                 }
+            }
+        }
+
+        // La fecha prometida no va en un día que ya pasó (FechaPrometida).
+        // Lo que ya traía el borrador se respeta. La orden que se crea sola al
+        // firmar (OrdenDelAnexo) tampoco se frena: la fecha la escogió el
+        // vendedor al mandar el enlace y el cliente pudo firmar días después.
+        if (! $request->attributes->get('orden_del_anexo')) {
+            $yaPuestas = $borradorId
+                ? array_merge(
+                    [Orden::whereKey($borradorId)->value('fecha_sugerida_vendedor')],
+                    OrdenItem::where('orden_id', $borradorId)->pluck('fecha_entrega_prom')->all(),
+                )
+                : [];
+            FechaPrometida::frenarSiYaPaso($data['fecha_sugerida_vendedor'] ?? null, $yaPuestas, 'fecha_sugerida_vendedor');
+            foreach ($data['items'] as $n => $i) {
+                FechaPrometida::frenarSiYaPaso($i['fecha_entrega_prometida'] ?? null, $yaPuestas, "items.$n.fecha_entrega_prometida");
             }
         }
 
@@ -2092,6 +2110,31 @@ class OrdenController extends Controller
             return response()->json([
                 'message' => 'No se puede editar una orden en estado "' . $orden->estado . '".',
             ], 422);
+        }
+
+        // Una fecha prometida nueva o cambiada no va en un día que ya pasó
+        // (FechaPrometida). La que la orden ya tenía se deja aunque sea vieja:
+        // editarle las notas a una orden atrasada no obliga a moverle la fecha.
+        if (array_key_exists('fecha_sugerida_vendedor', $data)) {
+            FechaPrometida::frenarSiYaPaso(
+                $data['fecha_sugerida_vendedor'],
+                [$orden->fecha_sugerida_vendedor?->toDateString()],
+                'fecha_sugerida_vendedor',
+            );
+        }
+        foreach ($data['items'] ?? [] as $n => $itemData) {
+            if (! array_key_exists('fecha_entrega_prom', $itemData)) {
+                continue;
+            }
+            $actual = $orden->items->firstWhere('id', (int) ($itemData['id'] ?? 0));
+            FechaPrometida::frenarSiYaPaso(
+                $itemData['fecha_entrega_prom'],
+                [$actual?->fecha_entrega_prom?->toDateString()],
+                "items.$n.fecha_entrega_prom",
+            );
+        }
+        foreach ($data['items_nuevos'] ?? [] as $n => $nuevoData) {
+            FechaPrometida::frenarSiYaPaso($nuevoData['fecha_entrega_prom'] ?? null, [], "items_nuevos.$n.fecha_entrega_prom");
         }
 
 

@@ -8,6 +8,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
+import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/api'
 import { comprimirImagen } from '@/utils/comprimirImagen'
@@ -806,7 +807,7 @@ onMounted(cargar)
                  sola en la orden y en el taller. -->
             <div class="space-y-1 pt-1">
               <p class="text-xs font-semibold text-gray-700">¿Para qué fecha se la prometiste?</p>
-              <input v-model="form.fecha_prometida" type="date" class="input text-sm" />
+              <input v-model="form.fecha_prometida" type="date" :min="hoyBogota()" class="input text-sm" />
               <p class="text-[11px] text-gray-500">
                 Queda como la fecha de entrega de la orden. Si la dejas vacía, alguien tendrá que ponérsela después.
               </p>

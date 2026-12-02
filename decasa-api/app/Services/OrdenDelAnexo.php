@@ -160,6 +160,11 @@ class OrdenDelAnexo
         $req = Request::create('/api/ordenes', 'POST', $payload);
         $req->headers->set('Accept', 'application/json');
         $req->setUserResolver(fn () => $vendedor);
+        // La fecha prometida la escogió el vendedor al mandar el enlace; si el
+        // cliente firma después de ese día, la orden igual se crea (store no la
+        // frena por estar en el pasado). Va en attributes: no se puede mandar
+        // desde afuera.
+        $req->attributes->set('orden_del_anexo', true);
 
         $antes = app()->bound('request') ? app('request') : null;
         app()->instance('request', $req);

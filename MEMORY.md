@@ -1955,6 +1955,17 @@ Decisiones del dueño del 2026-10-08:
   "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
   desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
   pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
+- **La fecha prometida no va en un día que ya pasó** (usuario, 2026-12-02, **sin subir**, sin migración:
+  "por equivocación ponen un día anterior y la orden queda atrasada"). Selectores con `min` = `hoyBogota()`
+  en Nueva orden (ya lo tenía), Editar orden (la de la orden, la de cada producto y la del producto nuevo) y
+  convertir cotización; el servidor lo frena con `Support/FechaPrometida` en `OrdenController::store/update` y
+  `CotizacionController::convertir`. Solo una fecha **nueva o cambiada**: la que ya tenía la orden o el
+  borrador se deja aunque esté vieja. La orden que se crea sola al firmar no se frena (marca
+  `orden_del_anexo` en `attributes`, no se manda desde afuera). No se tocó "Asignar fechas" del detalle.
+  Trampa vista: `app()->instance('request', $req)` dispara el `rebinding` de `AuthServiceProvider`, que le
+  pisa el `setUserResolver` y deja el usuario de la sesión: en `OrdenDelAnexo::comoVendedor` desde la cola
+  (sin sesión) `$request->user()` podría salir null. **Sin verificar en producción.**
+  Tests en `FechaPrometidaNoEnElPasadoTest`; dos de `EditarOrdenEntregadaTest` ahora fijan el reloj.
 - **Buscador de Órdenes** (usuario, 2026-12-01, **subido a `main`** ese día, sin migración: "a veces es raro" y
   "que salgan primero las activas y de último las entregadas"). Causa de lo raro: la pantalla no botaba las
   respuestas viejas (escribir rápido dejaba la lista de lo anterior; ahora `pedidoLista` en `OrdenesView`), y

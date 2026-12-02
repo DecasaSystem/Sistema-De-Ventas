@@ -5,6 +5,7 @@ import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
 import { getVariantes } from '@/api/inventario'
 import { getReservaInfo } from '@/api/reserva'
 import { useToast } from '@/composables/useToast'
+import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
 import { SPECS_TEMPLATES, resolverCategoria, camposParaModo } from '@/constants/specsConfig'
 import { piezasDeOpcion, precioPieza, enJuegos } from '@/utils/juegos'
@@ -42,6 +43,9 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'guardado'])
 const toast = useToast()
+// Las fechas prometidas no se escogen en un día que ya pasó (hoy en Colombia,
+// no en UTC: después de las 7 p. m. sería mañana).
+const hoyMin = hoyBogota()
 const auth  = useAuthStore()
 
 const notas          = ref('')
@@ -56,6 +60,14 @@ const fechaSugeridaVendedor = ref('')
 function cambiarFechaPrometida(e) {
   const vieja = fechaSugeridaVendedor.value
   const nueva = e.target.value
+  // Escrita a mano se puede saltar el `min`: un día que ya pasó deja la orden
+  // atrasada apenas se guarda. Se vuelve a la que tenía (el servidor también
+  // la frena).
+  if (nueva && nueva < hoyMin && nueva !== vieja) {
+    e.target.value = vieja || ''
+    toast.error('La fecha prometida no puede ser anterior a hoy.')
+    return
+  }
   fechaSugeridaVendedor.value = nueva
   if (!nueva) return
   for (const item of items.value) {
@@ -1781,6 +1793,7 @@ function solicitudEnviada() {
                   :value="fechaSugeridaVendedor"
                   @change="cambiarFechaPrometida"
                   type="date"
+                  :min="hoyMin"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <p class="text-[11px] text-gray-500 mt-1">
@@ -2150,6 +2163,7 @@ function solicitudEnviada() {
                     v-if="auth.usuario?.rol === 'supervisor'"
                     v-model="item.fecha_entrega_prom"
                     type="date"
+                    :min="hoyMin"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <p v-else class="text-sm text-gray-800 py-2">
@@ -2976,7 +2990,7 @@ function solicitudEnviada() {
                 <!-- Fecha prometida de este producto -->
                 <div>
                   <label class="block text-xs text-gray-500 mb-1">Fecha de entrega prometida de este producto</label>
-                  <input v-model="nuevoItem.fecha_entrega_prom" type="date"
+                  <input v-model="nuevoItem.fecha_entrega_prom" type="date" :min="hoyMin"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
 
