@@ -541,7 +541,12 @@ function compartidoDelBloque(p, b) {
       .filter(otro => otro.vendedor_id !== p.vendedor_id)
       .flatMap(otro => (otro.bloques ?? [])
         .filter(x => x.mes === b.mes && x.tienda_id === b.tienda_id)
-        .flatMap(x => (x.ordenes_listas ?? []).filter(o => o.orden_id).map(o => ({
+        // Solo las ventas que arman el pool. Lo que alguien compartió con la
+        // tienda o una restauración repartida ya es la parte de cada uno, no
+        // una venta del compañero (R-1128 salía aquí como si fuera de Paola).
+        .flatMap(x => (x.ordenes_listas ?? [])
+          .filter(o => o.orden_id && !o.abono_de_almacen && (!o.forma_pago || o.forma_pago === 'pool'))
+          .map(o => ({
           orden_id: o.orden_id,
           referencia: o.orden_referencia ?? ('#' + o.orden_numero),
           cliente: o.cliente_nombre,
@@ -2495,6 +2500,15 @@ onMounted(() => {
                             :title="`Pagó ${cop(o.pagado_tarjeta)} con tarjeta o Addi: la franquicia se lleva ${cop(o.costo_datafono)} y sobre eso no se bonifica`"
                           >Tarjeta −{{ cop(o.costo_datafono) }}</span>
                         </div>
+                        <!-- Una orden que otro compartió con la tienda: el "de $…" de la derecha
+                             es SU parte, no el valor de la orden. Con R-1128 salía "$50.000 de
+                             $1.000.000" en Paola y en Martha y parecía que la orden valía eso
+                             (vale $3.000.000; la tienda cobra sobre eso y se parte entre las tres). -->
+                        <p v-if="o.abono_de_almacen && Number(o.valor_orden_entera) > Number(o.valor_orden) + 1"
+                           class="text-[11px] text-gray-500 leading-snug mt-1">
+                          Le toca {{ cop(o.valor_orden) }} de una orden de {{ cop(o.valor_orden_entera) }}:
+                          lo de la tienda se reparte entre su equipo.
+                        </p>
                       </div>
                       <!-- Bonificación arriba y valor de la orden debajo, en vez de en una línea -->
                       <div class="text-right shrink-0">
