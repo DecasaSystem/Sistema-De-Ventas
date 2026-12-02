@@ -21,6 +21,8 @@ import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
 import ResumenOrdenModal from '@/components/ordenes/ResumenOrdenModal.vue'
 import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
+import { esVideo, miniatura } from '@/utils/video'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { comprimirImagen, comprimirAlTomar, fotoSigueAhi, errorFotoPerdida, esPdf, nombreParaSubir } from '@/utils/comprimirImagen'
@@ -30,7 +32,7 @@ import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta } from '@/utils/promociones'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
-import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AnexoFirma from '@/components/anexo/AnexoFirma.vue'
@@ -1819,6 +1821,13 @@ async function onAgregarFotosItem(item, event) {
     item.boceto_urls.push('')
     item.boceto_previews.push(URL.createObjectURL(file))
   }
+}
+
+/** Un video corto (ya subido: no se guarda en el respaldo del celular). */
+function onVideoItem(item, url) {
+  item.boceto_blobs.push(null)
+  item.boceto_urls.push(url)
+  item.boceto_previews.push(miniatura(url))
 }
 
 function onQuitarFotoItem(item, idx) {
@@ -3672,7 +3681,7 @@ async function restaurarBorrador(d) {
     const quedan = blobs.map((b, i) => i).filter(i => blobs[i] || urls[i])
     it.boceto_blobs    = quedan.map(i => blobs[i] ?? null)
     it.boceto_urls     = quedan.map(i => urls[i] ?? '')
-    it.boceto_previews = quedan.map(i => blobs[i] ? URL.createObjectURL(blobs[i]) : urls[i])
+    it.boceto_previews = quedan.map(i => blobs[i] ? URL.createObjectURL(blobs[i]) : miniatura(urls[i]))
     it._calculandoPrecio = false
   }
   if (d.restauracionItem) {
@@ -3783,7 +3792,7 @@ function itemDesdeServidor(i) {
     fecha_entrega_prometida: null,
     boceto_blobs:     fotos.map(() => null),
     boceto_urls:      [...fotos],
-    boceto_previews:  [...fotos],
+    boceto_previews:  fotos.map(f => miniatura(f)),
     ficha_especial:   i.ficha_especial ?? null,
     _fabricar_pedido: !!i.fabricar_pedido,
     _es_restauracion: !!i.es_restauracion,
@@ -5669,6 +5678,9 @@ onBeforeUnmount(() => {
                     :src="preview"
                     class="w-full h-full rounded-lg border-2 border-purple-200 object-cover bg-white"
                   />
+                  <span v-if="esVideo(item.boceto_urls[fi])" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <PlayIcon class="w-7 h-7 text-white drop-shadow" />
+                  </span>
                   <button
                     type="button"
                     @click="onQuitarFotoItem(item, fi)"
@@ -5685,12 +5697,20 @@ onBeforeUnmount(() => {
                 @update:modelValue="onBocetoUpdate(item, $event)"
               />
 
-              <!-- Agregar fotos -->
-              <label class="flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors">
-                <PhotoIcon class="w-4 h-4" />
-                {{ item.boceto_previews.length ? 'Agregar otra foto' : 'Subir foto' }}
-                <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
-              </label>
+              <!-- Agregar fotos o un video corto (máx. 30 s, se recorta antes) -->
+              <div class="flex gap-1.5">
+                <label class="flex-1 flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors">
+                  <PhotoIcon class="w-4 h-4" />
+                  {{ item.boceto_previews.length ? 'Agregar otra foto' : 'Subir foto' }}
+                  <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
+                </label>
+                <AgregarVideo
+                  v-if="item.boceto_previews.length < 10"
+                  carpeta="bocetos"
+                  class="flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 px-3 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors"
+                  @subido="onVideoItem(item, $event)"
+                />
+              </div>
             </div>
 
             <!-- Modo restauración: trabajo, notas y fotos -->
@@ -5725,6 +5745,9 @@ onBeforeUnmount(() => {
                   class="relative aspect-square"
                 >
                   <img :src="preview" class="w-full h-full rounded-xl object-cover border border-gray-200" />
+                  <span v-if="esVideo(item.boceto_urls[fi])" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <PlayIcon class="w-7 h-7 text-white drop-shadow" />
+                  </span>
                   <button
                     type="button"
                     @click="onQuitarFotoItem(item, fi)"
@@ -5736,6 +5759,12 @@ onBeforeUnmount(() => {
                   <span class="text-xs mt-0.5">Agregar</span>
                   <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
                 </label>
+                <AgregarVideo
+                  v-if="item.boceto_previews.length < 10"
+                  carpeta="bocetos"
+                  class="flex flex-col items-center justify-center aspect-square border-2 border-dashed border-gray-200 rounded-xl text-gray-400 cursor-pointer hover:border-indigo-300 hover:text-indigo-500 transition-colors text-xs"
+                  @subido="onVideoItem(item, $event)"
+                />
               </div>
 
               <!-- Estado vacío -->
@@ -5747,6 +5776,14 @@ onBeforeUnmount(() => {
                 Seleccionar fotos
                 <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
               </label>
+              <AgregarVideo
+                v-if="!item.boceto_previews.length"
+                carpeta="bocetos"
+                class="flex items-center justify-center gap-1.5 border border-dashed border-gray-200 rounded-xl py-2 text-xs text-gray-400 cursor-pointer hover:border-indigo-300 hover:text-indigo-500 transition-colors"
+                @subido="onVideoItem(item, $event)"
+              >
+                o un video corto (máx. 30 s)
+              </AgregarVideo>
             </div>
 
           </template>

@@ -20,6 +20,8 @@ import DecidirGarantiaModal from './DecidirGarantiaModal.vue'
 import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
 import { ESTADOS, DECISION_TEXTO, PREFERENCIA_TEXTO, fechaCorta, pesos, diasPara } from './garantias'
 import { ShieldCheckIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { esVideo, miniatura } from '@/utils/video'
 
 const props = defineProps({
   garantia:    { type: Object, required: true },
@@ -118,6 +120,7 @@ async function guardarVisita() {
   try {
     const urls = []
     for (const f of visitaFotos.value) {
+      if (f.url) { urls.push(f.url); continue }   // video: ya está en Cloudinary
       const fd = new FormData()
       fd.append('foto', await comprimirImagen(f.file), 'visita.jpg')
       fd.append('folder', 'garantias')
@@ -138,8 +141,9 @@ async function guardarVisita() {
 <template>
   <div class="bg-white rounded-xl border border-gray-200 p-3">
     <div class="flex items-start gap-3">
-      <a v-if="g.fotos?.length" :href="g.fotos[0]" target="_blank" rel="noopener" class="shrink-0">
-        <img :src="g.fotos[0]" class="w-14 h-14 rounded-lg object-cover border border-gray-100" />
+      <a v-if="g.fotos?.length" :href="g.fotos[0]" target="_blank" rel="noopener" class="shrink-0 relative">
+        <img :src="miniatura(g.fotos[0])" class="w-14 h-14 rounded-lg object-cover border border-gray-100" />
+        <span v-if="esVideo(g.fotos[0])" class="absolute inset-0 flex items-center justify-center pointer-events-none text-white text-lg drop-shadow">▶</span>
       </a>
       <div v-else class="w-14 h-14 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
         <ShieldCheckIcon class="w-6 h-6 text-gray-400" />
@@ -237,10 +241,20 @@ async function guardarVisita() {
           <textarea v-model="visitaNotas" rows="3" placeholder="Qué se encontró y qué se hizo"
             class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm resize-none" />
           <div class="flex flex-wrap gap-2">
-            <img v-for="f in visitaFotos" :key="f.preview" :src="f.preview" class="w-14 h-14 rounded-lg object-cover border border-gray-200" />
+            <div v-for="f in visitaFotos" :key="f.preview" class="relative">
+              <img :src="f.preview" class="w-14 h-14 rounded-lg object-cover border border-gray-200" />
+              <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none text-white text-lg drop-shadow">▶</span>
+            </div>
             <label class="w-14 h-14 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer text-lg">
               📷<input type="file" accept="image/*" multiple @change="fotoVisita" class="hidden" />
             </label>
+            <!-- Un video corto de cómo quedó (máx. 30 s). -->
+            <AgregarVideo
+              v-if="visitaFotos.length < 6"
+              carpeta="garantias"
+              class="w-14 h-14 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer text-gray-400 text-xs"
+              @subido="url => visitaFotos.push({ url, preview: miniatura(url) })"
+            />
           </div>
           <p class="text-[11px] text-gray-400">Si allá no se pudo arreglar, quien decide puede cambiar la decisión (traerlo al taller o cambiarlo).</p>
           <div class="flex gap-2.5">

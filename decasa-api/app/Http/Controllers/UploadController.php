@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\VideosCloudinary;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -86,5 +87,52 @@ class UploadController extends Controller
         }
 
         return response()->json(['url' => $response->json('secure_url')]);
+    }
+
+    /**
+     * POST /api/upload/firma-video
+     *
+     * Permiso firmado para que el celular suba un video DIRECTO a Cloudinary.
+     * El video no pasa por aquí: un archivo de varios MB por Render es justo lo
+     * que tumba peticiones (los 502 de "Recalcular comisiones" y de Nómina) y
+     * se come la memoria del servidor.
+     *
+     * La firma lleva el recorte (inicio y fin, máximo 30 s) y lo que Cloudinary
+     * le hace al recibirlo (VideosCloudinary::transformacion): aunque alguien
+     * use la firma por su cuenta, lo que se guarda es ese tramo y a 720p. Vale
+     * una hora (Cloudinary rechaza firmas más viejas).
+     */
+    public function firmaVideo(Request $request)
+    {
+        $datos = $request->validate([
+            'folder' => 'required|string|in:' . implode(',', VideosCloudinary::CARPETAS),
+            'inicio' => 'required|numeric|min:0|max:36000',
+            'fin'    => 'required|numeric|gt:inicio|max:36000',
+        ], [
+            'folder.in' => 'Aquí no se pueden subir videos.',
+            'fin.gt'    => 'El tramo del video está vacío.',
+        ]);
+
+        if ((float) $datos['fin'] - (float) $datos['inicio'] > VideosCloudinary::SEGUNDOS_MAXIMOS + 0.5) {
+            return response()->json([
+                'message' => 'El video puede durar máximo ' . VideosCloudinary::SEGUNDOS_MAXIMOS . ' segundos: recórtalo.',
+            ], 422);
+        }
+
+        $cloudName = config('services.cloudinary.cloud_name');
+        $params = [
+            'folder'         => 'decasa/' . $datos['folder'],
+            'format'         => 'mp4',
+            'timestamp'      => time(),
+            'transformation' => VideosCloudinary::transformacion((float) $datos['inicio'], (float) $datos['fin']),
+        ];
+        ksort($params);
+        $firma = sha1(collect($params)->map(fn ($v, $k) => "{$k}={$v}")->implode('&') . config('services.cloudinary.api_secret'));
+
+        return response()->json([
+            'url_subida'       => "https://api.cloudinary.com/v1_1/{$cloudName}/video/upload",
+            'campos'           => $params + ['api_key' => config('services.cloudinary.api_key'), 'signature' => $firma],
+            'segundos_maximos' => VideosCloudinary::SEGUNDOS_MAXIMOS,
+        ]);
     }
 }

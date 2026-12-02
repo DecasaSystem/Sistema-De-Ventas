@@ -15,7 +15,9 @@ import { useToast } from '@/composables/useToast'
 import { reportarGarantia } from '@/api/garantias'
 import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
 import { TIPOS_DANO, LINEAS, PREFERENCIAS, fechaCorta } from './garantias'
-import { ShieldCheckIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { ShieldCheckIcon, XMarkIcon, PlayIcon } from '@heroicons/vue/24/outline'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { miniatura } from '@/utils/video'
 
 const props = defineProps({
   item:  { type: Object, required: true },
@@ -33,7 +35,7 @@ const linea      = ref('elite_promocional')
 const motivo     = ref('')
 const dondeEsta  = ref('casa_cliente')
 const preferencia = ref('')
-const fotos      = ref([])   // [{ file, preview }]
+const fotos      = ref([])   // [{ file, preview }] o, si es video, [{ url, preview }] (ya subido)
 const guardando  = ref(false)
 
 async function agregarFotos(e) {
@@ -45,8 +47,13 @@ async function agregarFotos(e) {
     fotos.value.push({ file, preview: URL.createObjectURL(file) })
   }
 }
+// Un video corto del daño (máx. 30 s): se recorta y se sube al escogerlo.
+function agregarVideo(url) {
+  fotos.value.push({ url, preview: miniatura(url) })
+}
+
 function quitarFoto(i) {
-  URL.revokeObjectURL(fotos.value[i].preview)
+  if (fotos.value[i].file) URL.revokeObjectURL(fotos.value[i].preview)
   fotos.value.splice(i, 1)
 }
 
@@ -58,6 +65,7 @@ async function guardar() {
   try {
     const urls = []
     for (const f of fotos.value) {
+      if (f.url) { urls.push(f.url); continue }   // video: ya está en Cloudinary
       const fd = new FormData()
       fd.append('foto', await comprimirImagen(f.file), 'garantia.jpg')
       fd.append('folder', 'garantias')
@@ -79,7 +87,7 @@ async function guardar() {
     } else {
       toast.success(`Registrada. Hay que responderle al cliente antes del ${fechaCorta(data.responder_antes_de)}.`)
     }
-    fotos.value.forEach(f => URL.revokeObjectURL(f.preview))
+    fotos.value.forEach(f => { if (f.file) URL.revokeObjectURL(f.preview) })
     emit('guardada', data)
   } catch (e) {
     toast.error(e.response?.data?.message || 'No se pudo registrar la garantía.')
@@ -157,6 +165,7 @@ async function guardar() {
             <div class="flex flex-wrap gap-2">
               <div v-for="(f, i) in fotos" :key="f.preview" class="relative">
                 <img :src="f.preview" class="w-16 h-16 rounded-lg object-cover border border-gray-200" />
+                <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-6 h-6 text-white drop-shadow" /></span>
                 <button type="button" @click="quitarFoto(i)" class="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-1 shadow">
                   <XMarkIcon class="w-3 h-3" />
                 </button>
@@ -165,6 +174,12 @@ async function guardar() {
                 📷
                 <input type="file" accept="image/*" multiple @change="agregarFotos" class="hidden" />
               </label>
+              <AgregarVideo
+                v-if="fotos.length < 6"
+                carpeta="garantias"
+                class="w-16 h-16 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer text-gray-400 text-xs"
+                @subido="agregarVideo"
+              />
             </div>
           </div>
 

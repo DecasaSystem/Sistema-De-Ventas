@@ -1,3 +1,5 @@
+import { miniatura } from './video'
+
 /**
  * ¿El enlace es un PDF? Los PDF (comprobantes, anexos escaneados) se suben a
  * Cloudinary como "raw" con ".pdf" en el nombre (UploadController). No se
@@ -24,6 +26,8 @@ export function cloudinaryOpt(url, width = 0, { calidad } = {}) {
   if (!url || !url.includes('res.cloudinary.com')) return url
   // Un PDF (subido como "raw") no admite transformaciones: el enlace tal cual.
   if (esUrlDePdf(url)) return url
+  // Un video (boceto, garantía): esto se pinta con <img>, así que va un cuadro.
+  if (url.includes('/video/upload/')) return miniatura(url, width || 800)
 
   const transforms = ['f_auto', calidad ? `q_auto:${calidad}` : 'q_auto']
   if (width > 0) transforms.push(`w_${width}`, 'c_limit')

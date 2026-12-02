@@ -1,5 +1,6 @@
 <script setup>
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { miniatura } from '@/utils/video'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { descargarFoto } from '@/utils/fotos'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
@@ -405,7 +406,7 @@ watch(() => consulta.value?.estado, (estado) => {
               class="relative aspect-square"
             >
               <img
-                :src="url"
+                :src="miniatura(url)"
                 @click="abrirFoto(item.orden_item.boceto_fotos?.length ? item.orden_item.boceto_fotos : [item.orden_item.boceto_url], { indice: fi, nombre: 'Boceto' })"
                 class="w-full h-full object-cover rounded-lg border border-violet-200 bg-white cursor-zoom-in"
               />

@@ -21,6 +21,10 @@ import ToastContainer from '@/components/common/ToastContainer.vue'
 import VisorFoto from '@/components/common/VisorFoto.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { esUrlDeFoto } from '@/utils/fotos'
+import { esVideo } from '@/utils/video'
+
+// Fotos y los videos cortos de Cloudinary (bocetos, garantías) van al visor.
+const vaAlVisor = (url) => esUrlDeFoto(url) || (esVideo(url) && url.includes('res.cloudinary.com'))
 import AppInstallPrompt from '@/components/common/AppInstallPrompt.vue'
 import AvisoVersionNueva from '@/components/common/AvisoVersionNueva.vue'
 import AgentChat from '@/components/AgentChat.vue'
@@ -191,11 +195,11 @@ function abrirEnlaceDeFoto(e) {
   const a = e.target.closest?.('a[href]')
   if (!a || a.hasAttribute('download') || a.hasAttribute('data-sin-visor')) return
   const url = a.getAttribute('href')
-  if (!esUrlDeFoto(url)) return
+  if (!vaAlVisor(url)) return
   e.preventDefault()
   // Si el enlace está en una fila de fotos (soportes, chat), se pueden pasar todas.
   const grupo = a.parentElement
-    ? [...a.parentElement.querySelectorAll(':scope > a[href]')].map(x => x.getAttribute('href')).filter(esUrlDeFoto)
+    ? [...a.parentElement.querySelectorAll(':scope > a[href]')].map(x => x.getAttribute('href')).filter(vaAlVisor)
     : [url]
   const fotos = grupo.length > 1 ? grupo : [url]
   abrirFoto(fotos, { indice: Math.max(fotos.indexOf(url), 0), nombre: a.getAttribute('data-nombre-foto') || '' })

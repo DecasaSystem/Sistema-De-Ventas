@@ -604,6 +604,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Subida de archivos
     Route::post('/upload/foto', [UploadController::class, 'foto']);
+    // Videos cortos (bocetos, garantías): el celular los sube directo a Cloudinary.
+    Route::post('/upload/firma-video', [UploadController::class, 'firmaVideo']);
 
     // Inventario
     Route::get('/inventario',                              [InventarioController::class, 'index']);

@@ -18,6 +18,9 @@ trait ConvierteImagenesPdf
         $ruta = strtolower(parse_url($url, PHP_URL_PATH) ?? '');
         if (str_ends_with($ruta, '.pdf') || str_contains($ruta, '/raw/upload/')) return null;
 
+        // Un video (boceto, garantía) no se puede pintar: va su primer cuadro.
+        $url = VideosCloudinary::comoFoto($url);
+
         // Solo https de Cloudinary o S3 (ver UrlsPermitidas).
         if (! UrlsPermitidas::esFoto($url)) {
             \Log::warning('urlToBase64: URL de dominio no permitido', ['url' => $url]);

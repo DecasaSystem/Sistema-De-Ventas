@@ -70,6 +70,15 @@ cotización ─convertir─▶ borrador ─completar─▶ pendiente_anticipo �
   Login con contraseña o Google (`GOOGLE_CLIENT_ID`). Varias personas pueden
   turnarse una misma sesión ("perfiles alternos", hasta 4).
 - **Archivos:** fotos a Cloudinary (`/upload/foto`), PDFs generados al vuelo con DomPDF.
+- **Videos cortos** (2026-12-02): en bocetos (Nueva orden, Editar orden) y garantías (reportar y
+  visita) se puede adjuntar un video de máx. 30 s. `components/common/AgregarVideo.vue` lo recorta
+  como en WhatsApp, el celular lo comprime a 720p (`utils/subirVideo.js`, librería Mediabunny, se
+  baja solo al usarla) y lo sube **directo a Cloudinary** con la firma de `POST /upload/firma-video`
+  (no pasa por Render). La firma lleva el tramo y una transformación de entrada (720p, MP4/H.264,
+  `VideosCloudinary::transformacion`): si el celular no puede comprimir, sube el original y recorta
+  Cloudinary. El enlace va en las mismas listas de fotos; `<img>` muestra un cuadro del video
+  (`miniatura`, `cloudinaryOpt`), el visor lo reproduce, y el PDF y la IA reciben ese cuadro
+  (`VideosCloudinary::comoFoto`). Carpetas con video: `VideosCloudinary::CARPETAS`.
 - **Tiempo real:** Laravel Reverb (protocolo Pusher) + `laravel-echo` en la app;
   si no hay Reverb, la app hace polling.
 - **Push:** `minishlink/web-push` + service worker `public/sw.js`.

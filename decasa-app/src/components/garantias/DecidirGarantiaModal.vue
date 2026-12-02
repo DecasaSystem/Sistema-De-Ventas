@@ -11,6 +11,7 @@
  */
 import { ref, computed, watch, onMounted } from 'vue'
 import { fechaBogota } from '@/utils/fechas'
+import { esVideo, miniatura } from '@/utils/video'
 import api from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -218,8 +219,9 @@ async function guardar() {
           <div class="rounded-xl border border-gray-200 p-3 space-y-1">
             <p class="text-sm text-gray-700">{{ g.motivo }}</p>
             <div v-if="g.fotos?.length" class="flex gap-1.5 pt-1">
-              <a v-for="f in g.fotos" :key="f" :href="f" target="_blank" rel="noopener">
-                <img :src="f" class="w-12 h-12 rounded-lg object-cover border border-gray-100" />
+              <a v-for="f in g.fotos" :key="f" :href="f" target="_blank" rel="noopener" class="relative">
+                <img :src="miniatura(f)" class="w-12 h-12 rounded-lg object-cover border border-gray-100" />
+                <span v-if="esVideo(f)" class="absolute inset-0 flex items-center justify-center pointer-events-none text-white text-base drop-shadow">▶</span>
               </a>
             </div>
             <p class="text-[11px] text-gray-500">

@@ -71,7 +71,8 @@ class BomBuilder
                     ['type' => 'text',      'text'      => $contenido],
                     // 'high': con 'low' la imagen se reduce a 512×512 y se pierde el detalle
                     // necesario para contar cajones o juzgar proporciones (AGENT.md, Fase 4).
-                    ['type' => 'image_url', 'image_url' => ['url' => $bocetoUrl, 'detail' => 'high']],
+                    // Un boceto en video: la IA ve su primer cuadro (no lee videos).
+                    ['type' => 'image_url', 'image_url' => ['url' => \App\Support\VideosCloudinary::comoFoto($bocetoUrl), 'detail' => 'high']],
                 ],
             ]
             : ['role' => 'user', 'content' => $contenido];

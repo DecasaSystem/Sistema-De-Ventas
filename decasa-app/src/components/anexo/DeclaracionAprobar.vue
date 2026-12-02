@@ -9,6 +9,7 @@
  * propósito: lo que se acepta es ESE diseño, no "todo lo de arriba".
  */
 import { useVisorFoto } from '@/composables/useVisorFoto'
+import { miniatura } from '@/utils/video'
 import { CheckCircleIcon, ChevronDownIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -74,7 +75,7 @@ const ROTULOS = {
                 v-for="(b, j) in p.bocetos" :key="b" type="button"
                 @click="abrirFoto(p.bocetos, { indice: j, nombre: `Boceto ${p.nombre}` })"
               >
-                <img :src="b" alt="Boceto" class="w-24 h-24 rounded-lg object-cover border border-gray-200" />
+                <img :src="miniatura(b)" alt="Boceto" class="w-24 h-24 rounded-lg object-cover border border-gray-200" />
               </button>
             </div>
             <p class="text-[0.8em] text-gray-600 mt-1">Toca un boceto para verlo en grande.</p>

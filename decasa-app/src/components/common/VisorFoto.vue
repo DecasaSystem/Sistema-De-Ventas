@@ -10,6 +10,7 @@ import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { urlOriginal, prepararFoto, descargarFoto, compartirFoto } from '@/utils/fotos'
+import { esVideo } from '@/utils/video'
 
 const { visor, cerrarFoto } = useVisorFoto()
 const toast = useToast()
@@ -31,8 +32,11 @@ const src = computed(() => {
   return cloudinaryOpt(urlOriginal(url), 1600)
 })
 
+const esVideoActual = computed(() => esVideo(actual.value))
+
 // Se baja de una vez: así "Compartir" abre la hoja del celular en el mismo toque.
-watch(actual, (url) => { if (url) prepararFoto(url).catch(() => {}) })
+// Un video no: pesa más y casi nunca se comparte; se baja al tocar el botón.
+watch(actual, (url) => { if (url && !esVideo(url)) prepararFoto(url).catch(() => {}) })
 
 function mover(paso) {
   if (total.value < 2) return
@@ -113,7 +117,19 @@ onUnmounted(() => window.removeEventListener('keydown', alTeclado, true))
 
         <!-- Foto (tocar afuera cierra) -->
         <div class="relative flex-1 min-h-0 flex items-center justify-center px-3" @click.self="cerrarFoto">
+          <!-- Un video corto (boceto, garantía) se reproduce aquí mismo. -->
+          <video
+            v-if="esVideoActual"
+            :key="actual"
+            :src="urlOriginal(actual)"
+            controls
+            autoplay
+            playsinline
+            preload="metadata"
+            class="max-w-full max-h-full rounded-lg bg-black"
+          />
           <img
+            v-else
             :key="src"
             :src="src"
             :alt="visor.nombre || 'Foto'"

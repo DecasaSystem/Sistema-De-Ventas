@@ -19,11 +19,13 @@ import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
-import { PencilSquareIcon, XMarkIcon, SparklesIcon, MagnifyingGlassIcon, TrashIcon, PlusIcon, PhotoIcon, WrenchScrewdriverIcon, GiftIcon, BuildingStorefrontIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
+import { PencilSquareIcon, XMarkIcon, SparklesIcon, MagnifyingGlassIcon, TrashIcon, PlusIcon, PhotoIcon, WrenchScrewdriverIcon, GiftIcon, BuildingStorefrontIcon, ExclamationTriangleIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { comprimirImagen, nombreParaSubir } from '@/utils/comprimirImagen'
 import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { esVideo } from '@/utils/video'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import api from '@/api'
 
@@ -2471,6 +2473,7 @@ function solicitudEnviada() {
                       <div v-for="(url, bi) in item.boceto_urls" :key="bi" class="relative w-16 h-16">
                         <a :href="url" target="_blank" rel="noopener">
                           <img :src="cloudinaryOpt(url, 200)" class="w-16 h-16 object-cover rounded-lg border border-gray-200" />
+                          <span v-if="esVideo(url)" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-6 h-6 text-white drop-shadow" /></span>
                         </a>
                         <button
                           type="button"
@@ -2490,6 +2493,13 @@ function solicitudEnviada() {
                         <span class="text-[10px]">Agregar</span>
                         <input type="file" accept="image/*" multiple class="hidden" @change="onBocetoItem($event, item)" />
                       </label>
+                      <!-- Un video corto (máx. 30 s): se recorta y se sube al escogerlo. -->
+                      <AgregarVideo
+                        v-if="item.boceto_urls.length < 10"
+                        carpeta="bocetos"
+                        class="w-16 h-16 flex flex-col items-center justify-center gap-0.5 border-2 border-dashed border-gray-300 rounded-lg text-gray-400 cursor-pointer hover:border-blue-400 hover:text-blue-500 transition-colors text-xs"
+                        @subido="item.boceto_urls.push($event)"
+                      />
                     </div>
                     <p v-if="item._subiendoBoceto" class="text-[11px] text-gray-400 mt-1 flex items-center gap-1.5">
                       <IconoS class="w-3 h-3" /> Subiendo...
@@ -2863,6 +2873,7 @@ function solicitudEnviada() {
                   <div class="flex flex-wrap gap-1.5">
                     <div v-for="(url, fi) in nuevoItem.boceto_urls" :key="fi" class="relative w-14 h-14">
                       <img :src="cloudinaryOpt(url, 200)" class="w-full h-full rounded-lg object-cover border border-gray-200" />
+                      <span v-if="esVideo(url)" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-6 h-6 text-white drop-shadow" /></span>
                       <button type="button" @click="quitarNuevaFoto(fi)"
                         class="absolute -top-1.5 -right-1.5 bg-white rounded-full shadow p-0.5 text-red-500">
                         <XMarkIcon class="w-3.5 h-3.5" />
@@ -2872,6 +2883,12 @@ function solicitudEnviada() {
                       <PhotoIcon class="w-5 h-5" />
                       <input type="file" accept="image/*" multiple class="hidden" @change="onNuevaFoto" />
                     </label>
+                    <AgregarVideo
+                      v-if="nuevoItem.boceto_urls.length < 10"
+                      carpeta="bocetos"
+                      class="w-14 h-14 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-blue-400 text-gray-400 text-xs"
+                      @subido="nuevoItem.boceto_urls.push($event)"
+                    />
                   </div>
                   <p v-if="nuevoItem._subiendo" class="text-xs text-gray-400 flex items-center gap-1.5">
                     <IconoS class="w-3 h-3" /> Subiendo foto...

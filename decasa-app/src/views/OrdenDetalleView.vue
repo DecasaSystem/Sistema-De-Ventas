@@ -2,6 +2,7 @@
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
 import { useReglasComision } from '@/composables/useReglasComision'
 import { hoyBogota } from '@/utils/fechas'
+import { miniatura } from '@/utils/video'
 import { num } from '@/utils/reglasComision'
 const reglasCom = useReglasComision()
 import IconoS from '@/components/common/IconoS.vue'
@@ -2956,7 +2957,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                     class="relative aspect-square"
                   >
                     <img
-                      :src="url"
+                      :src="miniatura(url)"
                       :alt="`Boceto ${fi + 1}`"
                       class="w-full h-full rounded-lg border border-purple-200 object-cover bg-white cursor-pointer"
                       @click="abrirFoto(item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url], { indice: fi, nombre: 'Boceto' })"

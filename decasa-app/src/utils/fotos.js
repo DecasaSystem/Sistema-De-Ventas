@@ -70,7 +70,8 @@ async function bajarComoJpg(url) {
   const resp = await fetch(urlJpg(url), { mode: 'cors' })
   if (!resp.ok) throw new Error(`No se pudo bajar la foto (${resp.status})`)
   const blob = await resp.blob()
-  if (blob.type === 'image/jpeg' || blob.type === 'image/png') return blob
+  // Un video (boceto, garantía) se baja tal cual, en MP4.
+  if (blob.type === 'image/jpeg' || blob.type === 'image/png' || blob.type.startsWith('video/')) return blob
   return convertirAJpg(blob)
 }
 
@@ -94,6 +95,7 @@ async function convertirAJpg(blob) {
 }
 
 function extensionDe(blob) {
+  if (blob.type.startsWith('video/')) return 'mp4'
   return blob.type === 'image/png' ? 'png' : 'jpg'
 }
 

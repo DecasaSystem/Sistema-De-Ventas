@@ -3558,7 +3558,8 @@ SYSTEM;
                 'role'    => 'user',
                 'content' => [
                     ['type' => 'text',      'text'      => $userText],
-                    ['type' => 'image_url', 'image_url' => ['url' => $boceto, 'detail' => 'high']],
+                    // Si el boceto es un video, la IA ve su primer cuadro.
+                    ['type' => 'image_url', 'image_url' => ['url' => \App\Support\VideosCloudinary::comoFoto($boceto), 'detail' => 'high']],
                 ],
             ]
             : ['role' => 'user', 'content' => $userText];

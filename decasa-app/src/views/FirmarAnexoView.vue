@@ -12,6 +12,7 @@ import { useRoute } from 'vue-router'
 import AnexoFirma from '@/components/anexo/AnexoFirma.vue'
 import { getAnexoPublico, firmarAnexo, pedirCambioAnexo, pdfPublicoAnexo } from '@/api/anexos'
 import { pdfAImagen, sePuedeCompartir, compartirImagen, descargarImagen } from '@/utils/pdfAImagen'
+import { miniatura } from '@/utils/video'
 import { CheckCircleIcon } from '@heroicons/vue/24/solid'
 import { DocumentArrowDownIcon, PhotoIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
 import { useTamanoLetra } from '@/composables/useTamanoLetra'
@@ -306,7 +307,7 @@ async function firmar(payload) {
                 </dl>
                 <div v-if="it.bocetos?.length" class="flex flex-wrap gap-2">
                   <button v-for="b in it.bocetos" :key="b" type="button" @click="abrirFoto(it.bocetos, { indice: it.bocetos.indexOf(b), nombre: 'Boceto' })">
-                    <img :src="b" alt="Boceto" class="w-16 h-16 rounded-lg object-cover border border-gray-200" />
+                    <img :src="miniatura(b)" alt="Boceto" class="w-16 h-16 rounded-lg object-cover border border-gray-200" />
                   </button>
                 </div>
               </li>
