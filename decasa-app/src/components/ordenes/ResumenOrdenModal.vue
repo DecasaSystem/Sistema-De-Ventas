@@ -10,6 +10,7 @@
 import { ArrowLeftIcon, CheckIcon, UserIcon, BuildingStorefrontIcon, TagIcon, TruckIcon, CalendarIcon, ChatBubbleLeftIcon, CameraIcon, PencilIcon } from '@heroicons/vue/24/outline'
 
 import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
+import { pctDeMonto, formatPct } from '@/utils/descuentos'
 
 const props = defineProps({
   show:          { type: Boolean, default: false },
@@ -19,6 +20,8 @@ const props = defineProps({
 const emit = defineEmits(['volver', 'confirmar'])
 
 const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
+// % sobre el precio de lista de todo lo que tiene precio.
+const pct = (monto) => formatPct(pctDeMonto(monto, props.resumen?.descuentos?.lista))
 const fecha = (iso) => iso
   ? new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
   : null
@@ -117,15 +120,28 @@ const fecha = (iso) => iso
 
             <!-- Plata -->
             <section class="rounded-xl bg-gray-50 px-4 py-3 space-y-1.5 text-sm">
+              <!-- Lo rebajado producto por producto, sumado. -->
+              <template v-if="resumen.descuentos && (resumen.descuentos.productos > 0 || resumen.descuentos.promociones > 0)">
+                <div class="flex justify-between text-gray-500"><span>Precio de lista</span><span>{{ pesos(resumen.descuentos.lista) }}</span></div>
+                <div v-if="resumen.descuentos.promociones > 0" class="flex justify-between text-rose-600">
+                  <span>Promociones</span><span class="font-medium">− {{ pesos(resumen.descuentos.promociones) }} ({{ pct(resumen.descuentos.promociones) }}%)</span>
+                </div>
+                <div v-if="resumen.descuentos.productos > 0" class="flex justify-between text-green-700">
+                  <span>Descuentos por producto</span><span class="font-medium">− {{ pesos(resumen.descuentos.productos) }} ({{ pct(resumen.descuentos.productos) }}%)</span>
+                </div>
+              </template>
               <div class="flex justify-between"><span class="text-gray-600">Subtotal</span><span class="font-medium">{{ pesos(resumen.subtotal) }}</span></div>
               <div v-if="resumen.descuento > 0" class="flex justify-between text-green-700">
-                <span>Descuento</span><span class="font-medium">− {{ pesos(resumen.descuento) }}</span>
+                <span>Descuento al total</span><span class="font-medium">− {{ pesos(resumen.descuento) }}</span>
               </div>
               <div v-if="resumen.descuentoCondicionado > 0" class="flex justify-between text-green-700">
                 <span>Descuento por pago en efectivo o transferencia</span><span class="font-medium">− {{ pesos(resumen.descuentoCondicionado) }}</span>
               </div>
               <div class="flex justify-between text-base font-bold border-t border-gray-200 pt-2">
                 <span>Total</span><span class="text-blue-700">{{ pesos(resumen.total) }}</span>
+              </div>
+              <div v-if="resumen.descuentos?.general > 0" class="flex justify-between text-green-700 font-semibold">
+                <span>Descuento total</span><span>− {{ pesos(resumen.descuentos.general) }} ({{ pct(resumen.descuentos.general) }}%)</span>
               </div>
               <p v-if="resumen.hayCotizar" class="text-xs text-violet-700">
                 Hay productos con precio por consultar<span v-if="resumen.consultaA"> (se le pregunta a {{ resumen.consultaA }})</span>: el total cambia cuando respondan.

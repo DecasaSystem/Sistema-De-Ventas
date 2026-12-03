@@ -2658,6 +2658,30 @@ function toggleRegalo(item) {
 const subtotalItems = computed(() =>
   items.value.reduce((s, i) => i._cotizarPrecio ? s : s + i.cantidad * precioEfectivo(i), 0)
 )
+
+// Para mostrar cuánto se rebajó en total (usuario, 2026-12-03: "al final no
+// me dice cuánto es el total de descuento en porcentaje y dinero"). Solo
+// informa: lo que se cobra sigue saliendo de precioEfectivo y valorTotal.
+// Sin lo que espera precio ni los obsequios (no tienen precio de lista que rebajar).
+const itemsConPrecio = computed(() => items.value.filter(i => !i._cotizarPrecio && !i._regalo))
+/** Lo que valdría todo a precio de lista, sin promociones ni descuentos. */
+const precioListaItems = computed(() =>
+  itemsConPrecio.value.reduce((s, i) => s + i.cantidad * (Number(i.precio_unitario) || 0), 0)
+)
+/** Lo rebajado por las promociones de la tienda. */
+const rebajaPromociones = computed(() =>
+  itemsConPrecio.value.reduce((s, i) => s + i.cantidad * Math.min(Number(i.precio_unitario) || 0, rebajaDePromo(promoDe(i), i)), 0)
+)
+/**
+ * Todo lo rebajado sobre el precio de lista: promociones, cada producto, el
+ * descuento al total y el de efectivo. Lo que espera precio no entra.
+ */
+const descuentoGeneral = computed(() => Math.max(0, precioListaItems.value - Number(valorTotal.value || 0)))
+/** Lo rebajado producto por producto por el vendedor (sin la promoción). */
+const descuentoEnProductos = computed(() =>
+  Math.max(0, precioListaItems.value - rebajaPromociones.value
+    - itemsConPrecio.value.reduce((s, i) => s + i.cantidad * precioEfectivo(i), 0))
+)
 // ── Descuento global al total ────────────────────────────────────────────────
 // Se puede escribir en pesos o en porcentaje: el vendedor negocia "te descuento
 // cien mil", no "te descuento 7,4%". Lo que se guarda siempre es el monto.
@@ -3065,6 +3089,13 @@ const resumenOrden = computed(() => {
     subtotal:    subtotalItems.value,
     descuento:   Number(descuentoTotal.value) || 0,
     descuentoCondicionado: Number(descuentoCondicionado.value) || 0,
+    // Lo rebajado sumado, para el resumen (en pesos y % del precio de lista).
+    descuentos: {
+      lista:       precioListaItems.value,
+      promociones: rebajaPromociones.value,
+      productos:   descuentoEnProductos.value,
+      general:     descuentoGeneral.value,
+    },
     total:       valorTotal.value,
     hayCotizar:  hayItemsCotizar.value,
     consultaA:   hayItemsCotizar.value ? (receptoresCotizar.value.find(r => r.id === cotizarReceptorId.value)?.nombre ?? null) : null,
@@ -6056,6 +6087,28 @@ onBeforeUnmount(() => {
 
         <!-- Descuento al total de la orden -->
         <div class="space-y-2">
+          <!-- Lo rebajado producto por producto, sumado: antes había que sacar
+               la cuenta a mano mirando cada producto. -->
+          <template v-if="descuentoEnProductos > 0 || rebajaPromociones > 0">
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-gray-500">Precio de lista</span>
+              <span class="text-gray-500">${{ pesos(precioListaItems) }}</span>
+            </div>
+            <div v-if="rebajaPromociones > 0" class="flex justify-between items-center text-sm">
+              <span class="text-rose-600">Promociones</span>
+              <span class="text-rose-600">
+                − ${{ pesos(rebajaPromociones) }}
+                <span class="text-xs">({{ formatPct(pctDeMonto(rebajaPromociones, precioListaItems)) }}%)</span>
+              </span>
+            </div>
+            <div v-if="descuentoEnProductos > 0" class="flex justify-between items-center text-sm">
+              <span class="text-green-700">Descuentos por producto</span>
+              <span class="text-green-700">
+                − ${{ pesos(descuentoEnProductos) }}
+                <span class="text-xs">({{ formatPct(pctDeMonto(descuentoEnProductos, precioListaItems)) }}%)</span>
+              </span>
+            </div>
+          </template>
           <div class="flex justify-between items-center text-sm">
             <span class="text-gray-500">Subtotal</span>
             <span class="font-medium text-gray-700">${{ subtotalItems.toLocaleString('es-CO') }}</span>
@@ -6179,9 +6232,19 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Total -->
-        <div class="bg-blue-50 rounded-xl px-4 py-3 flex justify-between items-center">
-          <span class="font-semibold text-gray-700">Total</span>
-          <span class="text-lg font-bold text-blue-700">${{ valorTotal.toLocaleString('es-CO') }}</span>
+        <div class="bg-blue-50 rounded-xl px-4 py-3 space-y-1">
+          <div class="flex justify-between items-center">
+            <span class="font-semibold text-gray-700">Total</span>
+            <span class="text-lg font-bold text-blue-700">${{ valorTotal.toLocaleString('es-CO') }}</span>
+          </div>
+          <!-- Todo lo rebajado junto (promociones, cada producto, al total y
+               por efectivo), en pesos y en % del precio de lista. -->
+          <div v-if="descuentoGeneral > 0" class="flex justify-between items-center text-sm">
+            <span class="text-green-700 font-medium">Descuento total</span>
+            <span class="text-green-700 font-semibold">
+              − ${{ pesos(descuentoGeneral) }} ({{ formatPct(pctDeMonto(descuentoGeneral, precioListaItems)) }}%)
+            </span>
+          </div>
         </div>
       </div>
 
