@@ -213,7 +213,17 @@ class NotificacionesUsuarioController extends Controller
         $resumen = [];
         foreach (TiposNotificacion::RESUMIBLES as $clave => $r) {
             if (! TiposNotificacion::resumibleLeLlega($u, $clave, $apagadas, $yaLlegaron)) continue;
+            // En Trabajadores la opción va dentro del grupo al que pertenece
+            // (2026-12-03: "que se encasille" en el aviso que tiene prendido).
+            // Citas y visitas cuelgan de dos grupos: va en Redes si le llegan
+            // citas, si no en Visitas.
+            $grupo = $r['grupo'];
+            if ($clave === 'recordatorios'
+                && (in_array('redes', $apagadas, true) || ! TiposNotificacion::leLlegaPorRol($u, 'redes', $yaLlegaron))) {
+                $grupo = 'visitas';
+            }
             $resumen[] = [
+                'grupo'       => $grupo,
                 'clave'       => $clave,
                 'nombre'      => $r['nombre'],
                 'descripcion' => $r['descripcion'],

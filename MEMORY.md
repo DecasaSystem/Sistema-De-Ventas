@@ -1651,6 +1651,9 @@ Decisiones del dueño del 2026-10-08:
   trae TODO lo que sigue atrasado cada día (no solo lo nuevo); con una sola cosa llega el aviso normal; lo
   marcado a mano en Producción sigue suelto. **Una tarea diaria nueva que mande un aviso por cosa: correrla
   dentro de `NotificacionService::agrupando()` y agregar su tipo a `TiposNotificacion::RESUMIBLES`.**
+  Mismo día (usuario, **sin subir**): en Trabajadores la opción va dentro de cada grupo prendido (no suelta
+  abajo). Ojo, el usuario confundía "productos atrasados" con "rutas atrasadas": un supervisor recibe los dos
+  (los atrasados le llegan a todos los supervisores con `usuario_id = null`); las descripciones ya lo dicen.
 - **Avisos urgentes: menciones del chat y escogidos por persona** (2026-11-17, **sin subir**, trae
   **migración** `2026_11_18_000001_notificaciones_urgentes_en_usuarios`, solo agrega columna JSON;
   rama `claude/urgent-order-chat-messages-895aa8`). Pedido del usuario: que cuando arroban a alguien

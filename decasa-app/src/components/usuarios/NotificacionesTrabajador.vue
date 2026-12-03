@@ -12,11 +12,10 @@ import IconoS from '@/components/common/IconoS.vue'
  * Cada interruptor guarda solo al tocarlo, como en Gestión → Ajustes.
  */
 import { ref, computed, onMounted } from 'vue'
-import { getNotificacionesUsuario, setNotificacionesUsuario } from '@/api/usuarios'
+import { getNotificacionesUsuario, setNotificacionesUsuario, setResumenUsuario } from '@/api/usuarios'
 import { useToast } from '@/composables/useToast'
 import { BellIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
-import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 
 const props = defineProps({ usuarioId: { type: Number, required: true } })
 const toast = useToast()
@@ -28,7 +27,12 @@ const guardando = ref(null)   // clave del grupo que se está guardando ('todas'
 const abierto  = ref(false)
 // Lo que se puede marcar urgente depende de lo prendido: se recarga al cambiar un grupo.
 const urgentesRef = ref(null)
-const delDiaRef   = ref(null)
+// Uno por uno o un resumen al día: va dentro del grupo prendido al que
+// pertenece (pedido del usuario, 2026-12-03: que la opción quede encasillada
+// en el aviso que la persona tiene activo, no suelta abajo).
+const resumen = ref([])
+const guardandoResumen = ref(null)
+const resumenDe = (clave) => resumen.value.filter(r => r.grupo === clave)
 
 const prendidos = computed(() => grupos.value.filter(g => g.prendido).length)
 const apagados  = computed(() => grupos.value.filter(g => !g.prendido))
@@ -39,6 +43,7 @@ async function cargar() {
   try {
     const { data } = await getNotificacionesUsuario(props.usuarioId)
     grupos.value = data.grupos
+    resumen.value = data.resumen ?? []
   } catch (e) {
     error.value = e.response?.data?.message ?? 'No se pudieron cargar las notificaciones.'
   } finally {
@@ -54,8 +59,8 @@ async function guardar(cambios, clave) {
   try {
     const { data } = await setNotificacionesUsuario(props.usuarioId, cambios)
     grupos.value = data.grupos
+    resumen.value = data.resumen ?? []
     urgentesRef.value?.recargar()
-    delDiaRef.value?.recargar()
     return true
   } catch (e) {
     grupos.value = antes
@@ -72,6 +77,23 @@ function cambiar(g) {
   guardar({ [g.clave]: prender }, g.clave).then((ok) => {
     if (ok) toast.success(prender ? `Le van a llegar: ${g.nombre}.` : `Ya no le llegan: ${g.nombre}.`)
   })
+}
+
+async function escogerResumen(r, enResumen) {
+  if (guardandoResumen.value || r.resumen === enResumen) return
+  guardandoResumen.value = r.clave
+  const antes = resumen.value.map(x => ({ ...x }))
+  r.resumen = enResumen
+  try {
+    const { data } = await setResumenUsuario(props.usuarioId, { [r.clave]: enResumen })
+    resumen.value = data.resumen ?? resumen.value
+    toast.success(enResumen ? `${r.nombre}: un resumen al día.` : `${r.nombre}: uno por uno.`)
+  } catch (e) {
+    resumen.value = antes
+    toast.error(e.response?.data?.message ?? 'No se pudo guardar. Intenta otra vez.')
+  } finally {
+    guardandoResumen.value = null
+  }
 }
 
 function prenderTodas() {
@@ -112,10 +134,8 @@ onMounted(cargar)
       >Prender todas</button>
 
       <div class="divide-y divide-gray-100">
-        <label
-          v-for="g in grupos" :key="g.clave"
-          class="flex items-start gap-2.5 py-2.5 cursor-pointer select-none"
-        >
+        <div v-for="g in grupos" :key="g.clave" class="py-2.5">
+        <label class="flex items-start gap-2.5 cursor-pointer select-none">
           <button
             type="button" role="switch"
             :aria-checked="g.prendido"
@@ -134,16 +154,32 @@ onMounted(cargar)
             <span v-if="g.aviso && !g.prendido" class="block text-xs text-amber-700 mt-0.5">{{ g.aviso }}</span>
           </span>
         </label>
+
+        <!-- Uno por uno o un resumen al día, solo si el grupo le llega
+             (la persona también lo escoge en su Configuración) -->
+        <div v-if="g.prendido && resumenDe(g.clave).length" class="ml-12 mt-2 space-y-2">
+          <div v-for="r in resumenDe(g.clave)" :key="r.clave">
+            <p v-if="resumenDe(g.clave).length > 1 || r.nombre !== g.nombre" class="text-xs text-gray-600 mb-1">{{ r.nombre }}</p>
+            <div class="flex bg-gray-100 rounded-xl p-1 text-xs font-semibold">
+              <button
+                type="button" :disabled="!!guardandoResumen" @click="escogerResumen(r, false)"
+                :class="['flex-1 py-1.5 rounded-lg transition-colors disabled:opacity-60',
+                  !r.resumen ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']"
+              >Uno por uno</button>
+              <button
+                type="button" :disabled="!!guardandoResumen" @click="escogerResumen(r, true)"
+                :class="['flex-1 py-1.5 rounded-lg transition-colors disabled:opacity-60',
+                  r.resumen ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500']"
+              >Resumen del día</button>
+            </div>
+          </div>
+        </div>
+        </div>
       </div>
 
       <!-- Cuáles de los que le llegan son urgentes (la persona también lo escoge en su Perfil) -->
       <div class="border-t border-gray-100 pt-3">
         <AvisosUrgentes ref="urgentesRef" :usuario-id="usuarioId" incrustado />
-      </div>
-
-      <!-- Uno por uno o un resumen al día (la persona también lo escoge en su Perfil) -->
-      <div class="border-t border-gray-100 pt-3">
-        <AvisosDelDia ref="delDiaRef" :usuario-id="usuarioId" incrustado />
       </div>
     </div>
   </div>

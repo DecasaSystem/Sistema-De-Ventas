@@ -72,7 +72,7 @@ class TiposNotificacion
         ],
         'atrasados' => [
             'nombre'      => 'Productos atrasados',
-            'descripcion' => 'Cuando un producto pasó la fecha prometida y no está listo.',
+            'descripcion' => 'Cuando un producto de una orden pasó la fecha prometida y no está listo o no se ha entregado. No son las rutas de despacho (esas van en Despacho y entregas).',
             'tipos'       => ['retrasado'],
         ],
         'por_entregar' => [
@@ -82,7 +82,7 @@ class TiposNotificacion
         ],
         'entregas' => [
             'nombre'      => 'Despacho y entregas',
-            'descripcion' => 'Orden entregada, entrega con novedad, ruta asignada o reprogramada, producto que volvió en el camión y recogidas.',
+            'descripcion' => 'Orden entregada, entrega con novedad, ruta asignada o reprogramada, ruta de despacho que no salió el día que tocaba (solo supervisores), producto que volvió en el camión y recogidas.',
             'tipos'       => ['entregado', 'entrega_con_novedad', 'despacho_asignado', 'ruta_atrasada', 'devolucion', 'despacho'],
             'aviso'       => 'A un conductor este aviso le dice qué ruta le asignaron.',
         ],
@@ -307,7 +307,7 @@ class TiposNotificacion
     public const RESUMIBLES = [
         'atrasados' => [
             'nombre'      => 'Productos atrasados',
-            'descripcion' => 'Los productos que pasaron la fecha prometida. En resumen: un aviso al día con todas las órdenes atrasadas.',
+            'descripcion' => 'Productos de órdenes que pasaron la fecha prometida (en el taller o sin entregar). En resumen: un aviso al día con todas las órdenes atrasadas.',
             'tipos'       => ['retrasado'],
             'grupo'       => 'atrasados',
             'titulo'      => ['1 orden atrasada', '%d órdenes atrasadas'],
@@ -332,7 +332,7 @@ class TiposNotificacion
         ],
         'rutas_atrasadas' => [
             'nombre'      => 'Rutas de despacho atrasadas',
-            'descripcion' => 'Las rutas que no salieron el día que tocaba.',
+            'descripcion' => 'Rutas de despacho que no salieron el día programado. Es otra cosa que las órdenes atrasadas: aquí se mira el camión, no el producto.',
             'tipos'       => ['ruta_atrasada'],
             'grupo'       => 'entregas',
             'titulo'      => ['1 ruta de despacho atrasada', '%d rutas de despacho atrasadas'],

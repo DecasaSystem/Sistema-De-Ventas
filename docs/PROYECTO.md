@@ -1485,7 +1485,7 @@ eso se manda una vez (o los lunes) para no volverlo ruido. En vivo y en el push
 el resumen va sin la lista (`datosLivianos`, el push no pasa de ~4 KB); la
 campana la pide con `GET /notificaciones/{id}`. Al tocar el push se abre la
 campana con la lista. Lo que pasa en el momento (marcar una pieza retrasada a
-mano en Producción) sigue llegando suelto. Tests en `NotificacionesEnResumenTest`.
+mano en Producción) sigue llegando suelto. Tests en `NotificacionesEnResumenTest`. En Trabajadores → Notificaciones la opción va **dentro del grupo** que la trae (Productos atrasados, Próximos a entregar, Despacho y entregas para las rutas, Cotizaciones, Redes o Visitas) y solo si está prendido; la respuesta trae `grupo` en cada resumible. **Productos atrasados ≠ rutas atrasadas**: lo primero es el producto de la orden que pasó la fecha prometida (le llega al vendedor de la orden y a todos los supervisores); lo segundo es la ruta de despacho que no salió el día programado (solo supervisores, grupo Despacho y entregas).
 
 **Agenda** (`routes/console.php`, hora Bogotá; corre con el bucle
 `schedule:run` del contenedor):
