@@ -199,6 +199,10 @@
                             @if($origenInventario)
                                 <br><span style="font-size: 8px; color: #059669;">Inventario {{ $origenInventario }}</span>
                             @endif
+                            {{-- Con promoción de la tienda: el precio ya la trae. --}}
+                            @if($item->relationLoaded('promocion') && $item->promocion)
+                                <br><span style="font-size: 8px; color: #e11d48;">Promoción: {{ $item->promocion->nombre ?: 'de la tienda' }}</span>
+                            @endif
                         </td>
                         <td style="padding: 4px 5px; text-align: center;">{{ $item->cantidad }}</td>
                         @php
@@ -220,7 +224,7 @@
                         <td style="padding: 4px 5px; text-align: right; font-weight: bold;">
                             $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
                             @if($descUnit > 0)
-                                <br><span style="font-size: 8px; font-weight: normal; color: #059669;">Desc. − $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ $descPctTexto }}%)</span>
+                                <br><span style="font-size: 8px; font-weight: normal; color: #059669;">Desc. - $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ $descPctTexto }}%)</span>
                             @endif
                         </td>
                         <td style="padding: 4px 5px; text-align: center; font-size: 9px; color: {{ $item->fecha_entrega_prom ? '#374151' : '#9ca3af' }};">
@@ -242,6 +246,13 @@
                     // Lo rebajado producto por producto (ya está en cada precio).
                     $descProductos = collect($itemsVivos)->sum(fn ($i) => $i->es_regalo ? 0
                         : (float) ($i->descuento_unitario ?? 0) * (int) $i->cantidad);
+                    $condVigente = $orden->descuento_condicionado_revertido_at ? 0 : (float) $orden->descuento_condicionado;
+                    // Todo lo rebajado junto, sobre lo que valía sin esos descuentos.
+                    $descGeneral = $descProductos + (float) $orden->descuento_total + $condVigente;
+                    $antesDeDesc = $subtotalBruto + $descProductos;
+                    $pctDe = fn ($monto) => $antesDeDesc > 0
+                        ? rtrim(rtrim(number_format(round($monto / $antesDeDesc * 100, 1), 1, ',', '.'), '0'), ',')
+                        : '0';
                 @endphp
 
                 @if($descProductos > 0)
@@ -249,7 +260,7 @@
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
                         Descuentos por producto (ya incluidos en cada precio):
                     </td>
-                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($descProductos, 0, ',', '.') }}</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($descProductos, 0, ',', '.') }} ({{ $pctDe($descProductos) }}%)</td>
                     <td></td>
                 </tr>
                 @endif
@@ -267,7 +278,7 @@
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
                         Descuento ({{ $pctTexto($orden->descuento_total) }}%):
                     </td>
-                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($orden->descuento_total, 0, ',', '.') }}</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($orden->descuento_total, 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
                 @endif
@@ -277,7 +288,7 @@
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
                         Descuento por pago en efectivo o transferencia ({{ $pctTexto($orden->descuento_condicionado) }}%):
                     </td>
-                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($orden->descuento_condicionado, 0, ',', '.') }}</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($orden->descuento_condicionado, 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
                 @endif
@@ -286,6 +297,13 @@
                     <td style="padding: 5px; text-align: right; font-weight: bold; font-size: 12px; color: #2563eb;">$ {{ number_format($orden->valor_total, 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
+                @if($descGeneral > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; font-weight: bold; color: #059669;">Descuento total:</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; font-weight: bold; color: #059669;">- $ {{ number_format($descGeneral, 0, ',', '.') }} ({{ $pctDe($descGeneral) }}%)</td>
+                    <td></td>
+                </tr>
+                @endif
             </tfoot>
         </table>
     </div>

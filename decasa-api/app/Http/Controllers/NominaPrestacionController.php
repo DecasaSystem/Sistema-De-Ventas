@@ -385,7 +385,7 @@ class NominaPrestacionController extends Controller
     {
         $l = NominaLiquidacion::with('trabajador')->findOrFail($id);
 
-        return Pdf::loadView('pdf.liquidacion', ['l' => $l, 'd' => $l->detalle])
+        return \App\Support\TextoPdf::vista('pdf.liquidacion', ['l' => $l, 'd' => $l->detalle])
             ->setPaper('letter')
             ->download("liquidacion_{$l->id}.pdf");
     }

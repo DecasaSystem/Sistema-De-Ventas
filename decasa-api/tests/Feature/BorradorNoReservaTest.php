@@ -550,7 +550,7 @@ class BorradorNoReservaTest extends TestCase
         ])->render();
 
         $this->assertStringContainsString('100.000', $html, 'el precio de antes del descuento');
-        $this->assertStringContainsString('Desc. − $ 20.000 (10%)', $html);
+        $this->assertStringContainsString('Desc. - $ 20.000 (10%)', $html);
         $this->assertStringContainsString('Descuentos por producto', $html);
     }
 }

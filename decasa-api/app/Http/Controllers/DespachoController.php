@@ -1853,7 +1853,7 @@ class DespachoController extends Controller
         // La redacción de la hoja (título, condiciones, rótulos, pie) es la que
         // se guardó en Gestión → Documentos; los datos salen de la orden.
         $plantilla = self::plantillaDeEntrega($orden);
-        $pdf = Pdf::loadView('pdf.orden_entrega', [
+        $pdf = \App\Support\TextoPdf::vista('pdf.orden_entrega', [
             'plantilla'   => $plantilla,
             'orden'       => $orden,
             'lineas'      => $lineas,
@@ -2016,7 +2016,7 @@ class DespachoController extends Controller
             ];
         })->values();
 
-        $pdf = Pdf::loadView('pdf.hoja_ruta', [
+        $pdf = \App\Support\TextoPdf::vista('pdf.hoja_ruta', [
             'despacho'    => $despacho,
             'paradas'     => $paradas,
             // Solo lo que se cobra hoy: en una parcial el saldo espera.
@@ -2084,7 +2084,7 @@ class DespachoController extends Controller
             if (is_string($v)) $acta[$k] = PlantillasDocumento::conDatos($v, ['referencia' => $orden->referencia]);
         }
 
-        $pdf = Pdf::loadView('pdf.acta_entrega', compact(
+        $pdf = \App\Support\TextoPdf::vista('pdf.acta_entrega', compact(
             'orden', 'item', 'entregados', 'devueltos', 'pendientes', 'firmaBase64', 'logoBase64', 'acta'
         ));
         $pdf->setPaper('letter');

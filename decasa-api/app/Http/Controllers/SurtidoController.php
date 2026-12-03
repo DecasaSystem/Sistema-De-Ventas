@@ -305,7 +305,7 @@ class SurtidoController extends Controller
 
         $logoBase64 = $this->avifToPngBase64(public_path('img/logo.avif'));
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.surtido', compact('surtido', 'tiendas', 'origen', 'logoBase64'));
+        $pdf = \App\Support\TextoPdf::vista('pdf.surtido', compact('surtido', 'tiendas', 'origen', 'logoBase64'));
         $pdf->setPaper('letter');
 
         $sufijo = $soloTienda ? '-' . \Illuminate\Support\Str::slug($tiendas->first()->tienda?->nombre ?? 'tienda') : '';

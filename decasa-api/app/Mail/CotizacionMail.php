@@ -81,6 +81,7 @@ class CotizacionMail extends Mailable
             'tienda:id,nombre',
             'vendedor:id,nombre,firma_url',
             'items.producto:id,nombre,categoria',
+            ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre'] : []),
             'pagos',
         ])->findOrFail($this->ordenId);
 

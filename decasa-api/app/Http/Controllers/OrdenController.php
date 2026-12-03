@@ -4638,6 +4638,7 @@ class OrdenController extends Controller
             'items.producto:id,nombre,categoria',
             'items.variante', 'items.comboConfig.tipo', 'items.comboConfig.opcion',
             'items.tiendaOrigen:id,nombre',
+            ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre'] : []),
             'pagos',
         ])->findOrFail($id);
 

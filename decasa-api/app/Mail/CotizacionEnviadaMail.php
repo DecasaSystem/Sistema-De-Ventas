@@ -53,7 +53,7 @@ class CotizacionEnviadaMail extends Mailable
             $firmaVendedor = $this->urlToBase64($cotizacion->vendedor?->firma_url);
             $logoBase64    = $this->avifToPngBase64(public_path('img/logo.avif'));
 
-            $pdf = Pdf::loadView('pdf.cotizacion', compact('cotizacion', 'firmaVendedor', 'logoBase64'));
+            $pdf = \App\Support\TextoPdf::vista('pdf.cotizacion', compact('cotizacion', 'firmaVendedor', 'logoBase64'));
             $pdf->setPaper('letter');
 
             $nombre = strtolower($cotizacion->cotizacion_ref ?? ('cotizacion-' . $this->cotizacionId));
@@ -82,6 +82,7 @@ class CotizacionEnviadaMail extends Mailable
                 'tienda:id,nombre',
                 'vendedor:id,nombre,firma_url',
                 'items.producto:id,nombre,categoria',
+                ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre'] : []),
             ])
             ->findOrFail($this->cotizacionId);
     }

@@ -1581,6 +1581,16 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **"?" en el PDF o la imagen de la orden** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración). Los PDF en
+  Helvetica (orden, cotización, entregas, ruta, surtido, nómina) solo tienen Windows-1252: el menos de los
+  descuentos (−), la flecha del cambio de tela ("Azul → Rojo"), ✓, ≈ y los emojis de notas o nombres salían como
+  "?" (probado con un PDF real leído de vuelta con pdfjs). Arreglo sin cambiar la letra (DejaVu es más ancha y
+  movería el "cabe en una hoja"): `App\Support\TextoPdf::limpiar` cambia cada uno por uno que sí existe (- > Sí ~)
+  y quita los emojis. **Todo PDF nuevo en Helvetica se arma con `TextoPdf::vista(...)`, no con `Pdf::loadView`.**
+  Los anexos y la declaración usan DejaVu Sans y no pasan por ahí. Mismo día: el PDF de la orden y el de la
+  cotización dicen la promoción de cada producto, los descuentos por producto con % y, bajo el total, el
+  "Descuento total" en pesos y %.
+
 - **Doble carga: un círculo con la S encima** (usuario, 2026-11-30, **subido a `main`** ese día, solo front). Una
   pantalla con su propio círculo (`border-… rounded-full animate-spin`) no le avisa a la S global
   (`CargandoS` en App.vue), que aparece encima a los 300 ms. Se cambiaron los 55 círculos que

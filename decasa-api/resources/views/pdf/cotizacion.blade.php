@@ -117,6 +117,10 @@
                             @if($item->es_regalo)
                                 <span style="display: inline-block; padding: 1px 6px; background-color: #dcfce7; color: #15803d; font-size: 9px; border-radius: 8px; margin-left: 4px;">Obsequio</span>
                             @endif
+                            {{-- Con promoción de la tienda: el precio ya la trae. --}}
+                            @if($item->relationLoaded('promocion') && $item->promocion)
+                                <br><span style="font-size: 9px; color: #e11d48;">Promoción: {{ $item->promocion->nombre ?: 'de la tienda' }}</span>
+                            @endif
                             {{-- Qué variante se está cotizando. El cliente compara
                                  precios: una cama de 1.40 y una de 1.80 no valen
                                  lo mismo y el papel tiene que decir cuál es. --}}
@@ -139,6 +143,10 @@
                         @php
                             // El descuento propio del producto (el precio ya va rebajado).
                             $descUnit = $item->es_regalo ? 0 : (float) ($item->descuento_unitario ?? 0);
+                            $descAntes = (float) $item->precio_unitario + $descUnit;
+                            $descPct   = $descUnit > 0
+                                ? ((float) ($item->descuento_pct ?? 0) ?: ($descAntes > 0 ? $descUnit / $descAntes * 100 : 0))
+                                : 0;
                         @endphp
                         <td style="padding: 8px; text-align: right;">
                             @if($descUnit > 0)
@@ -149,7 +157,7 @@
                         <td style="padding: 8px; text-align: right; font-weight: bold;">
                             $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
                             @if($descUnit > 0)
-                                <br><span style="font-size: 9px; font-weight: normal; color: #059669;">Desc. − $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }}</span>
+                                <br><span style="font-size: 9px; font-weight: normal; color: #059669;">Desc. - $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ rtrim(rtrim(number_format(round($descPct, 1), 1, ',', '.'), '0'), ',') }}%)</span>
                             @endif
                         </td>
                     </tr>
@@ -164,7 +172,7 @@
                 @if($descProductos > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuentos por producto (ya incluidos en cada precio):</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">− $ {{ number_format($descProductos, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($descProductos, 0, ',', '.') }}</td>
                 </tr>
                 @endif
                 @if($cotizacion->descuento_total > 0 || $condicionado > 0)
@@ -176,20 +184,33 @@
                 @if($cotizacion->descuento_total > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuento:</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">− $ {{ number_format($cotizacion->descuento_total, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($cotizacion->descuento_total, 0, ',', '.') }}</td>
                 </tr>
                 @endif
                 {{-- Solo vale si paga en efectivo o transferencia: se dice en el papel. --}}
                 @if($condicionado > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuento pagando en efectivo o transferencia:</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">− $ {{ number_format($condicionado, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($condicionado, 0, ',', '.') }}</td>
                 </tr>
                 @endif
                 <tr style="background-color: #faf5ff;">
                     <td colspan="4" style="padding: 8px; text-align: right; font-weight: bold;">TOTAL COTIZADO:</td>
                     <td style="padding: 8px; text-align: right; font-weight: bold; font-size: 13px; color: #7c3aed;">$ {{ number_format($cotizacion->valor_total, 0, ',', '.') }}</td>
                 </tr>
+                {{-- Todo lo rebajado junto (por producto, al total y por efectivo), en
+                     pesos y en % de lo que valía sin esos descuentos. --}}
+                @php
+                    $descGeneral = $descProductos + (float) $cotizacion->descuento_total + $condicionado;
+                    $antesDeDesc = (float) $cotizacion->valor_total + $descGeneral;
+                    $pctGeneral  = $antesDeDesc > 0 ? round($descGeneral / $antesDeDesc * 100, 1) : 0;
+                @endphp
+                @if($descGeneral > 0)
+                <tr>
+                    <td colspan="4" style="padding: 4px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #059669;">Descuento total:</td>
+                    <td style="padding: 4px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #059669;">- $ {{ number_format($descGeneral, 0, ',', '.') }} ({{ rtrim(rtrim(number_format($pctGeneral, 1, ',', '.'), '0'), ',') }}%)</td>
+                </tr>
+                @endif
             </tfoot>
         </table>
     </div>

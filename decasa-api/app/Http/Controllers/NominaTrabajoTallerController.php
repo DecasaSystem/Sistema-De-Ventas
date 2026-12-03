@@ -104,7 +104,7 @@ class NominaTrabajoTallerController extends Controller
         // Varias personas = varias páginas: que no se corte a la mitad.
         set_time_limit(120);
 
-        return Pdf::loadView('pdf.trabajo_taller', [
+        return \App\Support\TextoPdf::vista('pdf.trabajo_taller', [
             'personas' => $personas,
             'periodo'  => $nombre,
         ])->setPaper('letter')->download($archivo);
