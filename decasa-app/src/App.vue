@@ -829,10 +829,12 @@ function formatFecha(iso) {
     <header v-if="showNav" class="sticky top-0 z-10 bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
       <!-- En pantallas angostas el chip de perfil crecia hasta comerse el
            nombre. El logo solo ya identifica: el texto vuelve desde `sm`. -->
-      <div class="flex items-center gap-2 min-w-0">
+      <!-- Logo y nombre llevan al Inicio, como en cualquier página (usuario, 2026-12-03). -->
+      <RouterLink :to="{ name: 'dashboard' }" title="Ir al inicio" aria-label="Ir al inicio"
+        class="flex items-center gap-2 min-w-0 rounded-lg">
         <img src="/sodege_logo.png" alt="SODEGE" class="logo-app h-8 w-auto object-contain shrink-0" />
         <span class="hidden sm:inline font-bold text-blue-600 text-lg">SODEGE</span>
-      </div>
+      </RouterLink>
       <div class="flex items-center gap-2 min-w-0 shrink-0">
         <!-- Chip de perfil activo / cambio rápido. Con más de dos perfiles
              va en rueda: pasa al siguiente, y el nombre gris dice a cuál.
