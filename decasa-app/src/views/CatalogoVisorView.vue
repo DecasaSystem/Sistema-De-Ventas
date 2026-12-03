@@ -501,7 +501,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
       <div class="flex-1 relative overflow-hidden">
         <div
           ref="stageRef"
-          class="absolute inset-0 flex items-center justify-center px-2 sm:px-16 py-14"
+          class="absolute inset-0 flex items-center justify-center px-2 sm:px-16 py-14 cursor-pointer"
           style="touch-action: pan-y;"
           @click="onClickStage"
           @touchstart.passive="onTouchStart"

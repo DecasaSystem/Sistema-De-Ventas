@@ -1302,7 +1302,7 @@ onMounted(async () => {
 
         <!-- Toggle mismas cantidades -->
         <label class="flex items-center gap-3 bg-blue-50 rounded-xl px-4 py-3 cursor-pointer">
-          <div
+          <div class="cursor-pointer"
             @click="mismasCantidades = !mismasCantidades"
             :class="[
               'relative w-10 h-6 rounded-full transition-colors flex-shrink-0',
@@ -1494,7 +1494,7 @@ onMounted(async () => {
         <!-- Toggle programar -->
         <div class="bg-purple-50 rounded-xl border border-purple-100 overflow-hidden">
           <label class="flex items-center gap-3 px-4 py-3 cursor-pointer">
-            <div
+            <div class="cursor-pointer"
               @click="programarActivo = !programarActivo"
               :class="['relative w-10 h-6 rounded-full transition-colors flex-shrink-0', programarActivo ? 'bg-purple-600' : 'bg-gray-300']"
             >
@@ -1840,7 +1840,7 @@ onMounted(async () => {
         <!-- Toggle programar (solo supervisor) -->
         <div v-if="!tEsVendedor" class="bg-purple-50 rounded-xl border border-purple-100 overflow-hidden">
           <label class="flex items-center gap-3 px-4 py-3 cursor-pointer">
-            <div
+            <div class="cursor-pointer"
               @click="tProgramarActivo = !tProgramarActivo"
               :class="['relative w-10 h-6 rounded-full transition-colors flex-shrink-0', tProgramarActivo ? 'bg-purple-600' : 'bg-gray-300']"
             >

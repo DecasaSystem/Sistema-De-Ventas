@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/* ── La manito en todo lo que se toca ──────────────────────────────────────── */
+/* Tailwind 4 les quitó la manito a los botones (quedan con la flecha) y el
+   usuario la pidió en todo lo que se le da clic (2026-12-03). En la capa base:
+   una clase de la pantalla (cursor-not-allowed, cursor-default…) sigue mandando.
+   Lo que no es botón pero abre algo (una tarjeta o una fila con @click) lleva
+   `cursor-pointer` en su clase. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  [role="tab"],
+  a[href],
+  summary,
+  label[for],
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="color"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  input[type="date"]:not(:disabled)::-webkit-calendar-picker-indicator,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+}
+
 /* ── Selects: flecha consistente en todos los dispositivos ─────────────────── */
 select:not([multiple]) {
   -webkit-appearance: none;

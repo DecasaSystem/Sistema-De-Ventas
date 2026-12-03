@@ -1595,6 +1595,12 @@ Decisiones del dueño del 2026-10-08:
   repara los respaldos viejos al restaurar (`sinNulos`). Para guardar JSON "tal cual" que
   manda el front, recordar estos dos middleware.
 
+- **La manito en todo lo que se toca** (usuario, 2026-12-03, **subido a `main`** ese día, solo front). Tailwind 4 les quitó
+  `cursor: pointer` a los botones (quedan con la flecha). Arreglo global en `src/assets/main.css` (`@layer base`:
+  botones, enlaces, `role="button|switch|tab"`, casillas, selects, labels de casillas; deshabilitado =
+  `not-allowed`). Un `div`/`tr`/`img` con `@click` no lo alcanza la regla: **lleva `cursor-pointer` en su clase**
+  (se pusieron los que faltaban: interruptores de Nueva orden y Surtir, tarjeta de Despacho, visor del catálogo,
+  video). Los fondos oscuros de los modales no llevan manito.
 - **"El aviso del día de pago llegó el 26"** (2026-10-26, **subido a `main`** ese día, commit ea01cf8, sin migración). En
   producción el aviso se creó el 20 a las 6:36 a. m.: el sistema avisó a tiempo. El push
   salía sin vencimiento (el servidor de Google/Apple lo guarda hasta 4 semanas y lo entrega

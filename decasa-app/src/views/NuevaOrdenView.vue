@@ -4804,7 +4804,7 @@ onBeforeUnmount(() => {
                ni al inventario, pero tampoco pueden irse al taller, porque el
                mueble ya está terminado y no se va a fabricar otro. -->
           <label class="flex items-center gap-2.5 cursor-pointer select-none">
-            <div
+            <div class="cursor-pointer"
               @click="productoCustomForm.unico = !productoCustomForm.unico"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', productoCustomForm.unico ? 'bg-emerald-500' : 'bg-gray-300']"
             >
@@ -5330,7 +5330,7 @@ onBeforeUnmount(() => {
 
           <!-- Regalo / cortesía — cualquier ítem se puede obsequiar -->
           <label class="flex items-center gap-2.5 cursor-pointer select-none">
-            <div
+            <div class="cursor-pointer"
               @click="toggleRegalo(item)"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', item._regalo ? 'bg-pink-500' : 'bg-gray-300']"
             >
@@ -5393,7 +5393,7 @@ onBeforeUnmount(() => {
             v-if="(item.es_personalizado || esCambioTela(item)) && !item._regalo && !item._producto_unico"
             class="flex items-center gap-2.5 cursor-pointer select-none mt-0.5"
           >
-            <div
+            <div class="cursor-pointer"
               @click="item._cotizarPrecio = !item._cotizarPrecio"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', item._cotizarPrecio ? 'bg-violet-600' : 'bg-gray-300']"
             >
@@ -6309,7 +6309,7 @@ onBeforeUnmount(() => {
       <div v-if="puedeEntregaInmediata" class="rounded-xl border p-3"
         :class="seLlevaAlgo ? 'border-green-300 bg-green-50' : 'border-gray-200 bg-white'">
         <label class="flex items-center gap-2.5 cursor-pointer select-none">
-          <div
+          <div class="cursor-pointer"
             @click="marcarTodoParaLlevar(!entregaInmediata)"
             :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', entregaInmediata ? 'bg-green-600' : 'bg-gray-300']"
           >
@@ -6335,7 +6335,7 @@ onBeforeUnmount(() => {
       <div v-if="puedeRecogerEnTienda" class="rounded-xl border p-3"
         :class="recogeEnTienda ? 'border-blue-300 bg-blue-50' : 'border-gray-200 bg-white'">
         <label class="flex items-center gap-2.5 cursor-pointer select-none">
-          <div
+          <div class="cursor-pointer"
             @click="recogeEnTienda = !recogeEnTienda"
             :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', recogeEnTienda ? 'bg-blue-600' : 'bg-gray-300']"
           >

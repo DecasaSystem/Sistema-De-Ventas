@@ -47,7 +47,7 @@ function formatFecha(iso) {
     class="w-full text-left bg-white rounded-xl border-2 transition-all duration-150 shadow-sm hover:shadow-md"
     :class="seleccionado ? 'border-blue-500 shadow-md' : 'border-transparent'"
   >
-    <div class="flex items-start gap-3 p-4" @click="emit('toggle', orden.id)">
+    <div class="flex items-start gap-3 p-4 cursor-pointer" @click="emit('toggle', orden.id)">
       <!-- Círculo numerado -->
       <div
         v-if="seleccionado"

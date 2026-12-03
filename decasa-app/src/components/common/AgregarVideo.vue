@@ -257,7 +257,7 @@ const textoEstado = computed(() =>
               :src="urlLocal"
               playsinline
               preload="metadata"
-              class="max-w-full max-h-full"
+              class="max-w-full max-h-full cursor-pointer"
               @loadedmetadata="alCargar"
               @error="alFallarVista"
               @timeupdate="alAvanzar"
