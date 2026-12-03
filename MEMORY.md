@@ -1355,13 +1355,19 @@ escribiendo precios (Fase 1b).
   ámbar = falta algo, rojo = atrasado, morado = restauración. Su modo oscuro va en un `<style>` sin scoped con
   `html.dark .bonificaciones-vista …`. Trampa: en `<style scoped>`, `:global(.dark) .x` Vue lo deja como `.dark`
   a secas (pintaba toda la página); usar un bloque sin scoped.
-- **Videos cortos en bocetos y garantías** (usuario, 2026-12-02, **sin subir**, sin migración, rama
+- **Videos cortos en bocetos y garantías** (usuario, 2026-12-02, **subido a `main`** ese día, commit 1ae0e3d1, sin migración, rama
   `claude/video-upload-trimming-30fcd1`). Pedido: subir videos "comprimidos y de ciertos segundos",
   recortándolos como en WhatsApp; Cloudinary en plan **gratis**, "que no ocupen mucho espacio".
   Decidido: **máx. 30 s**, 720p. Fase 1 (hecha): bocetos de Nueva orden y Editar orden (venta y
-  restauración) y garantías (reportar y visita). Fases que faltan (sugeridas, no pedidas aún):
-  entregas de Despacho, devoluciones, chat de la orden, comprobantes (el contador digita los
-  comprobantes en Alegra: un video ahí es menos práctico), cambio de producto. Detalle en
+  restauración) y garantías (reportar y visita). **Fase 2 (usuario, 2026-12-03, sin subir):**
+  entregas (foto de cada producto y comprobante de cada pago, en Despacho y en la entrega directa:
+  el celular manda `videos_producto[id][]` / `videos_pago[]` / `videos_pago_por_pago[i][]` con el
+  enlace y `DespachoController` lo cuenta como su foto; solo acepta videos de nuestra cuenta,
+  `VideosCloudinary::esVideoSubido`), comprobantes (anticipo de Nueva orden, Registrar pago, egreso de
+  Caja) y el formulario de "producto que no está en el catálogo / mueble único" de Nueva orden
+  ("para fabricar", personalizado y diseño especial ya usaban la sección de bocetos). Siguen sin
+  video (no pedido): devoluciones, novedad de la entrega, chat de la orden, cambio de producto,
+  la foto del formulario de restauración (la del carrito sí). Detalle en
   `docs/PROYECTO.md` §Archivos. Medido en Chrome: 40 s a 1080p (8,1 MB) → 30 s a 720p = 3,7 MB.
   **No probado contra Cloudinary real** (no hay credenciales aquí): la firma con `transformation`
   + `format=mp4` en `video/upload` es la parte a revisar con el primer video de verdad (si falla,

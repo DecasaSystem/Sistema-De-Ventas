@@ -79,6 +79,10 @@ cotización ─convertir─▶ borrador ─completar─▶ pendiente_anticipo �
   Cloudinary. El enlace va en las mismas listas de fotos; `<img>` muestra un cuadro del video
   (`miniatura`, `cloudinaryOpt`), el visor lo reproduce, y el PDF y la IA reciben ese cuadro
   (`VideosCloudinary::comoFoto`). Carpetas con video: `VideosCloudinary::CARPETAS`.
+  Desde el 2026-12-03 también en entregas (foto de cada producto y comprobante de cada pago),
+  comprobantes (anticipo, Registrar pago, egreso de Caja) y el producto fuera de catálogo de
+  Nueva orden. La entrega recibe el video como enlace (`videos_producto[id][]`, `videos_pago[]`,
+  `videos_pago_por_pago[i][]`) y solo acepta los de nuestra cuenta (`VideosCloudinary::esVideoSubido`).
 - **Tiempo real:** Laravel Reverb (protocolo Pusher) + `laravel-echo` en la app;
   si no hay Reverb, la app hace polling.
 - **Push:** `minishlink/web-push` + service worker `public/sw.js`.

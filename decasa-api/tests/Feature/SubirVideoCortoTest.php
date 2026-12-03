@@ -64,6 +64,11 @@ class SubirVideoCortoTest extends TestCase
     {
         $this->pedir(['folder' => 'productos', 'inicio' => 0, 'fin' => 10])->assertStatus(422);
         $this->pedir(['folder' => 'firmas', 'inicio' => 0, 'fin' => 10])->assertStatus(422);
+
+        // 2026-12-03: también entregas y comprobantes (el del anticipo va a "facturas").
+        foreach (['entregas', 'comprobantes', 'facturas'] as $carpeta) {
+            $this->pedir(['folder' => $carpeta, 'inicio' => 0, 'fin' => 10])->assertOk();
+        }
     }
 
     public function test_el_pdf_y_la_ia_reciben_un_cuadro_del_video(): void

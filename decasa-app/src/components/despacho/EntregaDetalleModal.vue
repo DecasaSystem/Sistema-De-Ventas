@@ -9,10 +9,12 @@ import { useToast } from '@/composables/useToast'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import { useTextosNegocio, rellenar } from '@/utils/textosNegocio'
-import { CheckCircleIcon, MapPinIcon, ClockIcon, ExclamationTriangleIcon, CameraIcon, XMarkIcon, PrinterIcon } from '@heroicons/vue/24/outline'
+import { CheckCircleIcon, MapPinIcon, ClockIcon, ExclamationTriangleIcon, CameraIcon, XMarkIcon, PrinterIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import InputPesos from '@/components/common/InputPesos.vue'
 import ComoLlegar from '@/components/despacho/ComoLlegar.vue'
 import { comprimirImagen, esPdf } from '@/utils/comprimirImagen'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { miniatura } from '@/utils/video'
 
 // Antes había aquí una copia propia que cargaba la foto ENTERA de la cámara
 // en memoria y, si la foto no abría, se quedaba esperando para siempre: en
@@ -217,6 +219,12 @@ function alSoltar(e, recibir) {
   arrastrando.value = null
   const archivos = e.dataTransfer?.files
   if (archivos?.length) recibir(archivos)
+}
+
+// Un video corto del producto (máx. 30 s): se sube al escogerlo y vale como
+// su foto. Va en la misma lista, con el enlace en vez del archivo.
+function agregarVideoProducto(oi, url) {
+  fotosProducto.value = { ...fotosProducto.value, [oi.id]: [...fotosDe(oi), { url, preview: miniatura(url) }] }
 }
 
 function quitarFotoDeProducto(oi, i) {
@@ -578,7 +586,9 @@ async function guardarPagoYEntregar() {
     const fd = new FormData()
     // Las fotos de cada producto que va hoy, con el producto al que son.
     for (const oi of itemsQueVan.value) {
-      fotosDe(oi).forEach((f, i) => fd.append(`fotos_producto[${oi.id}][]`, f.blob, `producto_${oi.id}_${i + 1}.jpg`))
+      fotosDe(oi).forEach((f, i) => f.url
+        ? fd.append(`videos_producto[${oi.id}][]`, f.url)
+        : fd.append(`fotos_producto[${oi.id}][]`, f.blob, `producto_${oi.id}_${i + 1}.jpg`))
     }
 
     // ── Qué va en esta entrega ──────────────────────────────────────────────
@@ -613,14 +623,18 @@ async function guardarPagoYEntregar() {
         fd.append('metodo', 'varios')
         // Los comprobantes de cada pago, con el renglón que se mandó arriba.
         pagos.value.filter(p => Number(p.monto) > 0).forEach((p, k) => {
-          p.fotos.forEach((f, i) => fd.append(`fotos_pago_por_pago[${k}][]`, f.blob, `pago${k + 1}_${i + 1}.${esPdf(f.blob) ? 'pdf' : 'jpg'}`))
+          p.fotos.forEach((f, i) => f.url
+            ? fd.append(`videos_pago_por_pago[${k}][]`, f.url)
+            : fd.append(`fotos_pago_por_pago[${k}][]`, f.blob, `pago${k + 1}_${i + 1}.${esPdf(f.blob) ? 'pdf' : 'jpg'}`))
         })
       } else {
         const [p] = pagos.value
         fd.append('monto', p.monto)
         fd.append('metodo', p.metodo)
         if (p.referencia) fd.append('referencia', p.referencia)
-        p.fotos.forEach((f, i) => fd.append('fotos_pago[]', f.blob, `foto_pago_${i + 1}.${esPdf(f.blob) ? 'pdf' : 'jpg'}`))
+        p.fotos.forEach((f, i) => f.url
+          ? fd.append('videos_pago[]', f.url)
+          : fd.append('fotos_pago[]', f.blob, `foto_pago_${i + 1}.${esPdf(f.blob) ? 'pdf' : 'jpg'}`))
       }
     } else {
       fd.append('monto', '0')
@@ -937,11 +951,18 @@ async function guardarPagoYEntregar() {
                     <CameraIcon class="w-5 h-5" aria-hidden="true" />
                     <span>Tomar o elegir foto <span class="hidden sm:inline font-normal text-blue-600/80">· o arrástrala aquí</span></span>
                   </label>
+                  <AgregarVideo
+                    v-if="!procesando[`p-${oi.id}`] && !fotosDe(oi).length"
+                    carpeta="entregas"
+                    class="mt-1.5 flex items-center justify-center gap-1.5 min-h-10 rounded-xl border border-dashed border-gray-300 text-gray-500 text-xs font-medium cursor-pointer"
+                    @subido="agregarVideoProducto(oi, $event)"
+                  >o un video corto (máx. 30 s)</AgregarVideo>
 
                   <!-- Con fotos: las miniaturas y un cuadro para agregar otra -->
                   <div v-else class="grid grid-cols-3 gap-2">
                     <div v-for="(f, i) in fotosDe(oi)" :key="f.preview" class="relative aspect-square">
                       <img :src="f.preview" :alt="`Foto ${i + 1} de ${nombreItem(oi)}`" class="w-full h-full object-cover rounded-lg border border-gray-200" />
+                      <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-7 h-7 text-white drop-shadow" /></span>
                       <button
                         type="button"
                         @click="quitarFotoDeProducto(oi, i)"
@@ -957,6 +978,12 @@ async function guardarPagoYEntregar() {
                       <CameraIcon class="w-6 h-6" aria-hidden="true" />
                       Agregar
                     </label>
+                    <AgregarVideo
+                      v-if="fotosDe(oi).length < MAX_FOTOS_POR_PRODUCTO"
+                      carpeta="entregas"
+                      class="relative aspect-square flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 text-gray-500 text-xs font-medium cursor-pointer"
+                      @subido="agregarVideoProducto(oi, $event)"
+                    />
                   </div>
                 </div>
               </div>
@@ -1046,10 +1073,17 @@ async function guardarPagoYEntregar() {
                         <CameraIcon class="w-5 h-5" aria-hidden="true" />
                         <span>Foto, pantallazo o PDF del comprobante <span class="hidden sm:inline font-normal text-blue-600/80">· o arrástrala aquí</span></span>
                       </label>
+                      <AgregarVideo
+                        v-if="!procesando[`pago-${i}`] && !p.fotos.length"
+                        carpeta="comprobantes"
+                        class="mt-1.5 flex items-center justify-center gap-1.5 min-h-10 rounded-xl border border-dashed border-gray-300 text-gray-500 text-xs font-medium cursor-pointer"
+                        @subido="url => p.fotos.push({ url, preview: miniatura(url) })"
+                      >o un video corto (máx. 30 s)</AgregarVideo>
                       <div v-else class="grid grid-cols-3 gap-2">
                         <div v-for="(f, j) in p.fotos" :key="f.preview" class="relative aspect-square">
-                          <TarjetaPdf v-if="esPdf(f.blob)" :href="f.preview" :nombre="`Comprobante ${j + 1}`" compacta class="!h-full !px-1" />
+                          <TarjetaPdf v-if="!f.url && esPdf(f.blob)" :href="f.preview" :nombre="`Comprobante ${j + 1}`" compacta class="!h-full !px-1" />
                           <img v-else :src="f.preview" :alt="`Comprobante ${j + 1}`" class="w-full h-full object-cover rounded-lg border border-gray-200" />
+                          <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-7 h-7 text-white drop-shadow" /></span>
                           <button type="button" @click="quitarFotoPago(p, j)"
                             class="absolute top-1 right-1 w-8 h-8 flex items-center justify-center rounded-full bg-black/60 text-white"
                             :aria-label="`Quitar comprobante ${j + 1}`"><XMarkIcon class="w-4 h-4" aria-hidden="true" /></button>
@@ -1062,6 +1096,12 @@ async function guardarPagoYEntregar() {
                           <CameraIcon class="w-6 h-6" aria-hidden="true" />
                           Agregar
                         </label>
+                        <AgregarVideo
+                          v-if="p.fotos.length < 6"
+                          carpeta="comprobantes"
+                          class="relative aspect-square flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 text-gray-500 text-xs font-medium cursor-pointer"
+                          @subido="url => p.fotos.push({ url, preview: miniatura(url) })"
+                        />
                       </div>
                     </div>
                   </div>

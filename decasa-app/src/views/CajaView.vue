@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { ref, computed, reactive, onMounted, watch } from 'vue'
 import api from '@/api'
@@ -627,6 +628,13 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
                   <span class="text-sm text-gray-500">Adjuntar comprobante</span>
                   <input type="file" accept="image/*" capture="environment" class="hidden" @change="onFotoChange" />
                 </label>
+                <!-- O un video corto del comprobante (máx. 30 s). -->
+                <AgregarVideo
+                  v-if="!egresoForm.comprobante_url && !subiendo"
+                  carpeta="comprobantes"
+                  class="mt-1.5 flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg px-3 py-2 cursor-pointer text-xs text-gray-500 hover:border-red-400"
+                  @subido="url => { egresoForm.comprobante_url = url }"
+                >o un video corto (máx. 30 s)</AgregarVideo>
 
                 <!-- Subiendo: spinner -->
                 <div

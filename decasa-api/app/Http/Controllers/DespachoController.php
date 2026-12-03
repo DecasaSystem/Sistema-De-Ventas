@@ -22,6 +22,7 @@ use App\Services\NotificacionService;
 use App\Support\ConvierteImagenesPdf;
 use App\Support\PlantillasDocumento;
 use App\Support\StockVariantes;
+use App\Support\VideosCloudinary;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1296,6 +1297,17 @@ class DespachoController extends Controller
             'fotos_pago_por_pago'     => 'nullable|array|max:4',
             'fotos_pago_por_pago.*'   => 'array|max:6',
             'fotos_pago_por_pago.*.*' => 'file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
+            // Videos cortos (máx. 30 s), ya subidos directo a Cloudinary desde
+            // el celular: llegan como enlace, con el producto o el pago al que
+            // son (usuario, 2026-12-03). Cuentan como su foto o su comprobante.
+            'videos_producto'         => 'nullable|array|max:15',
+            'videos_producto.*'       => 'array|max:3',
+            'videos_producto.*.*'     => 'string|max:500',
+            'videos_pago'             => 'nullable|array|max:6',
+            'videos_pago.*'           => 'string|max:500',
+            'videos_pago_por_pago'    => 'nullable|array|max:4',
+            'videos_pago_por_pago.*'  => 'array|max:6',
+            'videos_pago_por_pago.*.*'=> 'string|max:500',
             'foto_anexo'    => 'nullable|file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
 
             // ── Acta de satisfacción ─────────────────────────────────────────
@@ -1332,9 +1344,16 @@ class DespachoController extends Controller
         // Cada producto que se queda el cliente necesita al menos una foto: es
         // la evidencia de que llegó, y si después reclama una silla, tiene que
         // haber foto de esa silla. Lo que vuelve en el camión no la necesita.
+        // Un video del producto (enlace de Cloudinary) vale como su foto: va en
+        // la misma lista y no se vuelve a subir.
+        $soloVideos = fn ($lista) => array_values(array_filter((array) $lista, [VideosCloudinary::class, 'esVideoSubido']));
+        $videosProducto = (array) $request->input('videos_producto', []);
         $fotosPorProducto = collect((array) $request->file('fotos_producto', []))
-            ->map(fn ($fs) => array_values(array_filter((array) $fs)))
-            ->filter(fn ($fs) => count($fs) > 0);
+            ->map(fn ($fs) => array_values(array_filter((array) $fs)));
+        foreach ($videosProducto as $id => $vs) {
+            $fotosPorProducto[$id] = array_merge($fotosPorProducto[$id] ?? [], $soloVideos($vs));
+        }
+        $fotosPorProducto = $fotosPorProducto->filter(fn ($fs) => count($fs) > 0);
         $fotoUnica = $request->file('foto_producto');
 
         $ajenas = $fotosPorProducto->keys()->reject(fn ($id) => isset($lineas[(int) $id]));
@@ -1368,6 +1387,7 @@ class DespachoController extends Controller
         $archivosPago = $request->hasFile('fotos_pago')
             ? array_values((array) $request->file('fotos_pago'))
             : ($request->hasFile('foto_pago') ? [$request->file('foto_pago')] : []);
+        $archivosPago = array_merge($archivosPago, $soloVideos($request->input('videos_pago', [])));
 
         // ── Comprobantes de cada pago ────────────────────────────────────────
         // Con varios medios cada uno trae el suyo (`fotos_pago_por_pago[i][]`,
@@ -1376,6 +1396,9 @@ class DespachoController extends Controller
         // corrigen uno se sabe cuál es cuál (usuario, 2026-11-17). Los
         // `fotos_pago[]` sueltos siguen valiendo para todos (pantalla vieja).
         $porPago   = (array) $request->file('fotos_pago_por_pago', []);
+        foreach ((array) $request->input('videos_pago_por_pago', []) as $i => $vs) {
+            $porPago[$i] = array_merge(array_values(array_filter((array) ($porPago[$i] ?? []))), $soloVideos($vs));
+        }
         $archivosDe = [];
         foreach ($pagosLista as $k => $p) {
             $suyos = array_values(array_filter((array) ($porPago[$p['i'] ?? $k] ?? [])));
@@ -1469,7 +1492,10 @@ class DespachoController extends Controller
         $fotosProducto = [];
         foreach ($fotosPorProducto as $ordenItemId => $archivos) {
             foreach ($archivos as $archivo) {
-                $fotosProducto[] = ['orden_item_id' => (int) $ordenItemId, 'url' => $this->subirCloudinary($archivo)];
+                $fotosProducto[] = [
+                    'orden_item_id' => (int) $ordenItemId,
+                    'url'           => is_string($archivo) ? $archivo : $this->subirCloudinary($archivo),
+                ];
             }
         }
         if ($fotoUnica) {
@@ -1479,6 +1505,7 @@ class DespachoController extends Controller
         // sueltos de la pantalla vieja).
         $subidos = [];
         $subir = function ($f) use (&$subidos) {
+            if (is_string($f)) return $f;   // un video: ya está en Cloudinary
             $clave = spl_object_id($f);
             return $subidos[$clave] ??= $this->subirCloudinary($f);
         };

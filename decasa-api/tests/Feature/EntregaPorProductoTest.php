@@ -955,6 +955,72 @@ class EntregaPorProductoTest extends TestCase
         $this->assertSame('entregado', $item->estado);
     }
 
+    // ── Videos cortos (usuario, 2026-12-03) ─────────────────────────────────
+    // El celular sube el video directo a Cloudinary y manda el enlace: vale
+    // como la foto del producto o el comprobante del pago.
+
+    private const VIDEO = 'https://res.cloudinary.com/decasa/video/upload/v1/decasa/entregas/abc.mp4';
+
+    public function test_un_video_vale_como_la_foto_del_producto(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v = $this->vendedora();
+        [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+
+        $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+            'fotos_producto'  => [$reloj->id => [UploadedFile::fake()->image('r.jpg')]],
+            'videos_producto' => [$lampara->id => [self::VIDEO]],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $item = DespachoItem::find($entregaId);
+        $this->assertSame(
+            [['orden_item_id' => $lampara->id, 'url' => self::VIDEO]],
+            array_values(array_filter($item->fotos_producto, fn ($f) => $f['orden_item_id'] === $lampara->id)),
+        );
+    }
+
+    public function test_un_enlace_que_no_es_un_video_nuestro_no_cuenta(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v = $this->vendedora();
+        [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+
+        foreach (['https://otro-sitio.com/video.mp4', 'https://res.cloudinary.com/otra-cuenta/video/upload/v1/x.mp4',
+                  'https://res.cloudinary.com/decasa/image/upload/v1/x.jpg'] as $enlace) {
+            $r = $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+                'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+                'fotos_producto'  => [$reloj->id => [UploadedFile::fake()->image('r.jpg')]],
+                'videos_producto' => [$lampara->id => [$enlace]],
+            ], ['Accept' => 'application/json']);
+            $r->assertStatus(422);
+            $this->assertStringContainsString('Lámpara de pie', $r->json('message'));
+        }
+    }
+
+    public function test_un_video_vale_como_comprobante_de_su_pago(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        $entregaId = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
+            ->assertStatus(201)->json('despacho_item_id');
+
+        $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+            'firma_omitida_motivo' => 'prueba',
+            'pagos'  => json_encode([['monto' => 1600000, 'metodo' => 'tarjeta'], ['monto' => 1600000, 'metodo' => 'transferencia']]),
+            'monto'  => 3200000,
+            'metodo' => 'varios',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+            'fotos_pago_por_pago'  => [0 => [UploadedFile::fake()->image('voucher.jpg')]],
+            'videos_pago_por_pago' => [1 => [self::VIDEO]],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $pagos = $orden->pagos()->orderBy('id')->get();
+        $this->assertSame([self::VIDEO], $pagos[1]->comprobante_fotos);
+        $this->assertSame(self::VIDEO, $pagos[1]->comprobante_url);
+    }
+
     public function test_en_una_entrega_parcial_solo_se_piden_las_fotos_de_lo_que_va_hoy(): void
     {
         $v = $this->vendedora();

@@ -24,8 +24,29 @@ class VideosCloudinary
     /** Lado más largo con que se guarda (720p): se ve bien en el celular y pesa poco. */
     public const LADO_MAXIMO = 1280;
 
-    /** Carpetas que aceptan video. Las fotos de producto, catálogos, telas y firmas no. */
-    public const CARPETAS = ['bocetos', 'garantias'];
+    /**
+     * Carpetas que aceptan video. Las fotos de catálogo, telas y firmas no.
+     * 2026-12-03 (usuario): también entregas y comprobantes ("facturas" es la
+     * carpeta del comprobante del anticipo en Nueva orden).
+     */
+    public const CARPETAS = ['bocetos', 'garantias', 'entregas', 'comprobantes', 'facturas'];
+
+    /**
+     * ¿Es un video que se subió a NUESTRA cuenta de Cloudinary? Donde el
+     * servidor recibe un enlace en vez del archivo (la entrega), solo se
+     * acepta eso: nada de enlaces de otra parte.
+     */
+    public static function esVideoSubido(mixed $url): bool
+    {
+        if (! is_string($url) || strlen($url) > 500) return false;
+        if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') return false;
+        if (strtolower((string) parse_url($url, PHP_URL_HOST)) !== 'res.cloudinary.com') return false;
+
+        $ruta  = (string) parse_url($url, PHP_URL_PATH);
+        $nube  = (string) config('services.cloudinary.cloud_name');
+        return str_contains($ruta, '/video/upload/')
+            && ($nube === '' || str_starts_with($ruta, "/{$nube}/"));
+    }
 
     /** ¿El enlace es un video de Cloudinary (o un archivo de video)? */
     public static function esVideo(?string $url): bool

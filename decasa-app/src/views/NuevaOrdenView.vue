@@ -3570,6 +3570,12 @@ function removeFacturaFoto(i = 0) {
   if (quitada?.preview) URL.revokeObjectURL(quitada.preview)
 }
 
+/** Un video corto del comprobante (máx. 30 s): ya subido, cuenta como un comprobante más. */
+function onVideoComprobante(url) {
+  if (facturaFotos.value.length >= 10) return
+  facturaFotos.value.push({ file: null, preview: miniatura(url), url })
+}
+
 // ── Respaldo en el teléfono ───────────────────────────────────────────────────
 // Si Android cierra la app mientras el vendedor está en WhatsApp o en la cámara,
 // o se recarga sin querer, la orden a medio hacer no se pierde: al volver se
@@ -3695,11 +3701,11 @@ async function restaurarBorrador(d) {
   if (d.productoCustomForm) {
     d.productoCustomForm.fotos = (d.productoCustomForm.fotos ?? [])
       .filter(f => f.blob || f.url)
-      .map(f => ({ blob: f.blob ?? null, url: f.url, preview: f.blob ? URL.createObjectURL(f.blob) : f.url }))
+      .map(f => ({ blob: f.blob ?? null, url: f.url, preview: f.blob ? URL.createObjectURL(f.blob) : miniatura(f.url) }))
   }
   d.facturaFotos = (d.facturaFotos ?? [])
     .filter(f => f.file || f.url)
-    .map(f => ({ ...f, preview: f.file ? URL.createObjectURL(f.file) : f.url }))
+    .map(f => ({ ...f, preview: f.file ? URL.createObjectURL(f.file) : miniatura(f.url) }))
 
   const poner = () => {
     for (const [k, r] of Object.entries(camposBorrador)) if (k in d) r.value = sinNulos(r.value, d[k])
@@ -3890,7 +3896,7 @@ async function cargarBorradorServidor() {
 
     // Lo que ya se hubiera subido se aprovecha; si falta, se pide en el paso 3.
     facturaFotos.value = (o.factura_fotos?.length ? o.factura_fotos : (o.factura_foto_url ? [o.factura_foto_url] : []))
-      .map(url => ({ file: null, preview: url, url }))
+      .map(url => ({ file: null, preview: miniatura(url), url }))
     firmaUrl.value     = o.firma_url ?? ''
     anexoFotoUrl.value = o.anexo_foto_url ?? ''
     declaracionFotoUrl.value = o.declaracion_foto_url ?? ''
@@ -4862,6 +4868,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap gap-2">
               <div v-for="(f, i) in productoCustomForm.fotos" :key="f.preview" class="relative">
                 <img :src="f.preview" alt="Foto" class="w-20 h-20 rounded-lg object-cover border border-gray-200" />
+                <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-7 h-7 text-white drop-shadow" /></span>
                 <button
                   type="button"
                   @click="quitarFotoProductoCustom(i)"
@@ -4876,6 +4883,14 @@ onBeforeUnmount(() => {
                 Subir foto
                 <input type="file" accept="image/*" multiple class="hidden" @change="onFotosProductoCustom" />
               </label>
+              <!-- Un video corto (máx. 30 s): pasa al carrito como las fotos. -->
+              <AgregarVideo
+                v-if="productoCustomForm.fotos.length < 10"
+                carpeta="bocetos"
+                :class="['w-20 h-20 flex flex-col items-center justify-center gap-1 border-2 border-dashed rounded-lg text-xs text-gray-400 cursor-pointer transition-colors',
+                  productoCustomForm.unico ? 'border-emerald-200 hover:border-emerald-400 hover:text-emerald-600' : 'border-purple-200 hover:border-purple-400 hover:text-purple-600']"
+                @subido="url => productoCustomForm.fotos.push({ blob: null, url, preview: miniatura(url) })"
+              />
             </div>
           </div>
 
@@ -6871,11 +6886,14 @@ onBeforeUnmount(() => {
               />
               <img
                 v-else
-                :src="f.url || f.preview"
+                :src="f.url ? miniatura(f.url) : f.preview"
                 :alt="`Comprobante ${i + 1}`"
                 :class="['w-full rounded-xl border-2 border-gray-200 bg-gray-50', facturaFotos.length > 1 ? 'h-32 object-cover' : 'object-contain']"
                 :style="facturaFotos.length > 1 ? '' : 'max-height: 240px;'"
               />
+              <span v-if="esVideo(f.url)" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <PlayIcon class="w-9 h-9 text-white drop-shadow" />
+              </span>
               <p v-if="pagosDivididos?.[i]" class="text-[11px] text-gray-500 mt-1 truncate">
                 Pago {{ i + 1 }} · {{ pagosDivididos[i].metodo }} · ${{ pesos(pagosDivididos[i].monto) }}
               </p>
@@ -6899,6 +6917,12 @@ onBeforeUnmount(() => {
             <PhotoIcon class="w-4 h-4 text-gray-400" /> Agregar otra foto o PDF del comprobante
             <input type="file" accept="image/*,application/pdf" multiple @change="onFacturaFotoChange" class="hidden" />
           </label>
+          <AgregarVideo
+            v-if="facturaFotos.length < 10"
+            carpeta="facturas"
+            class="flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400"
+            @subido="onVideoComprobante"
+          >o un video corto del comprobante (máx. 30 s)</AgregarVideo>
         </div>
         <label v-else class="flex flex-col items-center gap-2 border-2 border-dashed border-amber-300 rounded-xl p-6 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors">
           <PhotoIcon class="w-8 h-8 text-amber-300" />
@@ -6918,7 +6942,13 @@ onBeforeUnmount(() => {
             class="hidden"
           />
         </label>
-        <p v-if="!facturaFotoFile || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
+        <AgregarVideo
+          v-if="!facturaFotos.length"
+          carpeta="facturas"
+          class="mt-1.5 flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400"
+          @subido="onVideoComprobante"
+        >o un video corto del comprobante (máx. 30 s)</AgregarVideo>
+        <p v-if="!facturaFotos.length || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
           <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 inline-block" />
           {{ comprobantesRequeridos === 2
             ? `Se requiere el comprobante de los dos pagos para crear la orden (llevas ${facturaFotos.length} de 2)`
