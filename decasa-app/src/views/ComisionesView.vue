@@ -3698,22 +3698,3 @@ onMounted(() => {
   .hoja-metas-leave-active .hoja-metas-panel { transition: none; }
 }
 </style>
-
-<style>
-/* Modo oscuro de los colores con significado (verde = listo, ámbar = falta
-   algo, rojo = atrasado). main.css solo trae grises; sin esto las pastillas
-   salían como manchas claras y el texto verde/rojo oscuro casi no se leía.
-   Solo en esta pantalla (clase bonificaciones-vista), para no cambiar el resto de
-   la app. Va sin scoped: con :global(.dark) Vue dejaba la regla en ".dark" a secas. */
-html.dark .bonificaciones-vista .bg-red-100   { background-color: rgb(127 29 29 / .45); }
-html.dark .bonificaciones-vista .bg-green-100 { background-color: rgb(20 83 45 / .5); }
-html.dark .bonificaciones-vista .bg-amber-100 { background-color: rgb(120 53 15 / .5); }
-html.dark .bonificaciones-vista .text-red-700,
-html.dark .bonificaciones-vista .text-red-600   { color: #fca5a5; }
-html.dark .bonificaciones-vista .text-green-700 { color: #86efac; }
-html.dark .bonificaciones-vista .text-amber-700,
-html.dark .bonificaciones-vista .text-amber-800 { color: #fcd34d; }
-html.dark .bonificaciones-vista .border-red-200   { border-color: rgb(248 113 113 / .45); }
-html.dark .bonificaciones-vista .border-green-200 { border-color: rgb(74 222 128 / .35); }
-html.dark .bonificaciones-vista .border-amber-200 { border-color: rgb(251 191 36 / .35); }
-</style>

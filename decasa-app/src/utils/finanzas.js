@@ -58,8 +58,8 @@ export function esOscuro() {
 export function coloresGrafica() {
   const oscuro = esOscuro()
   return {
-    texto: oscuro ? '#cbd5e1' : '#4b5563',
-    rejilla: oscuro ? 'rgba(148,163,184,0.15)' : '#f3f4f6',
+    texto: oscuro ? '#b6b6be' : '#4b5563',
+    rejilla: oscuro ? 'rgba(255,255,255,0.07)' : '#f3f4f6',
     ingresos: '#2563eb',
     egresos: '#f97316',
     utilidad: '#16a34a',

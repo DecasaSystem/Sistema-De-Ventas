@@ -82,7 +82,7 @@ const conDeuda = computed(() => porTipo.value.filter(t => t.monto > 0))
 function armarDona(c) {
   const lista = conDeuda.value
   if (!lista.length) return null
-  const apagado = esOscuro() ? '#334155' : '#e5e7eb'
+  const apagado = esOscuro() ? '#3c3d44' : '#e5e7eb'
   return {
     type: 'doughnut',
     data: {
@@ -91,7 +91,7 @@ function armarDona(c) {
         data: lista.map(t => t.monto),
         backgroundColor: lista.map(t => !tipoFiltro.value || tipoFiltro.value === t.clave ? t.color : apagado),
         borderWidth: 2,
-        borderColor: esOscuro() ? '#1f2937' : '#ffffff',
+        borderColor: esOscuro() ? '#1c1d21' : '#ffffff',
       }],
     },
     options: {

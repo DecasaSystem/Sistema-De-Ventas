@@ -139,7 +139,7 @@ function armarEtapas(c) {
         data: lista.map(e => e.piezas),
         backgroundColor: lista.map(e => e.color),
         borderWidth: 2,
-        borderColor: oscuro ? '#1f2937' : '#ffffff',
+        borderColor: oscuro ? '#1c1d21' : '#ffffff',
       }],
     },
     options: {

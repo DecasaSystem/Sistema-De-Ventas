@@ -451,7 +451,7 @@ function rolLabel(usuario) {
             </div>
 
             <div v-if="auth.usuario?.firma_url && !cambiandoFirma">
-              <div class="border border-gray-200 rounded-lg p-3 inline-block bg-white">
+              <div class="border border-gray-200 rounded-lg p-3 inline-block bg-white papel">
                 <img :src="cloudinaryOpt(auth.usuario.firma_url, 200)" alt="Mi firma" class="h-20 max-w-xs object-contain" />
               </div>
               <div v-if="guardado" class="flex items-center gap-1.5 text-green-600 text-sm mt-2">

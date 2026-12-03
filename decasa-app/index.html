@@ -12,6 +12,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="SODEGE">
     <title>SODEGE</title>
+    <!-- Modo oscuro antes de que cargue la app: sin esto se veía un destello
+         blanco al abrir (la clase la pone stores/appearance, que carga después). -->
+    <script>
+      try {
+        if (localStorage.getItem('app-dark') === '1') {
+          document.documentElement.classList.add('dark')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#1c1d21')
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

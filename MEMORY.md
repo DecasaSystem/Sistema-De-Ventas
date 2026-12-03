@@ -1603,6 +1603,22 @@ Decisiones del dueño del 2026-10-08:
   repara los respaldos viejos al restaurar (`sinNulos`). Para guardar JSON "tal cual" que
   manda el front, recordar estos dos middleware.
 
+- **Modo oscuro rediseñado** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración, solo front, rama
+  `claude/dark-mode-design-e4a11c`). Queja: "parece que se hizo a la ligera, el logo se pierde, para alguien con
+  problemas de los ojos no se lee". Antes solo se oscurecían grises y blanco: el fondo era azul marino (el logo es
+  azul marino y se perdía), el gris 400 de fechas/tienda/vendedor daba 1,9:1, los chips y avisos `*-50/100` quedaban
+  como parches claros y los textos `*-700/800` oscuros sobre oscuro; la pestaña activa era igual a su pastilla.
+  Ahora: neutros grafito (fondo `#111214`, tarjeta `#1c1d21`), la escala de cada color se voltea (tintes =
+  el color transparente, textos = el tono 200/300), rellenos sólidos 500 bajan a 600, el logo lleva un filo claro
+  (`.logo-app`), barra del celular (`theme-color`) oscura y sin destello blanco al abrir. Todo sale de
+  `scripts/generar-modo-oscuro.mjs` → `src/assets/modo-oscuro.css` (no editar el .css; volver a correr el script).
+  **Arreglos de paso:** la firma (lienzo y foto) se pintaba oscura con tinta oscura y no se veía: los lienzos e
+  imágenes `bg-white` y la clase `papel` siguen blancos; las etiquetas `.label`/`.campo-label` de Nueva orden y la
+  entrega eran gris oscuro a mano. Se quitó el modo oscuro propio de Bonificaciones (ya lo cubre lo general).
+  Visto con servidor falso en 390 px (Inicio, Órdenes, Nueva orden, Configuración, notificaciones; claro sin
+  cambios). No revisadas una por una las ~50 pantallas: si alguna se ve rara en oscuro, casi siempre es un color
+  escrito a mano en su `<style>`.
+
 - **La manito en todo lo que se toca** (usuario, 2026-12-03, **subido a `main`** ese día, solo front). Tailwind 4 les quitó
   `cursor: pointer` a los botones (quedan con la flecha). Arreglo global en `src/assets/main.css` (`@layer base`:
   botones, enlaces, `role="button|switch|tab"`, casillas, selects, labels de casillas; deshabilitado =

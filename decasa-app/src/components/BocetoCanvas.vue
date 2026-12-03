@@ -389,7 +389,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     <div v-show="modoUpload" class="space-y-2">
       <div v-if="previewUrl" class="flex items-start gap-3">
         <img :src="previewUrl" alt="Boceto"
-          class="max-h-40 max-w-full rounded-lg border border-gray-200 object-contain bg-white" />
+          class="max-h-40 max-w-full rounded-lg border border-gray-200 object-contain bg-white papel" />
         <button type="button" @click="quitarArchivo"
           class="text-xs text-red-500 border border-red-200 rounded-md px-2 py-1 hover:bg-red-50">
           Quitar

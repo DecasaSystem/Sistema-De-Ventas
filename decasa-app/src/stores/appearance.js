@@ -8,6 +8,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
   function apply() {
     const html = document.documentElement
     darkMode.value ? html.classList.add('dark') : html.classList.remove('dark')
+    // La barra de arriba del celular (PWA instalada) toma este color: sin
+    // cambiarlo, en oscuro quedaba una franja blanca encima de la app.
+    // Mismo tono que la barra de la app (bg-white en claro, tarjeta en oscuro).
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', darkMode.value ? '#1c1d21' : '#ffffff')
     html.classList.remove('font-sm', 'font-base', 'font-lg')
     html.classList.add('font-' + fontSize.value)
   }

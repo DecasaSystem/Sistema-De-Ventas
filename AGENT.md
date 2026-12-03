@@ -162,8 +162,12 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   inferior (`fixed inset-0 bg-black/40 … rounded-t-2xl sm:rounded-2xl`),
   carga con `AppSpinner`, avisos con `useToast` (no `alert`), `confirm()` solo
   para borrar/descartar.
-- **Modo oscuro:** no hay variantes `dark:`; son overrides en `src/assets/main.css`
-  (solo grises y blanco). Evita rellenos grandes de color claro (`*-50`).
+- **Modo oscuro:** no hay variantes `dark:`; las clases de siempre se vuelven a
+  pintar. Los colores (grises, blanco, tintes `*-50…300`, textos de color) salen de
+  `src/assets/modo-oscuro.css`, **generado** con `node scripts/generar-modo-oscuro.mjs`
+  (se cambia el script, no el .css); lo demás (logo, cajas, pestaña activa, sombras,
+  "papel" de las firmas) en `main.css`. No escribas colores oscuros a mano en una
+  pantalla: usa las clases normales o las variables `--oscuro-*`.
 - **Mobile first:** se usa en celulares (390 px). Revisa ahí y en oscuro.
 - Muchas peticiones a la vez → `src/utils/colaPeticiones.js` (`crearCola`,
   `conReintento`). Peticiones de fondo con `{ silencioso: true }`.

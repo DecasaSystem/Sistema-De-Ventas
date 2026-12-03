@@ -830,7 +830,7 @@ function formatFecha(iso) {
       <!-- En pantallas angostas el chip de perfil crecia hasta comerse el
            nombre. El logo solo ya identifica: el texto vuelve desde `sm`. -->
       <div class="flex items-center gap-2 min-w-0">
-        <img src="/sodege_logo.png" alt="SODEGE" class="h-8 w-auto object-contain shrink-0" />
+        <img src="/sodege_logo.png" alt="SODEGE" class="logo-app h-8 w-auto object-contain shrink-0" />
         <span class="hidden sm:inline font-bold text-blue-600 text-lg">SODEGE</span>
       </div>
       <div class="flex items-center gap-2 min-w-0 shrink-0">

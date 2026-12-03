@@ -372,9 +372,10 @@ onMounted(() => {
 /* Modo oscuro (sin scoped, igual que la Ayuda de Comisiones). */
 html.dark .ayuda-carga .ayuda b,
 html.dark .ayuda-carga .ayuda dt,
-html.dark .ayuda-carga .formula { color: #e2e8f0; }
+html.dark .ayuda-carga .formula { color: #e7e7ea; }
 html.dark .ayuda-carga .ayuda dd,
-html.dark .ayuda-carga .nota { color: #94a3b8; }
-html.dark .ayuda-carga .formula { border-color: #334155; }
+html.dark .ayuda-carga .nota { color: #b6b6be; }
+html.dark .ayuda-carga .formula { border-color: #303137; }
 html.dark .ayuda-carga .ayuda a { color: #60a5fa; }
+html.dark .ayuda-carga .ej-titulo { color: #93c5fd; }
 </style>

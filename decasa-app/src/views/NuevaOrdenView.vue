@@ -7020,7 +7020,7 @@ onBeforeUnmount(() => {
         </label>
         <!-- Ya firmó: en el anexo, o al guardar el borrador. No se le pide otra vez. -->
         <div v-if="firmaUrl && !firmaBlob" class="rounded-xl border border-green-200 bg-green-50 p-3 space-y-2">
-          <img :src="firmaUrl" alt="Firma del cliente" class="h-20 mx-auto object-contain bg-white rounded-lg border border-green-100" />
+          <img :src="firmaUrl" alt="Firma del cliente" class="h-20 mx-auto object-contain bg-white papel rounded-lg border border-green-100" />
           <p class="text-xs text-green-800 text-center">
             {{ firmaDesdeAnexo ? 'Es la firma que puso en el anexo de garantías.' : 'Ya había firmado.' }}
           </p>

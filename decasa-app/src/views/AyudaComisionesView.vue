@@ -709,9 +709,10 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
    solo `html.dark` y se pierde el resto). Los mismos tonos que main.css. */
 html.dark .ayuda-comisiones .ayuda b,
 html.dark .ayuda-comisiones .ayuda dt,
-html.dark .ayuda-comisiones .formula { color: #e2e8f0; }
+html.dark .ayuda-comisiones .formula { color: #e7e7ea; }
 html.dark .ayuda-comisiones .ayuda dd,
-html.dark .ayuda-comisiones .nota { color: #94a3b8; }
-html.dark .ayuda-comisiones .formula { border-color: #334155; }
+html.dark .ayuda-comisiones .nota { color: #b6b6be; }
+html.dark .ayuda-comisiones .formula { border-color: #303137; }
 html.dark .ayuda-comisiones .ayuda a { color: #60a5fa; }
+html.dark .ayuda-comisiones .ej-titulo { color: #4ade80; }
 </style>
