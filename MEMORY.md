@@ -1604,6 +1604,13 @@ Decisiones del dueño del 2026-10-08:
   culpar a la tarea de las 6:30, mirar `notificaciones.created_at`. Daniela (supervisora)
   no tiene celular registrado para push.
 
+- **Configuración por secciones** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración, solo front: "un buen
+  módulo de configuración profesional"). `PerfilView` (el engrane, ruta `/perfil`) ya no es una columna
+  larga: Mi cuenta, Notificaciones (avisos en este aparato + urgentes + resumen del día), Apariencia, Mi
+  firma, Varios perfiles, Seguridad. Celular: lista que abre cada sección con volver; PC (≥640 px): menú a
+  la izquierda. La sección vive en la pantalla, no en la dirección (App.vue remonta la página al cambiar
+  la dirección y se perdería lo escrito); `?seccion=notificaciones` abre directo. No cambió ninguna lógica.
+  Una opción nueva de la persona va como sección o dentro de una, no suelta.
 - **Avisos que se repiten: uno por uno o resumen del día** (usuario, 2026-12-03, **subido a `main`** ese día, trae
   **migración** `2026_12_03_000001_notificaciones_en_resumen_en_usuarios`, solo agrega columna JSON; rama
   `claude/notificaciones-repetitivas-personalizables-dff7f7`). "Las atrasadas me llegan una por una y me
