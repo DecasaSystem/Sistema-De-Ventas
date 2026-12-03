@@ -512,4 +512,130 @@ class AsistenteIaTest extends TestCase
         $r = $this->agente()->ejecutarTool('consultar_ordenes', ['numero' => 'r-1093'], $yo);
         $this->assertSame(['R-1093'], collect($r['ordenes'])->pluck('numero')->all());
     }
+
+    // ─── Guiar en el programa (2026-12-03) ─────────────────────────────────
+
+    /** El enum de pantallas que recibe el modelo para esta persona. */
+    private function pantallasDelEnum(Usuario $u): array
+    {
+        $tools = (fn () => $this->toolsDefinition($u))->call($this->agente());
+        $guia  = collect($tools)->firstWhere('function.name', 'guiar_en_la_app');
+        return $guia['function']['parameters']['properties']['pantalla']['enum'];
+    }
+
+    /** Respuesta falsa de OpenAI que pide llamar guiar_en_la_app. */
+    private function pideIrA(string $pantalla): CreateResponse
+    {
+        return CreateResponse::fake([
+            'choices' => [[
+                'index' => 0,
+                'message' => [
+                    'role' => 'assistant', 'content' => null,
+                    'tool_calls' => [[
+                        'id' => 'call_1', 'type' => 'function',
+                        'function' => ['name' => 'guiar_en_la_app', 'arguments' => json_encode(['pantalla' => $pantalla])],
+                    ]],
+                ],
+                'finish_reason' => 'tool_calls',
+            ]],
+        ]);
+    }
+
+    private function contesta(string $texto): CreateResponse
+    {
+        return CreateResponse::fake([
+            'choices' => [['index' => 0, 'message' => ['role' => 'assistant', 'content' => $texto], 'finish_reason' => 'stop']],
+        ]);
+    }
+
+    public function test_solo_ofrece_ir_a_las_pantallas_que_puede_abrir(): void
+    {
+        $vendedor = $this->usuario('vendedor');
+        $enum = $this->pantallasDelEnum($vendedor);
+
+        foreach (['nueva-orden', 'ordenes', 'inventario', 'clientes', 'cotizaciones', 'produccion', 'perfil-notificaciones'] as $c) {
+            $this->assertContains($c, $enum, $c);
+        }
+        // Sin el módulo de Bonificaciones no se le ofrece ni la Ayuda.
+        foreach (['comisiones', 'comisiones-ayuda', 'reportes', 'finanzas', 'nomina', 'gestion', 'usuarios', 'costos', 'despacho'] as $c) {
+            $this->assertNotContains($c, $enum, $c);
+        }
+        $prompt = $this->agente()->promptPara($vendedor);
+        $this->assertStringContainsString('nueva-orden → Nueva orden', $prompt);
+        $this->assertStringNotContainsString('comisiones →', $prompt);
+        $this->assertStringNotContainsString('nomina →', $prompt);
+
+        $conTodo = $this->usuario('supervisor', ['acceso_comisiones' => true, 'acceso_finanzas' => true]);
+        $enum = $this->pantallasDelEnum($conTodo);
+        foreach (['comisiones', 'comisiones-ayuda', 'reportes', 'finanzas', 'gestion', 'usuarios'] as $c) {
+            $this->assertContains($c, $enum, $c);
+        }
+    }
+
+    public function test_guiar_trae_los_pasos_reales_y_niega_lo_que_no_puede_abrir(): void
+    {
+        $vendedor = $this->usuario('vendedor');
+
+        $r = $this->agente()->ejecutarTool('guiar_en_la_app', ['pantalla' => 'nueva-orden'], $vendedor);
+        $this->assertSame('Nueva orden', $r['titulo']);
+        $this->assertGreaterThanOrEqual(5, count($r['pasos']));
+        $todo = implode(' ', $r['pasos']);
+        $this->assertStringContainsString('cliente', $todo);
+        $this->assertStringContainsString('Anticipo', $todo);
+        $this->assertStringContainsString('anexo', $todo);
+        $this->assertStringContainsString('borrador', $todo);
+
+        foreach (['finanzas', 'comisiones', 'https://otro-sitio.com', '/gestion', ''] as $c) {
+            $this->assertSame('sin_permiso', $this->agente()->ejecutarTool('guiar_en_la_app', ['pantalla' => $c], $vendedor)['error'] ?? null, $c);
+        }
+    }
+
+    public function test_necesito_subir_una_venta_responde_con_el_boton_a_nueva_orden(): void
+    {
+        OpenAI::fake([$this->pideIrA('nueva-orden'), $this->contesta("1. Escoge al cliente…\nTe dejo el botón para ir.\n>> ¿Cómo pongo el anticipo?")]);
+
+        $vendedor = $this->usuario('vendedor');
+        $r = $this->actingAs($vendedor, 'sanctum')
+            ->postJson('/api/agent/chat', ['messages' => [['role' => 'user', 'content' => 'necesito subir una venta']]])
+            ->assertOk();
+
+        $r->assertJsonPath('acciones.0.tipo', 'ir')
+          ->assertJsonPath('acciones.0.pantalla', 'nueva-orden')
+          ->assertJsonPath('acciones.0.titulo', 'Nueva orden');
+        $this->assertNotEmpty($r->json('acciones.0.pasos'));
+        $this->assertStringContainsString('Escoge al cliente', $r->json('respuesta'));
+    }
+
+    public function test_si_el_modelo_pide_una_pantalla_ajena_no_sale_boton(): void
+    {
+        OpenAI::fake([$this->pideIrA('finanzas'), $this->contesta('Tu perfil no tiene ese módulo.')]);
+
+        $vendedor = $this->usuario('vendedor');
+        $this->actingAs($vendedor, 'sanctum')
+            ->postJson('/api/agent/chat', ['messages' => [['role' => 'user', 'content' => 'llévame a finanzas']]])
+            ->assertOk()
+            ->assertJsonPath('acciones', []);
+    }
+
+    public function test_sabe_en_que_pantalla_esta_solo_si_la_puede_abrir(): void
+    {
+        OpenAI::fake([$this->contesta('Sigue con el anticipo.'), $this->contesta('Hola')]);
+
+        $vendedor = $this->usuario('vendedor');
+        $this->actingAs($vendedor, 'sanctum')->postJson('/api/agent/chat', [
+            'messages' => [['role' => 'user', 'content' => '¿y ahora qué?']], 'pantalla_actual' => 'nueva-orden',
+        ])->assertOk();
+        $this->actingAs($vendedor, 'sanctum')->postJson('/api/agent/chat', [
+            'messages' => [['role' => 'user', 'content' => '¿y ahora qué?']], 'pantalla_actual' => 'nomina',
+        ])->assertOk();
+
+        $prompts = [];
+        OpenAI::assertSent(Chat::class, function (string $metodo, array $params) use (&$prompts) {
+            $prompts[] = $params['messages'][0]['content'];
+            return true;
+        });
+        $this->assertStringContainsString('AHORA la persona está en la pantalla "Nueva orden"', $prompts[0]);
+        $this->assertStringNotContainsString('AHORA la persona', $prompts[1]);
+        $this->assertStringNotContainsString('Nómina', $prompts[1]);
+    }
 }

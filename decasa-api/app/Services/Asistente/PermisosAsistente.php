@@ -59,6 +59,9 @@ class PermisosAsistente
         'reporte_pendientes',
         'consultar_caja',
         'consultar_trabajadores',
+        // Llevar a una pantalla: el enum y la ejecución se limitan a lo que
+        // puede abrir (GuiaDeLaApp, la misma regla del router de la app).
+        'guiar_en_la_app',
     ];
 
     /** Lo de toda la empresa que en la app solo ve el supervisor (Reportes). */

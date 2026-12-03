@@ -1009,6 +1009,27 @@ Las cifras de costo salen del motor determinístico, nunca del modelo.
 - **Una herramienta nueva hay que agregarla en `PermisosAsistente`** (falla
   `AsistenteIaTest::test_cada_herramienta_definida_tiene_su_permiso` si no).
 
+**Guiar en el programa (2026-12-03)** — pedido del usuario: a "necesito subir una venta" el
+asistente daba pasos genéricos ("verifica la conexión a la base de datos"). Ahora:
+- `Services/Asistente/GuiaDeLaApp`: lista cerrada de pantallas (clave = nombre de la ruta de
+  la app, o `perfil-<sección>`), cada una con para qué sirve, sus **pasos reales** y su regla
+  de permiso, la misma de `puedeAbrir` del router (Bonificaciones y su Ayuda van con
+  `acceso_comisiones`, aunque la ruta de la Ayuda la abra cualquiera).
+- Herramienta `guiar_en_la_app` (`pantalla` = enum solo con lo que la persona puede abrir;
+  al ejecutar se vuelve a revisar). Devuelve los pasos y deja una acción `{tipo:'ir',
+  pantalla, titulo, pasos}`. `AgentService::responder()` devuelve `respuesta` + `acciones`
+  (`chat()` sigue dando solo el texto). El prompt ya no trae el menú fijo: trae solo las
+  pantallas de esa persona (`GUIAR EN EL PROGRAMA`) y, si la app manda `pantalla_actual`,
+  dónde está ahora para seguir guiándola ("¿y ahora qué?").
+- `AgentChat.vue`: `PANTALLAS_DEL_ASISTENTE` traduce la clave a la ruta (el modelo nunca da
+  direcciones) y el botón "Ir a …" solo sale si `puedeAbrir` lo deja. Al tocarlo navega,
+  cierra el chat y deja una **guía** abajo (paso N de M, anterior/siguiente, Preguntar,
+  Volver ahí), guardada en `sessionStorage` por persona. Si ya está en esa pantalla: "Ya
+  estás aquí · ver la guía". Cada petición manda la pantalla actual.
+- **Una pantalla nueva** para el asistente: agregarla en `GuiaDeLaApp::PANTALLAS` (con su
+  regla en `puedeAbrir`) **y** en `PANTALLAS_DEL_ASISTENTE`. Si cambian los pasos de una
+  pantalla, cambiar su texto ahí. Tests al final de `AsistenteIaTest`.
+
 **Análisis** — `analisis_ventas` llama a los mismos métodos de `StatsController` /
 `ReporteController::canalVentas` que las pantallas (mismas cifras; un vendedor ve lo
 suyo). `recomendar_fabricacion` usa `Services/Asistente/QueFabricar`: lo vendido sin

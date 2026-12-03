@@ -932,6 +932,14 @@ escribiendo precios (Fase 1b).
   `OPENAI_API_KEY` aquí). Mismo día, pedido del usuario: `GET /stats/tendencia` aceptaba
   `vendedor_id` de cualquiera (un vendedor veía la tendencia de otro); ahora solo el
   supervisor escoge, el vendedor siempre ve lo suyo.
+- **El asistente lleva a la pantalla y guía paso a paso** (usuario, 2026-12-03, **sin subir**, sin
+  migración). A "necesito subir una venta" contestaba pasos genéricos; ahora llama `guiar_en_la_app`,
+  explica los pasos reales de esa pantalla (`Services/Asistente/GuiaDeLaApp`) y la app pone "Ir a Nueva
+  orden" + una guía abajo mientras la persona está ahí. Lista cerrada de claves, solo lo que `puedeAbrir`
+  deja (servidor y app). Detalle en `docs/PROYECTO.md` §6.12. **No probado con el modelo real** (no hay
+  `OPENAI_API_KEY` aquí): ver con el primer uso que gpt-4o sí llame la herramienta. Por defecto mío
+  (**falta confirmar**): al tocar "Ir a…" el chat se cierra y queda la guía; Bonificaciones → Ayuda solo
+  se ofrece con `acceso_comisiones`. Los pasos son texto escrito a mano: si una pantalla cambia, cambiarlos.
 - **Carga de trabajo** (2026-10-28, **subida a `main`** ese día, commit ab1802e, sin migración, rama
   `claude/workload-dashboard-656524`). Pedido del dueño: "pendientes para todo para saber
   cuánto trabajo tenemos" (órdenes por entregar, cuántas tienen algo por fabricar /

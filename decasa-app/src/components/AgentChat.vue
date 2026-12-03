@@ -4,6 +4,8 @@ import DOMPurify from 'dompurify'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import { useRouter, useRoute } from 'vue-router'
+import { puedeAbrir } from '@/router'
 import { chatWithAgent } from '@/api/agent.js'
 import {
   SparklesIcon,
@@ -27,11 +29,151 @@ import {
   ArrowsPointingOutIcon,
   ArrowsPointingInIcon,
   ArrowUturnLeftIcon,
+  ArrowRightIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChatBubbleLeftEllipsisIcon,
+  MapIcon,
 } from '@heroicons/vue/24/outline'
 import { SparklesIcon as SparklesSolid } from '@heroicons/vue/24/solid'
 
-const auth  = useAuthStore()
-const toast = useToast()
+const auth   = useAuthStore()
+const toast  = useToast()
+const router = useRouter()
+const route  = useRoute()
+
+// ── Llevar a la persona a una pantalla ────────────────────────────────────────
+/**
+ * Las pantallas a las que el asistente puede llevar (botón "Ir a…"). Lista
+ * cerrada: el servidor solo manda una clave (GuiaDeLaApp::PANTALLAS, las
+ * mismas claves) y aquí se traduce a la ruta. Nunca se navega a una dirección
+ * que venga del modelo, y antes de mostrar el botón se revisa con
+ * `puedeAbrir`, la regla del guard de rutas.
+ */
+const PANTALLAS_DEL_ASISTENTE = {
+  'dashboard':               { name: 'dashboard' },
+  'nueva-orden':             { name: 'nueva-orden' },
+  'ordenes':                 { name: 'ordenes' },
+  'cotizaciones':            { name: 'cotizaciones' },
+  'clientes':                { name: 'clientes' },
+  'inventario':              { name: 'inventario' },
+  'reserva':                 { name: 'reserva' },
+  'surtir':                  { name: 'surtir' },
+  'telas':                   { name: 'telas' },
+  'produccion':              { name: 'produccion' },
+  'carga-trabajo':           { name: 'carga-trabajo' },
+  'despacho':                { name: 'despacho' },
+  'facturacion-electronica': { name: 'facturacion-electronica' },
+  'caja':                    { name: 'caja' },
+  'consultas':               { name: 'consultas' },
+  'costos':                  { name: 'costos' },
+  'comisiones':              { name: 'comisiones' },
+  'comisiones-ayuda':        { name: 'comisiones-ayuda' },
+  'mis-stats':               { name: 'mis-stats' },
+  'reportes':                { name: 'reportes' },
+  'redes':                   { name: 'redes' },
+  'citas':                   { name: 'citas' },
+  'compras':                 { name: 'compras' },
+  'proveedores':             { name: 'proveedores' },
+  'nomina':                  { name: 'nomina' },
+  'finanzas':                { name: 'finanzas' },
+  'usuarios':                { name: 'usuarios' },
+  'gestion':                 { name: 'gestion' },
+  'perfil-cuenta':           { name: 'perfil', query: { seccion: 'cuenta' } },
+  'perfil-notificaciones':   { name: 'perfil', query: { seccion: 'notificaciones' } },
+  'perfil-apariencia':       { name: 'perfil', query: { seccion: 'apariencia' } },
+  'perfil-firma':            { name: 'perfil', query: { seccion: 'firma' } },
+  'perfil-perfiles':         { name: 'perfil', query: { seccion: 'perfiles' } },
+  'perfil-seguridad':        { name: 'perfil', query: { seccion: 'seguridad' } },
+}
+
+/** La ruta de una clave, solo si existe en la lista y esta persona la puede abrir. */
+function destinoDe(clave) {
+  const d = Object.prototype.hasOwnProperty.call(PANTALLAS_DEL_ASISTENTE, clave) ? PANTALLAS_DEL_ASISTENTE[clave] : null
+  if (!d) return null
+  try {
+    const resuelta = router.resolve(d)
+    return puedeAbrir(resuelta, auth) ? d : null
+  } catch {
+    return null
+  }
+}
+
+/** Solo lo que llega bien formado y se puede abrir; los pasos son texto plano. */
+function accionesValidas(lista) {
+  if (!Array.isArray(lista)) return []
+  return lista
+    .filter(a => a && a.tipo === 'ir' && typeof a.pantalla === 'string' && destinoDe(a.pantalla))
+    .slice(0, 3)
+    .map(a => ({
+      tipo: 'ir',
+      pantalla: a.pantalla,
+      titulo: String(a.titulo || '').slice(0, 60),
+      pasos: (Array.isArray(a.pasos) ? a.pasos : []).filter(p => typeof p === 'string').slice(0, 12),
+    }))
+}
+
+/** En qué pantalla de la lista está la persona ahora (o null). */
+const pantallaActual = computed(() => {
+  if (route.name === 'perfil') {
+    const clave = `perfil-${route.query.seccion || 'cuenta'}`
+    return PANTALLAS_DEL_ASISTENTE[clave] ? clave : null
+  }
+  return Object.keys(PANTALLAS_DEL_ASISTENTE).find(c => PANTALLAS_DEL_ASISTENTE[c].name === route.name && c !== 'perfil') ?? null
+})
+
+/**
+ * La guía que acompaña a la persona en la pantalla: los pasos que mandó el
+ * servidor, uno a la vez, en una tarjeta chica mientras el chat está cerrado.
+ * Sobrevive a recargar (sessionStorage, por persona), igual que la conversación.
+ */
+const claveGuia = computed(() => `agent-guia:${auth.usuario?.id ?? 'anon'}`)
+function cargarGuia() {
+  try {
+    const g = JSON.parse(sessionStorage.getItem(claveGuia.value))
+    const [valida] = accionesValidas(g ? [{ tipo: 'ir', ...g }] : [])
+    return valida ? { ...valida, paso: Math.min(Math.max(0, g.paso | 0), Math.max(0, valida.pasos.length - 1)) } : null
+  } catch { return null }
+}
+const guia = ref(cargarGuia())
+watch(claveGuia, () => { guia.value = cargarGuia() })
+watch(guia, (g) => {
+  try {
+    if (g) sessionStorage.setItem(claveGuia.value, JSON.stringify(g))
+    else sessionStorage.removeItem(claveGuia.value)
+  } catch {}
+}, { deep: true })
+
+const enLaPantallaDeLaGuia = computed(() => guia.value && pantallaActual.value === guia.value.pantalla)
+
+function irA(accion) {
+  const d = destinoDe(accion.pantalla)
+  if (!d) {
+    toast.error('Tu perfil no puede abrir esa pantalla.')
+    return
+  }
+  guia.value = accion.pasos.length ? { ...accion, paso: accion.paso ?? 0 } : null
+  // Se cierra el chat para que vea la pantalla; la guía queda abajo.
+  abierto.value = false
+  router.push(d).catch(() => {})
+}
+function verGuia(accion) {
+  guia.value = accion.pasos.length ? { ...accion, paso: 0 } : null
+  abierto.value = false
+}
+function pasoGuia(delta) {
+  if (!guia.value) return
+  const n = guia.value.paso + delta
+  if (n < 0) return
+  if (n >= guia.value.pasos.length) { guia.value = null; return }
+  guia.value.paso = n
+}
+function preguntarDesdeGuia() {
+  abierto.value = true
+  noLeido.value = false
+  nextTick(() => inputRef.value?.focus())
+  setTimeout(scrollAbajo, 240)
+}
 
 const abierto   = ref(false)
 const cargando  = ref(false)
@@ -102,7 +244,7 @@ const { abrirFoto, cerrarFoto } = useVisorFoto()   // imagen en grande (visor ú
 
 const SALUDO = {
   role: 'assistant',
-  content: 'Puedo ayudarte con ventas y qué conviene fabricar, inventario, órdenes, producción, garantías, promociones, catálogos y costos de fabricación.',
+  content: 'Puedo llevarte a cualquier pantalla y explicarte paso a paso cómo se usa, y ayudarte con ventas, inventario, órdenes, producción, garantías, promociones y catálogos.',
 }
 
 /**
@@ -114,7 +256,10 @@ const claveGuardado = computed(() => `agent-chat:${auth.usuario?.id ?? 'anon'}`)
 function cargarGuardado() {
   try {
     const guardado = JSON.parse(sessionStorage.getItem(claveGuardado.value))
-    if (Array.isArray(guardado) && guardado.length) return [SALUDO, ...guardado]
+    // Los botones guardados se vuelven a revisar: los permisos pudieron cambiar.
+    if (Array.isArray(guardado) && guardado.length) {
+      return [SALUDO, ...guardado.map(m => (m.acciones ? { ...m, acciones: accionesValidas(m.acciones) } : m))]
+    }
   } catch {}
   return [SALUDO]
 }
@@ -139,6 +284,10 @@ const imagenPendiente = ref(null)   // { base64: string, nombre: string }
 
 // ── Temas del inicio: solo lo que esta persona puede preguntar ────────────────
 const temas = computed(() => [
+  // Guiar: lleva a la pantalla y explica los pasos de verdad.
+  auth.puedeNuevaOrden
+    ? { icono: MapIcon, titulo: 'Subir una venta', texto: 'Te llevo y te explico paso a paso', pregunta: 'Necesito subir una venta' }
+    : { icono: MapIcon, titulo: 'Cómo se usa', texto: 'Te llevo a la pantalla y te explico', pregunta: '¿Qué puedo hacer en el programa y dónde?' },
   { icono: WrenchScrewdriverIcon, titulo: 'Qué fabricar',   texto: 'Lo que se agota y cuánto hacer',  pregunta: '¿Qué producto deberíamos fabricar más y cuántas unidades?' },
   { icono: ChartBarIcon,          titulo: 'Ventas',          texto: 'Cómo vamos y qué se vende más',    pregunta: '¿Cómo van las ventas este mes comparado con el anterior y qué se vende más?' },
   { icono: ClipboardDocumentListIcon, titulo: 'Órdenes',     texto: 'Listas, en camino, con saldo',     pregunta: '¿Qué órdenes están listas para entregar?' },
@@ -314,9 +463,13 @@ async function pedirRespuesta() {
         return entry
       })
 
-    const { data } = await chatWithAgent(historial)
+    const { data } = await chatWithAgent(historial, pantallaActual.value)
     const { contenido, sugerencias } = separarSugerencias(data.respuesta)
-    mensajes.value.push({ role: 'assistant', content: contenido, sugerencias, hora: horaAhora() })
+    const acciones = accionesValidas(data.acciones)
+    mensajes.value.push({ role: 'assistant', content: contenido, sugerencias, acciones, hora: horaAhora() })
+    // Si ya está en esa pantalla, la guía se pone al día sola (sigue acompañando).
+    const aqui = acciones.find(a => a.pantalla === pantallaActual.value && a.pasos.length)
+    if (aqui && guia.value?.pantalla !== aqui.pantalla) guia.value = { ...aqui, paso: 0 }
     if (!abierto.value) noLeido.value = true
   } catch (e) {
     mensajes.value.push({
@@ -461,8 +614,9 @@ function formatearTexto(texto) {
 <template>
   <Teleport to="body">
     <!-- Botón flotante (arrastrable) -->
+    <!-- Con la guía a la vista la burbuja se esconde: la tapaba, y "Preguntar" abre el chat. -->
     <button
-      v-if="!abierto"
+      v-if="!abierto && !guia"
       :style="{ left: btnPos.x + 'px', top: btnPos.y + 'px', touchAction: 'none' }"
       :class="['fixed z-50 w-13 h-13 bg-blue-600 text-white rounded-full shadow-lg flex items-center justify-center select-none',
                arrastrando ? 'cursor-grabbing scale-110 shadow-xl' : 'cursor-grab hover:bg-blue-700 hover:scale-105 active:scale-95 transition-all']"
@@ -615,6 +769,26 @@ function formatearTexto(texto) {
                   </div>
                 </div>
 
+                <!-- Llevar a la pantalla (lista cerrada, revisada con puedeAbrir) -->
+                <div v-if="msg.acciones?.length" class="flex flex-wrap gap-1.5 mt-2">
+                  <template v-for="a in msg.acciones" :key="a.pantalla">
+                    <button
+                      v-if="pantallaActual !== a.pantalla"
+                      @click="irA(a)"
+                      class="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm active:scale-95 transition-all"
+                    >
+                      Ir a {{ a.titulo }} <ArrowRightIcon class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-else-if="a.pasos.length"
+                      @click="verGuia(a)"
+                      class="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-blue-600/40 hover:border-blue-600 text-blue-600 rounded-lg text-xs font-semibold active:scale-95 transition-all"
+                    >
+                      <MapIcon class="w-3.5 h-3.5" /> Ya estás aquí · ver la guía
+                    </button>
+                  </template>
+                </div>
+
                 <!-- Hora y acciones -->
                 <div class="flex items-center gap-1 mt-1 px-1 text-[11px] text-gray-400">
                   <span v-if="msg.hora">{{ msg.hora }}</span>
@@ -753,6 +927,68 @@ function formatearTexto(texto) {
       </div>
     </Transition>
 
+    <!-- Guía que acompaña en la pantalla (con el chat cerrado) -->
+    <Transition name="chat-slide">
+      <div
+        v-if="guia && !abierto"
+        class="guia-asistente fixed z-40 left-3 right-3 sm:left-4 sm:right-auto sm:w-[22rem] bg-white rounded-xl shadow-lg border border-gray-200"
+        role="region"
+        aria-label="Guía del asistente"
+      >
+        <div class="flex items-center gap-2 px-3 pt-2.5">
+          <div class="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
+            <MapIcon class="w-4 h-4" />
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-semibold text-gray-800 truncate">Guía · {{ guia.titulo }}</p>
+            <p class="text-[11px] text-gray-500">Paso {{ guia.paso + 1 }} de {{ guia.pasos.length }}</p>
+          </div>
+          <button @click="guia = null" class="p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100" title="Cerrar la guía">
+            <XMarkIcon class="w-4 h-4" />
+          </button>
+        </div>
+        <!-- Avance -->
+        <div class="flex gap-1 px-3 mt-2">
+          <span
+            v-for="(_, k) in guia.pasos" :key="k"
+            :class="['h-1 flex-1 rounded-full transition-colors', k <= guia.paso ? 'bg-blue-600' : 'bg-gray-200']"
+          />
+        </div>
+        <p class="px-3 pt-2 text-sm text-gray-700 leading-snug max-h-32 overflow-y-auto">{{ guia.pasos[guia.paso] }}</p>
+        <div class="flex items-center gap-1.5 px-3 pt-2 pb-2.5">
+          <button
+            @click="pasoGuia(-1)"
+            :disabled="guia.paso === 0"
+            class="w-8 h-8 rounded-lg border border-gray-200 text-gray-600 flex items-center justify-center hover:bg-gray-100 disabled:opacity-40"
+            title="Paso anterior"
+          >
+            <ChevronLeftIcon class="w-4 h-4" />
+          </button>
+          <button
+            @click="preguntarDesdeGuia"
+            class="relative inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold text-blue-600 hover:bg-gray-100"
+          >
+            <ChatBubbleLeftEllipsisIcon class="w-4 h-4" /> Preguntar
+            <span v-if="noLeido || cargando" class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
+          </button>
+          <button
+            v-if="!enLaPantallaDeLaGuia"
+            @click="irA(guia)"
+            class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold text-blue-600 hover:bg-gray-100"
+          >
+            Volver ahí
+          </button>
+          <button
+            @click="pasoGuia(1)"
+            class="ml-auto inline-flex items-center gap-1 px-3 h-8 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold"
+          >
+            {{ guia.paso + 1 >= guia.pasos.length ? 'Listo' : 'Siguiente' }}
+            <ChevronRightIcon v-if="guia.paso + 1 < guia.pasos.length" class="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </Transition>
+
     <!-- Backdrop en móvil -->
     <Transition name="fade">
       <div
@@ -783,6 +1019,15 @@ function formatearTexto(texto) {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* La guía queda encima de la barra de abajo del celular; en computador, abajo
+   a la izquierda (a la derecha está la burbuja del asistente). */
+.guia-asistente {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+}
+@media (min-width: 640px) {
+  .guia-asistente { bottom: 1rem; }
 }
 
 /* Cada mensaje entra deslizándose un poco, como en una app de chat. */
