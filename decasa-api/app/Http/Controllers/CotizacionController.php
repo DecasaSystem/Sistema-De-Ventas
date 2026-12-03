@@ -135,6 +135,11 @@ class CotizacionController extends Controller
             'canal'                              => 'required|in:fisica,whatsapp,instagram,facebook,pagina,red_social,otro',
             'notas'                              => 'nullable|string|max:1000',
             'descuento_total'                    => 'nullable|numeric|min:0',
+            // El descuento si paga en efectivo o transferencia: la pantalla lo
+            // deja poner y antes se perdía al guardar (el total guardado no era
+            // el que se veía). Monto primero, como en la orden.
+            'descuento_condicionado_monto'       => 'nullable|numeric|min:0',
+            'descuento_condicionado_pct'         => 'nullable|numeric|min:0|max:100',
             'dias_vigencia'                      => 'nullable|integer|min:1|max:180',
 
             'items'                              => 'required|array|min:1',
@@ -154,6 +159,15 @@ class CotizacionController extends Controller
             'items.*.es_personalizado'           => 'nullable|boolean',
             'items.*.fabricar_pedido'            => 'nullable|boolean',
             'items.*.producto_unico'             => 'nullable|boolean',
+            // Lo mismo que se guarda de un producto en una orden (revisión del
+            // 2026-12-03): antes la cotización no lo recibía y al pasarla a
+            // orden la restauración salía como venta (número de venta, meta,
+            // anexo de ventas), el obsequio como producto sin precio, la
+            // promoción sin nombre y la medida "tela por definir" como stock.
+            'items.*.es_restauracion'            => 'nullable|boolean',
+            'items.*.es_regalo'                  => 'nullable|boolean',
+            'items.*.promocion_id'               => 'nullable|integer',
+            'items.*.tela_por_definir'           => 'nullable|boolean',
             'items.*.specs_personalizacion'      => 'nullable|array',
             // La ficha de la declaración de diseños especiales (DeclaracionEspeciales).
             'items.*.ficha_especial'             => 'nullable|array',
@@ -179,12 +193,36 @@ class CotizacionController extends Controller
             $data['items'][$k]['_juego'] = $juego;
         }
 
+        // Venta o restauración, no las dos: la misma regla que al crear la
+        // orden (OrdenController::store). Si se dejara pasar aquí, al
+        // convertirla no habría cómo numerarla ni contarla.
+        $conRest = collect($data['items'])->filter(fn ($i) => ! empty($i['es_restauracion']))->count();
+        if ($conRest > 0 && $conRest < count($data['items'])) {
+            return response()->json([
+                'message' => 'Una cotización es de venta o de restauración, no las dos. Haz la restauración en una cotización aparte.',
+            ], 422);
+        }
+        $esRestauracion = $conRest > 0;
+
         $subtotal       = collect($data['items'])->sum(fn($i) => $i['cantidad'] * $i['precio_unitario']);
         $descuentoTotal = min((float) ($data['descuento_total'] ?? 0), $subtotal);
-        $valorTotal     = $subtotal - $descuentoTotal;
+        $base           = $subtotal - $descuentoTotal;
+
+        // Descuento por efectivo o transferencia, sobre lo ya rebajado (como
+        // en la orden). Al convertirla, si el anticipo es con tarjeta, Addi u
+        // otro, se quita (ver convertir).
+        $condMonto = isset($data['descuento_condicionado_monto'])
+            ? (float) $data['descuento_condicionado_monto']
+            : round($base * (float) ($data['descuento_condicionado_pct'] ?? 0) / 100, 2);
+        $descuentoCondicionado = max(0.0, min(round($condMonto, 2), $base));
+        $pctCondicionado = $descuentoCondicionado > 0 && $base > 0 ? $descuentoCondicionado / $base * 100 : null;
+
+        $valorTotal = $base - $descuentoCondicionado;
+
+        $promos = OrdenController::promocionesDeLaVenta($data['items'], (int) $tiendaId);
 
         try {
-        $cotizacion = DB::transaction(function () use ($data, $tiendaId, $valorTotal, $descuentoTotal, $request) {
+        $cotizacion = DB::transaction(function () use ($data, $tiendaId, $valorTotal, $descuentoTotal, $request, $esRestauracion, $descuentoCondicionado, $pctCondicionado, $promos) {
             $orden = Orden::create([
                 ...Orden::conClaveEnvio($data['clave_envio'] ?? null),
                 'cliente_id'              => $data['cliente_id'] ?? null,
@@ -194,12 +232,18 @@ class CotizacionController extends Controller
                 'vendedor_id'             => $request->user()->id,
                 'tienda_id'               => $tiendaId,
                 'canal'                   => $data['canal'],
-                'tipo'                    => 'venta',
+                'tipo'                    => $esRestauracion ? 'restauracion' : 'venta',
                 'estado'                  => 'cotizacion',
                 'cotizacion_estado'       => 'abierta',
-                'cotizacion_valida_hasta' => now()->addDays($data['dias_vigencia'] ?? self::diasVigencia())->toDateString(),
+                // Desde el día de hoy en Colombia: con now() (UTC), una
+                // cotización hecha después de las 7 p. m. valía un día menos.
+                'cotizacion_valida_hasta' => \App\Services\RangoFechas::hoy()->addDays($data['dias_vigencia'] ?? self::diasVigencia())->toDateString(),
                 'valor_total'             => $valorTotal,
                 'descuento_total'         => $descuentoTotal,
+                ...(\App\Support\Esquema::columna('ordenes', 'descuento_condicionado') ? [
+                    'descuento_condicionado'     => $descuentoCondicionado,
+                    'descuento_condicionado_pct' => $pctCondicionado,
+                ] : []),
                 'anticipo_pct'            => 0,
                 'notas'                   => $data['notas'] ?? null,
             ]);
@@ -244,6 +288,13 @@ class CotizacionController extends Controller
                     // Un mueble que ya está hecho: la marca viaja para que al
                     // aceptar la cotización la orden tampoco lo mande al taller.
                     'producto_unico'        => (bool) ($itemData['producto_unico'] ?? false),
+                    'es_restauracion'       => (bool) ($itemData['es_restauracion'] ?? false),
+                    'es_regalo'             => (bool) ($itemData['es_regalo'] ?? false),
+                    ...(\App\Support\Esquema::columna('orden_items', 'tela_por_definir') ? [
+                        'tela_por_definir' => ! empty($itemData['tela_por_definir']) && ! $varianteId
+                            && ! $esPersonalizado && ! $esProductoCustom && empty($itemData['producto_unico']),
+                    ] : []),
+                    ...OrdenController::promocionDelItem($promos, $itemData, $varianteId, $itemData['combo_config_id'] ?? null),
                     'specs_personalizacion' => $specsExtra,
                     'boceto_url'            => isset($itemData['boceto_urls'])
                         ? (array_values(array_filter($itemData['boceto_urls']))[0] ?? null)
@@ -287,6 +338,7 @@ class CotizacionController extends Controller
                 'vendedor:id,nombre,firma_url',
                 'items.producto:id,nombre,categoria',
                 'items.variante',
+                ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre,tipo,valor'] : []),
             ])
             ->findOrFail($id);
 
@@ -365,7 +417,7 @@ class CotizacionController extends Controller
     public function verificar(Request $request, int $id)
     {
         $cotizacion = Orden::cotizaciones()
-            ->with(['items.producto:id,nombre,precio_base,precio_pieza', 'items.variante'])
+            ->with(['items.producto:id,nombre,precio_base,precio_pieza', 'items.variante', 'items.comboConfig'])
             ->findOrFail($id);
 
         if (! $this->puedeVer($request->user(), $cotizacion)) {
@@ -393,7 +445,7 @@ class CotizacionController extends Controller
         $usuario = $request->user();
 
         $cotizacion = Orden::cotizaciones()
-            ->with(['items.producto:id,nombre,precio_base,precio_pieza', 'items.variante'])
+            ->with(['items.producto:id,nombre,precio_base,precio_pieza', 'items.variante', 'items.comboConfig'])
             ->findOrFail($id);
 
         if (! $this->puedeVer($usuario, $cotizacion)) {
@@ -426,6 +478,11 @@ class CotizacionController extends Controller
             'anticipo_pagos.*.metodo'       => 'required_with:anticipo_pagos|in:efectivo,transferencia,tarjeta,addi,otro',
             'anticipo_pagos.*.referencia'   => 'nullable|string|max:100',
             'anticipo_pct'        => 'nullable|numeric|min:0|max:100',
+            // El comprobante del anticipo, como en Nueva orden. Antes la
+            // conversión no lo recibía y el pago quedaba sin soporte.
+            'factura_foto_url'    => 'nullable|string|max:500',
+            'factura_fotos'       => 'nullable|array|max:10',
+            'factura_fotos.*'     => 'string|max:500',
 
             'anexo_foto_url'      => ($esPresencial ? 'required' : 'nullable') . '|string|max:500',
             // La declaración de diseños especiales en papel (DeclaracionEspeciales).
@@ -482,7 +539,21 @@ class CotizacionController extends Controller
         $esFv2     = $request->boolean('es_fv2', false);
         $fv2SinIva = $esFv2 && $request->boolean('fv2_sin_iva') && $usuario->puede_fv2_sin_iva;
 
-        $orden = DB::transaction(function () use ($cotizacion, $data, $usuario, $esFv2, $fv2SinIva) {
+        $fotosFactura = array_values(array_filter($data['factura_fotos'] ?? []));
+        if (! $fotosFactura && ! empty($data['factura_foto_url'])) {
+            $fotosFactura = [$data['factura_foto_url']];
+        }
+
+        // El descuento por efectivo o transferencia no se da si el anticipo
+        // se paga con tarjeta, Addi u otro: la misma regla que al crear la
+        // orden (OrdenController::store), que nunca lo otorga en ese caso.
+        $metodosAnticipo = ! empty($data['anticipo_pagos'])
+            ? array_column($data['anticipo_pagos'], 'metodo')
+            : (($data['anticipo_monto'] ?? 0) > 0 ? [$data['anticipo_metodo'] ?? 'efectivo'] : []);
+        $quitaCondicionado = (float) ($cotizacion->descuento_condicionado ?? 0) > 0
+            && collect($metodosAnticipo)->contains(fn ($m) => Orden::metodoPierdeDescuento($m));
+
+        $orden = DB::transaction(function () use ($cotizacion, $data, $usuario, $esFv2, $fv2SinIva, $fotosFactura, $quitaCondicionado) {
             // 1. Cliente formal
             $clienteId = $data['cliente_id'] ?? $cotizacion->cliente_id;
             if (! $clienteId && ! empty($data['cliente_nuevo'])) {
@@ -591,6 +662,12 @@ class CotizacionController extends Controller
                 'direccion_envio'    => $data['direccion_envio']    ?? null,
                 'notas'              => $data['notas'] ?? $cotizacion->notas,
                 'anticipo_pct'       => $data['anticipo_pct'] ?? 50,
+                ...($fotosFactura ? ['factura_foto_url' => $fotosFactura[0], 'factura_fotos' => $fotosFactura] : []),
+                ...($quitaCondicionado ? [
+                    'valor_total'                => (float) $cotizacion->valor_total + (float) $cotizacion->descuento_condicionado,
+                    'descuento_condicionado'     => 0,
+                    'descuento_condicionado_pct' => null,
+                ] : []),
                 // Si se marcó descuento especial, la orden nace con serie FV2 y el número
                 // se asigna abajo junto con el resto de la numeración.
                 'serie'              => $esFv2 ? Orden::SERIE_FV2 : null,
@@ -799,11 +876,21 @@ class CotizacionController extends Controller
         $cambios = [];
 
         foreach ($cotizacion->items as $item) {
-            if ($item->es_personalizado || ! $item->producto_id) continue;
+            if ($item->es_personalizado || ! $item->producto_id || $item->es_regalo) continue;
+            // Con promoción el precio cotizado es el de la promoción: compararlo
+            // con el de lista diría siempre "cambió".
+            if ($item->promocion_id) continue;
+            // Con varias opciones a la vez (1.40 + con baúl) no queda guardada
+            // una sola opción: no hay con qué comparar.
+            if (! $item->combo_config_id && ! $item->variante_id && $item->variante_detalle) continue;
 
+            // La versión escogida (la cama de 1.40) tiene su precio completo;
+            // antes se comparaba con el precio general y toda cama con medida
+            // salía "con el precio cambiado".
+            $precioConfig = $item->combo_config_id ? (float) ($item->comboConfig?->precio_adicional ?? 0) : 0;
             $precioActual = $item->variante_id && $item->variante?->precio_variante
                 ? (float) $item->variante->precio_variante
-                : (float) ($item->producto->precio_base ?? 0);
+                : ($precioConfig > 0 ? $precioConfig : (float) ($item->producto->precio_base ?? 0));
 
             if ($precioActual <= 0) continue;
 
@@ -815,13 +902,17 @@ class CotizacionController extends Controller
                     : floor($precioActual / (int) $item->piezas_juego * 100) / 100;
             }
 
-            if (abs($precioActual - (float) $item->precio_unitario) >= 0.01) {
+            // Lo cotizado de lista: el precio guardado más el descuento que se
+            // le dio a ese producto (el descuento no es un cambio de precio).
+            $precioCotizado = (float) $item->precio_unitario + (float) ($item->descuento_unitario ?? 0);
+
+            if (abs($precioActual - $precioCotizado) >= 0.01) {
                 $cambios[] = [
                     'item_id'        => $item->id,
                     'nombre'         => $item->producto->nombre ?? $item->nombre_custom,
-                    'precio_cotizado' => (float) $item->precio_unitario,
+                    'precio_cotizado' => $precioCotizado,
                     'precio_actual'  => $precioActual,
-                    'diferencia'     => round($precioActual - (float) $item->precio_unitario, 2),
+                    'diferencia'     => round($precioActual - $precioCotizado, 2),
                 ];
             }
         }

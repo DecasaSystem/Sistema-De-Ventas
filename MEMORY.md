@@ -2024,6 +2024,21 @@ Decisiones del dueño del 2026-10-08:
   "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
   desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
   pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
+- **Revisión de cotizaciones: crear y pasar a orden sin perder nada** (usuario, 2026-12-03, **subido a `main`** ese día, sin
+  migración). La cotización no guardaba si un producto era restauración, obsequio, con promoción o "tela por
+  definir", ni el descuento por efectivo (la pantalla lo dejaba poner y el total guardado era otro). Lo grave: una
+  restauración cotizada pasaba a orden como **venta** (número de venta en vez de R-, suma a la meta, anexo de
+  ventas). Ahora se guarda todo, `tipo` = restauración si todo lo es, y venta + restauración juntas dan 422 (misma
+  regla de la orden). Conversión: recibe el comprobante del anticipo (`factura_fotos`) y pide la dirección de
+  entrega (antes la orden quedaba sin las dos); el descuento por efectivo se quita si el anticipo es con
+  tarjeta/Addi/otro (la regla de `store`, que nunca lo da en ese caso). "Cambiaron los precios" ya no salta por el
+  descuento del producto, por la promoción ni por la medida (compara con el precio de la versión). La vigencia
+  cuenta desde hoy en Bogotá (después de las 7 p. m. valía un día menos). Una cotización con algo en "Consultar
+  precio" nunca se podía guardar ("necesita todos los precios") aunque la pantalla ofrecía preguntar el costo: ya
+  se puede. El detalle muestra medida/tela, tipo, obsequio, promoción y descuentos; el PDF, obsequio y los dos
+  descuentos. Tests en `CotizacionCrearYConvertirTest`. **No hecho** (decidir con el usuario): convertir no deja
+  firmar el anexo en el sistema ni mandarlo a firmar (solo foto), no deja anticipo partido en dos medios ni venta
+  compartida, y la cotización no guarda covendedor; para igualarlo todo habría que convertir desde Nueva orden.
 - **El descuento de cada producto se guarda y se ve** (usuario, 2026-12-03, **subido a `main`** ese día, trae **migración**
   `2026_12_04_000001_descuento_por_producto_en_orden_items`, solo agrega `orden_items.descuento_unitario` y
   `descuento_pct`). Antes el precio del ítem llegaba ya rebajado y el descuento no quedaba en ningún lado: el

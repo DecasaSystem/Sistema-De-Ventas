@@ -3367,7 +3367,7 @@ class OrdenController extends Controller
      * de esta tienda. No se mira la fecha: una orden que se empezó a las
      * 11:50 p. m. del último día sale con el precio que se le dio al cliente.
      */
-    private function promocionesDeLaVenta(array $items, int $tiendaId)
+    public static function promocionesDeLaVenta(array $items, int $tiendaId)
     {
         if (! Esquema::columna('orden_items', 'promocion_id')) return null;
         $ids = collect($items)->pluck('promocion_id')->filter()->map(fn ($id) => (int) $id)->unique();
@@ -3380,7 +3380,7 @@ class OrdenController extends Controller
      * producto, o null (así un borrador que la tenía y ya no, la suelta).
      * [] si la columna no existe todavía.
      */
-    private function promocionDelItem($promos, array $itemData, $varianteId, $comboConfigId): array
+    public static function promocionDelItem($promos, array $itemData, $varianteId, $comboConfigId): array
     {
         if ($promos === null) return [];
         $promo = $promos->get((int) ($itemData['promocion_id'] ?? 0));

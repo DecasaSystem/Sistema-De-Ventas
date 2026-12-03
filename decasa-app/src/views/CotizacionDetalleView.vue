@@ -13,6 +13,8 @@ import { useAuthStore } from '@/stores/auth'
 import api from '@/api'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
+import DireccionColombia from '@/components/DireccionColombia.vue'
+import { descuentoDelItem, formatPct } from '@/utils/descuentos'
 import {
   getCotizacion, cambiarEstadoCotizacion, eliminarCotizacion,
   verificarCotizacion, convertirCotizacion, descargarPdfCotizacion,
@@ -265,7 +267,26 @@ const form = ref({
   // Lo que se le promete al cliente al cerrar: pasa a ser la fecha de entrega
   // de la orden y con la que arranca el taller.
   fecha_prometida:  '',
+  // A dónde se entrega. Antes la conversión no lo pedía y la orden quedaba
+  // sin dirección de envío (en Nueva orden sí se pide).
+  departamento_envio: '',
+  ciudad_envio:       '',
+  direccion_envio:    '',
 })
+
+// El comprobante del anticipo (transferencia, datáfono…), como en Nueva orden.
+const comprobanteFiles = ref([])
+function tomarComprobantes(e) {
+  comprobanteFiles.value = [...(e.target.files ?? [])].slice(0, 10)
+}
+
+// El descuento por efectivo o transferencia no se da si el anticipo es con
+// tarjeta, Addi u otro (la misma regla del servidor): se avisa antes.
+const pierdeDescuentoEfectivo = computed(() =>
+  Number(cotizacion.value?.descuento_condicionado) > 0
+  && Number(form.value.anticipo_monto) > 0
+  && ['tarjeta', 'addi', 'otro'].includes(form.value.anticipo_metodo)
+)
 
 const necesitaCliente = computed(() => !cotizacion.value?.cliente_id)
 const esPresencial    = computed(() => cotizacion.value?.canal === 'fisica')
@@ -334,11 +355,19 @@ async function hacerConversion() {
     const declaracionUrl = declaracionFile.value
       ? await subirArchivo(await comprimirImagen(declaracionFile.value), 'facturas', 'declaracion.jpg')
       : undefined
+    const comprobantes = []
+    for (const [n, f] of comprobanteFiles.value.entries()) {
+      comprobantes.push(await subirArchivo(await comprimirImagen(f), 'facturas', `comprobante_${n + 1}.jpg`))
+    }
 
     const payload = {
       firma_url:      firmaUrl,
       anexo_foto_url: anexoUrl,
       declaracion_foto_url: declaracionUrl,
+      factura_fotos:  comprobantes.length ? comprobantes : undefined,
+      departamento_envio: form.value.departamento_envio || undefined,
+      ciudad_envio:       form.value.ciudad_envio || undefined,
+      direccion_envio:    form.value.direccion_envio || undefined,
       anticipo_monto: Number(form.value.anticipo_monto) || 0,
       anticipo_metodo: form.value.anticipo_metodo,
       anticipo_referencia: form.value.anticipo_referencia || undefined,
@@ -358,7 +387,12 @@ async function hacerConversion() {
     }
 
     const { data } = await convertirCotizacion(cotizacion.value.id, payload)
-    toast.success(`Orden #${data.numero_orden} creada.`)
+    // Si algo sigue sin precio la orden queda esperando cotización y todavía
+    // no tiene número (antes decía "Orden #null creada").
+    // Con la referencia de verdad: #4501, R-1140 o FV2-20.
+    toast.success(data.estado === 'pendiente_cotizacion'
+      ? 'Orden creada. Queda esperando el precio de lo que falta cotizar.'
+      : `Orden ${data.referencia ?? '#' + data.numero_orden} creada.`)
     router.push({ name: 'orden-detalle', params: { id: data.id } })
   } catch (e) {
     const errores = e.response?.data?.errors
@@ -499,8 +533,21 @@ onMounted(cargar)
               <p class="text-sm text-gray-800 truncate">
                 {{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}
               </p>
+              <!-- Qué versión se cotizó (la cama de 1.40, la tela): antes no se veía. -->
+              <p v-if="item.variante_texto" class="text-xs font-semibold text-red-600">{{ item.variante_texto }}</p>
+              <div v-if="item.es_restauracion || item.es_regalo || item.promocion || item.tela_por_definir" class="flex flex-wrap gap-1 mt-0.5">
+                <span v-if="item.es_restauracion" class="bg-indigo-100 text-indigo-700 text-xs font-semibold px-2 py-0.5 rounded-full">Restauración</span>
+                <span v-if="item.es_regalo" class="bg-green-100 text-green-700 text-xs font-semibold px-2 py-0.5 rounded-full">Obsequio</span>
+                <span v-if="item.promocion" class="bg-rose-100 text-rose-700 text-xs font-semibold px-2 py-0.5 rounded-full">🏷️ {{ item.promocion.nombre || 'Promoción' }}</span>
+                <span v-if="item.tela_por_definir" class="bg-amber-100 text-amber-800 text-xs font-semibold px-2 py-0.5 rounded-full">Tela por definir</span>
+              </div>
               <p class="text-xs text-gray-400">
-                {{ item.cantidad }} × {{ formatMoney(item.precio_unitario) }}
+                {{ item.cantidad }} ×
+                <span v-if="descuentoDelItem(item)" class="line-through">{{ formatMoney(descuentoDelItem(item).antes) }}</span>
+                {{ formatMoney(item.precio_unitario) }}
+              </p>
+              <p v-if="descuentoDelItem(item)" class="text-xs text-emerald-600">
+                Desc. − {{ formatMoney(descuentoDelItem(item).total) }} ({{ formatPct(descuentoDelItem(item).pct) }}%)
               </p>
             </div>
             <span class="text-sm font-semibold text-gray-800 whitespace-nowrap">
@@ -511,6 +558,11 @@ onMounted(cargar)
         <div v-if="cotizacion.descuento_total > 0" class="flex justify-between text-sm pt-2 border-t border-gray-100 mt-1">
           <span class="text-emerald-600">Descuento</span>
           <span class="text-emerald-600">− {{ formatMoney(cotizacion.descuento_total) }}</span>
+        </div>
+        <!-- Solo si paga en efectivo o transferencia (ya está restado del total). -->
+        <div v-if="Number(cotizacion.descuento_condicionado) > 0" class="flex justify-between text-sm pt-1">
+          <span class="text-emerald-600">Descuento pagando en efectivo o transferencia</span>
+          <span class="text-emerald-600">− {{ formatMoney(cotizacion.descuento_condicionado) }}</span>
         </div>
         <div class="flex justify-between font-bold pt-2 border-t border-gray-100 mt-1">
           <span>Total</span>
@@ -826,6 +878,26 @@ onMounted(cargar)
                 <option value="otro">Otro</option>
               </select>
               <input v-model="form.anticipo_referencia" placeholder="Referencia (opcional)" class="input text-sm" />
+              <p v-if="pierdeDescuentoEfectivo" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                Con {{ form.anticipo_metodo === 'addi' ? 'Addi' : form.anticipo_metodo }} no aplica el descuento por efectivo o
+                transferencia: la orden queda por {{ formatMoney(Number(cotizacion.valor_total) + Number(cotizacion.descuento_condicionado)) }}.
+              </p>
+              <div v-if="Number(form.anticipo_monto) > 0" class="space-y-1">
+                <p class="text-xs text-gray-500">Comprobante del pago <span class="text-gray-400">(foto o captura)</span></p>
+                <input type="file" accept="image/*" multiple class="text-xs" @change="tomarComprobantes" />
+                <p v-if="comprobanteFiles.length" class="text-xs text-gray-500">{{ comprobanteFiles.length }} foto(s) lista(s)</p>
+              </div>
+            </div>
+
+            <!-- Dirección de entrega: queda en la orden como en Nueva orden. -->
+            <div class="space-y-1 pt-1">
+              <p class="text-xs font-semibold text-gray-700">Dirección de entrega</p>
+              <DireccionColombia
+                v-model:departamento="form.departamento_envio"
+                v-model:ciudad="form.ciudad_envio"
+                v-model:direccion="form.direccion_envio"
+                :sugerencia="cotizacion.cliente?.direccion || ''"
+              />
             </div>
 
             <!-- Anexo en venta presencial -->

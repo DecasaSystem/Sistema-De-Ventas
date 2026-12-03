@@ -3408,9 +3408,12 @@ async function submitCotizacion() {
     return
   }
 
-  const sinPrecio = items.value.filter(i => !precioEfectivo(i) && !i._regalo)
+  // Lo marcado "consultar precio" sí puede ir sin precio: para eso está la
+  // consulta de costo de abajo. Antes se frenaba aquí y nunca se podía
+  // guardar una cotización con algo por consultar.
+  const sinPrecio = items.value.filter(i => !precioEfectivo(i) && !i._regalo && !i._cotizarPrecio)
   if (sinPrecio.length) {
-    toast.error(`${sinPrecio.length} ítem(s) sin precio. Una cotización necesita todos los precios definidos.`)
+    toast.error(`${sinPrecio.length} producto(s) sin precio. Ponle precio o marca "Consultar precio".`)
     return
   }
 
@@ -3450,6 +3453,8 @@ async function submitCotizacion() {
       canal:             canal.value,
       notas:             notas.value || undefined,
       descuento_total:   Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
+      // El de efectivo o transferencia también se cotiza (antes se perdía).
+      descuento_condicionado_monto: Number(descuentoCondicionado.value) > 0 ? Number(descuentoCondicionado.value) : undefined,
       dias_vigencia:     Number(diasVigencia.value) || undefined,
       items: items.value.map((i) => ({
         producto_id:           i.producto_id || undefined,
@@ -3460,11 +3465,18 @@ async function submitCotizacion() {
         variante_detalle:      i.variante_label || undefined,
         tienda_origen_id:      i.tienda_origen_id || undefined,
         // En piezas si va en juego (cantidad, precio y venta_juego).
-        ...lineaParaEnviar(i, precioEfectivo(i)),
+        ...lineaParaEnviar(i, i._cotizarPrecio ? 0 : precioEfectivo(i)),
         ...descuentoParaEnviar(i),
         es_personalizado:      i.es_personalizado,
         fabricar_pedido:       i._fabricar_pedido || undefined,
         producto_unico:        i._producto_unico || undefined,
+        // Lo mismo que en una orden: sin esto la restauración pasaba a orden
+        // como venta, el obsequio como producto sin precio y la promoción y
+        // la "tela por definir" se perdían.
+        es_restauracion:       i._es_restauracion || undefined,
+        es_regalo:             i._regalo || undefined,
+        promocion_id:          (promoDe(i)?.id ?? i._promocion_id) || undefined,
+        tela_por_definir:      (!i.variante_id && i._tela_por_definir) || undefined,
         specs_personalizacion: i.es_personalizado
           ? (() => {
               const s = { ...i.specs }

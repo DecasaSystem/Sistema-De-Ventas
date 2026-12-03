@@ -1,0 +1,313 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Orden;
+use App\Models\OrdenItem;
+use App\Models\Usuario;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Crear una cotización y pasarla a orden sin perder nada (revisión del
+ * 2026-12-03). Antes la cotización no guardaba si un producto era
+ * restauración, obsequio, con promoción o con la tela por definir, ni el
+ * descuento por efectivo; y la conversión no recibía el comprobante del
+ * anticipo. Una restauración cotizada salía como venta: número de venta,
+ * suma a la meta y anexo de ventas.
+ *
+ * El esquema se monta a mano (igual que BorradorNoReservaTest).
+ */
+class CotizacionCrearYConvertirTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('usuarios', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('email')->nullable(); $t->string('password')->nullable();
+            $t->string('rol')->nullable(); $t->boolean('activo')->default(true);
+            $t->boolean('ve_todas_ordenes')->default(true); $t->boolean('independiente')->default(false);
+            $t->string('firma_url')->nullable();
+            $t->unsignedBigInteger('tienda_default_id')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('tiendas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->boolean('es_fabrica')->default(false);
+            $t->boolean('comisiones_compartidas')->default(false);
+        });
+        Schema::create('clientes', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('email')->nullable(); $t->string('telefono')->nullable();
+            $t->string('cedula')->nullable(); $t->string('direccion')->nullable(); $t->timestamps();
+        });
+        Schema::create('productos', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('categoria')->nullable();
+            $t->decimal('precio_base', 15, 2)->nullable(); $t->decimal('precio_pieza', 15, 2)->nullable();
+        });
+        Schema::create('ordenes', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('cliente_id')->nullable(); $t->unsignedBigInteger('tienda_id')->nullable();
+            $t->unsignedBigInteger('vendedor_id')->nullable(); $t->string('canal')->nullable();
+            $t->string('tipo')->default('venta'); $t->string('estado')->default('pendiente_anticipo');
+            $t->timestamp('listo_entrega_at')->nullable(); $t->boolean('entrega_inmediata')->default(false);
+            $t->timestamp('confirmada_en')->nullable();
+            $t->decimal('valor_total', 15, 2)->default(0); $t->decimal('descuento_total', 15, 2)->default(0);
+            $t->decimal('descuento_condicionado', 15, 2)->default(0);
+            $t->decimal('descuento_condicionado_pct', 5, 2)->nullable();
+            $t->timestamp('descuento_condicionado_revertido_at')->nullable();
+            $t->decimal('anticipo_pct', 5, 2)->default(0); $t->text('notas')->nullable();
+            $t->date('fecha_sugerida_vendedor')->nullable();
+            $t->boolean('es_compartida')->default(false); $t->unsignedBigInteger('covendedor_id')->nullable();
+            $t->string('factura_foto_url')->nullable(); $t->string('firma_url')->nullable();
+            $t->string('anexo_foto_url')->nullable();
+            $t->string('departamento_envio')->nullable(); $t->string('ciudad_envio')->nullable();
+            $t->string('direccion_envio')->nullable();
+            $t->unsignedBigInteger('tienda_abonada_id')->nullable();
+            $t->string('serie')->nullable(); $t->string('motivo_serie')->nullable();
+            $t->unsignedInteger('serie_numero')->nullable(); $t->unsignedInteger('numero_orden')->nullable();
+            $t->string('grupo_secuencia')->nullable();
+            $t->unsignedInteger('cotizacion_numero')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('orden_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('producto_id')->nullable();
+            $t->string('nombre_custom')->nullable(); $t->string('categoria_custom')->nullable();
+            $t->unsignedBigInteger('variante_id')->nullable(); $t->unsignedBigInteger('combo_config_id')->nullable();
+            $t->string('variante_detalle')->nullable(); $t->unsignedBigInteger('tienda_origen_id')->nullable();
+            $t->integer('cantidad')->default(1); $t->decimal('precio_unitario', 15, 2)->default(0);
+            $t->boolean('es_personalizado')->default(false); $t->boolean('fabricar_pedido')->default(false);
+            $t->boolean('es_restauracion')->default(false); $t->boolean('producto_unico')->default(false);
+            $t->boolean('es_regalo')->default(false); $t->boolean('usa_stock_tienda')->default(false);
+            $t->json('specs_personalizacion')->nullable(); $t->string('boceto_url')->nullable();
+            $t->json('boceto_fotos')->nullable(); $t->date('fecha_entrega_prom')->nullable();
+            $t->date('devuelto_en')->nullable(); $t->text('motivo_devolucion')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('produccion', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_item_id'); $t->date('fecha_inicio')->nullable();
+            $t->date('fecha_compromiso')->nullable(); $t->date('fecha_real')->nullable();
+            $t->string('estado')->default('pendiente'); $t->text('motivo_retraso')->nullable();
+            $t->unsignedBigInteger('despachado_por')->nullable();
+        });
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0);
+            $t->integer('stock_minimo')->default(1);
+        });
+        Schema::create('inventario_movimientos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->unsignedBigInteger('variante_id')->nullable();
+            $t->string('tipo'); $t->integer('cantidad'); $t->string('motivo')->nullable();
+            $t->unsignedBigInteger('usuario_id')->nullable(); $t->timestamps();
+        });
+        Schema::create('comisiones', function (Blueprint $t) { $t->string('clave_unica')->nullable()->unique(); $t->string('forma_pago_pagada')->nullable();
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('vendedor_id');
+            $t->unsignedBigInteger('tienda_id')->nullable(); $t->char('mes_venta', 7);
+            $t->decimal('valor_orden', 15, 2)->default(0); $t->date('fecha_venta')->nullable();
+            $t->date('fecha_disponible')->nullable(); $t->string('estado')->default('pendiente');
+            $t->decimal('monto_comision', 15, 2)->nullable(); $t->timestamp('fecha_pago')->nullable();
+            $t->unsignedBigInteger('pagada_por')->nullable(); $t->boolean('notificado_lista')->default(false);
+            $t->boolean('es_covendedor')->default(false); $t->timestamps();
+        });
+        Schema::create('notificaciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id')->nullable(); $t->string('tipo'); $t->string('titulo');
+            $t->text('mensaje'); $t->boolean('leida')->default(false); $t->boolean('urgente')->default(false);
+            $t->json('datos')->nullable(); $t->timestamps();
+        });
+        Schema::create('orden_secuencias', function (Blueprint $t) {
+            $t->string('grupo', 50)->primary(); $t->unsignedInteger('ultimo_numero')->default(0);
+        });
+        Schema::create('pagos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('vendedor_id')->nullable(); $t->unsignedBigInteger('tienda_id')->nullable();
+            $t->string('tipo'); $t->decimal('monto', 15, 2); $t->string('metodo')->nullable();
+            $t->string('referencia')->nullable(); $t->text('notas')->nullable();
+            $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('orden_ediciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id');
+            $t->json('cambios')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('consultas_costo', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->timestamps();
+        });
+
+        $this->completarEsquemaDeEntregas();
+        // Lo propio de la cotización.
+        Schema::table('ordenes', function (Blueprint $t) {
+            $t->string('contacto_nombre')->nullable(); $t->string('contacto_telefono')->nullable();
+            $t->string('contacto_email')->nullable(); $t->string('cotizacion_estado')->nullable();
+            $t->date('cotizacion_valida_hasta')->nullable(); $t->string('motivo_perdida')->nullable();
+            $t->boolean('sin_descontar_iva')->default(false);
+        });
+
+        DB::table('tiendas')->insert(['id' => 1, 'nombre' => 'Decasa Norte']);
+        DB::table('clientes')->insert(['id' => 1, 'nombre' => 'Cliente', 'telefono' => '3001234567', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('productos')->insert(['id' => 5, 'nombre' => 'Mesa', 'categoria' => 'comedores', 'precio_base' => 100000]);
+        DB::table('inventario')->insert(['producto_id' => 5, 'tienda_id' => 1, 'cantidad_disponible' => 3, 'cantidad_reservada' => 0]);
+    }
+
+    private function vendedor(): Usuario
+    {
+        return Usuario::create([
+            'nombre' => 'Vendedora', 'email' => 'v@d.com', 'password' => 'x', 'rol' => 'vendedor',
+            'tienda_default_id' => 1, 'firma_url' => 'https://ejemplo/firma-v.png', 'created_at' => now(),
+        ]);
+    }
+
+    private function cotizar(Usuario $v, array $items, array $extra = []): Orden
+    {
+        $r = $this->actingAs($v)->postJson('/api/cotizaciones', array_merge([
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'items' => $items,
+        ], $extra))->assertCreated();
+
+        return Orden::with('items')->find($r->json('id'));
+    }
+
+    private function convertir(Usuario $v, Orden $cot, array $extra = [])
+    {
+        return $this->actingAs($v)->postJson("/api/cotizaciones/{$cot->id}/convertir", array_merge([
+            'cliente_id'     => 1,
+            'firma_url'      => 'https://ejemplo/firma-cliente.png',
+            'anexo_foto_url' => 'https://ejemplo/anexo.png',
+            'anticipo_monto' => 0,
+            'aceptar_cambios_precio' => true,
+        ], $extra));
+    }
+
+    private function restauracion(array $extra = []): array
+    {
+        return array_merge([
+            'nombre_custom' => 'Sofá de la clienta', 'categoria_custom' => 'Restauración', 'cantidad' => 1,
+            'precio_unitario' => 800000, 'es_personalizado' => true, 'es_restauracion' => true,
+            'specs_personalizacion' => ['descripcion_trabajo' => 'Tapizado ×1'],
+        ], $extra);
+    }
+
+    public function test_la_cotizacion_guarda_restauracion_obsequio_descuentos_y_tela_por_definir(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [
+            ['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000, 'descuento_unitario' => 10000,
+             'tela_por_definir' => true, 'es_personalizado' => false],
+            ['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 0, 'es_regalo' => true, 'es_personalizado' => false],
+        ], ['descuento_condicionado_monto' => 4500]);
+
+        $venta  = $cot->items->firstWhere('es_regalo', false);
+        $regalo = $cot->items->firstWhere('es_regalo', true);
+        $this->assertTrue((bool) $venta->tela_por_definir);
+        $this->assertEquals(10000, (float) $venta->descuento_unitario);
+        $this->assertTrue((bool) $regalo->es_regalo);
+        $this->assertEquals(4500, (float) $cot->descuento_condicionado);
+        $this->assertEquals(85500, (float) $cot->valor_total, 'el total guardado es el que se vio: 90.000 − 4.500');
+        $this->assertSame('venta', $cot->tipo);
+    }
+
+    public function test_una_restauracion_cotizada_se_convierte_como_restauracion(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [$this->restauracion()]);
+        $this->assertSame('restauracion', $cot->tipo);
+        $this->assertTrue((bool) $cot->items->first()->es_restauracion);
+
+        // Sin anexo: en una restauración es opcional.
+        $this->convertir($v, $cot, ['anexo_foto_url' => null])->assertOk();
+
+        $orden = $cot->fresh();
+        $this->assertSame(Orden::SERIE_RESTAURACION, $orden->serie, 'lleva su serie R, no el consecutivo de venta');
+        $this->assertNull($orden->numero_orden);
+    }
+
+    public function test_no_se_mezcla_venta_y_restauracion(): void
+    {
+        $v = $this->vendedor();
+        $this->actingAs($v)->postJson('/api/cotizaciones', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica',
+            'items' => [
+                $this->restauracion(),
+                ['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false],
+            ],
+        ])->assertStatus(422);
+    }
+
+    public function test_con_obsequio_no_queda_esperando_precio(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [
+            ['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false],
+            ['nombre_custom' => 'Cojín', 'cantidad' => 1, 'precio_unitario' => 0, 'es_regalo' => true, 'es_personalizado' => true, 'producto_unico' => true],
+        ]);
+
+        $this->convertir($v, $cot)->assertOk();
+        $this->assertSame('pendiente_anticipo', $cot->fresh()->estado);
+    }
+
+    public function test_al_convertir_guarda_comprobante_y_direccion(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]]);
+
+        $this->convertir($v, $cot, [
+            'anticipo_monto' => 50000, 'anticipo_metodo' => 'transferencia',
+            'factura_fotos' => ['https://ejemplo/comp1.png', 'https://ejemplo/comp2.png'],
+            'departamento_envio' => 'Quindío', 'ciudad_envio' => 'Armenia', 'direccion_envio' => 'Cra 14 # 1-2',
+        ])->assertOk();
+
+        $orden = $cot->fresh();
+        $this->assertSame('https://ejemplo/comp1.png', $orden->factura_foto_url);
+        $this->assertCount(2, $orden->factura_fotos);
+        $this->assertSame('Cra 14 # 1-2', $orden->direccion_envio);
+        $this->assertSame(1, (int) DB::table('pagos')->where('orden_id', $orden->id)->count());
+    }
+
+    public function test_el_descuento_por_efectivo_se_quita_si_el_anticipo_es_con_tarjeta(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+            ['descuento_condicionado_monto' => 5000]);
+        $this->assertEquals(95000, (float) $cot->valor_total);
+
+        $this->convertir($v, $cot, ['anticipo_monto' => 50000, 'anticipo_metodo' => 'tarjeta'])->assertOk();
+
+        $orden = $cot->fresh();
+        $this->assertEquals(0, (float) $orden->descuento_condicionado);
+        $this->assertEquals(100000, (float) $orden->valor_total);
+    }
+
+    public function test_el_descuento_por_efectivo_se_queda_si_paga_en_efectivo(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+            ['descuento_condicionado_monto' => 5000]);
+
+        $this->convertir($v, $cot, ['anticipo_monto' => 50000, 'anticipo_metodo' => 'efectivo'])->assertOk();
+
+        $this->assertEquals(95000, (float) $cot->fresh()->valor_total);
+    }
+
+    public function test_un_descuento_del_producto_no_sale_como_precio_cambiado(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000,
+            'descuento_unitario' => 10000, 'es_personalizado' => false]]);
+
+        $this->actingAs($v)->postJson("/api/cotizaciones/{$cot->id}/verificar")->assertOk()
+            ->assertJsonPath('precios_cambiados', []);
+
+        // Si el de lista sí cambió, se avisa con el de lista cotizado.
+        DB::table('productos')->where('id', 5)->update(['precio_base' => 120000]);
+        $this->actingAs($v)->postJson("/api/cotizaciones/{$cot->id}/verificar")->assertOk()
+            ->assertJsonPath('precios_cambiados.0.precio_cotizado', 100000)
+            ->assertJsonPath('precios_cambiados.0.diferencia', 20000);
+    }
+
+    public function test_la_vigencia_cuenta_desde_hoy_en_colombia(): void
+    {
+        // 9 p. m. del 3 de diciembre en Bogotá = 2 a. m. del 4 en UTC.
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-04 02:00:00', 'UTC'));
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+            ['dias_vigencia' => 15]);
+
+        $this->assertSame('2026-12-18', $cot->cotizacion_valida_hasta->toDateString());
+    }
+}
