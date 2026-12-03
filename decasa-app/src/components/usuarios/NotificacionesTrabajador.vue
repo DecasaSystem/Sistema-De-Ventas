@@ -16,6 +16,7 @@ import { getNotificacionesUsuario, setNotificacionesUsuario } from '@/api/usuari
 import { useToast } from '@/composables/useToast'
 import { BellIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
+import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 
 const props = defineProps({ usuarioId: { type: Number, required: true } })
 const toast = useToast()
@@ -27,6 +28,7 @@ const guardando = ref(null)   // clave del grupo que se está guardando ('todas'
 const abierto  = ref(false)
 // Lo que se puede marcar urgente depende de lo prendido: se recarga al cambiar un grupo.
 const urgentesRef = ref(null)
+const delDiaRef   = ref(null)
 
 const prendidos = computed(() => grupos.value.filter(g => g.prendido).length)
 const apagados  = computed(() => grupos.value.filter(g => !g.prendido))
@@ -53,6 +55,7 @@ async function guardar(cambios, clave) {
     const { data } = await setNotificacionesUsuario(props.usuarioId, cambios)
     grupos.value = data.grupos
     urgentesRef.value?.recargar()
+    delDiaRef.value?.recargar()
     return true
   } catch (e) {
     grupos.value = antes
@@ -136,6 +139,11 @@ onMounted(cargar)
       <!-- Cuáles de los que le llegan son urgentes (la persona también lo escoge en su Perfil) -->
       <div class="border-t border-gray-100 pt-3">
         <AvisosUrgentes ref="urgentesRef" :usuario-id="usuarioId" incrustado />
+      </div>
+
+      <!-- Uno por uno o un resumen al día (la persona también lo escoge en su Perfil) -->
+      <div class="border-t border-gray-100 pt-3">
+        <AvisosDelDia ref="delDiaRef" :usuario-id="usuarioId" incrustado />
       </div>
     </div>
   </div>

@@ -285,10 +285,138 @@ class TiposNotificacion
         return array_values(array_unique(array_filter(array_map(fn ($t) => self::grupoDe((string) $t), $tipos))));
     }
 
+    // ── Uno por uno o un resumen al día ─────────────────────────────────────
+    //
+    // Pedido del usuario (2026-12-03): los avisos de productos atrasados
+    // llegaban uno por uno ("a mí me molesta mucho"). Que cada persona escoja:
+    // uno por uno (como siempre) o UN aviso al día ("tienes N órdenes
+    // atrasadas") que adentro trae la lista, cada orden se despliega y se puede
+    // abrir. Las dos formas quedan; de fábrica, uno por uno.
+    //
+    // Solo son los avisos que mandan las tareas de la mañana, uno por cosa
+    // (NotificacionService::agrupando). Lo que pasa en el momento (alguien
+    // marca una pieza como retrasada a mano) sigue llegando suelto.
+    //
+    // `grupo`: el grupo de arriba al que pertenecen esos tipos. Si la persona
+    // lo apagó, no hay nada que resumir y no se le ofrece.
+    // `titulo`: cómo se llama el resumen con N cosas (%d = cuántas).
+    // `completo`: en resumen la lista trae TODO lo que sigue así hoy, no solo
+    // lo nuevo. Uno por uno eso sería ruido (por eso lo viejo se recuerda solo
+    // los lunes); en una sola línea al día es justo lo que se quiere saber.
+
+    public const RESUMIBLES = [
+        'atrasados' => [
+            'nombre'      => 'Productos atrasados',
+            'descripcion' => 'Los productos que pasaron la fecha prometida. En resumen: un aviso al día con todas las órdenes atrasadas.',
+            'tipos'       => ['retrasado'],
+            'grupo'       => 'atrasados',
+            'titulo'      => ['1 orden atrasada', '%d órdenes atrasadas'],
+            'cuenta'      => 'ordenes',
+            'completo'    => true,
+        ],
+        'entrega_hoy' => [
+            'nombre'      => 'Entregas de hoy',
+            'descripcion' => 'Los productos que se tienen que entregar hoy.',
+            'tipos'       => ['entrega_hoy'],
+            'grupo'       => 'por_entregar',
+            'titulo'      => ['1 orden se entrega hoy', '%d órdenes se entregan hoy'],
+            'cuenta'      => 'ordenes',
+        ],
+        'por_vencer' => [
+            'nombre'      => 'Entregas próximas',
+            'descripcion' => 'Los productos a los que les faltan pocos días para la fecha prometida.',
+            'tipos'       => ['por_vencer'],
+            'grupo'       => 'por_entregar',
+            'titulo'      => ['1 orden vence pronto', '%d órdenes vencen pronto'],
+            'cuenta'      => 'ordenes',
+        ],
+        'rutas_atrasadas' => [
+            'nombre'      => 'Rutas de despacho atrasadas',
+            'descripcion' => 'Las rutas que no salieron el día que tocaba.',
+            'tipos'       => ['ruta_atrasada'],
+            'grupo'       => 'entregas',
+            'titulo'      => ['1 ruta de despacho atrasada', '%d rutas de despacho atrasadas'],
+            'cuenta'      => 'items',
+            'completo'    => true,
+        ],
+        'cotizaciones' => [
+            'nombre'      => 'Cotizaciones por vencer',
+            'descripcion' => 'Sus cotizaciones que están por vencer o que vencieron ayer.',
+            'tipos'       => ['cotizacion_por_vencer', 'cotizacion_vencida'],
+            'grupo'       => 'cotizaciones',
+            'titulo'      => ['1 cotización por vencer', '%d cotizaciones por vencer o vencidas'],
+            'cuenta'      => 'items',
+        ],
+        'recordatorios' => [
+            'nombre'      => 'Citas y visitas del día',
+            'descripcion' => 'El recordatorio de las citas de hoy y mañana y de las visitas de hoy.',
+            'tipos'       => ['cita_recordatorio', 'visita_recordatorio'],
+            'grupo'       => 'redes',
+            'titulo'      => ['1 cita o visita', '%d citas y visitas'],
+            'cuenta'      => 'items',
+        ],
+    ];
+
+    private static ?array $resumibleDeTipo = null;
+
+    /** El resumible al que pertenece un tipo, o null si siempre llega suelto. */
+    public static function resumibleDe(string $tipo): ?string
+    {
+        if (self::$resumibleDeTipo === null) {
+            self::$resumibleDeTipo = [];
+            foreach (self::RESUMIBLES as $clave => $r) {
+                foreach ($r['tipos'] as $t) self::$resumibleDeTipo[$t] = $clave;
+            }
+        }
+        return self::$resumibleDeTipo[$tipo] ?? null;
+    }
+
+    /** ¿Esta persona quiere este tipo de aviso en el resumen del día? */
+    public static function vaEnResumen(int $usuarioId, string $tipo): bool
+    {
+        $clave = self::resumibleDe($tipo);
+        return $clave !== null && in_array($clave, self::resumenDe($usuarioId), true);
+    }
+
+    /** ¿Alguien quiere esto en resumen? (para no consultar de más si nadie). */
+    public static function alguienConResumen(string $clave): bool
+    {
+        self::cargarPreferencias();
+        foreach (self::$resumen as $lista) {
+            if (in_array($clave, $lista, true)) return true;
+        }
+        return false;
+    }
+
+    public static function resumenDe(int $usuarioId): array
+    {
+        self::cargarPreferencias();
+        return self::$resumen[$usuarioId] ?? [];
+    }
+
+    /**
+     * ¿Se le ofrece escoger esto? Solo si el grupo está prendido y le puede
+     * llegar por lo que hace (la visita no es de Redes: le llega a quien se la
+     * asignan, que puede ser cualquiera).
+     */
+    public static function resumibleLeLlega(\App\Models\Usuario $u, string $clave, array $apagadas, array $yaLeLlegaron = []): bool
+    {
+        $grupo = self::RESUMIBLES[$clave]['grupo'];
+        if ($clave === 'recordatorios') {
+            $citas   = ! in_array('redes', $apagadas, true) && self::leLlegaPorRol($u, 'redes', $yaLeLlegaron);
+            $visitas = ! in_array('visitas', $apagadas, true);
+            return $citas || $visitas;
+        }
+        // Rutas atrasadas: solo a supervisores (AlertarRutasAtrasadas).
+        if ($clave === 'rutas_atrasadas' && $u->rol !== 'supervisor') return false;
+        return ! in_array($grupo, $apagadas, true) && self::leLlegaPorRol($u, $grupo, $yaLeLlegaron);
+    }
+
     // ── Quién tiene qué apagado (se lee una vez por petición) ───────────────
 
     private static ?array $apagadas = null;
     private static ?array $urgentes = null;
+    private static ?array $resumen  = null;
 
     /**
      * ¿Esta persona apagó los avisos de este tipo? Una sola consulta por
@@ -319,20 +447,24 @@ class TiposNotificacion
         if (self::$apagadas !== null) return;
         self::$apagadas = [];
         self::$urgentes = [];
+        self::$resumen  = [];
 
         $conApagadas = Esquema::columna('usuarios', 'notificaciones_apagadas');
         $conUrgentes = Esquema::columna('usuarios', 'notificaciones_urgentes');
-        if (! $conApagadas && ! $conUrgentes) return;
+        $conResumen  = Esquema::columna('usuarios', 'notificaciones_resumen');
+        if (! $conApagadas && ! $conUrgentes && ! $conResumen) return;
 
         $cols = array_values(array_filter([
             'id',
             $conApagadas ? 'notificaciones_apagadas' : null,
             $conUrgentes ? 'notificaciones_urgentes' : null,
+            $conResumen ? 'notificaciones_resumen' : null,
         ]));
         $filas = \DB::table('usuarios')
-            ->where(function ($q) use ($conApagadas, $conUrgentes) {
+            ->where(function ($q) use ($conApagadas, $conUrgentes, $conResumen) {
                 if ($conApagadas) $q->orWhereNotNull('notificaciones_apagadas');
                 if ($conUrgentes) $q->orWhereNotNull('notificaciones_urgentes');
+                if ($conResumen) $q->orWhereNotNull('notificaciones_resumen');
             })
             ->get($cols);
 
@@ -346,6 +478,10 @@ class TiposNotificacion
                 $lista = json_decode((string) $f->notificaciones_urgentes, true);
                 if (is_array($lista)) self::$urgentes[$id] = array_values($lista);
             }
+            if ($conResumen && $f->notificaciones_resumen !== null) {
+                $lista = json_decode((string) $f->notificaciones_resumen, true);
+                if (is_array($lista) && $lista) self::$resumen[$id] = array_values($lista);
+            }
         }
     }
 
@@ -353,5 +489,6 @@ class TiposNotificacion
     {
         self::$apagadas = null;
         self::$urgentes = null;
+        self::$resumen  = null;
     }
 }

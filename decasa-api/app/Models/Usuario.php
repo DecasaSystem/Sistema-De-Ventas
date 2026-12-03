@@ -135,6 +135,8 @@ class Usuario extends Authenticatable
             'notificaciones_apagadas' => 'array',
             // Grupos que le llegan como urgentes (null = de fábrica: menciones).
             'notificaciones_urgentes' => 'array',
+            // Avisos repetitivos que le llegan en un resumen al día (TiposNotificacion::RESUMIBLES).
+            'notificaciones_resumen'  => 'array',
             'acceso_redes'        => 'boolean',
             'acceso_comisiones'   => 'boolean',
             'acceso_reglas_comision' => 'boolean',

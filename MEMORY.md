@@ -1604,6 +1604,16 @@ Decisiones del dueño del 2026-10-08:
   culpar a la tarea de las 6:30, mirar `notificaciones.created_at`. Daniela (supervisora)
   no tiene celular registrado para push.
 
+- **Avisos que se repiten: uno por uno o resumen del día** (usuario, 2026-12-03, **subido a `main`** ese día, trae
+  **migración** `2026_12_03_000001_notificaciones_en_resumen_en_usuarios`, solo agrega columna JSON; rama
+  `claude/notificaciones-repetitivas-personalizables-dff7f7`). "Las atrasadas me llegan una por una y me
+  molesta mucho": cada persona escoge por tipo (Perfil → Avisos que se repiten, o Trabajadores) si siguen
+  uno por uno (de fábrica, nada cambia) o un aviso al día con la lista de órdenes desplegable y "Ir a la
+  orden". Tipos: atrasados, entregas de hoy, próximas, rutas atrasadas, cotizaciones, citas/visitas.
+  Detalle en `docs/PROYECTO.md` §8. Por defecto mío (**falta confirmar**): en resumen la lista de atrasados
+  trae TODO lo que sigue atrasado cada día (no solo lo nuevo); con una sola cosa llega el aviso normal; lo
+  marcado a mano en Producción sigue suelto. **Una tarea diaria nueva que mande un aviso por cosa: correrla
+  dentro de `NotificacionService::agrupando()` y agregar su tipo a `TiposNotificacion::RESUMIBLES`.**
 - **Avisos urgentes: menciones del chat y escogidos por persona** (2026-11-17, **sin subir**, trae
   **migración** `2026_11_18_000001_notificaciones_urgentes_en_usuarios`, solo agrega columna JSON;
   rama `claude/urgent-order-chat-messages-895aa8`). Pedido del usuario: que cuando arroban a alguien

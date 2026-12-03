@@ -1443,6 +1443,29 @@ que la persona tiene prendido y le puede llegar por su rol
 Ver el chat de la orden en pantalla (`POST /ordenes/{id}/mensajes/visto`) deja
 leídos sus avisos de ese chat. Tests en `AvisosUrgentesTest`.
 
+**Avisos que se repiten: uno por uno o un resumen al día** (2026-12-03). Las
+tareas de la mañana mandan un aviso por cosa (cada producto atrasado, cada
+entrega de hoy…). Cada persona escoge, por tipo, en Perfil → Avisos que se
+repiten (o un supervisor en Trabajadores → Notificaciones): **Uno por uno** (lo
+de siempre, de fábrica) o **Resumen del día**: UN aviso ("5 órdenes atrasadas")
+que en la campana se despliega en la lista de órdenes; cada orden se abre con
+sus productos, días, fecha prometida, vendedor y tienda, y botón "Ir a la
+orden". Tipos (`TiposNotificacion::RESUMIBLES`): productos atrasados, entregas
+de hoy, entregas próximas, rutas atrasadas (solo supervisores), cotizaciones por
+vencer, citas y visitas del día. Se guarda en `usuarios.notificaciones_resumen`
+(lista; null = todo uno por uno).
+Cómo funciona: las tareas corren dentro de `NotificacionService::agrupando()`;
+lo que iba para alguien con ese tipo en resumen se junta y al final se le manda
+uno con `datos.resumen` + `datos.items` (máx. 200). Con una sola cosa, sale el
+aviso normal. Apagado y urgente siguen igual (el resumen es urgente si algo de
+la lista lo era). En resumen, atrasados y rutas traen **todo lo que sigue
+atrasado**, no solo lo nuevo (`crear(..., soloEnResumen: true)`): uno por uno
+eso se manda una vez (o los lunes) para no volverlo ruido. En vivo y en el push
+el resumen va sin la lista (`datosLivianos`, el push no pasa de ~4 KB); la
+campana la pide con `GET /notificaciones/{id}`. Al tocar el push se abre la
+campana con la lista. Lo que pasa en el momento (marcar una pieza retrasada a
+mano en Producción) sigue llegando suelto. Tests en `NotificacionesEnResumenTest`.
+
 **Agenda** (`routes/console.php`, hora Bogotá; corre con el bucle
 `schedule:run` del contenedor):
 

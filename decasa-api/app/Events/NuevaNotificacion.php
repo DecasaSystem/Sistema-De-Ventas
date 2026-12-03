@@ -24,7 +24,10 @@ class NuevaNotificacion implements ShouldBroadcastNow
 
     public function broadcastWith(): array
     {
-        return $this->notificacion->toArray();
+        // Un resumen del día va sin su lista (la de 80 atrasados pasa del
+        // tamaño de un mensaje en vivo); la app la pide al desplegarlo.
+        $datos = \App\Services\NotificacionService::datosLivianos($this->notificacion);
+        return ['datos' => $datos ?: null] + $this->notificacion->toArray();
     }
 
     public function broadcastAs(): string

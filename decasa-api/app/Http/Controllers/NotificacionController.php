@@ -52,6 +52,18 @@ class NotificacionController extends Controller
         ]);
     }
 
+    /**
+     * GET /notificaciones/{id} — un aviso completo. Lo usa la campana para
+     * traer la lista de un resumen del día que llegó en vivo o por el push
+     * (esos van sin la lista: NotificacionService::datosLivianos).
+     */
+    public function show(Request $request, int $id)
+    {
+        $n = Notificacion::findOrFail($id);
+        if ($n->usuario_id !== $request->user()->id) abort(403);
+        return response()->json($n);
+    }
+
     public function marcarLeida(Request $request, int $id)
     {
         $n = Notificacion::findOrFail($id);

@@ -12,4 +12,7 @@ export const setNotificacionesUsuario = (id, grupos) => api.put(`/usuarios/${id}
 export const setUrgentesUsuario = (id, urgentes) => api.put(`/usuarios/${id}/notificaciones`, { urgentes })
 export const getMisUrgentes = () => api.get('/auth/mis-notificaciones')
 export const setMisUrgentes = (urgentes) => api.put('/auth/mis-notificaciones', { urgentes })
+// Avisos repetitivos: uno por uno (false) o en un resumen al día (true). Ver TiposNotificacion::RESUMIBLES.
+export const setResumenUsuario = (id, resumen) => api.put(`/usuarios/${id}/notificaciones`, { resumen })
+export const setMisResumen = (resumen) => api.put('/auth/mis-notificaciones', { resumen })
 export const resetPassword =(id, password) => api.post(`/usuarios/${id}/reset-password`, { password })

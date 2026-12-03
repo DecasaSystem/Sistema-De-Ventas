@@ -18,7 +18,13 @@ class RecordatoriosCitas implements ShouldQueue, ShouldBeUnique
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** En lote: a quien escogió el resumen del día le llega uno con la lista (NotificacionService::agrupando). */
     public function handle(): void
+    {
+        NotificacionService::agrupando(fn () => $this->avisar());
+    }
+
+    private function avisar(): void
     {
         $tz     = 'America/Bogota';
         $hoy    = Carbon::today($tz)->toDateString();

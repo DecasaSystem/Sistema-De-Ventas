@@ -45,11 +45,14 @@ class NotificacionesUsuarioController extends Controller
             return response()->json(['message' => $porQue], 403);
         }
         $data = $request->validate([
-            'grupos'     => 'required_without:urgentes|array',
+            'grupos'     => 'required_without_all:urgentes,resumen|array',
             'grupos.*'   => 'boolean',
-            'urgentes'   => 'required_without:grupos|array',
+            'urgentes'   => 'required_without_all:grupos,resumen|array',
             'urgentes.*' => 'boolean',
+            'resumen'    => 'required_without_all:grupos,urgentes|array',
+            'resumen.*'  => 'boolean',
         ]);
+        $this->validarClaves($request, array_keys($data['resumen'] ?? []), array_keys(TiposNotificacion::RESUMIBLES), 'resumen');
         $this->validarClaves($request, array_keys($data['grupos'] ?? []), array_keys(TiposNotificacion::GRUPOS), 'grupos');
         $this->validarClaves($request, array_keys($data['urgentes'] ?? []), TiposNotificacion::clavesUrgentes(), 'urgentes');
 
@@ -73,6 +76,7 @@ class NotificacionesUsuarioController extends Controller
             $u->notificaciones_apagadas = $apagadas ?: null;
         }
         if (isset($data['urgentes'])) $this->aplicarUrgentes($u, $data['urgentes']);
+        if (isset($data['resumen'])) $this->aplicarResumen($u, $data['resumen']);
 
         $u->save();
         TiposNotificacion::olvidarCache();
@@ -91,12 +95,16 @@ class NotificacionesUsuarioController extends Controller
     {
         $u = $request->user();
         $data = $request->validate([
-            'urgentes'   => 'required|array',
+            'urgentes'   => 'required_without:resumen|array',
             'urgentes.*' => 'boolean',
+            'resumen'    => 'required_without:urgentes|array',
+            'resumen.*'  => 'boolean',
         ]);
-        $this->validarClaves($request, array_keys($data['urgentes']), TiposNotificacion::clavesUrgentes(), 'urgentes');
+        $this->validarClaves($request, array_keys($data['urgentes'] ?? []), TiposNotificacion::clavesUrgentes(), 'urgentes');
+        $this->validarClaves($request, array_keys($data['resumen'] ?? []), array_keys(TiposNotificacion::RESUMIBLES), 'resumen');
 
-        $this->aplicarUrgentes($u, $data['urgentes']);
+        if (isset($data['urgentes'])) $this->aplicarUrgentes($u, $data['urgentes']);
+        if (isset($data['resumen'])) $this->aplicarResumen($u, $data['resumen']);
         $u->save();
         TiposNotificacion::olvidarCache();
 
@@ -128,6 +136,24 @@ class NotificacionesUsuarioController extends Controller
                 : array_values(array_diff($lista, [$clave]));
         }
         $u->notificaciones_urgentes = array_values(array_intersect(TiposNotificacion::clavesUrgentes(), $lista));
+    }
+
+    /**
+     * Uno por uno (no está en la lista) o un resumen al día (está). Null si
+     * no queda ninguno: todo llega uno por uno, como siempre.
+     */
+    private function aplicarResumen(Usuario $u, array $cambios): void
+    {
+        if (! Esquema::columna('usuarios', 'notificaciones_resumen')) return;
+
+        $lista = $u->notificaciones_resumen ?? [];
+        foreach ($cambios as $clave => $enResumen) {
+            $lista = $enResumen
+                ? array_values(array_unique([...$lista, $clave]))
+                : array_values(array_diff($lista, [$clave]));
+        }
+        $lista = array_values(array_intersect(array_keys(TiposNotificacion::RESUMIBLES), $lista));
+        $u->notificaciones_resumen = $lista ?: null;
     }
 
     /**
@@ -181,6 +207,22 @@ class NotificacionesUsuarioController extends Controller
             }
         }
 
-        return $soloUrgentes ? ['urgentes' => $urgentes] : ['grupos' => $grupos, 'urgentes' => $urgentes];
+        // Los avisos repetitivos del día: uno por uno o en un resumen. Solo
+        // los que tiene prendidos y le pueden llegar.
+        $enResumen = $u->notificaciones_resumen ?? [];
+        $resumen = [];
+        foreach (TiposNotificacion::RESUMIBLES as $clave => $r) {
+            if (! TiposNotificacion::resumibleLeLlega($u, $clave, $apagadas, $yaLlegaron)) continue;
+            $resumen[] = [
+                'clave'       => $clave,
+                'nombre'      => $r['nombre'],
+                'descripcion' => $r['descripcion'],
+                'resumen'     => in_array($clave, $enResumen, true),
+            ];
+        }
+
+        return $soloUrgentes
+            ? ['urgentes' => $urgentes, 'resumen' => $resumen]
+            : ['grupos' => $grupos, 'urgentes' => $urgentes, 'resumen' => $resumen];
     }
 }

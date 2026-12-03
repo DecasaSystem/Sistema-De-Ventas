@@ -33,7 +33,13 @@ class AvisarCotizacionesPorVencer implements ShouldQueue, ShouldBeUnique
     /** Días de antelación con los que se avisa. */
     private const DIAS_AVISO = 3;
 
+    /** En lote: a quien escogió el resumen del día le llega uno con la lista (NotificacionService::agrupando). */
     public function handle(): void
+    {
+        NotificacionService::agrupando(fn () => $this->avisar());
+    }
+
+    private function avisar(): void
     {
         $hoy   = now()->startOfDay();
         $techo = $hoy->copy()->addDays(self::DIAS_AVISO)->toDateString();
@@ -58,7 +64,7 @@ class AvisarCotizacionesPorVencer implements ShouldQueue, ShouldBeUnique
                 'Cotización por vencer',
                 "{$cot->cotizacion_ref} — {$cot->contacto_display}: "
                     . ($dias === 0 ? 'vence hoy' : "vence en {$dias} día(s)"),
-                ['orden_id' => $cot->id, 'cotizacion_id' => $cot->id],
+                ['orden_id' => $cot->id, 'cotizacion_id' => $cot->id, 'orden_ref' => $cot->cotizacion_ref, 'cliente' => $cot->contacto_display, 'fecha' => (string) $cot->cotizacion_valida_hasta],
                 $cot->vendedor_id,
             );
         }
@@ -77,7 +83,7 @@ class AvisarCotizacionesPorVencer implements ShouldQueue, ShouldBeUnique
                 'Cotización vencida',
                 "{$cot->cotizacion_ref} — {$cot->contacto_display}: venció sin respuesta. "
                     . 'Puedes marcarla como perdida o renovar los precios.',
-                ['orden_id' => $cot->id, 'cotizacion_id' => $cot->id],
+                ['orden_id' => $cot->id, 'cotizacion_id' => $cot->id, 'orden_ref' => $cot->cotizacion_ref, 'cliente' => $cot->contacto_display, 'fecha' => (string) $cot->cotizacion_valida_hasta],
                 $cot->vendedor_id,
             );
         }

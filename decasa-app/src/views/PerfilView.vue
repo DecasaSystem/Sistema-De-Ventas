@@ -6,6 +6,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import api from '@/api'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
+import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/solid'
 import { Cog6ToothIcon, SunIcon, MoonIcon, UserCircleIcon, ArrowsRightLeftIcon, TrashIcon, PlusCircleIcon } from '@heroicons/vue/24/outline'
 
@@ -210,6 +211,9 @@ function rolLabel(usuario) {
 
     <!-- Qué avisos le llegan urgentes (rojos y fijados en la campana) -->
     <AvisosUrgentes />
+
+    <!-- Avisos que se repiten (atrasados, entregas de hoy…): uno por uno o un resumen al día -->
+    <AvisosDelDia />
 
     <!-- Seguridad -->
     <div class="bg-white rounded-xl shadow-sm p-4 space-y-4">

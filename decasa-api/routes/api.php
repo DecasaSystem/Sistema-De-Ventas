@@ -724,6 +724,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Notificaciones (todos los roles, filtrado por rol en el controlador)
     Route::get('/notificaciones',              [NotificacionController::class, 'index']);
     Route::patch('/notificaciones/leer-todas', [NotificacionController::class, 'marcarTodas']);
+    Route::get('/notificaciones/{id}',        [NotificacionController::class, 'show'])->whereNumber('id');
     Route::patch('/notificaciones/{id}/leida', [NotificacionController::class, 'marcarLeida']);
     Route::delete('/notificaciones/todas',     [NotificacionController::class, 'eliminarTodas']);
     Route::delete('/notificaciones/{id}',      [NotificacionController::class, 'eliminar']);

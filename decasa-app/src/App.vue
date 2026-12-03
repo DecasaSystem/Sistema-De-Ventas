@@ -26,6 +26,7 @@ import { esVideo } from '@/utils/video'
 // Fotos y los videos cortos de Cloudinary (bocetos, garantías) van al visor.
 const vaAlVisor = (url) => esUrlDeFoto(url) || (esVideo(url) && url.includes('res.cloudinary.com'))
 import AppInstallPrompt from '@/components/common/AppInstallPrompt.vue'
+import ResumenNotificacion from '@/components/common/ResumenNotificacion.vue'
 import AvisoVersionNueva from '@/components/common/AvisoVersionNueva.vue'
 import AgentChat from '@/components/AgentChat.vue'
 import {
@@ -105,6 +106,8 @@ const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(
 const PAGINAS_DEL_CLIENTE = ['catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
 const esPaginaDelCliente  = computed(() => PAGINAS_DEL_CLIENTE.includes(route.name))
 const abrirNotif    = ref(false)
+// El resumen del día desplegado en la campana ("5 órdenes atrasadas" → la lista)
+const resumenAbierto = ref(null)
 const abrirMas      = ref(false)
 const navCargando   = ref(false)
 
@@ -161,6 +164,7 @@ function onSwMessage(e) {
   if (e.data?.type === 'push-recibido') { refrescarCampana(true); return }
   if (e.data?.type === 'push-click') {
     refrescarCampana(true)
+    if (e.data.datos?.resumen) { abrirResumen(e.data.datos.notificacion_id); return }
     const destino = destinoNotificacion(e.data.tipo, e.data.datos)
     router.push(destino ?? { name: 'dashboard' })
   }
@@ -180,6 +184,7 @@ function abrirDesdeNotificacionInicial() {
   window.history.replaceState({}, '', window.location.pathname)
   try {
     const info = JSON.parse(crudo)
+    if (info.datos?.resumen) { abrirResumen(info.datos.notificacion_id); return }
     const destino = destinoNotificacion(info.tipo, info.datos)
     if (destino) router.push(destino)
   } catch { /* dirección manipulada: se queda en el inicio */ }
@@ -661,6 +666,8 @@ async function doLogout() {
  */
 function destinoNotificacion(tipo, datos) {
   datos = datos ?? {}
+  // Un resumen del día no lleva a una sola parte: se abre su lista en la campana.
+  if (datos.resumen) return null
 
   // Si el precio ya quedó puesto en una cotización, lo que sigue es mandársela
   // al cliente: se abre la cotización, no el detalle de la consulta.
@@ -734,7 +741,25 @@ function limpiarNotificaciones() {
   notif.eliminarTodas()
 }
 
+/** Abre la campana con un resumen del día desplegado (al tocarlo en el celular). */
+function abrirResumen(id) {
+  abrirNotif.value = true
+  resumenAbierto.value = id ?? null
+}
+
+/** Desde la lista de un resumen: a la orden (o a lo que sea), cerrando la campana. */
+function irDesdeResumen(destino) {
+  abrirNotif.value = false
+  router.push(destino)
+}
+
 async function abrirNotificacion(n) {
+  // El resumen del día se despliega ahí mismo en vez de llevar a una pantalla.
+  if (n.datos?.resumen) {
+    if (!n.leida) notif.leer(n.id)
+    resumenAbierto.value = resumenAbierto.value === n.id ? null : n.id
+    return
+  }
   notif.leer(n.id)
   abrirNotif.value = false
   const destino = destinoNotificacion(n.tipo, n.datos ?? {})
@@ -892,7 +917,7 @@ function formatFecha(iso) {
                 v-for="n in notificacionesOrdenadas"
                 :key="n.id"
                 :class="[
-                  'flex items-start border-b transition-colors',
+                  'flex flex-wrap items-start border-b transition-colors',
                   n.urgente && !n.leida
                     ? 'aviso-urgente'
                     : (!n.leida ? 'bg-blue-50 border-gray-50' : 'border-gray-50 hover:bg-gray-50'),
@@ -915,8 +940,13 @@ function formatFecha(iso) {
                         >URGENTE</span>
                         {{ n.titulo }}
                       </p>
-                      <p class="text-xs text-gray-500 leading-snug mt-0.5 break-words">{{ n.mensaje }}</p>
-                      <p class="text-[11px] text-gray-400 mt-1">{{ formatFecha(n.created_at) }}</p>
+                      <p v-if="!(n.datos?.resumen && resumenAbierto === n.id)" class="text-xs text-gray-500 leading-snug mt-0.5 break-words">{{ n.mensaje }}</p>
+                      <p class="text-[11px] text-gray-400 mt-1">
+                        {{ formatFecha(n.created_at) }}
+                        <span v-if="n.datos?.resumen" class="text-blue-600 font-semibold">
+                          · {{ resumenAbierto === n.id ? 'Ocultar lista' : 'Ver la lista' }}
+                        </span>
+                      </p>
                     </div>
                     <span
                       v-if="!n.leida"
@@ -931,6 +961,14 @@ function formatFecha(iso) {
                 >
                   <TrashIcon class="w-3.5 h-3.5" />
                 </button>
+                <!-- Resumen del día: la lista de órdenes, cada una desplegable y con su enlace -->
+                <ResumenNotificacion
+                  v-if="n.datos?.resumen && resumenAbierto === n.id"
+                  class="basis-full"
+                  :n="n"
+                  :destino="destinoNotificacion"
+                  @ir="irDesdeResumen"
+                />
               </div>
 
               <!-- Las anteriores no se borran: se piden de a 50 -->
