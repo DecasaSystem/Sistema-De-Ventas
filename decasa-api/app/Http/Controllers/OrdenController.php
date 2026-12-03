@@ -512,6 +512,10 @@ class OrdenController extends Controller
             'items.*.tienda_origen_id'           => 'nullable|exists:tiendas,id',
             'items.*.cantidad'                   => 'required|integer|min:1',
             'items.*.precio_unitario'            => 'required|numeric|min:0',
+            // El descuento propio del producto (el precio ya llega rebajado):
+            // solo para mostrarlo y seguir el borrador. Ver OrdenItem::descuentoDe.
+            'items.*.descuento_unitario'         => 'nullable|numeric|min:0',
+            'items.*.descuento_pct'              => 'nullable|numeric|min:0|max:100',
             // La promoción con la que se rebajó (ver promocionDelItem).
             'items.*.promocion_id'               => 'nullable|integer',
             'items.*.es_personalizado'           => 'nullable|boolean',
@@ -1107,6 +1111,7 @@ class OrdenController extends Controller
                     'tienda_origen_id'      => $origenTiendaId !== $tiendaId ? $origenTiendaId : null,
                     'cantidad'              => $itemData['cantidad'],
                     'precio_unitario'       => $itemData['precio_unitario'],
+                    ...OrdenItem::descuentoDe($itemData),
                     'es_personalizado'      => $esPersonalizado || $esProductoCustom,
                     'fabricar_pedido'       => (bool) ($itemData['fabricar_pedido'] ?? false) && ! $esProductoCustom,
                     'es_restauracion'       => (bool) ($itemData['es_restauracion'] ?? false),
@@ -2041,6 +2046,9 @@ class OrdenController extends Controller
             'items.*.id'                    => 'required_with:items|integer|exists:orden_items,id',
             'items.*.specs_personalizacion' => 'sometimes|nullable|array',
             'items.*.precio_unitario'       => 'sometimes|nullable|numeric|min:0',
+            // Cuánto queda rebajado el producto si al editar se le dio un
+            // descuento. Solo se toma junto con un cambio de precio.
+            'items.*.descuento_unitario'    => 'sometimes|nullable|numeric|min:0',
             'items.*.fecha_entrega_prom'    => 'sometimes|nullable|date|after:2020-01-01|before:2100-01-01',
             'items.*.cantidad'              => 'sometimes|nullable|integer|min:1',
             'items.*.producto_id'           => 'sometimes|nullable|exists:productos,id',
@@ -2082,6 +2090,10 @@ class OrdenController extends Controller
             'items_nuevos.*.tela_por_definir'    => 'nullable|boolean',
             'items_nuevos.*.promocion_id'        => 'nullable|integer',
             'items_nuevos.*.ficha_especial'      => 'nullable|array',
+            // El descuento propio del producto, para mostrarlo (el precio ya
+            // llega rebajado). Ver OrdenItem::descuentoDe.
+            'items_nuevos.*.descuento_unitario'  => 'nullable|numeric|min:0',
+            'items_nuevos.*.descuento_pct'       => 'nullable|numeric|min:0|max:100',
         ]);
 
         $orden = Orden::with(['items', 'items.producto:id,nombre'])->findOrFail($id);
@@ -2541,6 +2553,15 @@ class OrdenController extends Controller
                         if ($nuevo !== $actual) {
                             $cambios[]            = ['campo' => "item_{$item->id}_precio", 'label' => "{$nombreProd} — precio", 'antes' => $actual, 'despues' => $nuevo];
                             $updateItem['precio_unitario'] = $nuevo;
+                            // Con un descuento dado aquí, queda escrito cuánto
+                            // se rebajó en total. Si el precio se cambió a mano
+                            // sin descuento, el anotado ya no dice la verdad y se
+                            // suelta. El cobro no cambia: manda el precio.
+                            if (! empty($itemData['descuento_unitario'])) {
+                                $updateItem += OrdenItem::descuentoDe(['descuento_unitario' => $itemData['descuento_unitario']]);
+                            } elseif ((float) ($item->descuento_unitario ?? 0) > 0) {
+                                $updateItem += OrdenItem::descuentoDe([]);
+                            }
                         }
                     }
 
@@ -2947,6 +2968,7 @@ class OrdenController extends Controller
                         'categoria_custom'      => $esCustom ? ($nuevoData['categoria_custom'] ?? null) : null,
                         'cantidad'              => $cantidad,
                         'precio_unitario'       => $precio,
+                        ...OrdenItem::descuentoDe($nuevoData),
                         'es_personalizado'      => $esPersonalizado,
                         'fabricar_pedido'       => $fabricarPedido,
                         'es_restauracion'       => (bool) ($nuevoData['es_restauracion'] ?? false),
@@ -3300,9 +3322,14 @@ class OrdenController extends Controller
      */
     public function paraContinuar(Request $request, int $id)
     {
+        // Con el juego (piezas y precio de pieza): sin eso, pasar a piezas
+        // sueltas al seguir el borrador repartía el precio del juego en vez de
+        // usar el de la pieza.
+        $colsProducto = 'id,nombre,categoria,foto_url,precio_base,personalizable,es_tapizado'
+            . (Esquema::columna('productos', 'precio_pieza') && Esquema::columna('productos', 'piezas_por_juego') ? ',precio_pieza,piezas_por_juego' : '');
         $orden = Orden::with([
             'cliente',
-            'items.producto:id,nombre,categoria,foto_url,precio_base,personalizable,es_tapizado',
+            'items.producto:' . $colsProducto,
             'items.tiendaOrigen:id,nombre',
         ])->findOrFail($id);
 

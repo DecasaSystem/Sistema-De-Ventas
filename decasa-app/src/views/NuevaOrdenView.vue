@@ -410,6 +410,9 @@ watch(canal, (nuevoCanal) => {
 
 // Si las tiendas cargan después de que el usuario ya cambió el canal
 watch(tiendaVirtualId, (id) => {
+  // Al seguir un borrador la tienda es la suya: si las tiendas llegan después
+  // que el borrador, esto la cambiaba por Tienda Virtual.
+  if (borradorId) return
   if (id && canal.value !== 'fisica' && !auth.usuario?.tienda_default_id) tiendaId.value = id
 })
 
@@ -2615,6 +2618,24 @@ function descuentoItemMonto(item) {
   return Math.max(0, (item.precio_unitario ?? 0) - precioEfectivo(item))
 }
 
+/**
+ * El descuento propio del producto (sin la promoción), como lo guarda el
+ * servidor: en la misma unidad que el precio (piezas si va en juego) y el %
+ * si se escribió en %. El precio ya va rebajado; esto es para que el detalle,
+ * el PDF y la imagen digan cuánto se le descontó, y para seguir el borrador
+ * con el descuento puesto (antes se perdía).
+ */
+function descuentoParaEnviar(item) {
+  if (item._regalo || item._cotizarPrecio) return {}
+  const base  = (item.precio_unitario ?? 0) - rebajaDePromo(promoDe(item), item)
+  const monto = Math.max(0, base - precioEfectivo(item))
+  if (!(monto > 0)) return {}
+  const n = item._piezas_por_juego
+  const porUnidad = n && item._por_juego ? Math.round(monto / n * 100) / 100 : monto
+  const pct = (item._descuento_modo ?? 'monto') === 'pct' ? Math.min(100, Number(item._descuento_valor) || 0) : 0
+  return { descuento_unitario: porUnidad, ...(pct > 0 ? { descuento_pct: pct } : {}) }
+}
+
 /** Pesos con separador de miles, sin decimales: 1.020.000 */
 function pesos(v) {
   return new Intl.NumberFormat('es-CO').format(Math.round(Number(v) || 0))
@@ -3347,6 +3368,7 @@ function armarPayload() {
         tienda_origen_id:        i.tienda_origen_id || undefined,
         // En piezas si va en juego: así se cuenta el stock (ver lineaParaEnviar).
         ...lineaParaEnviar(i, i._cotizarPrecio ? 0 : precioEfectivo(i)),
+        ...descuentoParaEnviar(i),
         es_personalizado:        i.es_personalizado,
         fabricar_pedido:         i._fabricar_pedido || undefined,
         es_restauracion:         i._es_restauracion || undefined,
@@ -3439,6 +3461,7 @@ async function submitCotizacion() {
         tienda_origen_id:      i.tienda_origen_id || undefined,
         // En piezas si va en juego (cantidad, precio y venta_juego).
         ...lineaParaEnviar(i, precioEfectivo(i)),
+        ...descuentoParaEnviar(i),
         es_personalizado:      i.es_personalizado,
         fabricar_pedido:       i._fabricar_pedido || undefined,
         producto_unico:        i._producto_unico || undefined,
@@ -3772,6 +3795,11 @@ function itemDesdeServidor(i) {
 
   const fotos = i.bocetos_list ?? []
   const precio = Number(i.precio_unitario) || 0
+  // El descuento propio que se le había puesto: vuelve a ser descuento, no
+  // parte del precio. Antes el precio rebajado pasaba a ser el de lista y el
+  // descuento desaparecía (2026-12-03).
+  const descGuardado = i.es_regalo ? 0 : Math.max(0, Number(i.descuento_unitario) || 0)
+  const precioLista  = precio + descGuardado
   const item = {
     id:               i.id,
     producto_id:      i.producto_id ?? null,
@@ -3791,7 +3819,7 @@ function itemDesdeServidor(i) {
     stock_libre:      i.stock_libre ?? null,
     personalizable:   !!i.producto?.personalizable,
     cantidad:         Number(i.cantidad) || 1,
-    precio_unitario:  precio,
+    precio_unitario:  precioLista,
     es_personalizado: esPersonalizado,
     specs,
     specs_notas:      notasItem,
@@ -3813,7 +3841,7 @@ function itemDesdeServidor(i) {
     _cotizarPrecio:   (esPersonalizado || (i.retapizar && (trabajo ?? 'tela') === 'tela'))
                       && precio === 0 && !i.es_regalo && !i.producto_unico,
     _descuento_modo:  'monto',
-    _descuento_valor: 0,
+    _descuento_valor: descGuardado,
     // El precio guardado ya trae la promoción (o se guardó sin ella): no se
     // vuelve a aplicar, se recuerda cuál era.
     _sin_promo:       true,
@@ -3831,15 +3859,29 @@ function itemDesdeServidor(i) {
     item._piezas_por_juego = n
     if (i.es_pieza_suelta) {
       item._por_juego    = false
-      item._precio_pieza = precio
-      item._precio_juego = Math.round(precio * n)
+      item._precio_pieza = precioLista
+      item._precio_juego = Math.round(precioLista * n)
     } else {
       item._por_juego      = true
       item.cantidad        = Math.max(1, Math.round(item.cantidad / n))
-      item.precio_unitario = Math.round(precio * n)
+      item.precio_unitario = Math.round(precioLista * n)
       item._precio_juego   = item.precio_unitario
-      item._precio_pieza   = precio
+      // La pieza suelta a su propio precio (si el producto lo tiene), como al
+      // venderla; antes se repartía el del juego.
+      item._precio_pieza   = Number(i.producto?.piezas_por_juego) === n && i.producto?.precio_pieza != null
+        ? Number(i.producto.precio_pieza) : precioLista
+      // El descuento en pesos es por unidad de venta: aquí, por juego.
+      item._descuento_valor = Math.round(descGuardado * n)
     }
+  }
+
+  // Si se había escrito en %, vuelve en % (solo si da lo mismo que lo
+  // guardado: el precio de la versión pudo cambiar).
+  const pct = Number(i.descuento_pct) || 0
+  if (pct > 0 && item._descuento_valor > 0
+      && Math.abs(Math.round(item.precio_unitario * pct / 100) - item._descuento_valor) <= 1) {
+    item._descuento_modo  = 'pct'
+    item._descuento_valor = pct
   }
 
   return item

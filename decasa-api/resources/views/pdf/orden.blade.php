@@ -201,8 +201,28 @@
                             @endif
                         </td>
                         <td style="padding: 4px 5px; text-align: center;">{{ $item->cantidad }}</td>
-                        <td style="padding: 4px 5px; text-align: right;">$ {{ number_format($item->precio_unitario, 0, ',', '.') }}</td>
-                        <td style="padding: 4px 5px; text-align: right; font-weight: bold;">$ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}</td>
+                        @php
+                            // El descuento propio del producto: el precio ya va
+                            // rebajado; se muestra el de antes y cuánto se rebajó.
+                            $descUnit  = $item->es_regalo ? 0 : (float) ($item->descuento_unitario ?? 0);
+                            $precioAntes = (float) $item->precio_unitario + $descUnit;
+                            $descPct   = $descUnit > 0
+                                ? ((float) ($item->descuento_pct ?? 0) ?: ($precioAntes > 0 ? $descUnit / $precioAntes * 100 : 0))
+                                : 0;
+                            $descPctTexto = rtrim(rtrim(number_format(round($descPct, 1), 1, ',', '.'), '0'), ',');
+                        @endphp
+                        <td style="padding: 4px 5px; text-align: right;">
+                            @if($descUnit > 0)
+                                <span style="font-size: 8px; color: #9ca3af; text-decoration: line-through;">$ {{ number_format($precioAntes, 0, ',', '.') }}</span><br>
+                            @endif
+                            $ {{ number_format($item->precio_unitario, 0, ',', '.') }}
+                        </td>
+                        <td style="padding: 4px 5px; text-align: right; font-weight: bold;">
+                            $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
+                            @if($descUnit > 0)
+                                <br><span style="font-size: 8px; font-weight: normal; color: #059669;">Desc. − $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ $descPctTexto }}%)</span>
+                            @endif
+                        </td>
                         <td style="padding: 4px 5px; text-align: center; font-size: 9px; color: {{ $item->fecha_entrega_prom ? '#374151' : '#9ca3af' }};">
                             {{ $item->fecha_entrega_prom ? \Carbon\Carbon::parse($item->fecha_entrega_prom)->format('d/m/Y') : '—' }}
                         </td>
@@ -219,7 +239,20 @@
                         $pct = round($monto / $subtotalBruto * 100, 1);
                         return rtrim(rtrim(number_format($pct, 1, ',', '.'), '0'), ',');
                     };
+                    // Lo rebajado producto por producto (ya está en cada precio).
+                    $descProductos = collect($itemsVivos)->sum(fn ($i) => $i->es_regalo ? 0
+                        : (float) ($i->descuento_unitario ?? 0) * (int) $i->cantidad);
                 @endphp
+
+                @if($descProductos > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
+                        Descuentos por producto (ya incluidos en cada precio):
+                    </td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($descProductos, 0, ',', '.') }}</td>
+                    <td></td>
+                </tr>
+                @endif
 
                 @if($orden->descuento_total > 0 || $orden->descuento_condicionado > 0)
                 <tr>

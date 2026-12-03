@@ -480,4 +480,77 @@ class BorradorNoReservaTest extends TestCase
         $this->assertSame(1, DB::table('inventario_movimientos')->where('tipo', 'liberacion')
             ->where('motivo', 'like', 'Borrador%')->count());
     }
+
+    // ── Descuento propio de cada producto (usuario, 2026-12-03) ──────────────
+    // El precio ya llegaba rebajado y el descuento no quedaba en ningún lado:
+    // el detalle y el PDF no lo decían y al seguir el borrador desaparecía.
+
+    public function test_el_borrador_guarda_el_descuento_de_cada_producto(): void
+    {
+        $v = $this->vendedor();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'items' => [[
+                'producto_id' => 5, 'cantidad' => 2, 'precio_unitario' => 90000,
+                'descuento_unitario' => 10000, 'descuento_pct' => 10, 'es_personalizado' => false,
+            ]],
+        ]))->assertCreated();
+        $ordenId = $r->json('id');
+
+        // No cambia lo que se cobra: el precio ya viene rebajado.
+        $this->assertEquals(180000, (float) Orden::find($ordenId)->valor_total);
+
+        $this->actingAs($v)->getJson("/api/ordenes/{$ordenId}/para-continuar")->assertOk()
+            ->assertJsonPath('items.0.precio_unitario', '90000.00')
+            ->assertJsonPath('items.0.descuento_unitario', '10000.00')
+            ->assertJsonPath('items.0.descuento_pct', '10.00');
+    }
+
+    public function test_al_seguir_el_borrador_sin_descuento_se_suelta(): void
+    {
+        $v = $this->vendedor();
+        [$ordenId, $mesaId] = $this->borradorCon2Items($v);
+        $conDesc = ['id' => $mesaId, 'producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 95000,
+                    'descuento_unitario' => 5000, 'es_personalizado' => false];
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'borrador_id' => $ordenId, 'guardar_borrador' => true, 'items' => [$conDesc],
+        ]))->assertCreated();
+        $this->assertEquals(5000, (float) OrdenItem::find($mesaId)->descuento_unitario);
+        $this->assertNull(OrdenItem::find($mesaId)->descuento_pct);
+
+        $sinDesc = ['id' => $mesaId, 'producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false];
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['borrador_id' => $ordenId, 'items' => [$sinDesc]]))
+            ->assertCreated();
+        $this->assertEquals(0, (float) OrdenItem::find($mesaId)->descuento_unitario);
+    }
+
+    public function test_un_obsequio_no_lleva_descuento(): void
+    {
+        $v = $this->vendedor();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'items' => [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 0, 'es_regalo' => true,
+                         'descuento_unitario' => 100000, 'es_personalizado' => false]],
+        ]))->assertCreated();
+        $this->assertEquals(0, (float) Orden::find($r->json('id'))->items()->first()->descuento_unitario);
+    }
+
+    public function test_el_pdf_de_la_orden_muestra_el_descuento_del_producto(): void
+    {
+        $v = $this->vendedor();
+        $orden = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $v->id,
+            'estado' => 'pendiente_anticipo', 'valor_total' => 180000]);
+        $item = OrdenItem::create(['orden_id' => $orden->id, 'producto_id' => 5, 'cantidad' => 2,
+            'precio_unitario' => 90000, 'descuento_unitario' => 10000, 'descuento_pct' => 10, 'es_personalizado' => false]);
+        $orden->load(['items.producto', 'items.tiendaOrigen', 'cliente', 'tienda', 'vendedor', 'pagos']);
+        $orden->total_pagado = 0; $orden->saldo_pendiente = 180000; $orden->porcentaje_pagado = 0;
+
+        $html = view('pdf.orden', [
+            'orden' => $orden, 'firmaCliente' => null, 'firmaVendedor' => null, 'logoBase64' => null,
+        ])->render();
+
+        $this->assertStringContainsString('100.000', $html, 'el precio de antes del descuento');
+        $this->assertStringContainsString('Desc. − $ 20.000 (10%)', $html);
+        $this->assertStringContainsString('Descuentos por producto', $html);
+    }
 }

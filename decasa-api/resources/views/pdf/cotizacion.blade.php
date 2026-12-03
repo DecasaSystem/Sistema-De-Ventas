@@ -133,8 +133,22 @@
                             @endif
                         </td>
                         <td style="padding: 8px; text-align: center;">{{ $item->cantidad }}</td>
-                        <td style="padding: 8px; text-align: right;">$ {{ number_format($item->precio_unitario, 0, ',', '.') }}</td>
-                        <td style="padding: 8px; text-align: right; font-weight: bold;">$ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}</td>
+                        @php
+                            // El descuento propio del producto (el precio ya va rebajado).
+                            $descUnit = $item->es_regalo ? 0 : (float) ($item->descuento_unitario ?? 0);
+                        @endphp
+                        <td style="padding: 8px; text-align: right;">
+                            @if($descUnit > 0)
+                                <span style="font-size: 9px; color: #9ca3af; text-decoration: line-through;">$ {{ number_format((float) $item->precio_unitario + $descUnit, 0, ',', '.') }}</span><br>
+                            @endif
+                            $ {{ number_format($item->precio_unitario, 0, ',', '.') }}
+                        </td>
+                        <td style="padding: 8px; text-align: right; font-weight: bold;">
+                            $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
+                            @if($descUnit > 0)
+                                <br><span style="font-size: 9px; font-weight: normal; color: #059669;">Desc. − $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }}</span>
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

@@ -53,7 +53,7 @@ import { SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
 import { DocumentIcon, DocumentTextIcon, EnvelopeIcon, ChatBubbleLeftEllipsisIcon, ArrowDownTrayIcon, CalendarIcon, BuildingOffice2Icon, TruckIcon, PencilSquareIcon, ClockIcon, CheckBadgeIcon, LockClosedIcon, WrenchScrewdriverIcon, CheckCircleIcon, UserGroupIcon, CurrencyDollarIcon, BanknotesIcon, ExclamationTriangleIcon, SwatchIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
-import { pctDeMonto, formatPct } from '@/utils/descuentos'
+import { pctDeMonto, formatPct, descuentoDelItem } from '@/utils/descuentos'
 import { textoRebaja } from '@/utils/promociones'
 import { formatoDuracion } from '@/utils/duracion'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
@@ -858,6 +858,13 @@ async function guardarMedio() {
     guardandoMedio.value = false
   }
 }
+
+// Los descuentos propios de cada producto, sumados (sin lo devuelto).
+const descuentoEnProductos = computed(() =>
+  (orden.value?.items ?? [])
+    .filter(i => !i.devuelto_en)
+    .reduce((s, i) => s + (descuentoDelItem(i)?.total ?? 0), 0)
+)
 
 // Subtotal antes de descuentos: se reconstruye sumándolos de vuelta, porque lo
 // que se guarda es el monto rebajado.
@@ -2734,6 +2741,12 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       <!-- Progreso de pago -->
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Pago</p>
+        <!-- Lo que se rebajó producto por producto (ya está en el precio de
+             cada uno; aquí se suma para verlo junto a los demás descuentos). -->
+        <div v-if="descuentoEnProductos > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Descuento en productos</span>
+          <span class="font-medium text-green-600">− <MoneyDisplay :amount="descuentoEnProductos" /></span>
+        </div>
         <div v-if="Number(orden.descuento_total) > 0" class="flex justify-between text-sm">
           <span class="text-gray-500">
             Descuento al total
@@ -2979,8 +2992,17 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               </p>
             </div>
             <div class="text-right ml-3">
+              <!-- Con descuento propio: el precio de antes tachado y cuánto se
+                   le rebajó (antes solo se veía el descuento al total). -->
+              <p v-if="descuentoDelItem(item)" class="text-xs text-gray-400 line-through">
+                <MoneyDisplay :amount="descuentoDelItem(item).antes" />
+              </p>
               <p class="text-xs text-gray-500"><MoneyDisplay :amount="item.precio_unitario" /></p>
               <p class="text-sm font-semibold text-gray-700"><MoneyDisplay :amount="item.cantidad * item.precio_unitario" /></p>
+              <p v-if="descuentoDelItem(item)" class="text-xs text-green-600 mt-0.5">
+                Desc. − <MoneyDisplay :amount="descuentoDelItem(item).total" />
+                <span class="text-gray-400">({{ formatPct(descuentoDelItem(item).pct) }}%)</span>
+              </p>
             </div>
           </div>
         </div>

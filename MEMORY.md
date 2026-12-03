@@ -2024,6 +2024,18 @@ Decisiones del dueño del 2026-10-08:
   "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
   desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
   pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
+- **El descuento de cada producto se guarda y se ve** (usuario, 2026-12-03, **subido a `main`** ese día, trae **migración**
+  `2026_12_04_000001_descuento_por_producto_en_orden_items`, solo agrega `orden_items.descuento_unitario` y
+  `descuento_pct`). Antes el precio del ítem llegaba ya rebajado y el descuento no quedaba en ningún lado: el
+  detalle, el PDF y la imagen solo mostraban el descuento al total, y al seguir un borrador el precio rebajado
+  pasaba a ser el de lista (el descuento "se borraba"). Ahora Nueva orden, cotización y Editar orden (agregar
+  producto o descuento a uno que ya estaba) mandan cuánto se rebajó por unidad (en la unidad del precio: piezas
+  si va en juego) y el % si fue en %; `OrdenItem::descuentoDe`. **No cambió ninguna cuenta**: `precio_unitario`
+  sigue siendo lo que se cobra; la promoción va aparte (su chip). Detalle y PDF: precio de antes tachado,
+  "Desc. −$X (Z%)" y "Descuentos por producto" en el pie. Si se cambia el precio a mano en Editar orden sin
+  descuento, el anotado se suelta. Al seguir el borrador además: la pieza suelta de un juego vuelve a su propio
+  precio y la tienda del borrador ya no la pisa Tienda Virtual si las tiendas cargan tarde. Órdenes viejas no
+  tienen el dato (no se puede reconstruir). Tests al final de `BorradorNoReservaTest`.
 - **La fecha prometida no va en un día que ya pasó** (usuario, 2026-12-02, **sin subir**, sin migración:
   "por equivocación ponen un día anterior y la orden queda atrasada"). Selectores con `min` = `hoyBogota()`
   en Nueva orden (ya lo tenía), Editar orden (la de la orden, la de cada producto y la del producto nuevo) y

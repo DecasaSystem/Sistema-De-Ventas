@@ -123,7 +123,8 @@ function sinDinero(payload) {
     ...resto
   } = payload
   if (resto.items) {
-    resto.items = resto.items.map(({ precio_unitario, cantidad, producto_id, es_regalo, ...i }) => {
+    // El descuento del producto va con su precio: a la solicitud, no ya.
+    resto.items = resto.items.map(({ precio_unitario, cantidad, producto_id, es_regalo, descuento_unitario, ...i }) => {
       const original = items.value.find(x => x.id === i.id)
       return original?._esperaCosto ? { ...i, precio_unitario } : i
     })
@@ -1032,6 +1033,11 @@ function agregarNuevo() {
     cantidad:         parseInt(n.cantidad) || 1,
     precio_unitario:  precioFinal,
     _precio_lista:    precioLista,
+    // El descuento propio (sin la promoción), por unidad de venta, para que
+    // el detalle y el PDF digan cuánto se le rebajó.
+    _descuento:       n._regalo ? 0 : Math.max(0, precioConPromoNuevo(n) - precioFinal),
+    _descuento_pct:   !n._regalo && (n._descuento_modo ?? 'monto') === 'pct' && Number(n._descuento_valor)
+      ? Math.min(100, Number(n._descuento_valor)) : null,
     _piezas_por_juego: n._piezas_por_juego || 0,
     _por_juego:       n._por_juego,
     promocion_id:     promo?.id ?? null,
@@ -1096,6 +1102,18 @@ function precioEfectivo(item) {
 
 function descuentoItemMonto(item) {
   return Math.max(0, (item.precio_unitario ?? 0) - precioEfectivo(item))
+}
+
+/**
+ * Un descuento nuevo sobre un producto que ya estaba: se manda lo que queda
+ * rebajado en total (el de antes + el de ahora), para que el detalle y el PDF
+ * lo digan. Sin descuento nuevo no se manda nada y el servidor deja el que había
+ * (o lo suelta si el precio se cambió a mano).
+ */
+function descuentoParaEnviar(item) {
+  const nuevo = descuentoItemMonto(item)
+  if (item._regalo || !(nuevo > 0)) return {}
+  return { descuento_unitario: Math.round(((item._descuento_guardado || 0) + nuevo) * 100) / 100 }
 }
 
 /** Pesos con separador de miles, sin decimales: 1.020.000 */
@@ -1224,6 +1242,8 @@ watch(() => props.show, (v) => {
       precio_unitario: item.precio_unitario,
       _descuento_modo: 'monto',
       _descuento_valor: 0,
+      // El descuento que ya tenía (Nueva orden). Uno nuevo se le suma.
+      _descuento_guardado: Number(item.descuento_unitario) || 0,
       // "Obsequio" no se guarda en la base: es un ítem en $0. Al abrir se
       // deduce del precio, que es la única señal que hay. Se excluyen las
       // órdenes que esperan precio, donde el 0 significa "todavía sin cotizar",
@@ -1578,10 +1598,11 @@ async function guardar() {
           // están cobrados.
           const out = props.soloPapeles
             // El supervisor corrige el precio; nada más de la pieza.
-            ? (corrigePrecios.value ? { id: item.id, precio_unitario: precioEfectivo(item) } : { id: item.id })
+            ? (corrigePrecios.value ? { id: item.id, precio_unitario: precioEfectivo(item), ...descuentoParaEnviar(item) } : { id: item.id })
             : {
                 id:               item.id,
                 precio_unitario:  precioEfectivo(item),
+                ...descuentoParaEnviar(item),
                 fecha_entrega_prom: item.fecha_entrega_prom || null,
                 es_regalo:        !!item._regalo,
               }
@@ -1636,6 +1657,11 @@ async function guardar() {
             tienda_origen_id: i.tienda_origen_id ?? undefined,
             // En piezas si va en juego (cantidad, precio y venta_juego).
             ...lineaNuevaParaEnviar(i),
+            // En la misma unidad que el precio (piezas si va en juego).
+            descuento_unitario: i._descuento > 0
+              ? (i._piezas_por_juego && i._por_juego ? Math.round(i._descuento / i._piezas_por_juego * 100) / 100 : i._descuento)
+              : undefined,
+            descuento_pct:    i._descuento > 0 && i._descuento_pct ? i._descuento_pct : undefined,
             es_personalizado: i.es_personalizado || undefined,
             fabricar_pedido:  i.fabricar_pedido || undefined,
             es_restauracion:  i.es_restauracion || undefined,

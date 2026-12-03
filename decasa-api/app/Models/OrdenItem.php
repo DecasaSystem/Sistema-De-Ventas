@@ -38,6 +38,11 @@ class OrdenItem extends Model
         // la primera vez: al volverlas a entregar no se descuenta otra vez.
         'cantidad_en_garantia',
         'precio_unitario',
+        // El descuento propio de este producto (Nueva orden): cuánto se le
+        // rebajó a cada unidad y, si se escribió en %, cuál. El precio ya va
+        // rebajado; esto es para mostrarlo y para seguir el borrador igual.
+        'descuento_unitario',
+        'descuento_pct',
         'es_personalizado',
         'fabricar_pedido',
         'es_restauracion',
@@ -74,6 +79,8 @@ class OrdenItem extends Model
     {
         return [
             'precio_unitario'       => 'decimal:2',
+            'descuento_unitario'    => 'decimal:2',
+            'descuento_pct'         => 'decimal:2',
             'es_personalizado'      => 'boolean',
             'fabricar_pedido'       => 'boolean',
             'es_restauracion'       => 'boolean',
@@ -290,6 +297,34 @@ class OrdenItem extends Model
             (new \Illuminate\Database\Eloquent\Collection($faltan->values()->all()))
                 ->loadMissing(['variante', 'comboConfig.opcion']);
         }
+    }
+
+    /**
+     * Las columnas del descuento propio del producto, de lo que mandó la
+     * pantalla (`descuento_unitario` en pesos por unidad y, si se escribió en
+     * %, `descuento_pct`). Siempre las dos, así un borrador al que le quitaron
+     * el descuento lo suelta. [] si la base todavía no tiene las columnas.
+     *
+     * No cambia lo que se cobra: el precio ya llega rebajado. Un obsequio no
+     * lleva descuento (vale $0 por ser obsequio, no por rebaja).
+     */
+    public static function descuentoDe(array $itemData): array
+    {
+        if (! \App\Support\Esquema::columna('orden_items', 'descuento_unitario')) return [];
+
+        $monto = round(max(0.0, (float) ($itemData['descuento_unitario'] ?? 0)), 2);
+        $pct   = isset($itemData['descuento_pct']) && $itemData['descuento_pct'] !== null
+            ? round(min(100.0, max(0.0, (float) $itemData['descuento_pct'])), 2)
+            : null;
+        if (! empty($itemData['es_regalo']) || $monto <= 0) {
+            $monto = 0.0;
+            $pct   = null;
+        }
+
+        return [
+            'descuento_unitario' => $monto,
+            ...(\App\Support\Esquema::columna('orden_items', 'descuento_pct') ? ['descuento_pct' => $pct ?: null] : []),
+        ];
     }
 
     /**

@@ -148,6 +148,9 @@ class CotizacionController extends Controller
             'items.*.tienda_origen_id'           => 'nullable|integer|exists:tiendas,id',
             'items.*.cantidad'                   => 'required|integer|min:1',
             'items.*.precio_unitario'            => 'required|numeric|min:0',
+            // El descuento propio del producto (el precio ya llega rebajado).
+            'items.*.descuento_unitario'         => 'nullable|numeric|min:0',
+            'items.*.descuento_pct'              => 'nullable|numeric|min:0|max:100',
             'items.*.es_personalizado'           => 'nullable|boolean',
             'items.*.fabricar_pedido'            => 'nullable|boolean',
             'items.*.producto_unico'             => 'nullable|boolean',
@@ -235,6 +238,7 @@ class CotizacionController extends Controller
                     'tienda_origen_id'      => $origenTiendaId !== $tiendaId ? $origenTiendaId : null,
                     'cantidad'              => $itemData['cantidad'],
                     'precio_unitario'       => $itemData['precio_unitario'],
+                    ...OrdenItem::descuentoDe($itemData),
                     'es_personalizado'      => $esPersonalizado || $esProductoCustom,
                     'fabricar_pedido'       => (bool) ($itemData['fabricar_pedido'] ?? false) && ! $esProductoCustom,
                     // Un mueble que ya está hecho: la marca viaja para que al

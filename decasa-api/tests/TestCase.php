@@ -74,6 +74,9 @@ abstract class TestCase extends BaseTestCase
         $agregar('ordenes',        'anticipo_borrador',  fn ($t) => $t->json('anticipo_borrador')->nullable());
         // "Lo recoge en la tienda" (2026_11_28_000001).
         $agregar('ordenes',        'recoge_en_tienda',   fn ($t) => $t->boolean('recoge_en_tienda')->default(false));
+        // El descuento propio de cada producto (2026_12_04_000001).
+        $agregar('orden_items',    'descuento_unitario', fn ($t) => $t->decimal('descuento_unitario', 12, 2)->default(0));
+        $agregar('orden_items',    'descuento_pct',      fn ($t) => $t->decimal('descuento_pct', 5, 2)->nullable());
 
         // Vender con "se lo lleva ahora" abre una entrega de mostrador, así
         // que hasta una prueba que solo crea órdenes necesita dónde escribirla.
