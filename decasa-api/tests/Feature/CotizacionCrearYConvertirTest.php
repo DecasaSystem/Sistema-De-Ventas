@@ -310,4 +310,101 @@ class CotizacionCrearYConvertirTest extends TestCase
 
         $this->assertSame('2026-12-18', $cot->cotizacion_valida_hasta->toDateString());
     }
+
+    // ── Pasar a orden desde Nueva orden (usuario, 2026-12-03) ────────────────
+    // La cotización se carga en Nueva orden (para-continuar) y se crea por
+    // POST /ordenes con cotizacion_id: la misma fila, sin duplicar.
+
+    private function pedidoDeOrden(Orden $cot, array $extra = []): array
+    {
+        $item = $cot->items->first();
+        return array_merge([
+            'cotizacion_id'  => $cot->id,
+            'cliente_id'     => 1, 'tienda_id' => 1, 'canal' => 'fisica',
+            'anexo_foto_url' => 'https://ejemplo/anexo.png',
+            'firma_url'      => 'https://ejemplo/firma.png',
+            'anticipo_monto' => 0,
+            'items' => [[
+                'id' => $item->id, 'producto_id' => 5, 'cantidad' => 1,
+                'precio_unitario' => 90000, 'descuento_unitario' => 10000, 'es_personalizado' => false,
+            ]],
+        ], $extra);
+    }
+
+    public function test_nueva_orden_carga_la_cotizacion_para_pasarla_a_orden(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000,
+            'descuento_unitario' => 10000, 'es_personalizado' => false]]);
+
+        $this->actingAs($v)->getJson("/api/ordenes/{$cot->id}/para-continuar")->assertOk()
+            ->assertJsonPath('es_cotizacion', true)
+            ->assertJsonPath('items.0.descuento_unitario', '10000.00');
+    }
+
+    public function test_crear_la_orden_desde_la_cotizacion_la_convierte_en_su_sitio(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000,
+            'descuento_unitario' => 10000, 'es_personalizado' => false]]);
+        $itemId = $cot->items->first()->id;
+
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot, [
+            'anticipo_monto' => 50000, 'anticipo_pagos' => [
+                ['monto' => 30000, 'metodo' => 'efectivo'], ['monto' => 20000, 'metodo' => 'transferencia'],
+            ],
+            'direccion_envio' => 'Cra 14 # 1-2',
+        ]))->assertCreated();
+
+        $this->assertSame($cot->id, $r->json('id'), 'la cotización se vuelve la orden: no se duplica');
+        $this->assertSame(1, Orden::count());
+        $orden = Orden::find($cot->id);
+        $this->assertSame('pendiente_anticipo', $orden->estado);
+        $this->assertSame('convertida', $orden->cotizacion_estado);
+        $this->assertNotNull($orden->numero_orden);
+        $this->assertSame('Cra 14 # 1-2', $orden->direccion_envio);
+        $this->assertSame([$itemId], OrdenItem::where('orden_id', $cot->id)->pluck('id')->all(), 'el mismo producto, no otro');
+        $this->assertEquals(10000, (float) OrdenItem::find($itemId)->descuento_unitario);
+        $this->assertSame(2, (int) DB::table('pagos')->where('orden_id', $cot->id)->count(), 'anticipo en dos medios');
+        $this->assertSame(1, (int) DB::table('inventario')->where('producto_id', 5)->value('cantidad_reservada'));
+
+        // Ya es orden: no se convierte dos veces.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot))->assertStatus(422);
+    }
+
+    public function test_una_cotizacion_perdida_no_se_pasa_a_orden(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000, 'es_personalizado' => false]]);
+        $cot->update(['cotizacion_estado' => 'perdida']);
+
+        $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot))->assertStatus(422);
+        $this->actingAs($v)->getJson("/api/ordenes/{$cot->id}/para-continuar")->assertStatus(422);
+    }
+
+    public function test_otro_vendedor_no_convierte_la_cotizacion_ajena(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000, 'es_personalizado' => false]]);
+        $otro = Usuario::create(['nombre' => 'Otro', 'email' => 'o@d.com', 'password' => 'x', 'rol' => 'vendedor',
+            'tienda_default_id' => 1, 'firma_url' => 'https://ejemplo/f.png', 'created_at' => now()]);
+
+        $this->actingAs($otro)->postJson('/api/ordenes', $this->pedidoDeOrden($cot))->assertStatus(403);
+    }
+
+    public function test_guardada_como_borrador_se_sigue_como_borrador(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000, 'es_personalizado' => false]]);
+
+        // La venta a distancia esperando la firma: se guarda como borrador.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot, ['guardar_borrador' => true]))->assertCreated();
+        $this->assertSame('borrador', Orden::find($cot->id)->estado);
+        $this->assertSame(0, (int) DB::table('inventario')->where('producto_id', 5)->value('cantidad_reservada'));
+
+        // Con el mismo cotizacion_id (la orden que se crea sola al firmar) se confirma.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot))->assertCreated();
+        $this->assertSame('pendiente_anticipo', Orden::find($cot->id)->estado);
+        $this->assertSame(1, Orden::count());
+    }
 }

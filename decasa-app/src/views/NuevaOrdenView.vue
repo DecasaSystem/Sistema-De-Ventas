@@ -45,6 +45,7 @@ import { useAjustesSistema } from '@/utils/ajustesSistema'
 import { describirTrabajo, trabajosParaFormulario } from '@/utils/trabajosRestauracion'
 import BocetoCanvas from '@/components/BocetoCanvas.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
+import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
 import ComboInput from '@/components/common/ComboInput.vue'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
@@ -62,7 +63,10 @@ const modoCotizacion = computed(() => route.query.modo === 'cotizacion')
 // crear se confirma ese borrador por la misma puerta que una orden nueva
 // (stock, descuentos, firma, anticipo, producción, avisos). Ver
 // cargarBorradorServidor().
-const borradorId = Number(route.query.borrador) || null
+// Una cotización que se pasa a orden se carga igual que un borrador (misma
+// fila, mismos ítems) y se crea por la misma puerta, con todo lo de una venta.
+const cotizacionOrigenId = Number(route.query.cotizacion) || null
+const borradorId = Number(route.query.borrador) || cotizacionOrigenId || null
 const cargandoBorradorServidor = ref(!!borradorId)
 const borradorServidor = ref(null)   // { id, cliente } para el encabezado
 // Ya se le pidió el precio al taller cuando se guardó: no se pide otra vez.
@@ -3074,6 +3078,10 @@ const resumenOrden = computed(() => {
     firma:       tieneFirma.value,
     seLlevaTodo: seLlevaTodo.value,
     seLlevaAlgo: seLlevaAlgo.value,
+    // Pasando una cotización a orden: de cuál sale y qué cambió.
+    cotizacion:  borradorServidor.value?.cotizacion
+      ? { ref: borradorServidor.value.ref, avisos: borradorServidor.value.avisos }
+      : null,
   }
 })
 
@@ -3297,7 +3305,8 @@ async function subirComprobantesPendientes() {
 function armarPayload() {
   return {
       clave_envio:          claveEnvio,
-      borrador_id:          borradorServidor.value?.id || undefined,
+      borrador_id:          (!borradorServidor.value?.cotizacion && borradorServidor.value?.id) || undefined,
+      cotizacion_id:        (borradorServidor.value?.cotizacion && borradorServidor.value.id) || undefined,
       cliente_id:           clienteSeleccionado.value.id,
       tienda_id:            tiendaId.value,
       canal:                canal.value,
@@ -3645,7 +3654,7 @@ const borradorLocal = useBorradorLocal({
   // Seguir un borrador del servidor tiene su propio respaldo: no se mezcla
   // con una orden nueva que se haya dejado a medias en el teléfono.
   clave: auth.usuario?.id
-    ? `nueva-orden:${auth.usuario.id}:${modoCotizacion.value ? 'cotizacion' : 'orden'}${borradorId ? `:b${borradorId}` : ''}`
+    ? `nueva-orden:${auth.usuario.id}:${modoCotizacion.value ? 'cotizacion' : 'orden'}${cotizacionOrigenId ? `:c${cotizacionOrigenId}` : borradorId ? `:b${borradorId}` : ''}`
     : null,
   // También en la cuenta: lo que se empezó en el celular se sigue en el
   // computador (y al revés), y al crearla deja de ofrecerse en los dos.
@@ -3899,6 +3908,18 @@ function itemDesdeServidor(i) {
   return item
 }
 
+/**
+ * Lo que cambió desde que se cotizó (vencida, precios de catálogo distintos,
+ * sin stock). Los precios cotizados se respetan: solo se avisa, aquí y en el
+ * resumen final antes de crear la orden.
+ */
+async function cargarAvisosCotizacion(id) {
+  try {
+    const { data } = await api.post(`/cotizaciones/${id}/verificar`)
+    if (borradorServidor.value?.id === id) borradorServidor.value.avisos = data
+  } catch { /* sin avisos: se crea igual */ }
+}
+
 async function cargarBorradorServidor() {
   if (!borradorId) return
   cargandoBorradorServidor.value = true
@@ -3912,6 +3933,14 @@ async function cargarBorradorServidor() {
     tiendaId.value = o.tienda_id
 
     if (o.cliente) seleccionarCliente(o.cliente)
+    else if (o.es_cotizacion && (o.contacto_nombre || o.contacto_telefono)) {
+      // Se cotizó con un contacto suelto: para la orden hace falta el cliente.
+      // Se deja escrito en "cliente nuevo" para no volver a teclearlo.
+      modoNuevoCliente.value = true
+      nuevoCliente.value.nombre   = o.contacto_nombre ?? ''
+      nuevoCliente.value.telefono = o.contacto_telefono ?? ''
+      nuevoCliente.value.email    = o.contacto_email ?? ''
+    }
 
     esFv2.value       = !!o.serie
     motivoSerie.value = o.motivo_serie ?? ''
@@ -3959,15 +3988,27 @@ async function cargarBorradorServidor() {
     // El anexo que se firmó antes de guardar el borrador sigue valiendo (si
     // la orden cambió, el servidor lo dice al crearla).
     if (o.anexo_firmado) anexo.value = { ...o.anexo_firmado, lo_que_vio: null }
-    borradorServidor.value = { id: o.id, cliente: o.cliente?.nombre ?? null }
-    step.value = 2
+    borradorServidor.value = {
+      id: o.id, cliente: o.cliente?.nombre ?? o.contacto_nombre ?? null,
+      // Viene de una cotización: se manda como cotizacion_id y el resumen
+      // final dice de cuál sale y qué cambió desde que se cotizó.
+      cotizacion: !!o.es_cotizacion,
+      ref:        o.es_cotizacion ? (o.referencia ?? null) : null,
+      avisos:     null,
+    }
+    if (o.es_cotizacion) cargarAvisosCotizacion(o.id)
+    // Sin cliente (cotización a un contacto suelto) se empieza por el cliente.
+    step.value = o.cliente ? 2 : 1
     avisarBorradorCargado(o.updated_at ? Date.parse(o.updated_at) : null)
   } catch (e) {
     avisarBorradorCargado(null)
     const orden = e.response?.data?.orden_id
     toast.error(e.response?.data?.message ?? 'No se pudo abrir el borrador.')
-    // Ya se confirmó (otra pestaña, otra persona): a la orden.
-    router.replace(orden ? { name: 'orden-detalle', params: { id: orden } } : { name: 'ordenes' })
+    // Ya se confirmó (otra pestaña, otra persona): a la orden. Una cotización
+    // que no se pudo abrir vuelve a su detalle.
+    router.replace(orden ? { name: 'orden-detalle', params: { id: orden } }
+      : cotizacionOrigenId ? { name: 'cotizacion-detalle', params: { id: cotizacionOrigenId } }
+      : { name: 'ordenes' })
   } finally {
     cargandoBorradorServidor.value = false
   }
@@ -4043,7 +4084,7 @@ onBeforeUnmount(() => {
         class="text-blue-600 text-sm font-medium"
       >← Atrás</button>
       <h2 class="text-lg font-bold text-gray-800 flex-1">
-        {{ modoCotizacion ? 'Nueva cotización' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
+        {{ modoCotizacion ? 'Nueva cotización' : cotizacionOrigenId ? 'Pasar cotización a orden' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
       </h2>
       <span class="text-xs text-gray-400">{{ step }}/3</span>
     </div>
@@ -4078,6 +4119,17 @@ onBeforeUnmount(() => {
     <!-- Siguiendo un borrador guardado -->
     <div v-if="cargandoBorradorServidor" class="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
       <IconoS class="w-5 h-5" /> Abriendo el borrador...
+    </div>
+    <!-- Pasando una cotización a orden: viene con todo lo cotizado. -->
+    <div v-else-if="borradorServidor?.cotizacion" class="bg-violet-50 border border-violet-200 rounded-xl p-3 space-y-1.5">
+      <p class="text-sm font-semibold text-violet-900">
+        Pasar a orden la cotización {{ borradorServidor.ref }}{{ borradorServidor.cliente ? ` de ${borradorServidor.cliente}` : '' }}
+      </p>
+      <p class="text-xs text-violet-800">
+        Viene con los productos, precios, descuentos y notas que se cotizaron. Completa lo de la venta (cliente,
+        dirección, anexo, anticipo) y antes de crearla te mostramos el resumen para revisarlo todo.
+      </p>
+      <AvisosCotizacion :avisos="borradorServidor.avisos" />
     </div>
     <div v-else-if="borradorServidor" class="bg-amber-50 border border-amber-200 rounded-xl p-3">
       <p class="text-sm font-semibold text-amber-900">

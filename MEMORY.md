@@ -2036,9 +2036,18 @@ Decisiones del dueño del 2026-10-08:
   cuenta desde hoy en Bogotá (después de las 7 p. m. valía un día menos). Una cotización con algo en "Consultar
   precio" nunca se podía guardar ("necesita todos los precios") aunque la pantalla ofrecía preguntar el costo: ya
   se puede. El detalle muestra medida/tela, tipo, obsequio, promoción y descuentos; el PDF, obsequio y los dos
-  descuentos. Tests en `CotizacionCrearYConvertirTest`. **No hecho** (decidir con el usuario): convertir no deja
-  firmar el anexo en el sistema ni mandarlo a firmar (solo foto), no deja anticipo partido en dos medios ni venta
-  compartida, y la cotización no guarda covendedor; para igualarlo todo habría que convertir desde Nueva orden.
+  descuentos. Tests en `CotizacionCrearYConvertirTest`.
+- **Las cotizaciones pasan a orden desde Nueva orden** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración).
+  "Convertir" abre `nueva-orden?cotizacion=<id>`: `para-continuar` carga la cotización como un borrador
+  (`es_cotizacion`) y `POST /ordenes` con `cotizacion_id` la convierte **en su sitio** (misma fila y mismos ítems,
+  `cotizacion_estado` = convertida, conserva su COT-N), por la misma puerta de cualquier venta: anexo aquí o a
+  distancia, anticipo en dos medios, comprobantes, compartida, se lo lleva ahora. Pedido del usuario: antes de crearla
+  se ve el resumen completo (`ResumenOrdenModal`) con de qué cotización viene y qué cambió (vencida, precios, stock:
+  `AvisosCotizacion.vue`, sale de `/cotizaciones/{id}/verificar`). Si se guarda como borrador (firma a distancia),
+  queda borrador y `cotizacion_id` lo sigue como tal. Perdida o ya convertida: 422; solo la convierte quien la puede
+  ver (supervisor, facturación o quien la hizo). Sin cliente (contacto suelto) arranca en el paso 1 con "cliente
+  nuevo" lleno. El modal viejo de convertir se quitó de la pantalla; `POST /cotizaciones/{id}/convertir` sigue en el
+  servidor para apps viejas abiertas.
 - **El descuento de cada producto se guarda y se ve** (usuario, 2026-12-03, **subido a `main`** ese día, trae **migración**
   `2026_12_04_000001_descuento_por_producto_en_orden_items`, solo agrega `orden_items.descuento_unitario` y
   `descuento_pct`). Antes el precio del ítem llegaba ya rebajado y el descuento no quedaba en ningún lado: el

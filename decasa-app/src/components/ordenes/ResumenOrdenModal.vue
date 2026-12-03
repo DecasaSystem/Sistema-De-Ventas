@@ -9,6 +9,8 @@
  */
 import { ArrowLeftIcon, CheckIcon, UserIcon, BuildingStorefrontIcon, TagIcon, TruckIcon, CalendarIcon, ChatBubbleLeftIcon, CameraIcon, PencilIcon } from '@heroicons/vue/24/outline'
 
+import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
+
 const props = defineProps({
   show:          { type: Boolean, default: false },
   resumen:       { type: Object, required: true },
@@ -38,6 +40,13 @@ const fecha = (iso) => iso
           </div>
 
           <div class="overflow-y-auto px-5 py-4 space-y-4 flex-1 min-h-0">
+            <!-- Viene de una cotización: de cuál, y qué cambió desde que se cotizó. -->
+            <div v-if="resumen.cotizacion" class="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 space-y-2">
+              <p class="text-sm font-bold text-violet-900">Pasa a orden la cotización {{ resumen.cotizacion.ref }}</p>
+              <p class="text-xs text-violet-800">La cotización queda como convertida y esta misma pasa a ser la orden: no se duplica.</p>
+              <AvisosCotizacion :avisos="resumen.cotizacion.avisos" mostrar-ok />
+            </div>
+
             <!-- FV2: lo primero, porque cambia la numeración y la comisión -->
             <div v-if="resumen.fv2" class="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3">
               <p class="text-sm font-bold text-amber-900">Orden con descuento especial (FV2)</p>

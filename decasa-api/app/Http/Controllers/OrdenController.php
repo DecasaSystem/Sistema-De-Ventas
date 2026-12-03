@@ -545,6 +545,9 @@ class OrdenController extends Controller
             // sitio (no se borran y recrean: pueden tener una consulta de
             // costo colgada).
             'borrador_id'                        => 'nullable|integer',
+            // La cotización que se está pasando a orden desde Nueva orden: se
+            // convierte en su sitio, como un borrador (ver abajo).
+            'cotizacion_id'                      => 'nullable|integer',
             'items.*.id'                         => 'nullable|integer',
             // El anexo de garantías firmado en el sistema (en la tienda o a
             // distancia). Ver AnexoGarantiaController.
@@ -572,7 +575,44 @@ class OrdenController extends Controller
         // vuelve a bloquear dentro de la transacción: dos pestañas
         // confirmándolo a la vez no pueden hacer dos ventas.
         $borradorId = $data['borrador_id'] ?? null;
-        if ($borradorId) {
+
+        // Pasar una cotización a orden desde Nueva orden (usuario, 2026-12-03:
+        // "que no se pierda ningún dato"): la misma fila se vuelve la orden,
+        // por esta misma puerta (anexo firmado o a distancia, anticipo en dos
+        // medios, compartida, se lo lleva ahora…), como un borrador. Si
+        // mientras tanto se guardó como borrador (venta a distancia esperando
+        // la firma), ya es un borrador y se sigue como tal.
+        $desdeCotizacion = false;
+        if (! $borradorId && ! empty($data['cotizacion_id'])) {
+            $cot = Orden::find($data['cotizacion_id']);
+            if (! $cot) {
+                return response()->json(['message' => 'Esa cotización ya no existe.'], 404);
+            }
+            if ($cot->estado === 'cotizacion') {
+                if ($cot->cotizacion_estado === 'convertida') {
+                    return response()->json(['message' => 'Esta cotización ya se convirtió en orden.', 'orden_id' => $cot->id], 422);
+                }
+                if ($cot->cotizacion_estado === 'perdida') {
+                    return response()->json(['message' => 'Esta cotización está marcada como perdida. Ábrela otra vez para pasarla a orden.'], 422);
+                }
+                $u = $request->user();
+                if (! ($u->rol === 'supervisor' || (bool) ($u->facturacion ?? false) || (int) $cot->vendedor_id === (int) $u->id)) {
+                    return response()->json(['message' => 'No tienes permiso para convertir esta cotización.'], 403);
+                }
+                $desdeCotizacion = true;
+                $idsCot = $cot->items()->pluck('id')->map(fn ($id) => (int) $id)->all();
+                foreach ($data['items'] as $i) {
+                    if (! empty($i['id']) && ! in_array((int) $i['id'], $idsCot, true)) {
+                        return response()->json(['message' => 'Uno de los productos no es de esta cotización.'], 422);
+                    }
+                }
+            } elseif ($cot->estado !== 'borrador') {
+                return response()->json(['message' => 'Esta cotización ya se convirtió en orden.', 'orden_id' => $cot->id], 422);
+            }
+            $borradorId = $cot->id;
+        }
+
+        if ($borradorId && ! $desdeCotizacion) {
             $borrador = Orden::find($borradorId);
             if (! $borrador) {
                 return response()->json(['message' => 'Ese borrador ya no existe.'], 404);
@@ -916,12 +956,13 @@ class OrdenController extends Controller
         }
 
         try {
-        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId) {
+        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion) {
 
             $borrador = null;
             if ($borradorId) {
                 $borrador = Orden::lockForUpdate()->find($borradorId);
-                if (! $borrador || $borrador->estado !== 'borrador') {
+                $estadoEsperado = $desdeCotizacion ? 'cotizacion' : 'borrador';
+                if (! $borrador || $borrador->estado !== $estadoEsperado || ($desdeCotizacion && $borrador->cotizacion_estado === 'convertida')) {
                     abort(422, 'Este borrador ya se confirmó o se canceló.');
                 }
             }
@@ -1052,6 +1093,9 @@ class OrdenController extends Controller
                 }
                 // La venta nace ahora, no el día que se abrió el borrador.
                 if (! $guardarBorrador) $campos['confirmada_en'] = now();
+                // La cotización queda como convertida (su COT-N se conserva
+                // para saber de dónde salió), aunque se guarde como borrador.
+                if ($desdeCotizacion) $campos['cotizacion_estado'] = 'convertida';
                 $borrador->update($campos);
                 $orden = $borrador;
             } else {
@@ -3333,12 +3377,27 @@ class OrdenController extends Controller
             'items.tiendaOrigen:id,nombre',
         ])->findOrFail($id);
 
-        if ($orden->estado !== 'borrador') {
+        // Una cotización abierta también se sigue aquí: es como se pasa a orden
+        // (Nueva orden la carga y la crea con todo lo de una venta).
+        $esCotizacion = $orden->estado === 'cotizacion';
+        if ($esCotizacion) {
+            if (in_array($orden->cotizacion_estado, ['convertida', 'perdida'], true)) {
+                return response()->json([
+                    'message' => $orden->cotizacion_estado === 'perdida'
+                        ? 'Esta cotización está marcada como perdida. Ábrela otra vez para pasarla a orden.'
+                        : 'Esta cotización ya se convirtió en orden.',
+                ], 422);
+            }
+            $u = $request->user();
+            if (! ($u->rol === 'supervisor' || (bool) ($u->facturacion ?? false) || (int) $orden->vendedor_id === (int) $u->id)) {
+                return response()->json(['message' => 'No tienes permiso para convertir esta cotización.'], 403);
+            }
+        } elseif ($orden->estado !== 'borrador') {
             return response()->json(['message' => 'Esta orden ya no es un borrador.', 'orden_id' => $orden->id], 422);
-        }
-        if (! $orden->laPuedeEditar($request->user())) {
+        } elseif (! $orden->laPuedeEditar($request->user())) {
             return response()->json(['message' => 'No tienes permiso para seguir este borrador.'], 403);
         }
+        $orden->setAttribute('es_cotizacion', $esCotizacion);
 
         foreach ($orden->items as $item) {
             $item->stock_libre = $this->stockLibreDe($item, $orden);
