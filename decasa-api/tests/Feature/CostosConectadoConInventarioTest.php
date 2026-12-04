@@ -465,4 +465,57 @@ class CostosConectadoConInventarioTest extends TestCase
         $this->assertSame('lista', $silla()['estado']);
         $this->assertSame('SILLA NUBE CUERO', DB::table('fichas_tecnicas')->where('id', $suelta)->value('nombre'));
     }
+
+    /**
+     * Copiar la receta a otra medida ajustando cantidades (usuario, 2026-12-04: "se usan los
+     * mismos materiales pero más grande o más pequeño"). La pantalla manda las cantidades
+     * ya ajustadas; lo que no viene queda igual (las patas no crecen); el precio es el del catálogo.
+     */
+    public function test_copiar_a_otra_medida_ajusta_las_cantidades_y_se_puede_volver_a_copiar(): void
+    {
+        Schema::table('fichas_tecnicas', function (Blueprint $t) {
+            $t->unsignedBigInteger('copia_de_id')->nullable(); $t->decimal('copia_pct', 6, 2)->nullable();
+        });
+        [$p, $c140, $c160] = $this->camaConMedidas();
+        $tela = DB::table('materiales')->insertGetId(['nombre' => 'TELA', 'unidad' => 'metro', 'precio_unitario' => 20000]);
+        $pata = DB::table('materiales')->insertGetId(['nombre' => 'PATA', 'unidad' => 'unidad', 'precio_unitario' => 5000]);
+        $base = DB::table('fichas_tecnicas')->insertGetId(['nombre' => 'CAMA BALI 1.40', 'categoria' => 'CAMAS', 'producto_id' => $p, 'variante_config_id' => $c140]);
+        $iTela = DB::table('ficha_tecnica_items')->insertGetId(['ficha_tecnica_id' => $base, 'descripcion' => 'TELA', 'cantidad' => 10,
+            'unidad' => 'metro', 'precio_unitario' => 20000, 'subtotal' => 200000, 'material_id' => $tela]);
+        DB::table('ficha_tecnica_items')->insert(['ficha_tecnica_id' => $base, 'descripcion' => 'PATA', 'cantidad' => 4,
+            'unidad' => 'unidad', 'precio_unitario' => 5000, 'subtotal' => 20000, 'material_id' => $pata]);
+        \App\Models\FichaTecnica::recalcularTotales($base);
+
+        // La 1.60, +15 %: la tela sube (10 → 11,5 m), las patas no se mandan y quedan en 4
+        $r = $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$base}/duplicar", [
+            'producto_id' => $p, 'variante_config_id' => $c160, 'pct' => 15, 'cantidades' => [$iTela => 11.5],
+        ])->assertCreated();
+        $nueva = $r->json('id');
+        $this->assertSame('CAMA BALI 1.60', $r->json('nombre'));
+        $this->assertEquals(11.5, DB::table('ficha_tecnica_items')->where('ficha_tecnica_id', $nueva)->where('material_id', $tela)->value('cantidad'));
+        $this->assertEquals(4, DB::table('ficha_tecnica_items')->where('ficha_tecnica_id', $nueva)->where('material_id', $pata)->value('cantidad'));
+        $this->assertEquals(250000, DB::table('fichas_tecnicas')->where('id', $nueva)->value('costo_total')); // 230.000 + 20.000
+        $v160 = collect(collect($this->listado()['productos'])->firstWhere('id', $p)['versiones'])->firstWhere('config_id', $c160);
+        $this->assertSame($base, $v160['fichas'][0]['copia_de_id']);
+        $this->assertEquals(15, $v160['fichas'][0]['copia_pct']);
+
+        // Sube la tela y se le agrega algo a la principal: "volver a copiar" deja la MISMA receta con lo nuevo
+        DB::table('materiales')->where('id', $tela)->update(['precio_unitario' => 30000]);
+        DB::table('ficha_tecnica_items')->insert(['ficha_tecnica_id' => $base, 'descripcion' => 'ESPUMA', 'cantidad' => 2,
+            'precio_unitario' => 1000, 'subtotal' => 2000]);
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$base}/duplicar", [
+            'producto_id' => $p, 'variante_config_id' => $c160, 'pct' => 15, 'cantidades' => [$iTela => 11.5], 'reemplazar' => true,
+        ])->assertOk()->assertJsonPath('id', $nueva);
+        $this->assertSame(3, DB::table('ficha_tecnica_items')->where('ficha_tecnica_id', $nueva)->count());
+        $this->assertEquals(11.5 * 30000 + 20000 + 2000, DB::table('fichas_tecnicas')->where('id', $nueva)->value('costo_total'));
+        $this->assertSame(1, DB::table('fichas_tecnicas')->where('producto_id', $p)->where('variante_config_id', $c160)->count());
+
+        // Sin "volver a copiar", la medida que ya tiene receta no se pisa; ni una receta sobre sí misma
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$base}/duplicar", [
+            'producto_id' => $p, 'variante_config_id' => $c160,
+        ])->assertStatus(422);
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$base}/duplicar", [
+            'producto_id' => $p, 'variante_config_id' => $c140, 'reemplazar' => true,
+        ])->assertStatus(422);
+    }
 }

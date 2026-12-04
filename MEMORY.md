@@ -1171,6 +1171,18 @@ escribiendo precios (Fase 1b).
   - archivar sigue siendo solo de supervisor con Costos.
 
   Trampa: `CostoDeItem::sqlMateriales` arma un COALESCE y SQLite no acepta uno de un solo argumento.
+- **Copiar la receta a otra medida con un %** (usuario, 2026-12-04, **subido a `main`** ese día; misma rama, trae
+  **migración** `2026_12_06_000001_copia_ajustada_de_recetas`, solo agrega
+  `fichas_tecnicas.copia_de_id` y `copia_pct`).
+  - **Pedido:** "reutilizar los mismos materiales… y con un porcentaje irlos bajando si la medida es
+    menor o subiendo si es mayor". Detalle en `docs/PROYECTO.md` §6.11.
+  - **Decidido por el usuario:** las medidas copiadas quedan **independientes** (no atadas a la
+    principal). Si después cambia la principal, se usa "Volver a copiar".
+  - **Por defecto mío (falta confirmar):**
+    - los materiales cambian y la mano de obra no;
+    - lo contado por unidades (und, par, lámina…) se redondea hacia arriba;
+    - el % sugerido va por el área cuando las dos medidas traen los mismos números.
+  - No cambia cómo se calcula ningún costo.
 - **Roles y módulos personalizables** (2026-11-19, solo diseño, sin código; rama
   `claude/roles-responsabilidades-metodologia-2ba06b`, `docs/metodologia-de-trabajo-por-rol.md`).
   Pedido del usuario: que el programa sirva a cualquier empresa que fabrica y vende (ropa,

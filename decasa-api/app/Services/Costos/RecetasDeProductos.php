@@ -360,6 +360,8 @@ class RecetasDeProductos
                  'ft.costo_mano_obra', 'ft.costo_total', 'ft.foto_url'];
         if (self::hayVersiones()) $cols[] = 'ft.variante_config_id';
         if (self::hayDescripcion()) $cols[] = 'ft.descripcion';
+        // De qué receta se copió y con qué % (para "Volver a copiar")
+        if (\App\Support\Esquema::columna('fichas_tecnicas', 'copia_de_id')) array_push($cols, 'ft.copia_de_id', 'ft.copia_pct');
 
         $fichas = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas as ft'), 'ft')->orderBy('ft.nombre')->get($cols);
         if (! self::hayVersiones()) $fichas->each(fn ($f) => $f->variante_config_id = null);
@@ -398,6 +400,8 @@ class RecetasDeProductos
             'fuera_catalogo'   => $f->fuera_catalogo,
             'unidad_distinta'  => $f->unidad_distinta ?? 0,
             'precio_venta'     => $precioVenta,
+            'copia_de_id'      => isset($f->copia_de_id) ? (int) $f->copia_de_id : null,
+            'copia_pct'        => isset($f->copia_pct) ? (float) $f->copia_pct : null,
         ];
     }
 

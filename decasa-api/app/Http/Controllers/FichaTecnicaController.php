@@ -559,6 +559,16 @@ class FichaTecnicaController extends Controller
      * El producto no se copia (no puede haber dos recetas del mismo lugar), salvo que se
      * diga de cuál es la copia: "receta de la 1.60 a partir de la del producto".
      * Los precios enlazados salen con el valor de hoy, como al guardar.
+     *
+     * **Copia ajustada a la medida** (usuario, 2026-12-04: "se usan los mismos materiales pero
+     * más grande o más pequeño"): la pantalla calcula las cantidades con el % y lo que se
+     * cambió a mano, y las manda en `cantidades` (id del renglón de la receta de origen ⇒
+     * cantidad). Un renglón que no viene queda igual (las patas no crecen con la cama). El
+     * precio nunca lo manda la pantalla: sale del catálogo, como siempre.
+     *
+     * **Volver a copiar** (`reemplazar`): si esa medida ya tiene receta, se le cambian los
+     * renglones por los de la copia y queda la misma receta (su historial, sus ventas
+     * congeladas y su enlace siguen). Se usa cuando cambió la principal.
      */
     public function duplicar(Request $request, FichaTecnica $fichaTecnica, RecetasDeProductos $recetas)
     {
@@ -566,15 +576,49 @@ class FichaTecnicaController extends Controller
             'nombre'             => 'nullable|string|max:255',
             'producto_id'        => 'nullable|integer|exists:productos,id',
             'variante_config_id' => 'nullable|integer',
+            'pct'                => 'nullable|numeric|min:-95|max:1000',
+            'cantidades'         => 'nullable|array',
+            'cantidades.*'       => 'numeric|min:0|max:99999999',
+            'reemplazar'         => 'nullable|boolean',
         ]);
 
         $productoId = $data['producto_id'] ?? null;
         $configId   = $productoId ? ($data['variante_config_id'] ?? null) : null;
+        $cantidades = collect($data['cantidades'] ?? [])->mapWithKeys(fn ($v, $k) => [(int) $k => (float) $v]);
+        $pct        = isset($data['pct']) ? round((float) $data['pct'], 2) : null;
+        $conCopia   = \App\Support\Esquema::columna('fichas_tecnicas', 'copia_de_id');
 
-        $copia = DB::transaction(function () use ($data, $fichaTecnica, $recetas, $productoId, $configId) {
+        // Volver a copiar: la receta que ya tiene ese lugar
+        $destino = null;
+        if (! empty($data['reemplazar']) && $productoId) {
+            $destino = FichaTecnica::vigentes(FichaTecnica::query())
+                ->where('producto_id', $productoId)
+                ->when(RecetasDeProductos::hayVersiones(), fn ($q) => $configId
+                    ? $q->where('variante_config_id', $configId)
+                    : $q->whereNull('variante_config_id'))
+                ->first();
+            if ($destino && $destino->id === $fichaTecnica->id) {
+                return response()->json(['message' => 'No se puede copiar una receta sobre sí misma.'], 422);
+            }
+        }
+
+        $motivo = 'Se ' . ($destino ? 'volvió a copiar' : 'creó como copia') . ' de ' . $fichaTecnica->nombre
+            . ($pct ? ' (' . ($pct > 0 ? '+' : '') . rtrim(rtrim(number_format($pct, 2, ',', ''), '0'), ',') . ' %)' : '');
+
+        $copia = DB::transaction(function () use ($data, $fichaTecnica, $recetas, $productoId, $configId, $cantidades, $pct, $conCopia, $destino, $motivo) {
+            $origenCopia = $conCopia ? ['copia_de_id' => $fichaTecnica->id, 'copia_pct' => $pct] : [];
+
+            if ($destino) {
+                $destino->update($origenCopia + (FichaTecnica::hayExtras() ? ['pct_desperdicio' => $fichaTecnica->pct_desperdicio] : []));
+                FichaTecnicaItem::where('ficha_tecnica_id', $destino->id)->delete();
+                $this->copiarRenglones($fichaTecnica, $destino->id, $cantidades);
+                FichaTecnica::recalcularTotales($destino->id, $motivo);
+                return $destino;
+            }
+
             $recetas->validarLugar($productoId, $configId);
 
-            $copia = FichaTecnica::create([
+            $copia = FichaTecnica::create($origenCopia + [
                 'nombre'      => ($productoId ? $recetas->nombrePara($productoId, $configId) : null)
                                  ?? mb_strtoupper(trim($data['nombre'] ?? '') ?: 'COPIA DE ' . $fichaTecnica->nombre),
                 'categoria'   => $fichaTecnica->categoria,
@@ -585,26 +629,40 @@ class FichaTecnicaController extends Controller
               + (RecetasDeProductos::hayDescripcion() ? ['descripcion' => $fichaTecnica->descripcion] : [])
               + (FichaTecnica::hayExtras() ? ['pct_desperdicio' => $fichaTecnica->pct_desperdicio] : []));
 
-            $vigentes = new PreciosVigentes();
-            $columnas = ['seccion', 'descripcion', 'cantidad', 'unidad', 'precio_unitario',
-                'subtotal', 'es_mano_obra', 'material_id', 'tarifa_proceso_id', 'orden'];
-            if (self::hayTiposManoObra()) $columnas[] = 'tipo_mano_obra_id';
-            foreach ($fichaTecnica->items as $item) {
-                $campos = $item->only($columnas);
-                FichaTecnicaItem::create(
-                    $this->conPrecioVigente($campos, $vigentes, $item->material_id, $item->tarifa_proceso_id)
-                    + ['ficha_tecnica_id' => $copia->id]
-                );
-            }
-
-            FichaTecnica::recalcularTotales($copia->id, 'Se creó como copia de ' . $fichaTecnica->nombre);
+            $this->copiarRenglones($fichaTecnica, $copia->id, $cantidades);
+            FichaTecnica::recalcularTotales($copia->id, $motivo);
 
             return $copia;
         });
 
         $this->indexarDespues($copia->id);
 
-        return response()->json($this->conMedidas($copia->fresh()->load($this->relaciones())), 201);
+        return response()->json($this->conMedidas($copia->fresh()->load($this->relaciones())), $destino ? 200 : 201);
+    }
+
+    /**
+     * Copia los renglones de una receta a otra. `$cantidades` (id del renglón de origen ⇒
+     * cantidad) cambia solo esos; lo enlazado al catálogo o a Tarifas toma el precio de hoy y
+     * lo escrito a mano conserva el suyo.
+     */
+    private function copiarRenglones(FichaTecnica $origen, int $fichaId, \Illuminate\Support\Collection $cantidades): void
+    {
+        $vigentes = new PreciosVigentes();
+        $columnas = ['seccion', 'descripcion', 'cantidad', 'unidad', 'precio_unitario',
+            'subtotal', 'es_mano_obra', 'material_id', 'tarifa_proceso_id', 'orden'];
+        if (self::hayTiposManoObra()) $columnas[] = 'tipo_mano_obra_id';
+
+        foreach ($origen->items()->get() as $item) {
+            $campos = $item->only($columnas);
+            if ($cantidades->has($item->id)) {
+                $campos['cantidad'] = round($cantidades[$item->id], 4);
+                $campos['subtotal'] = round($campos['cantidad'] * (float) $campos['precio_unitario'], 2);
+            }
+            FichaTecnicaItem::create(
+                $this->conPrecioVigente($campos, $vigentes, $item->material_id, $item->tarifa_proceso_id)
+                + ['ficha_tecnica_id' => $fichaId]
+            );
+        }
     }
 
     /**

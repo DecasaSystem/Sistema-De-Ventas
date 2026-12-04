@@ -1017,6 +1017,27 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   13. **Archivar en vez de borrar**, recetas y materiales (`archivada_at` / `archivado_at`; un
       material archivado queda `activo = false` y sigue en sus recetas). Se devuelven desde
       "Archivadas" / "Archivados". Toda lectura de costos usa `FichaTecnica::vigentes`.
+- **Copiar la receta a otra medida ajustando cantidades** (usuario, 2026-12-04: "se usan los mismos
+  materiales pero más grande o más pequeño"; migración `2026_12_06_000001_copia_ajustada_de_recetas`,
+  solo agrega `fichas_tecnicas.copia_de_id` y `copia_pct`).
+  - **Dónde:** en el producto (Costos → Productos), "Copiar de…" abre la hoja `CopiarReceta.vue`.
+  - **Origen y %:** se escoge de qué receta copiar (otra medida o la general) y un %. Si los
+    nombres de las medidas traen números, el % se sugiere solo: por el área si las dos traen las
+    mismas medidas, si no por la primera (1.40 → 1.60 = +14,3 %).
+  - **Qué cambia:** cada renglón dice si cambia con la medida. De entrada los materiales sí y la
+    mano de obra no, y se cambia por renglón (las patas no crecen).
+  - **Redondeo:** lo que se cuenta por unidades (und, par, juego, lámina, hoja…) se redondea hacia
+    arriba.
+  - **A mano:** cualquier cantidad se puede escribir a mano.
+  - **Antes de crear:** se ve el costo y el margen contra el precio de esa medida.
+  - **"Hacer también":** crea las demás medidas en espera con los mismos renglones marcados, cada
+    una con su %.
+  - **Servidor:** `POST /fichas-tecnicas/{id}/duplicar` recibe `pct` y `cantidades` (id del renglón
+    de origen ⇒ cantidad). El precio lo pone el servidor desde el catálogo, nunca la pantalla.
+  - **"Volver a copiar de X":** sale en la medida que se copió. Usa `reemplazar` y cambia los
+    renglones de la MISMA receta, así siguen su historial, lo vendido congelado y el enlace. Marca
+    como "no cambia" lo que la vez pasada quedó con la cantidad de la principal. Lo corregido a
+    mano en esa medida se pierde, y la hoja lo advierte.
 
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:

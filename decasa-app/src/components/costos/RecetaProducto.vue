@@ -10,15 +10,19 @@
  * cama de 1.60 no cuesta lo mismo que una de 1.40 (usuario, 2026-11-06). La que no la
  * tiene sigue en espera; lo más rápido es copiar la de otra medida y ajustar lo que
  * cambia. La receta general es opcional: plantilla y referencia del cotizador.
+ *
+ * Copiar abre CopiarReceta (usuario, 2026-12-04): los mismos materiales con un % según la
+ * medida, renglón por renglón, y "volver a copiar" si después cambia la principal.
  */
 import { ref, computed } from 'vue'
-import { PlusIcon, DocumentDuplicateIcon, LinkIcon, ExclamationTriangleIcon, ChevronRightIcon, PhotoIcon } from '@heroicons/vue/24/outline'
-import { duplicarFicha, vincularProducto, marcarOrigenProducto } from '@/api/fichas'
+import { PlusIcon, DocumentDuplicateIcon, LinkIcon, ExclamationTriangleIcon, ChevronRightIcon, PhotoIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
+import { vincularProducto, marcarOrigenProducto } from '@/api/fichas'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import IconoS from '@/components/common/IconoS.vue'
 import PanelCostos from './PanelCostos.vue'
 import PickerFicha from './PickerFicha.vue'
+import CopiarReceta from './CopiarReceta.vue'
 import { useCostos } from './useCostos'
 
 const props = defineProps({
@@ -38,7 +42,7 @@ const conVariantes = computed(() => props.producto.versiones.length > 0)
 const hechas     = computed(() => medidas.value.filter(v => v.fichas.length).length)
 const ocupado    = ref(null)          // clave del botón que está trabajando
 const picker     = ref(null)          // { version } para enlazar una ficha existente
-const eligiendo  = ref(null)          // config_id de la medida que está escogiendo de cuál copiar
+const copiando   = ref(null)          // { version, reemplazar } mientras la hoja de copiar está abierta
 
 function margen(f, precio) { return f ? margenDe(f.costo_total, precio) : null }
 
@@ -52,27 +56,18 @@ function crearDeCero(version = null) {
   emit('crear', { producto: props.producto, version, categoria_ficha: props.producto.categoria_ficha })
 }
 
-function pedirCopia(version) {
-  if (fuentes.value.length === 1) copiar(version, fuentes.value[0])
-  else eligiendo.value = eligiendo.value === version.config_id ? null : version.config_id
+function pedirCopia(version, reemplazar = false) {
+  copiando.value = { version, reemplazar }
 }
 
-async function copiar(version, fuente) {
-  ocupado.value = `copia-${version.config_id}`
-  eligiendo.value = null
-  try {
-    // El nombre lo pone el servidor: el del producto con la medida
-    const { data } = await duplicarFicha(fuente.ficha.id, null, {
-      producto_id: props.producto.id, variante_config_id: version.config_id,
-    })
-    toast.success(`Receta de ${version.opcion} copiada de ${fuente.nombre}: ajusta lo que cambia`)
-    emit('cambio')
-    emit('abrir', data.id)
-  } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo copiar la receta.')
-  } finally {
-    ocupado.value = null
-  }
+// De dónde se copió una medida (para "Volver a copiar de …")
+function fuenteDe(ficha) {
+  return ficha?.copia_de_id ? fuentes.value.find(f => f.ficha.id === ficha.copia_de_id && f.ficha.id !== ficha.id) : null
+}
+
+function copiada() {
+  copiando.value = null
+  emit('cambio')
 }
 
 async function enlazar(ficha) {
@@ -201,6 +196,11 @@ function sugeridasPara(version) {
               <span v-else class="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-gray-100 text-gray-500">{{ v.requerida ? 'En espera' : 'Opcional' }}</span>
             </div>
 
+            <button v-if="v.fichas.length && fuenteDe(v.fichas[0])" @click="pedirCopia(v, true)" :disabled="!!ocupado"
+              class="flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-50">
+              <ArrowPathIcon class="w-3.5 h-3.5" />Volver a copiar de {{ fuenteDe(v.fichas[0]).nombre }}<template v-if="v.fichas[0].copia_pct"> ({{ v.fichas[0].copia_pct > 0 ? '+' : '' }}{{ String(v.fichas[0].copia_pct).replace('.', ',') }} %)</template>
+            </button>
+
             <p v-if="v.repetida" class="flex items-center gap-1 text-xs text-amber-700">
               <ExclamationTriangleIcon class="w-3.5 h-3.5" />Tiene {{ v.fichas.length }} recetas: deja una sola.
             </p>
@@ -209,8 +209,7 @@ function sugeridasPara(version) {
               <div class="flex flex-wrap gap-x-4 gap-y-1">
                 <button v-if="fuentes.length" @click="pedirCopia(v)" :disabled="!!ocupado"
                   class="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 disabled:opacity-50">
-                  <IconoS v-if="ocupado === `copia-${v.config_id}`" class="w-3.5 h-3.5" />
-                  <DocumentDuplicateIcon v-else class="w-3.5 h-3.5" />
+                  <DocumentDuplicateIcon class="w-3.5 h-3.5" />
                   {{ fuentes.length === 1 ? `Copiar de ${fuentes[0].nombre}` : 'Copiar de otra' }}
                 </button>
                 <button @click="crearDeCero(v)" class="flex items-center gap-1 text-xs font-semibold text-gray-600 hover:text-gray-800">
@@ -218,14 +217,6 @@ function sugeridasPara(version) {
                 </button>
                 <button v-if="sueltas.length" @click="picker = { version: v }" class="flex items-center gap-1 text-xs font-semibold text-gray-600 hover:text-gray-800">
                   <LinkIcon class="w-3.5 h-3.5" />Usar una existente
-                </button>
-              </div>
-              <!-- De cuál copiar, cuando hay varias -->
-              <div v-if="eligiendo === v.config_id" class="flex flex-wrap items-center gap-1.5">
-                <span class="text-xs text-gray-500">Copiar de:</span>
-                <button v-for="f in fuentes" :key="f.clave" @click="copiar(v, f)"
-                  class="px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200">
-                  {{ f.nombre }} · {{ formatPeso(f.ficha.costo_total) }}
                 </button>
               </div>
             </template>
@@ -328,4 +319,7 @@ function sugeridasPara(version) {
   <PickerFicha v-if="picker" :fichas="sueltas" :primero="sugeridasPara(picker.version)" :ocupado="ocupado === 'enlazar'"
     :subtitulo="picker.version ? `Para ${producto.nombre} · ${picker.version.opcion}` : `Para ${producto.nombre}`"
     @elegir="enlazar" @cerrar="picker = null" />
+
+  <CopiarReceta v-if="copiando" :producto="producto" :destino="copiando.version" :fuentes="fuentes"
+    :reemplazar="copiando.reemplazar" @hecho="copiada" @cerrar="copiando = null" />
 </template>

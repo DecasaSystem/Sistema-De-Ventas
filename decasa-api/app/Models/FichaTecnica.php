@@ -26,6 +26,8 @@ class FichaTecnica extends Model
         'costo_desperdicio',
         'costo_indirectos',
         'archivada_at',         // borrar = archivar: deja de ser la receta de nada, se puede devolver
+        'copia_de_id',          // la receta de la que se copió (otra medida o la general)
+        'copia_pct',            // con qué % se ajustaron las cantidades al copiarla
     ];
 
     protected function casts(): array
