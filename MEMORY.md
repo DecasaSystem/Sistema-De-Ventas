@@ -1183,6 +1183,17 @@ escribiendo precios (Fase 1b).
     - lo contado por unidades (und, par, lámina…) se redondea hacia arriba;
     - el % sugerido va por el área cuando las dos medidas traen los mismos números.
   - No cambia cómo se calcula ningún costo.
+- **Pasar a Inventario desde una ficha de Costos** (usuario, 2026-12-04, **subido a `main`** ese día, sin migración; misma
+  rama). Al revés de vincular: la receta suelta crea su producto con precio de venta (% sobre el costo o
+  precio directo), categoría (o una nueva), foto, tiendas en 0 y medidas opcionales con su receta y su precio.
+  Detalle en `docs/PROYECTO.md` §6.11. Tests al final de `CostosConectadoConInventarioTest`.
+  - **Decidido por el usuario:** el producto nace **activo** (Elena ya lo ofrece); solo productos nuevos.
+  - **Por defecto mío (falta confirmar):**
+    - lo hace quien tiene Costos y además `edita_catalogo`;
+    - el precio sugerido es costo × factor de Tarifas, redondeado a miles hacia arriba;
+    - con medidas, el precio del producto es el de la más barata;
+    - solo se ofrecen tipos de variante que cambian el precio;
+    - de entrada se marcan todas las tiendas abiertas (sin la fábrica).
 - **Roles y módulos personalizables** (2026-11-19, solo diseño, sin código; rama
   `claude/roles-responsabilidades-metodologia-2ba06b`, `docs/metodologia-de-trabajo-por-rol.md`).
   Pedido del usuario: que el programa sirva a cualquier empresa que fabrica y vende (ropa,

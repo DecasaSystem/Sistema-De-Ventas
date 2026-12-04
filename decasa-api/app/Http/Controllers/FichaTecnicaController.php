@@ -641,6 +641,267 @@ class FichaTecnicaController extends Controller
     }
 
     /**
+     * POST /fichas-tecnicas/{id}/a-inventario — **Pasar a Inventario** (usuario, 2026-12-04:
+     * "si yo creo una ficha, que tenga la opción de exportarla para inventario con su precio de
+     * venta, porque el precio de fabricación no es el mismo precio de venta").
+     *
+     * Es el camino al revés de vincular: la receta se hizo primero en Costos (una "suelta") y de
+     * ella nace el producto, ya enlazado. Todo de una vez (si algo falla no queda nada a medias):
+     *  - el producto, **activo** (decisión del usuario), con la categoría escrita como ya existe
+     *    ("sofas" → "Sofás") o una nueva, la foto, descripción, medidas y material;
+     *  - el precio de VENTA lo pone la persona (la pantalla lo calcula con un % sobre el costo o
+     *    lo escribe directo). Aquí nunca se usa el costo como precio;
+     *  - stock en 0 en las tiendas escogidas, como al crearlo en Inventario;
+     *  - medidas opcionales: un tipo de variante que cambia el precio (uno que ya existe o uno
+     *    nuevo) con sus opciones (las que falten se crean), cada una con su precio y su receta:
+     *    esta ficha, otra suelta, una copia de esta ajustada con un % o ninguna ("en espera").
+     *    Sin ninguna opción con "esta", esta ficha queda de receta general del producto.
+     *
+     * Solo productos nuevos: cambiar el precio de uno que ya existe se sigue haciendo en
+     * Inventario. Quien lo hace necesita Costos y además poder editar el catálogo (crear un
+     * producto cambia lo que Elena le ofrece a los clientes).
+     */
+    public function aInventario(Request $request, FichaTecnica $fichaTecnica, RecetasDeProductos $recetas)
+    {
+        $u = $request->user();
+        if (! $u->tienePermiso('edita_catalogo')) {
+            return response()->json(['message' => 'Para crear el producto en Inventario necesitas el permiso de editar el catálogo.'], 403);
+        }
+
+        $data = $request->validate([
+            'nombre'        => 'required|string|max:150',
+            'categoria'     => 'required|string|max:80',
+            'precio_base'   => 'required|numeric|min:1|max:9999999999',
+            'foto_url'      => 'nullable|string|max:255',
+            'descripcion'   => 'nullable|string|max:2000',
+            'medidas'       => 'nullable|string|max:200',
+            'material'      => 'nullable|string|max:200',
+            'tiendas'       => 'required|array|min:1',
+            'tiendas.*'     => 'integer|exists:tiendas,id',
+            'variantes'                    => 'nullable|array',
+            'variantes.tipo_variante_id'   => 'nullable|integer|exists:tipos_variante,id',
+            'variantes.tipo_nuevo'         => 'nullable|string|max:100',
+            'variantes.opciones'           => 'required_with:variantes|array|min:1|max:30',
+            'variantes.opciones.*.opcion_id' => 'nullable|integer',
+            'variantes.opciones.*.nombre'  => 'nullable|string|max:100',
+            'variantes.opciones.*.precio'  => 'required|numeric|min:1|max:9999999999',
+            'variantes.opciones.*.receta'  => 'required|in:esta,ficha,copia,espera',
+            'variantes.opciones.*.ficha_id' => 'nullable|integer',
+            'variantes.opciones.*.pct'     => 'nullable|numeric|min:-95|max:1000',
+            'variantes.opciones.*.cantidades'   => 'nullable|array',
+            'variantes.opciones.*.cantidades.*' => 'numeric|min:0|max:99999999',
+        ]);
+
+        // Solo una suelta: la receta de un producto activo ya tiene su producto
+        $esSuelta = fn (FichaTecnica $f) => ! $f->producto_id
+            || ! DB::table('productos')->where('id', $f->producto_id)->where('activo', true)->exists();
+        if (! $esSuelta($fichaTecnica)) {
+            return response()->json(['message' => 'Esta receta ya es de un producto de Inventario.'], 422);
+        }
+        if (\App\Support\Esquema::columna('fichas_tecnicas', 'archivada_at') && $fichaTecnica->archivada_at) {
+            return response()->json(['message' => 'La receta está archivada.'], 422);
+        }
+
+        $opciones = collect($data['variantes']['opciones'] ?? []);
+        $this->revisarOpcionesAInventario($opciones, $fichaTecnica, $esSuelta, $data['variantes'] ?? null);
+
+        $resultado = DB::transaction(function () use ($data, $fichaTecnica, $recetas, $opciones) {
+            $producto = \App\Models\Producto::create([
+                'nombre'      => trim($data['nombre']),
+                'categoria'   => $this->categoriaComoExiste($data['categoria']),
+                'precio_base' => round((float) $data['precio_base'], 2),
+                'descripcion' => trim((string) ($data['descripcion'] ?? '')) ?: null,
+                'foto_url'    => ($data['foto_url'] ?? null) ?: $fichaTecnica->foto_url,
+                'medidas'     => trim((string) ($data['medidas'] ?? '')) ?: null,
+                'material'    => trim((string) ($data['material'] ?? '')) ?: null,
+                'activo'      => true,
+            ]);
+
+            $tiendas = array_values(array_unique(array_map('intval', $data['tiendas'])));
+            foreach ($tiendas as $tiendaId) {
+                \App\Models\Inventario::firstOrCreate(
+                    ['producto_id' => $producto->id, 'tienda_id' => $tiendaId],
+                    ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 1]
+                );
+            }
+
+            // Dónde queda cada receta: [ficha, config] (config null = la general)
+            $vincular = [];
+            $copias   = [];
+            if ($opciones->isNotEmpty()) {
+                $tipo = $this->tipoParaMedidas($data['variantes']);
+                foreach ($opciones as $op) {
+                    $opcion = $this->opcionDe($tipo, $op);
+                    $config = \App\Models\ProductoVarianteConfig::create([
+                        'producto_id'      => $producto->id,
+                        'tipo_variante_id' => $tipo->id,
+                        'opcion_id'        => $opcion->id,
+                        'precio_adicional' => round((float) $op['precio'], 2),
+                    ]);
+                    foreach ($tiendas as $tiendaId) {
+                        \App\Models\InventarioVarianteConfig::firstOrCreate(
+                            ['config_id' => $config->id, 'tienda_id' => $tiendaId],
+                            ['cantidad_disponible' => 0, 'cantidad_reservada' => 0]
+                        );
+                    }
+
+                    match ($op['receta']) {
+                        'esta'  => $vincular[] = [$fichaTecnica, $config->id],
+                        'ficha' => $vincular[] = [FichaTecnica::findOrFail((int) $op['ficha_id']), $config->id],
+                        'copia' => $copias[]   = [$config->id, $op],
+                        default => null, // en espera: la receta se hace después en Costos
+                    };
+                }
+            }
+            if (! $opciones->contains('receta', 'esta')) {
+                $vincular[] = [$fichaTecnica, null];
+            }
+
+            $tocadas = [];
+            foreach ($vincular as [$ficha, $configId]) {
+                $ficha->update($recetas->camposAlVincular($ficha, $producto->id, $configId)
+                    + ['producto_id' => $producto->id]
+                    + (RecetasDeProductos::hayVersiones() ? ['variante_config_id' => $configId] : []));
+                $tocadas[] = $ficha->id;
+            }
+
+            $conCopia = \App\Support\Esquema::columna('fichas_tecnicas', 'copia_de_id');
+            foreach ($copias as [$configId, $op]) {
+                $pct = isset($op['pct']) ? round((float) $op['pct'], 2) : null;
+                $copia = FichaTecnica::create(
+                    ($conCopia ? ['copia_de_id' => $fichaTecnica->id, 'copia_pct' => $pct] : []) + [
+                        'nombre'      => $recetas->nombrePara($producto->id, $configId),
+                        'categoria'   => $fichaTecnica->categoria,
+                        'foto_url'    => null,
+                        'producto_id' => $producto->id,
+                    ] + $this->version($configId)
+                      + (FichaTecnica::hayExtras() ? ['pct_desperdicio' => $fichaTecnica->pct_desperdicio] : [])
+                );
+                $cantidades = collect($op['cantidades'] ?? [])->mapWithKeys(fn ($v, $k) => [(int) $k => (float) $v]);
+                $this->copiarRenglones($fichaTecnica, $copia->id, $cantidades);
+                FichaTecnica::recalcularTotales($copia->id, 'Se creó como copia de ' . $fichaTecnica->nombre
+                    . ($pct ? ' (' . ($pct > 0 ? '+' : '') . rtrim(rtrim(number_format($pct, 2, ',', ''), '0'), ',') . ' %)' : '')
+                    . ' al pasarla a Inventario');
+                $tocadas[] = $copia->id;
+            }
+
+            $this->anotar($fichaTecnica->id, 'Se pasó a Inventario como «' . $producto->nombre . '»');
+
+            return ['producto' => $producto, 'fichas' => $tocadas];
+        });
+
+        foreach (array_unique($resultado['fichas']) as $id) $this->indexarDespues($id);
+
+        return response()->json([
+            'producto_id' => $resultado['producto']->id,
+            'producto'    => $resultado['producto']->fresh(),
+            'fichas'      => array_values(array_unique($resultado['fichas'])),
+        ], 201);
+    }
+
+    /**
+     * Revisa las medidas antes de crear nada: una sola con "esta" receta, las otras recetas son
+     * sueltas distintas (y no esta), y cada opción se nombra una vez.
+     */
+    private function revisarOpcionesAInventario(\Illuminate\Support\Collection $opciones, FichaTecnica $ficha, \Closure $esSuelta, ?array $variantes): void
+    {
+        if ($opciones->isEmpty()) return;
+
+        if (empty($variantes['tipo_variante_id']) && trim((string) ($variantes['tipo_nuevo'] ?? '')) === '') {
+            throw ValidationException::withMessages(['variantes' => 'Escoge el tipo de las medidas (por ejemplo "Medida") o escribe uno nuevo.']);
+        }
+        if ($opciones->where('receta', 'esta')->count() > 1) {
+            throw ValidationException::withMessages(['variantes' => 'Esta receta solo puede ser de una medida. Para las otras usa una copia con %.']);
+        }
+
+        $nombres = [];
+        $fichas  = [];
+        foreach ($opciones as $i => $op) {
+            $clave = ! empty($op['opcion_id']) ? 'id:' . (int) $op['opcion_id'] : 'n:' . mb_strtolower(trim((string) ($op['nombre'] ?? '')));
+            if ($clave === 'n:') {
+                throw ValidationException::withMessages(["variantes.opciones.$i.nombre" => 'Falta el nombre de una medida.']);
+            }
+            if (isset($nombres[$clave])) {
+                throw ValidationException::withMessages(["variantes.opciones.$i.nombre" => 'Hay una medida repetida.']);
+            }
+            $nombres[$clave] = true;
+
+            if ($op['receta'] === 'ficha') {
+                $otra = FichaTecnica::find((int) ($op['ficha_id'] ?? 0));
+                if (! $otra || $otra->id === $ficha->id || ! $esSuelta($otra)
+                    || (\App\Support\Esquema::columna('fichas_tecnicas', 'archivada_at') && $otra->archivada_at)) {
+                    throw ValidationException::withMessages(["variantes.opciones.$i.ficha_id" => 'Esa receta no se puede usar: tiene que ser otra receta suelta.']);
+                }
+                if (isset($fichas[$otra->id])) {
+                    throw ValidationException::withMessages(["variantes.opciones.$i.ficha_id" => 'La misma receta está en dos medidas.']);
+                }
+                $fichas[$otra->id] = true;
+            }
+        }
+    }
+
+    /**
+     * La categoría escrita como ya existe en Inventario ("sofas" → "Sofás"), para no partir una
+     * categoría en dos con otra tilde o mayúscula. Si no existe, la escrita (es nueva).
+     */
+    private function categoriaComoExiste(string $categoria): string
+    {
+        $clave = \App\Services\CategoriasProducto::clave($categoria);
+        $existente = DB::table('productos')->whereNotNull('categoria')->where('categoria', '!=', '')
+            ->distinct()->pluck('categoria')
+            ->first(fn ($c) => \App\Services\CategoriasProducto::clave($c) === $clave);
+
+        return $existente ?? trim($categoria);
+    }
+
+    /**
+     * El tipo de las medidas: el escogido (tiene que cambiar el precio, si no Inventario no muestra
+     * el precio de cada una) o uno nuevo. Si ya hay uno con ese nombre, se usa (y se prende).
+     */
+    private function tipoParaMedidas(array $variantes): \App\Models\TipoVariante
+    {
+        if (! empty($variantes['tipo_variante_id'])) {
+            $tipo = \App\Models\TipoVariante::findOrFail((int) $variantes['tipo_variante_id']);
+            if (! $tipo->afecta_precio) {
+                throw ValidationException::withMessages(['variantes.tipo_variante_id' => "«{$tipo->nombre}» no cambia el precio: escoge otro tipo o crea uno nuevo."]);
+            }
+            if (! $tipo->activo) $tipo->update(['activo' => true]);
+            return $tipo;
+        }
+
+        $nombre = trim($variantes['tipo_nuevo']);
+        $tipo = \App\Models\TipoVariante::whereRaw('LOWER(nombre) = ?', [mb_strtolower($nombre)])->first();
+        if ($tipo) {
+            if (! $tipo->afecta_precio) {
+                throw ValidationException::withMessages(['variantes.tipo_nuevo' => "Ya hay un tipo «{$tipo->nombre}» que no cambia el precio: usa otro nombre."]);
+            }
+            if (! $tipo->activo) $tipo->update(['activo' => true]);
+            return $tipo;
+        }
+
+        return \App\Models\TipoVariante::create(['nombre' => $nombre, 'afecta_precio' => true, 'activo' => true]);
+    }
+
+    /** La opción (1.40, 1.60…): la escogida, o la que se llama así en ese tipo (se crea o se prende). */
+    private function opcionDe(\App\Models\TipoVariante $tipo, array $op): \App\Models\TipoVarianteOpcion
+    {
+        if (! empty($op['opcion_id'])) {
+            $opcion = \App\Models\TipoVarianteOpcion::where('tipo_variante_id', $tipo->id)->find((int) $op['opcion_id']);
+            if (! $opcion) {
+                throw ValidationException::withMessages(['variantes' => 'Una de las medidas no es de ese tipo.']);
+            }
+        } else {
+            $nombre = trim($op['nombre']);
+            $opcion = \App\Models\TipoVarianteOpcion::where('tipo_variante_id', $tipo->id)
+                ->whereRaw('LOWER(nombre) = ?', [mb_strtolower($nombre)])->first()
+                ?? \App\Models\TipoVarianteOpcion::create(['tipo_variante_id' => $tipo->id, 'nombre' => $nombre, 'activo' => true]);
+        }
+        if (! $opcion->activo) $opcion->update(['activo' => true]);
+
+        return $opcion;
+    }
+
+    /**
      * Copia los renglones de una receta a otra. `$cantidades` (id del renglón de origen ⇒
      * cantidad) cambia solo esos; lo enlazado al catálogo o a Tarifas toma el precio de hoy y
      * lo escrito a mano conserva el suyo.

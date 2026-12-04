@@ -21,6 +21,7 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import PanelCostos from './PanelCostos.vue'
 import { useCostos } from './useCostos'
+import { sugerirPct, ajustada, num } from './copiaAjustada'
 
 const props = defineProps({
   producto:   { type: Object, required: true },
@@ -40,26 +41,12 @@ const fuente = ref(
   (props.reemplazar && opciones.value.find(f => f.ficha.id === fichaDestino.value?.copia_de_id)) || opciones.value[0] || null,
 )
 
-/** Los números de un nombre de medida: "1,60 x 1,90" → [1.6, 1.9] */
-function numeros(texto) {
-  return (String(texto ?? '').match(/\d+(?:[.,]\d+)?/g) ?? []).map(n => parseFloat(n.replace(',', '.'))).filter(n => n > 0)
-}
-/** % sugerido de una medida a otra: por el área si las dos traen las mismas medidas, si no por la primera */
-function sugerirPct(desde, hasta) {
-  const a = numeros(desde), b = numeros(hasta)
-  if (!a.length || !b.length) return null
-  const prod = (xs) => xs.reduce((p, x) => p * x, 1)
-  const r = a.length === b.length ? prod(b) / prod(a) : b[0] / a[0]
-  return Math.round((r - 1) * 1000) / 10
-}
-
 const pctTexto = ref('')
 function ponerPctSugerido() {
   const guardado = props.reemplazar && fuente.value?.ficha.id === fichaDestino.value?.copia_de_id ? fichaDestino.value?.copia_pct : null
   const s = guardado ?? sugerirPct(fuente.value?.nombre, props.destino.opcion)
   pctTexto.value = s === null || s === undefined ? '' : String(s).replace('.', ',')
 }
-const num = (v) => { const x = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(x) ? x : null }
 const pct = computed(() => num(pctTexto.value) ?? 0)
 const sugerido = computed(() => sugerirPct(fuente.value?.nombre, props.destino.opcion))
 
@@ -68,17 +55,6 @@ const cargando = ref(false)
 const origen = ref(null)
 const filas = ref([])
 
-// Lo que se cuenta por unidades: se redondea hacia arriba (no hay media pata)
-const POR_UNIDAD = new Set(['u', 'un', 'und', 'unid', 'unidad', 'unidades', 'pieza', 'piezas', 'pza', 'pz', 'par', 'pares', 'juego', 'juegos', 'kit',
-  'lamina', 'laminas', 'lámina', 'láminas', 'hoja', 'hojas', 'plancha', 'planchas'])
-const porUnidad = (unidad) => POR_UNIDAD.has(String(unidad ?? '').toLowerCase().replace(/[.\s]/g, ''))
-
-function ajustada(f, p) {
-  if (!f.ajusta) return f.cantidad
-  const x = f.cantidad * (1 + p / 100)
-  if (x <= 0) return 0
-  return porUnidad(f.unidad) ? Math.ceil(x - 1e-9) : Math.round(x * 1000) / 1000
-}
 function cantidadDe(f) {
   const m = num(f.manual)
   return f.manual !== '' && m !== null ? m : ajustada(f, pct.value)

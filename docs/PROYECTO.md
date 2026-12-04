@@ -1038,6 +1038,28 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
     renglones de la MISMA receta, así siguen su historial, lo vendido congelado y el enlace. Marca
     como "no cambia" lo que la vez pasada quedó con la cantidad de la principal. Lo corregido a
     mano en esa medida se pierde, y la hoja lo advierte.
+- **Pasar a Inventario** (usuario, 2026-12-04: "si yo creo una ficha, que tenga la opción de exportarla
+  para inventario con su precio de venta"; sin migración). Es el camino al revés de vincular.
+  - **Dónde:** botón en una ficha sin producto (detalle de la ficha y lista "Fichas sin producto").
+    Abre la hoja `PasarAInventario.vue`. Lo ve quien tiene Costos **y** `edita_catalogo`; el
+    servidor revisa lo mismo (403 sin el permiso de catálogo).
+  - **Producto:** nombre (el de la ficha sin mayúscula sostenida; con medidas, sin la medida),
+    categoría escogida de las que hay o una nueva (el servidor la escribe como ya existe:
+    "sofas" → "Sofás"), foto (la de la ficha o una nueva), descripción, medidas y material.
+    Nace **activo** (decisión del usuario): Elena ya lo puede ofrecer.
+  - **Precio de venta:** ganancia en % sobre el costo o precio directo; uno sigue al otro y se ve
+    el factor con el color del margen. De entrada, el factor de Tarifas, redondeado a miles hacia
+    arriba. El costo nunca se usa como precio.
+  - **Tiendas:** las escogidas, con stock en 0 (también por cada medida).
+  - **Medidas (opcional):** un tipo que cambie el precio (uno que ya existe o uno nuevo) y sus
+    opciones (las que falten se crean, las apagadas se prenden). Cada una con su precio y su
+    receta: esta ficha (solo una), una copia de esta con % (materiales sí, mano de obra no, con las
+    cuentas de `copiaAjustada.js`, las mismas de "Copiar a otra medida"), otra ficha suelta o
+    ninguna (queda en espera). Si ninguna usa esta ficha, queda de receta general. El precio del
+    producto es el de la medida más barata.
+  - **Servidor:** `POST /fichas-tecnicas/{id}/a-inventario` (`FichaTecnicaController::aInventario`),
+    todo en una transacción; las fichas se enlazan con `camposAlVincular` (toman nombre y foto del
+    producto). Solo productos nuevos: cambiar el precio de uno que ya existe sigue en Inventario.
 
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:

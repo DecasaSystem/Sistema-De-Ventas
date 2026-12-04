@@ -1130,6 +1130,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/fichas-tecnicas',                          [FichaTecnicaController::class, 'store']);
         Route::patch('/fichas-tecnicas/{fichaTecnica}/items',    [FichaTecnicaController::class, 'updateItems']);
         Route::post('/fichas-tecnicas/{fichaTecnica}/duplicar',  [FichaTecnicaController::class, 'duplicar']);
+        // Al revés: la receta hecha en Costos crea su producto en Inventario (con precio de venta,
+        // categoría, foto, tiendas y medidas). Pide además poder editar el catálogo.
+        Route::post('/fichas-tecnicas/{fichaTecnica}/a-inventario', [FichaTecnicaController::class, 'aInventario']);
         Route::patch('/fichas-tecnicas/{fichaTecnica}/producto', [FichaTecnicaController::class, 'vincularProducto']);
     });
     // Borrar una ficha le quita una referencia al cotizador: igual que borrar materiales

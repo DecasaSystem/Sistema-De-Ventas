@@ -21,3 +21,6 @@ export const getFichasArchivadas    = () => api.get('/fichas-tecnicas', { params
 export const restaurarFicha         = (id) => api.post(`/fichas-tecnicas/${id}/restaurar`)
 // Cómo fue cambiando el costo de la receta y por qué
 export const getHistorialFicha      = (id) => api.get(`/fichas-tecnicas/${id}/historial`)
+
+// Al revés de vincular: la receta hecha en Costos crea su producto en Inventario
+export const pasarAInventario       = (id, data) => api.post(`/fichas-tecnicas/${id}/a-inventario`, data)

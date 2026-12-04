@@ -518,4 +518,125 @@ class CostosConectadoConInventarioTest extends TestCase
             'producto_id' => $p, 'variante_config_id' => $c140, 'reemplazar' => true,
         ])->assertStatus(422);
     }
+
+    /** Lo que hace falta para crear productos: tiendas, inventario y el stock de cada medida. */
+    private function esquemaDeInventario(): void
+    {
+        Schema::table('productos', function (Blueprint $t) {
+            $t->text('descripcion')->nullable(); $t->string('medidas')->nullable(); $t->string('material')->nullable();
+            $t->boolean('personalizable')->default(false); $t->boolean('es_tapizado')->default(false); $t->timestamps();
+        });
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('edita_catalogo')->default(false));
+        Schema::table('fichas_tecnicas', function (Blueprint $t) {
+            $t->unsignedBigInteger('copia_de_id')->nullable(); $t->decimal('copia_pct', 6, 2)->nullable();
+        });
+        Schema::create('tiendas', fn (Blueprint $t) => [$t->id(), $t->string('nombre')]);
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0);
+            $t->integer('stock_minimo')->default(0); $t->timestamps();
+        });
+        Schema::create('inventario_variante_configs', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('config_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0); $t->timestamps();
+        });
+    }
+
+    public function test_pasar_a_inventario_crea_el_producto_con_sus_medidas_y_enlaza_las_recetas(): void
+    {
+        $this->esquemaDeInventario();
+        $this->ebanista->forceFill(['edita_catalogo' => true])->save();
+        $edén  = DB::table('tiendas')->insertGetId(['nombre' => 'El Edén']);
+        $norte = DB::table('tiendas')->insertGetId(['nombre' => 'Norte']);
+        DB::table('productos')->insert(['nombre' => 'Sofá Viejo', 'categoria' => 'Sofás', 'precio_base' => 1]);
+        $tipo = DB::table('tipos_variante')->insertGetId(['nombre' => 'Medida', 'afecta_precio' => true]);
+        $o140 = DB::table('tipo_variante_opciones')->insertGetId(['tipo_variante_id' => $tipo, 'nombre' => '1.40', 'activo' => false]);
+
+        $tela = DB::table('materiales')->insertGetId(['nombre' => 'TELA', 'unidad' => 'metro', 'precio_unitario' => 20000]);
+        $esta = DB::table('fichas_tecnicas')->insertGetId(['nombre' => 'SOFA NUEVO 1.40', 'categoria' => 'SOFAS', 'foto_url' => 'https://res.cloudinary.com/x/s.jpg']);
+        $iTela = DB::table('ficha_tecnica_items')->insertGetId(['ficha_tecnica_id' => $esta, 'descripcion' => 'TELA', 'cantidad' => 10,
+            'unidad' => 'metro', 'precio_unitario' => 20000, 'subtotal' => 200000, 'material_id' => $tela]);
+        \App\Models\FichaTecnica::recalcularTotales($esta);
+        $otra = $this->ficha(['nombre' => 'SOFA NUEVO 2.00']);
+
+        $r = $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$esta}/a-inventario", [
+            'nombre' => 'Sofá Nuevo', 'categoria' => 'sofas', 'precio_base' => 400000,
+            'medidas' => '140 x 90', 'tiendas' => [$edén, $norte],
+            'variantes' => ['tipo_variante_id' => $tipo, 'opciones' => [
+                ['opcion_id' => $o140, 'precio' => 400000, 'receta' => 'esta'],
+                ['nombre' => '1.60', 'precio' => 460000, 'receta' => 'copia', 'pct' => 15, 'cantidades' => [$iTela => 11.5]],
+                ['nombre' => '2.00', 'precio' => 520000, 'receta' => 'ficha', 'ficha_id' => $otra],
+                ['nombre' => '1.80', 'precio' => 500000, 'receta' => 'espera'],
+            ]],
+        ])->assertCreated();
+        $p = $r->json('producto_id');
+
+        // El producto, activo, con la categoría escrita como ya existe y la foto de la ficha
+        $prod = DB::table('productos')->find($p);
+        $this->assertSame('Sofás', $prod->categoria);
+        $this->assertEquals(400000, $prod->precio_base);
+        $this->assertSame('https://res.cloudinary.com/x/s.jpg', $prod->foto_url);
+        $this->assertSame(1, (int) $prod->activo);
+        $this->assertSame(2, DB::table('inventario')->where('producto_id', $p)->where('cantidad_disponible', 0)->count());
+
+        // Cuatro medidas con su precio, stock en 0 en cada tienda; la 1.40 se prendió y no se repitió
+        $configs = DB::table('producto_variante_configs as c')->join('tipo_variante_opciones as o', 'o.id', '=', 'c.opcion_id')
+            ->where('c.producto_id', $p)->pluck('c.precio_adicional', 'o.nombre');
+        $this->assertEquals(['1.40' => 400000, '1.60' => 460000, '2.00' => 520000, '1.80' => 500000], $configs->map(fn ($v) => (float) $v)->all());
+        $this->assertSame(8, DB::table('inventario_variante_configs')->count());
+        $this->assertSame(1, (int) DB::table('tipo_variante_opciones')->where('id', $o140)->value('activo'));
+        $this->assertSame(1, DB::table('tipo_variante_opciones')->where('nombre', '1.40')->count());
+
+        // Las recetas: esta en la 1.40 (toma el nombre del producto), la otra en la 2.00, una copia +15 % en la 1.60
+        $c = fn ($n) => DB::table('producto_variante_configs as c')->join('tipo_variante_opciones as o', 'o.id', '=', 'c.opcion_id')
+            ->where('c.producto_id', $p)->where('o.nombre', $n)->value('c.id');
+        $f = DB::table('fichas_tecnicas')->find($esta);
+        $this->assertEquals([$p, $c('1.40'), 'SOFÁ NUEVO 1.40', 'SOFA NUEVO 1.40'], [$f->producto_id, $f->variante_config_id, $f->nombre, $f->descripcion]);
+        $this->assertEquals($c('2.00'), DB::table('fichas_tecnicas')->where('id', $otra)->value('variante_config_id'));
+        $copia = DB::table('fichas_tecnicas')->where('producto_id', $p)->where('variante_config_id', $c('1.60'))->first();
+        $this->assertEquals([$esta, 15, 230000], [$copia->copia_de_id, (float) $copia->copia_pct, (float) $copia->costo_total]);
+
+        // En Costos sale con la 1.80 en espera y la ficha ya no es suelta
+        $lista = $this->listado();
+        $fila = collect($lista['productos'])->firstWhere('id', $p);
+        $this->assertSame(1, $fila['faltan']);
+        $this->assertSame('incompleta', $fila['estado']);
+        $this->assertFalse(collect($lista['sueltas'])->contains('id', $esta));
+
+        // Una receta que ya es de un producto no se vuelve a pasar
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$esta}/a-inventario", [
+            'nombre' => 'Otro', 'categoria' => 'Sofás', 'precio_base' => 1, 'tiendas' => [$edén],
+        ])->assertStatus(422);
+    }
+
+    public function test_pasar_a_inventario_sin_medidas_y_los_frenos(): void
+    {
+        $this->esquemaDeInventario();
+        $tienda = DB::table('tiendas')->insertGetId(['nombre' => 'El Edén']);
+        $f = $this->ficha(['nombre' => 'MESA ROBLE']);
+        $datos = ['nombre' => 'Mesa Roble', 'categoria' => 'Mesas nuevas', 'precio_base' => 900000, 'tiendas' => [$tienda]];
+
+        // Sin permiso de editar el catálogo no crea nada
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$f}/a-inventario", $datos)->assertForbidden();
+        $this->ebanista->forceFill(['edita_catalogo' => true])->save();
+
+        // "Esta" receta en dos medidas, o un tipo que no cambia el precio: no se crea nada
+        $plano = DB::table('tipos_variante')->insertGetId(['nombre' => 'Color', 'afecta_precio' => false]);
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$f}/a-inventario", $datos + ['variantes' => [
+            'tipo_nuevo' => 'Medida', 'opciones' => [
+                ['nombre' => '1', 'precio' => 1, 'receta' => 'esta'], ['nombre' => '2', 'precio' => 1, 'receta' => 'esta']]]])
+            ->assertStatus(422);
+        $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$f}/a-inventario", $datos + ['variantes' => [
+            'tipo_variante_id' => $plano, 'opciones' => [['nombre' => 'Rojo', 'precio' => 1, 'receta' => 'espera']]]])
+            ->assertStatus(422);
+        $this->assertSame(0, DB::table('productos')->count());
+        $this->assertSame(0, DB::table('tipos_variante')->where('nombre', 'Medida')->count());
+
+        // Sin medidas: categoría nueva tal cual, la ficha queda de receta general
+        $p = $this->actingAs($this->ebanista)->postJson("/api/fichas-tecnicas/{$f}/a-inventario", $datos)->assertCreated()->json('producto_id');
+        $this->assertSame('Mesas nuevas', DB::table('productos')->where('id', $p)->value('categoria'));
+        $ficha = DB::table('fichas_tecnicas')->find($f);
+        $this->assertEquals([$p, null], [$ficha->producto_id, $ficha->variante_config_id]);
+        $this->assertSame('lista', collect($this->listado()['productos'])->firstWhere('id', $p)['estado']);
+    }
 }

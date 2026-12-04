@@ -8,7 +8,7 @@
  * producto", con una sugerencia del producto al que se parecen.
  */
 import { ref, computed, onMounted, onActivated } from 'vue'
-import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon } from '@heroicons/vue/24/outline'
+import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon, ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
 import * as XLSX from 'xlsx'
 import { getRecetasProductos, vincularProducto } from '@/api/fichas'
 import { useToast } from '@/composables/useToast'
@@ -16,6 +16,8 @@ import { cloudinaryOpt } from '@/utils/cloudinary'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { useCostos } from './useCostos'
+import { useAuthStore } from '@/stores/auth'
+import PasarAInventario from './PasarAInventario.vue'
 
 const emit = defineEmits(['abrir', 'producto', 'cargado', 'archivadas'])
 
@@ -123,6 +125,14 @@ async function enlazar(f, s) {
   } finally {
     enlazando.value = null
   }
+}
+
+// ── Pasar a Inventario: la receta hecha aquí crea su producto (usuario, 2026-12-04) ──
+const auth = useAuthStore()
+const pasando = ref(null)   // id de la ficha
+async function pasada() {
+  pasando.value = null
+  await cargar()
 }
 
 const ESTADO = {
@@ -267,6 +277,10 @@ function descargarExcel() {
               <IconoS v-if="enlazando === f.id" class="w-3.5 h-3.5" />Enlazar
             </button>
           </div>
+          <button v-if="auth.puedeEditarCatalogo" @click="pasando = f.id"
+            class="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800">
+            <ArrowUpTrayIcon class="w-3.5 h-3.5" />{{ f.sugerencias.length ? 'Es nuevo: pasar a Inventario' : 'Pasar a Inventario' }}
+          </button>
         </div>
       </div>
     </template>
@@ -335,5 +349,6 @@ function descargarExcel() {
         </div>
       </section>
     </template>
+    <PasarAInventario v-if="pasando" :ficha-id="pasando" :sueltas="datos.sueltas" @hecho="pasada" @cerrar="pasando = null" />
   </div>
 </template>

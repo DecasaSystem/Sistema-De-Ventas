@@ -11,7 +11,7 @@ import { ref, computed, onMounted } from 'vue'
 import {
   PencilSquareIcon, DocumentDuplicateIcon, PhotoIcon, PlusIcon,
   LinkIcon, ExclamationTriangleIcon, CheckIcon, ArrowsRightLeftIcon,
-  ArchiveBoxIcon, ArrowDownTrayIcon, PrinterIcon, ClockIcon,
+  ArchiveBoxIcon, ArrowDownTrayIcon, PrinterIcon, ClockIcon, ArrowUpTrayIcon,
 } from '@heroicons/vue/24/outline'
 import api from '@/api'
 import { getFicha, actualizarFicha, eliminarFicha, duplicarFicha, vincularProducto, getHistorialFicha } from '@/api/fichas'
@@ -29,6 +29,7 @@ import FichaItemFila from './FichaItemFila.vue'
 import PickerMaterial from './PickerMaterial.vue'
 import PickerProducto from './PickerProducto.vue'
 import PickerTarifa from './PickerTarifa.vue'
+import PasarAInventario from './PasarAInventario.vue'
 import { useCostos } from './useCostos'
 
 const props = defineProps({
@@ -335,6 +336,14 @@ async function vincular(sel) {
   }
 }
 
+// ── Pasar a Inventario: de esta receta nace el producto (usuario, 2026-12-04) ──
+const pasando = ref(false)
+async function pasadaAInventario() {
+  pasando.value = false
+  await cargar()
+  emit('actualizada', ficha.value)
+}
+
 // ── Duplicar / eliminar ──────────────────────────────────────────────────────
 const ocupado = ref(false)
 
@@ -548,6 +557,14 @@ const { abrirFoto } = useVisorFoto()
             <span class="block text-xs text-gray-500">Para comparar este costo con el precio al que se vende</span>
           </span>
         </button>
+        <button v-if="!ficha.producto && auth.puedeEditarCatalogo" @click="pasando = true"
+          class="w-full flex items-center gap-3 rounded-xl border border-dashed border-gray-300 px-3 py-2.5 text-left hover:bg-gray-50">
+          <ArrowUpTrayIcon class="w-5 h-5 text-blue-600 flex-shrink-0" />
+          <span class="flex-1 min-w-0">
+            <span class="block text-sm font-medium text-gray-800">Pasar a Inventario</span>
+            <span class="block text-xs text-gray-500">Crear el producto con su precio de venta, categoría, foto y medidas</span>
+          </span>
+        </button>
       </section>
 
       <!-- Para revisar -->
@@ -634,6 +651,8 @@ const { abrirFoto } = useVisorFoto()
 
   <PickerTarifa v-if="pickerTarifa" :subtitulo="`En: ${(pickerTarifa.seccion || 'General').toLowerCase()}`"
     @elegir="elegirTarifa" @elegir-tipo="elegirTipo" @cerrar="pickerTarifa = null" />
+
+  <PasarAInventario v-if="pasando && ficha" :ficha-id="ficha.id" @hecho="pasadaAInventario" @cerrar="pasando = false" />
 
   <PickerProducto v-if="pickerProducto && ficha" :ficha="ficha" :ocupado="vinculando"
     @elegir="vincular" @cerrar="pickerProducto = false" />
