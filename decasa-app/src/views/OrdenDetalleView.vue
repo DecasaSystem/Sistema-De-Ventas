@@ -93,9 +93,13 @@ const estadoError = ref('')
 const enviandoEmail = ref(false)
 const emailManual = ref('')
 const mostrarEmailManual = ref(false)
-// Qué va en el correo cuando la orden tiene el anexo firmado en el sistema:
-// la orden, el anexo o los dos juntos (pedido del usuario, 2026-12-04).
+// Qué se le manda al cliente (correo y WhatsApp) cuando la orden tiene el
+// anexo firmado en el sistema: la orden, el anexo o los dos juntos (pedido
+// del usuario, 2026-12-04). `anexo_enlaces` lo manda el servidor solo a quien
+// puede mandarlo; sin él, va la orden como siempre.
 const documentosCorreo = ref('ambos')
+const puedeMandarAnexo = computed(() => !!(orden.value?.anexo_garantia && orden.value?.anexo_enlaces?.anexo))
+const queMandar = computed(() => puedeMandarAnexo.value ? documentosCorreo.value : 'orden')
 const OPCIONES_CORREO = [
   { valor: 'orden', texto: 'Orden' },
   { valor: 'anexo', texto: 'Anexo' },
@@ -1788,15 +1792,30 @@ function whatsappLink() {
     referencia: o.referencia ?? '#' + (o.numero_orden ?? o.id),
   }
   const despedida = rellenar(textosNegocio.mensajes.resumen_despedida, datos)
-  const mensaje = [
-    rellenar(textosNegocio.mensajes.resumen_saludo, datos),
-    ``,
+
+  // El anexo firmado va como enlace de descarga: un wa.me no lleva archivos
+  // (usuario, 2026-12-04: "que por WhatsApp también se pueda mandar el anexo").
+  const que = queMandar.value
+  const enlaces = o.anexo_enlaces ?? {}
+  const lineasAnexo = que === 'orden' || !enlaces.anexo ? [] : [
+    `📄 *Anexo que firmaste:*`,
+    enlaces.anexo,
+    ...(enlaces.declaracion ? [``, `📐 *Declaración de diseños especiales:*`, enlaces.declaracion] : []),
+  ]
+  const lineasOrden = que === 'anexo' ? [] : [
     `🛋️ *Productos:*`,
     productos,
     ``,
     `💰 *Total:* $${total} COP`,
     `✅ *Anticipo pagado:* $${anticipo} COP`,
     o.saldo_pendiente > 0 ? `💳 *Saldo pendiente:* $${saldo} COP` : `🎉 *¡Pedido totalmente pagado!*`,
+  ]
+  const mensaje = [
+    rellenar(textosNegocio.mensajes.resumen_saludo, datos),
+    ``,
+    ...lineasOrden,
+    ...(lineasOrden.length && lineasAnexo.length ? [``] : []),
+    ...lineasAnexo,
     ...(despedida.trim() ? [``, despedida] : []),
   ].filter(l => l !== null).join('\n')
 
@@ -1804,8 +1823,9 @@ function whatsappLink() {
 }
 
 async function abrirWhatsApp() {
-  // Primero descargar/abrir el PDF para que el vendedor lo tenga disponible
-  descargarPdf()
+  // El PDF de la orden se abre para que el vendedor lo adjunte; con "solo el
+  // anexo" no hace falta (va el enlace en el mensaje).
+  if (queMandar.value !== 'anexo') descargarPdf()
   // Abrir WhatsApp con mensaje pre-llenado
   window.open(whatsappLink(), '_blank')
 }
@@ -1814,7 +1834,7 @@ async function enviarEmail(emailDestino = null) {
   enviandoEmail.value = true
   try {
     // Sin anexo firmado en el sistema no hay qué escoger: va la orden, como siempre.
-    const documentos = orden.value.anexo_garantia ? documentosCorreo.value : null
+    const documentos = puedeMandarAnexo.value ? queMandar.value : null
     const { data } = await reenviarCotizacion(orden.value.id, emailDestino, documentos)
     toast.success(data.message)
     mostrarEmailManual.value = false
@@ -3821,9 +3841,9 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
 
         <template v-if="!['pendiente_cotizacion', 'borrador'].includes(orden.estado)">
-          <!-- Con el anexo firmado en el sistema: qué lleva el correo. -->
-          <div v-if="orden.anexo_garantia" class="space-y-1.5">
-            <p class="text-xs text-gray-500">Qué mandar por correo</p>
+          <!-- Con el anexo firmado en el sistema: qué se manda (correo y WhatsApp). -->
+          <div v-if="puedeMandarAnexo" class="space-y-1.5">
+            <p class="text-xs text-gray-500">Qué mandarle al cliente</p>
             <div class="flex bg-gray-100 rounded-xl p-1" role="tablist">
               <button
                 v-for="op in OPCIONES_CORREO"
@@ -3845,7 +3865,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 ? 'Solo el PDF de la orden.'
                 : documentosCorreo === 'anexo'
                   ? 'Solo el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' y la declaración de diseños especiales.' : '.')
-                  : 'Un solo correo con la orden y el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
+                  : 'La orden y el anexo firmado juntos' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
+              <template v-if="documentosCorreo !== 'orden'">Por WhatsApp el anexo va como enlace para descargarlo.</template>
             </p>
           </div>
 

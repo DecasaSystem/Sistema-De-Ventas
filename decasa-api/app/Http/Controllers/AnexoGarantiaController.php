@@ -1028,6 +1028,16 @@ class AnexoGarantiaController extends Controller
         return self::baseApp($request) . '/firmar/' . $anexo->token;
     }
 
+    /**
+     * El PDF firmado (anexo | declaracion) por la ruta pública, en la
+     * dirección de la app (Vercel pasa /api al servidor). Para mandarlo por
+     * WhatsApp desde el detalle de la orden.
+     */
+    public static function enlacePdf(AnexoGarantia $anexo, string $doc, ?Request $request): string
+    {
+        return self::baseApp($request) . '/api/public/anexos/' . $anexo->token . '/pdf/' . $doc;
+    }
+
     /** La app (Vercel) cuando no hay FRONTEND_URL ni el navegador dice desde dónde pide. */
     public const APP_POR_DEFECTO = 'https://sistema-de-ventas-olive.vercel.app';
 

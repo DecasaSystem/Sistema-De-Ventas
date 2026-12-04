@@ -123,6 +123,11 @@ class AnexoGarantiaTest extends TestCase
             $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id')->nullable();
             $t->text('mensaje'); $t->string('imagen_url')->nullable(); $t->json('mencionados')->nullable(); $t->timestamps();
         });
+        // El detalle de la orden carga su historial de ediciones.
+        Schema::create('orden_ediciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id');
+            $t->json('cambios')->nullable(); $t->timestamp('created_at')->nullable();
+        });
         $this->completarEsquemaDeEntregas();
 
         (require base_path('database/migrations/2026_10_12_000001_anexos_de_garantia.php'))->up();
@@ -972,6 +977,31 @@ class AnexoGarantiaTest extends TestCase
         $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'ambos'])->assertStatus(422);
         $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'otra'])->assertStatus(422);
         \Illuminate\Support\Facades\Mail::assertNothingSent();
+    }
+
+    public function test_por_whatsapp_el_detalle_trae_el_enlace_del_anexo_firmado(): void
+    {
+        $v = $this->vendedor();
+        [$orden] = $this->ordenConAnexoFirmado($v);
+
+        $enlace = $this->actingAs($v)->getJson("/api/ordenes/{$orden->id}")->assertOk()->json('anexo_enlaces.anexo');
+        $this->assertNotNull($enlace);
+        $this->assertStringEndsWith('/pdf/anexo', $enlace);
+        $this->assertStringNotContainsString('onrender.com', $enlace, 'el cliente abre la app, no la API');
+
+        // El cliente lo abre sin sesión y le llega el PDF.
+        $ruta = parse_url($enlace, PHP_URL_PATH);
+        $this->app['auth']->forgetGuards();
+        $this->get($ruta)->assertOk();
+        set_time_limit(0);
+
+        // Un vendedor de otra tienda no ve la orden ni, con ella, el enlace.
+        DB::table('tiendas')->insert(['id' => 2, 'nombre' => 'El Edén']);
+        $otro = Usuario::create(['nombre' => 'Otro', 'email' => 'o@d.com', 'password' => 'x', 'rol' => 'vendedor',
+            'tienda_default_id' => 2, 've_todas_ordenes' => false, 'created_at' => now()]);
+        $r = $this->actingAs($otro)->getJson("/api/ordenes/{$orden->id}");
+        $this->assertContains($r->status(), [403, 404]);
+        $this->assertStringNotContainsString('/api/public/anexos/', $r->getContent());
     }
 
     public function test_el_correo_del_anexo_lleva_el_mismo_pdf_que_se_descarga(): void

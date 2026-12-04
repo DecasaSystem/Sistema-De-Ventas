@@ -1284,6 +1284,11 @@ PDF del anexo y de la declaración salen de `Support/PdfDelAnexo`, la misma puer
 descarga: el del correo es el mismo que se descarga. Si el PDF del anexo no se puede armar,
 el envío falla (502) en vez de mandar un correo sin adjunto. La foto del anexo en papel
 (`anexo_foto_url`) no entra: sin anexo firmado en el sistema, `anexo`/`ambos` dan 422.
+**Por WhatsApp también (mismo día):** la opción vale para el botón de WhatsApp. Un enlace `wa.me`
+no lleva archivos, así que el anexo (y la declaración) van como enlace de descarga en el mensaje:
+`GET /ordenes/{id}` trae `anexo_enlaces` (`AnexoGarantiaController::enlacePdf`, la ruta pública
+`/api/public/anexos/{token}/pdf/{doc}` en la dirección de la app) solo a quien puede editar la
+orden. Con "Anexo" no se abre el PDF de la orden ni van productos y plata en el mensaje.
 
 **Anexo de restauraciones (2026-11-17):** una orden que es solo restauración
 (`Orden::esSoloRestauracion`) firma otro texto, el del papel "Anexo informativo orden de

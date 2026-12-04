@@ -1856,6 +1856,22 @@ class OrdenController extends Controller
         $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
         $orden->puede_editar = $orden->laPuedeEditar($usuario);
 
+        // El anexo firmado, para mandárselo al cliente por WhatsApp (usuario,
+        // 2026-12-04). Un enlace wa.me no lleva archivos: va el enlace con que
+        // el cliente descarga lo que firmó (la misma ruta pública de la página
+        // de firma: solo sirve ya firmado y no vence). Solo a quien puede
+        // mandarle la orden por correo (la misma regla de reenviar-cotizacion):
+        // el token abre los datos del cliente.
+        $anexoFirmado = $orden->relationLoaded('anexoGarantia') ? $orden->anexoGarantia : null;
+        $orden->anexo_enlaces = $anexoFirmado && $orden->puede_editar && $anexoFirmado->token
+            ? array_filter([
+                'anexo'       => AnexoGarantiaController::enlacePdf($anexoFirmado, 'anexo', $request),
+                'declaracion' => $anexoFirmado->tieneDeclaracion()
+                    ? AnexoGarantiaController::enlacePdf($anexoFirmado, 'declaracion', $request)
+                    : null,
+            ])
+            : null;
+
         // "Lo recoge en la tienda": si se puede prender y, si no, por qué. Se
         // pregunta solo a quien la puede cambiar y mientras esté apagada.
         $orden->recoge_en_tienda_no_se_puede = $orden->puede_editar && ! $orden->recoge_en_tienda
