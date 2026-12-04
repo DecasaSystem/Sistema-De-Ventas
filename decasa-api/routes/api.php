@@ -939,7 +939,9 @@ Route::middleware('auth:sanctum')->group(function () {
     });
     Route::middleware(['role:supervisor', 'permiso:acceso_costos'])->group(function () {
         Route::post('/materiales/importar',      [MaterialController::class, 'importar']);
+        // Borrar = archivar; desde "Archivados" se devuelve
         Route::delete('/materiales/{material}',  [MaterialController::class, 'destroy']);
+        Route::post('/materiales/{material}/restaurar', [MaterialController::class, 'restaurar']);
     });
 
     // La "Facturación" vieja (GET /facturacion/ordenes, FacturacionController) se
@@ -981,6 +983,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/consultas-costo',                              [ConsultaCostoController::class, 'store'])->middleware('permiso:acceso_consultas_costo');
     Route::get('/consultas-costo/{id}',                          [ConsultaCostoController::class, 'show'])->whereNumber('id');
     Route::put('/consultas-costo/{id}/items/{itemId}',           [ConsultaCostoController::class, 'guardarItem'])->whereNumber('id')->whereNumber('itemId');
+    Route::post('/consultas-costo/{id}/items/{itemId}/receta',   [ConsultaCostoController::class, 'crearReceta'])->whereNumber('id')->whereNumber('itemId');
     Route::post('/consultas-costo/{id}/enviar',                  [ConsultaCostoController::class, 'enviar'])->whereNumber('id');
     Route::patch('/consultas-costo/{id}/ajustar-precio',         [ConsultaCostoController::class, 'ajustarPrecio'])->whereNumber('id');
     Route::get('/consultas-costo/{id}/mensajes',                 [ConsultaCostoController::class, 'mensajes'])->whereNumber('id');
@@ -992,6 +995,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/configuracion/costos',                      [ConfiguracionCostosController::class, 'index']);
         Route::put('/configuracion/costos',                      [ConfiguracionCostosController::class, 'guardar']);
         Route::put('/configuracion/costos/factor-venta',         [ConfiguracionCostosController::class, 'guardarFactorVenta']);
+        // Desperdicio e indirectos generales: recalcula todas las recetas
+        Route::put('/configuracion/costos/extras',               [ConfiguracionCostosController::class, 'guardarExtras']);
+        // Simulador: "si la espuma sube 10 %, ¿qué pasa con mis costos y márgenes?" (solo lee)
+        Route::post('/costos/simular',                           [\App\Http\Controllers\SimuladorCostosController::class, 'simular']);
+        // Margen de lo vendido, con el costo congelado el día de la venta
+        Route::get('/costos/margen-ventas',                      [\App\Http\Controllers\SimuladorCostosController::class, 'margenVentas']);
         Route::post('/configuracion/costos/cargos',              [ConfiguracionCostosController::class, 'crearCargo']);
         Route::delete('/configuracion/costos/cargos/{cargo}',    [ConfiguracionCostosController::class, 'eliminarCargo']);
         Route::post('/configuracion/costos/procesos',            [ConfiguracionCostosController::class, 'crearProceso']);
@@ -1116,6 +1125,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // Importado o comprado hecho: no se le calcula costo de fabricación
         Route::put('/fichas-tecnicas/productos/{producto}/origen', [FichaTecnicaController::class, 'origenProducto'])->whereNumber('producto');
         Route::get('/fichas-tecnicas/{fichaTecnica}',            [FichaTecnicaController::class, 'show']);
+        // Cómo ha cambiado el costo de la receta (cuándo, cuánto, por qué y quién)
+        Route::get('/fichas-tecnicas/{fichaTecnica}/historial',  [FichaTecnicaController::class, 'historial']);
         Route::post('/fichas-tecnicas',                          [FichaTecnicaController::class, 'store']);
         Route::patch('/fichas-tecnicas/{fichaTecnica}/items',    [FichaTecnicaController::class, 'updateItems']);
         Route::post('/fichas-tecnicas/{fichaTecnica}/duplicar',  [FichaTecnicaController::class, 'duplicar']);
@@ -1123,6 +1134,8 @@ Route::middleware('auth:sanctum')->group(function () {
     });
     // Borrar una ficha le quita una referencia al cotizador: igual que borrar materiales
     Route::middleware(['role:supervisor', 'permiso:acceso_costos'])->group(function () {
+        // Borrar = archivar; desde "Archivadas" se devuelve
         Route::delete('/fichas-tecnicas/{fichaTecnica}',         [FichaTecnicaController::class, 'destroy']);
+        Route::post('/fichas-tecnicas/{fichaTecnica}/restaurar', [FichaTecnicaController::class, 'restaurar']);
     });
 });

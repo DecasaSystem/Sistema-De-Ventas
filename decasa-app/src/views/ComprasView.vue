@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
+import PickerMaterial from '@/components/costos/PickerMaterial.vue'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { getCompras, crearCompra, marcarComprado, eliminarCompra } from '@/api/compras'
 import {
@@ -213,6 +214,17 @@ async function borrarPendiente(c) {
 const mostrarFormComprado = ref(false)
 const compraActual        = ref(null)
 const formComprado = ref({ comprador_nombre: '', precio: 0, fecha_compra: '', factura_foto_url: '' })
+// Si lo comprado es un material de Costos, la factura le pone el precio (mejora 5). Solo quien
+// maneja Costos: cambiar un precio mueve todas las recetas que lo usan.
+const puedeEnlazarMaterial = computed(() => auth.puedeCostos || auth.usuario?.rol === 'ebanista')
+const material       = ref(null)   // { id, nombre, unidad, precio_unitario }
+const cantidadMat    = ref('')
+const actualizarPrec = ref(true)
+const pickerMat      = ref(false)
+const precioPorUnidad = computed(() => {
+  const c = parseFloat(String(cantidadMat.value).replace(',', '.'))
+  return material.value && c > 0 ? Math.round((Number(formComprado.value.precio) || 0) / c) : null
+})
 const guardandoComprado = ref(false)
 const subiendoFactura    = ref(false)
 
@@ -224,6 +236,9 @@ function abrirMarcarComprado(c) {
     fecha_compra: hoyISO(),
     factura_foto_url: '',
   }
+  material.value = null
+  cantidadMat.value = ''
+  actualizarPrec.value = true
   mostrarFormComprado.value = true
 }
 
@@ -270,6 +285,10 @@ async function guardarComprado() {
     toast.error('Falta la foto de la factura')
     return
   }
+  if (material.value && !(parseFloat(String(cantidadMat.value).replace(',', '.')) > 0)) {
+    toast.error(`Falta cuántas unidades de ${material.value.nombre} trae la factura`)
+    return
+  }
   guardandoComprado.value = true
   try {
     await marcarComprado(compraActual.value.id, {
@@ -277,8 +296,13 @@ async function guardarComprado() {
       precio: formComprado.value.precio,
       fecha_compra: formComprado.value.fecha_compra,
       factura_foto_url: formComprado.value.factura_foto_url,
+      ...(material.value ? {
+        material_id: material.value.id,
+        cantidad_material: parseFloat(String(cantidadMat.value).replace(',', '.')),
+        actualizar_precio: actualizarPrec.value,
+      } : {}),
     })
-    toast.success('Marcado como comprado')
+    toast.success(material.value && actualizarPrec.value ? `Comprado · precio de ${material.value.nombre} actualizado en Costos` : 'Marcado como comprado')
     mostrarFormComprado.value = false
     await cargarPendientes()
     if (historialCargado) await cargarHistorial()
@@ -492,6 +516,7 @@ async function guardarComprado() {
               <a v-if="c.factura_foto_url" :href="c.factura_foto_url" target="_blank" class="text-[11px] text-blue-600 hover:text-blue-700 flex items-center gap-0.5 justify-end mt-1">
                 <CameraIcon class="w-3 h-3" /> Factura
               </a>
+              <p v-if="c.precio_material_actualizado" class="text-[11px] text-green-700 mt-0.5">Precio en Costos</p>
             </div>
           </div>
         </div>
@@ -553,6 +578,27 @@ async function guardarComprado() {
                 </label>
                 <img v-if="formComprado.factura_foto_url" :src="formComprado.factura_foto_url" class="mt-2 w-full max-h-40 object-contain rounded-lg border border-gray-100" />
               </div>
+
+              <!-- Material de Costos (opcional): la factura le pone el precio -->
+              <div v-if="puedeEnlazarMaterial" class="rounded-xl border border-gray-200 p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-xs font-semibold text-gray-500">¿Es un material de Costos? <span class="font-normal text-gray-400">(opcional)</span></p>
+                  <button type="button" @click="pickerMat = true" class="text-xs font-semibold text-blue-600 hover:text-blue-800">{{ material ? 'Cambiar' : 'Escoger' }}</button>
+                </div>
+                <template v-if="material">
+                  <p class="text-sm text-gray-800">{{ material.nombre }} <span class="text-xs text-gray-400">· hoy {{ formatoPesos(material.precio_unitario) }} por {{ material.unidad || 'und' }}</span></p>
+                  <div class="flex items-center gap-2">
+                    <input v-model="cantidadMat" type="text" inputmode="decimal" placeholder="Cantidad" aria-label="Cuántas unidades trae la factura"
+                      class="w-24 rounded-lg border border-gray-200 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    <span class="text-xs text-gray-500">{{ material.unidad || 'und' }} en la factura</span>
+                  </div>
+                  <label class="flex items-start gap-2 text-xs text-gray-600">
+                    <input v-model="actualizarPrec" type="checkbox" class="mt-0.5 rounded" />
+                    <span>Poner el precio nuevo en Costos<template v-if="precioPorUnidad">: <strong class="text-gray-800">{{ formatoPesos(precioPorUnidad) }}</strong> por {{ material.unidad || 'und' }}</template>. Se recalculan las recetas que lo usan.</span>
+                  </label>
+                  <button type="button" @click="material = null" class="text-xs text-gray-400 hover:text-red-600">Quitar material</button>
+                </template>
+              </div>
             </div>
 
             <div class="flex gap-2.5 p-5 pt-2">
@@ -569,5 +615,7 @@ async function guardarComprado() {
         </div>
       </Transition>
     </Teleport>
+    <PickerMaterial v-if="pickerMat" titulo="Material comprado" subtitulo="Del catálogo de Costos" :inicial="compraActual?.item ?? ''"
+      @elegir="m => { material = m; pickerMat = false }" @cerrar="pickerMat = false" />
   </div>
 </template>

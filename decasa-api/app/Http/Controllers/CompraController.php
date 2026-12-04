@@ -31,6 +31,11 @@ class CompraController extends Controller
             'factura_foto_url'  => $c->factura_foto_url,
             'registrado_por'    => $c->registradoPor?->nombre,
             'comprado_en'       => $c->estaComprado() ? $c->updated_at->toIso8601String() : null,
+            // Enlace con Costos → Materiales (mejora 5): qué material era y si su precio se actualizó
+            'material_id'       => $c->material_id ?? null,
+            'material_nombre'   => $c->material?->nombre,
+            'cantidad_material' => isset($c->cantidad_material) ? (float) $c->cantidad_material : null,
+            'precio_material_actualizado' => (bool) ($c->precio_material_actualizado ?? false),
         ];
     }
 
@@ -38,6 +43,7 @@ class CompraController extends Controller
     public function index(Request $request)
     {
         $q = Compra::with('solicitante:id,nombre', 'registradoPor:id,nombre');
+        if (\App\Support\Esquema::columna('compras', 'material_id')) $q->with('material:id,nombre');
 
         if ($estado = $request->query('estado')) {
             $q->where('estado', $estado);
@@ -97,10 +103,42 @@ class CompraController extends Controller
             'factura_foto_url.required' => 'Falta la foto de la factura.',
         ]);
 
-        $compra->update($data + [
-            'estado'            => 'comprado',
-            'registrado_por_id' => $request->user()->id,
+        // Si es un material de Costos, la factura le pone el precio (mejora 5, usuario 2026-12-04).
+        // Opcional, y solo quien maneja Costos: cambiar un precio mueve todas las recetas que lo usan.
+        $enlace = $request->validate([
+            'material_id'       => 'nullable|integer|exists:materiales,id',
+            'cantidad_material' => 'nullable|required_with:material_id|numeric|min:0.0001',
+            'actualizar_precio' => 'nullable|boolean',
+        ], [
+            'cantidad_material.required_with' => 'Falta cuántas unidades del material trae la factura.',
         ]);
+        $usuario = $request->user();
+        $conMaterial = ! empty($enlace['material_id']) && \App\Support\Esquema::columna('compras', 'material_id');
+        if ($conMaterial && ! ($usuario->tienePermiso('acceso_costos') || $usuario->rol === 'ebanista')) {
+            return response()->json(['message' => 'Solo quien maneja Costos puede enlazar la compra con un material.'], 403);
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($compra, $data, $enlace, $conMaterial, $usuario) {
+            $extra = [];
+            if ($conMaterial) {
+                $extra = [
+                    'material_id'       => (int) $enlace['material_id'],
+                    'cantidad_material' => (float) $enlace['cantidad_material'],
+                ];
+                if (! empty($enlace['actualizar_precio'])) {
+                    $material = \App\Models\Material::findOrFail($enlace['material_id']);
+                    // Precio por unidad del material = lo que costó ÷ cuántas unidades trajo
+                    $unitario = round((float) $data['precio'] / (float) $enlace['cantidad_material'], 2);
+                    \App\Services\Costos\PrecioDeMaterial::aplicar($material, ['precio_unitario' => $unitario], $usuario->id, 'factura de Compras');
+                    $extra['precio_material_actualizado'] = true;
+                }
+            }
+
+            $compra->update($data + $extra + [
+                'estado'            => 'comprado',
+                'registrado_por_id' => $usuario->id,
+            ]);
+        });
 
         return response()->json($this->comoJson($compra->fresh(['solicitante:id,nombre', 'registradoPor:id,nombre'])));
     }

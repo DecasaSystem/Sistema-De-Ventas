@@ -8,7 +8,8 @@
  * producto", con una sugerencia del producto al que se parecen.
  */
 import { ref, computed, onMounted, onActivated } from 'vue'
-import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon } from '@heroicons/vue/24/outline'
+import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon } from '@heroicons/vue/24/outline'
+import * as XLSX from 'xlsx'
 import { getRecetasProductos, vincularProducto } from '@/api/fichas'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -16,7 +17,7 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { useCostos } from './useCostos'
 
-const emit = defineEmits(['abrir', 'producto', 'cargado'])
+const emit = defineEmits(['abrir', 'producto', 'cargado', 'archivadas'])
 
 const toast = useToast()
 const { formatPeso, formatFactor, margenDe, COLOR_MARGEN, TEXTO_MARGEN } = useCostos()
@@ -129,6 +130,51 @@ const ESTADO = {
   revisar:    { texto: 'Revisar',   clase: 'bg-amber-100 text-amber-800' },
 }
 const ORIGEN = { importado: 'Importado', comprado: 'Comprado' }
+
+// ── Excel de productos con costo y margen (mejora 11) ────────────────────────
+// Una fila por producto o, si tiene medidas, una por medida: cada medida se vende a su
+// precio y tiene su receta. Sale de lo que ya está cargado: nada se calcula aparte.
+const ESTADO_TEXTO = { sin_receta: 'En espera', incompleta: 'Faltan medidas', revisar: 'Por revisar', lista: 'Con receta', no_fabricado: 'No se fabrica' }
+
+function filaExcel(p, nombreVersion, ficha, precio) {
+  const costo = ficha ? Number(ficha.costo_total) || 0 : null
+  const m = ficha ? margenDe(costo, precio) : null
+  return {
+    'Categoría':      p.categoria ?? '',
+    'Producto':       p.nombre,
+    'Medida / versión': nombreVersion ?? '',
+    'Precio de venta': Number(precio) || 0,
+    'Materiales':     ficha ? Number(ficha.costo_materiales) || 0 : '',
+    'Mano de obra':   ficha ? Number(ficha.costo_mano_obra) || 0 : '',
+    'Desperdicio e indirectos': ficha ? Math.round((costo - (Number(ficha.costo_materiales) || 0) - (Number(ficha.costo_mano_obra) || 0)) * 100) / 100 : '',
+    'Costo de fabricación': costo ?? '',
+    'Factor (venta ÷ costo)': m ? Math.round(m.factor * 100) / 100 : '',
+    'Margen %':       m ? Math.round(m.pct * 10) / 10 : '',
+    'Nivel':          m ? TEXTO_MARGEN[m.nivel] : '',
+    'Estado':         p.no_fabricado ? ORIGEN[p.no_fabricado.origen] : (ficha ? (ficha.sin_precio || ficha.fuera_catalogo ? 'Por revisar' : 'Con receta') : 'En espera'),
+    'Unidades distintas': ficha?.unidad_distinta || '',
+  }
+}
+
+function descargarExcel() {
+  const filas = []
+  for (const p of datos.value.productos) {
+    const medidas = medidasDe(p)
+    if (medidas.length) for (const v of medidas) filas.push(filaExcel(p, v.opcion ?? v.nombre, v.fichas[0], v.precio))
+    else filas.push(filaExcel(p, null, p.fichas[0], p.precio_base))
+  }
+  for (const f of datos.value.sueltas) {
+    filas.push({ 'Categoría': f.categoria ?? '', 'Producto': f.nombre + ' (sin producto)', 'Medida / versión': '', 'Precio de venta': '',
+      'Materiales': f.costo_materiales, 'Mano de obra': f.costo_mano_obra,
+      'Desperdicio e indirectos': Math.round((f.costo_total - f.costo_materiales - f.costo_mano_obra) * 100) / 100,
+      'Costo de fabricación': f.costo_total, 'Factor (venta ÷ costo)': '', 'Margen %': '', 'Nivel': '', 'Estado': 'Sin producto', 'Unidades distintas': f.unidad_distinta || '' })
+  }
+  const hoja = XLSX.utils.json_to_sheet(filas)
+  hoja['!cols'] = [{ wch: 16 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 14 }, { wch: 10 }]
+  const libro = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(libro, hoja, 'Costos y márgenes')
+  XLSX.writeFile(libro, 'costos_productos_' + new Date().toISOString().slice(0, 10) + '.xlsx')
+}
 </script>
 
 <template>
@@ -163,6 +209,14 @@ const ORIGEN = { importado: 'Importado', comprado: 'Comprado' }
         :class="['flex-shrink-0 flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition-colors',
           filtro === 'sueltas' ? 'bg-blue-600 text-white' : 'bg-blue-100 text-blue-800 hover:bg-blue-200']">
         <LinkIcon class="w-3.5 h-3.5" />Fichas sin producto · {{ resumen.sueltas }}
+      </button>
+      <button @click="descargarExcel" :disabled="!datos.productos.length" title="Productos con costo y margen"
+        class="flex-shrink-0 flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50">
+        <ArrowDownTrayIcon class="w-3.5 h-3.5" />Excel
+      </button>
+      <button @click="emit('archivadas')" title="Recetas archivadas"
+        class="flex-shrink-0 flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200">
+        <ArchiveBoxIcon class="w-3.5 h-3.5" />Archivadas
       </button>
       <button v-if="resumen.no_fabricados" @click="filtro = filtro === 'no_fabricado' ? 'todos' : 'no_fabricado'"
         :class="['flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors',
@@ -258,6 +312,8 @@ const ORIGEN = { importado: 'Importado', comprado: 'Comprado' }
                     :title="`Faltan ${p.faltan} medidas por su receta`">
                     faltan {{ p.faltan }}
                   </span>
+                  <span v-if="costoDe(p).ficha.unidad_distinta" class="text-[11px] font-semibold rounded-full px-1.5 bg-amber-100 text-amber-800"
+                    title="Algún material está en una unidad distinta a la de Materiales">unidad</span>
                   <span v-if="p.estado === 'revisar' || p.repetida" class="inline-flex items-center gap-0.5 text-[11px] font-semibold rounded-full px-1.5 bg-amber-100 text-amber-800"
                     :title="p.repetida ? 'Tiene más de una receta' : 'Tiene ítems para revisar'">
                     <ExclamationTriangleIcon class="w-3 h-3" />

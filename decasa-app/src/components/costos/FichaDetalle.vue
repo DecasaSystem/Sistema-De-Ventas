@@ -9,11 +9,13 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import {
-  PencilSquareIcon, DocumentDuplicateIcon, TrashIcon, PhotoIcon, PlusIcon,
+  PencilSquareIcon, DocumentDuplicateIcon, PhotoIcon, PlusIcon,
   LinkIcon, ExclamationTriangleIcon, CheckIcon, ArrowsRightLeftIcon,
+  ArchiveBoxIcon, ArrowDownTrayIcon, PrinterIcon, ClockIcon,
 } from '@heroicons/vue/24/outline'
 import api from '@/api'
-import { getFicha, actualizarFicha, eliminarFicha, duplicarFicha, vincularProducto } from '@/api/fichas'
+import { getFicha, actualizarFicha, eliminarFicha, duplicarFicha, vincularProducto, getHistorialFicha } from '@/api/fichas'
+import { excelReceta, imprimirReceta } from './exportarReceta'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -104,8 +106,21 @@ function recalcular() {
   for (const i of b.items) i.subtotal = Math.round((parseFloat(i.cantidad) || 0) * (parseFloat(i.precio_unitario) || 0) * 100) / 100
   b.costo_materiales = b.items.filter(i => !i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0)
   b.costo_mano_obra  = b.items.filter(i =>  i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0)
-  b.costo_total      = b.costo_materiales + b.costo_mano_obra
+  // La misma cuenta del servidor (AjustesCostos::extras): el desperdicio es % de los
+  // materiales; los indirectos, % de todo lo demás. En 0 % no suman nada.
+  const pd = pctDesperdicioDe(b)
+  const pi = Number(b.pct_indirectos) || 0
+  b.costo_desperdicio = Math.round(b.costo_materiales * pd) / 100
+  b.costo_indirectos  = Math.round((b.costo_materiales + b.costo_desperdicio + b.costo_mano_obra) * pi) / 100
+  b.costo_total      = b.costo_materiales + b.costo_desperdicio + b.costo_mano_obra + b.costo_indirectos
 }
+
+// Desperdicio de la receta: el suyo o, vacío, el general de Tarifas
+function pctDesperdicioDe(f) {
+  const propio = f?.pct_desperdicio
+  return propio === null || propio === undefined || propio === '' ? (Number(f?.pct_desperdicio_general) || 0) : Number(propio) || 0
+}
+const pctDesperdicioVista = computed(() => pctDesperdicioDe(vista.value))
 
 function cambiarItem(item, campos) {
   Object.assign(item, campos)
@@ -173,6 +188,7 @@ async function guardar() {
       nombre:    b.nombre,
       descripcion: b.descripcion ?? null,
       categoria: b.categoria,
+      pct_desperdicio: b.pct_desperdicio === '' || b.pct_desperdicio === undefined ? null : b.pct_desperdicio,
       ...(fotoUrl !== undefined ? { foto_url: fotoUrl } : {}),
       eliminar:  eliminados.value,
       items: b.items.map(i => ({
@@ -229,6 +245,8 @@ const revisar = computed(() => {
   return {
     sinPrecio:     items.filter(i => !(i.precio_unitario > 0) || !String(i.descripcion ?? '').trim()).length,
     fueraCatalogo: items.filter(i => !i.es_mano_obra && !i.material_id && String(i.descripcion ?? '').trim()).length,
+    // Contado en una unidad distinta a la que vende el catálogo (metro vs. lámina…): no se convierte
+    unidadDistinta: items.filter(i => i.unidad_distinta).length,
   }
 })
 
@@ -336,18 +354,43 @@ async function duplicar() {
 }
 
 async function eliminar() {
-  if (!confirm(`¿Eliminar la ficha "${ficha.value.nombre}"? El cotizador dejará de usarla como referencia. No se puede deshacer.`)) return
+  if (!confirm(`¿Archivar la receta "${ficha.value.nombre}"? Deja de contar en Costos, Finanzas y el cotizador. Se puede devolver desde "Archivadas".`)) return
   ocupado.value = true
   try {
     await eliminarFicha(ficha.value.id)
-    toast.success('Ficha eliminada')
+    toast.success('Receta archivada')
     emit('eliminada', ficha.value.id)
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo eliminar la ficha.')
+    toast.error(e.response?.data?.message ?? 'No se pudo archivar la receta.')
   } finally {
     ocupado.value = false
   }
 }
+
+// ── Historial del costo ──────────────────────────────────────────────────────
+const historial       = ref(null)   // null = sin pedir
+const verHistorial    = ref(false)
+const cargandoHistorial = ref(false)
+
+async function abrirHistorial() {
+  verHistorial.value = !verHistorial.value
+  if (!verHistorial.value || historial.value) return
+  cargandoHistorial.value = true
+  try {
+    const { data } = await getHistorialFicha(ficha.value.id)
+    historial.value = data
+  } catch {
+    toast.error('No se pudo cargar el historial.')
+    verHistorial.value = false
+  } finally {
+    cargandoHistorial.value = false
+  }
+}
+const fechaCorta = (iso) => new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+// ── Excel e impresión ────────────────────────────────────────────────────────
+function sacarExcel() { excelReceta(ficha.value, precioVenta.value) }
+function imprimir() { if (!imprimirReceta(ficha.value)) toast.error('El navegador bloqueó la ventana de impresión.') }
 
 const { abrirFoto } = useVisorFoto()
 </script>
@@ -371,10 +414,18 @@ const { abrirFoto } = useVisorFoto()
           title="Duplicar ficha" aria-label="Duplicar ficha">
           <DocumentDuplicateIcon class="w-5 h-5" />
         </button>
+        <button @click="sacarExcel" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+          title="Descargar en Excel" aria-label="Descargar la receta en Excel">
+          <ArrowDownTrayIcon class="w-5 h-5" />
+        </button>
+        <button @click="imprimir" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+          title="Imprimir" aria-label="Imprimir la receta">
+          <PrinterIcon class="w-5 h-5" />
+        </button>
         <button v-if="auth.isSupervisor" @click="eliminar" :disabled="ocupado"
           class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-gray-100 disabled:opacity-40"
-          title="Eliminar ficha" aria-label="Eliminar ficha">
-          <TrashIcon class="w-5 h-5" />
+          title="Archivar receta" aria-label="Archivar receta">
+          <ArchiveBoxIcon class="w-5 h-5" />
         </button>
         <button @click="empezarEdicion"
           class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">
@@ -411,6 +462,12 @@ const { abrirFoto } = useVisorFoto()
           <input id="ficha-cat-ed" v-model="borrador.categoria" @input="hayCambios = true" list="costos-categorias" type="text"
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <datalist id="costos-categorias"><option v-for="c in categorias" :key="c" :value="c" /></datalist>
+        </div>
+        <div class="col-span-3">
+          <label for="ficha-desp-ed" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio de materiales <span class="font-normal text-gray-400">(%, vacío = el general: {{ Number(ficha.pct_desperdicio_general) || 0 }} %)</span></label>
+          <input id="ficha-desp-ed" v-model="borrador.pct_desperdicio" @input="marcar" type="number" min="0" max="100" step="0.5" inputmode="decimal"
+            :placeholder="String(Number(ficha.pct_desperdicio_general) || 0)"
+            class="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
         <div class="col-span-3">
           <label for="ficha-desc-ed" class="block text-xs font-medium text-gray-600 mb-1">Descripción <span class="font-normal text-gray-400">(opcional)</span></label>
@@ -450,8 +507,18 @@ const { abrirFoto } = useVisorFoto()
           </div>
         </div>
 
-        <CostoBarra :materiales="vista.costo_materiales" :mano-obra="vista.costo_mano_obra"
+        <CostoBarra :materiales="(Number(vista.costo_materiales) || 0) + (Number(vista.costo_desperdicio) || 0)"
+          :mano-obra="(Number(vista.costo_mano_obra) || 0) + (Number(vista.costo_indirectos) || 0)"
           :precio="precioVenta" />
+        <!-- Desperdicio e indirectos: van dentro del costo; se dicen aparte para que se vea de dónde salen -->
+        <div v-if="Number(vista.costo_desperdicio) > 0 || Number(vista.costo_indirectos) > 0" class="text-xs text-gray-500 space-y-0.5 px-1">
+          <p v-if="Number(vista.costo_desperdicio) > 0" class="flex justify-between">
+            <span>Desperdicio de materiales ({{ pctDesperdicioVista }} %)</span><span class="tabular-nums">{{ formatPeso(vista.costo_desperdicio) }}</span>
+          </p>
+          <p v-if="Number(vista.costo_indirectos) > 0" class="flex justify-between">
+            <span>Costos indirectos ({{ Number(vista.pct_indirectos) || 0 }} %)</span><span class="tabular-nums">{{ formatPeso(vista.costo_indirectos) }}</span>
+          </p>
+        </div>
 
         <!-- Producto del catálogo -->
         <div v-if="ficha.producto" class="flex items-center gap-3 rounded-xl border border-gray-200 px-3 py-2.5">
@@ -484,7 +551,7 @@ const { abrirFoto } = useVisorFoto()
       </section>
 
       <!-- Para revisar -->
-      <div v-if="!editando && (revisar.sinPrecio || revisar.fueraCatalogo)"
+      <div v-if="!editando && (revisar.sinPrecio || revisar.fueraCatalogo || revisar.unidadDistinta)"
         class="flex gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
         <ExclamationTriangleIcon class="w-4 h-4 flex-shrink-0 mt-0.5" />
         <div class="space-y-0.5">
@@ -494,6 +561,10 @@ const { abrirFoto } = useVisorFoto()
           <p v-if="revisar.fueraCatalogo">
             {{ revisar.fueraCatalogo }} {{ revisar.fueraCatalogo === 1 ? 'material no está' : 'materiales no están' }} en el catálogo.
             Edita la ficha y usa <ArrowsRightLeftIcon class="inline w-3.5 h-3.5 -mt-0.5" aria-label="cambiar material" /> para elegirlo del catálogo, o créalo en Materiales.
+          </p>
+          <p v-if="revisar.unidadDistinta">
+            {{ revisar.unidadDistinta }} {{ revisar.unidadDistinta === 1 ? 'material está' : 'materiales están' }} en una unidad distinta a la de Materiales.
+            El sistema no convierte: revisa que la cantidad esté en la unidad del catálogo.
           </p>
         </div>
       </div>
@@ -517,6 +588,32 @@ const { abrirFoto } = useVisorFoto()
               <PlusIcon class="w-3.5 h-3.5" />Mano de obra
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- Cómo ha cambiado el costo y por qué -->
+      <section v-if="!editando" class="rounded-xl border border-gray-200 overflow-hidden">
+        <button @click="abrirHistorial" class="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-gray-50" :aria-expanded="verHistorial">
+          <ClockIcon class="w-4 h-4 text-gray-400" />
+          <span class="flex-1 text-sm font-semibold text-gray-700">Historial del costo</span>
+          <span class="text-xs text-gray-400">{{ verHistorial ? 'Ocultar' : 'Ver' }}</span>
+        </button>
+        <div v-if="verHistorial" class="border-t border-gray-100">
+          <AppSpinner v-if="cargandoHistorial" />
+          <p v-else-if="!historial?.length" class="px-3 py-3 text-xs text-gray-400">Todavía no hay cambios anotados (se anotan desde ahora).</p>
+          <ul v-else class="divide-y divide-gray-100">
+            <li v-for="h in historial" :key="h.id" class="px-3 py-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <p class="text-sm text-gray-800 min-w-0 break-words">{{ h.motivo || 'Cambio en la receta' }}</p>
+                <span :class="['text-sm font-semibold tabular-nums whitespace-nowrap', h.despues > h.antes ? 'text-red-600' : h.despues < h.antes ? 'text-green-700' : 'text-gray-700']">
+                  {{ formatPeso(h.despues) }}
+                </span>
+              </div>
+              <p class="text-xs text-gray-500">
+                antes {{ formatPeso(h.antes) }} · {{ fechaCorta(h.fecha) }}<template v-if="h.usuario"> · {{ h.usuario }}</template>
+              </p>
+            </li>
+          </ul>
         </div>
       </section>
 

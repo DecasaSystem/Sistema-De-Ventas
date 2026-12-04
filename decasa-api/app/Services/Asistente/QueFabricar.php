@@ -242,7 +242,7 @@ class QueFabricar
             return collect();
         }
 
-        return DB::table('fichas_tecnicas')
+        return \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->whereNotNull('producto_id')
             ->where('costo_total', '>', 0)
             ->selectRaw('producto_id, MIN(costo_total) AS costo')

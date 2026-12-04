@@ -1,7 +1,8 @@
 <script setup>
 /**
- * Eliminar un material del catálogo. Si alguna ficha lo usa, hay que decidir qué
- * pasa con esos ítems: pasarlos a otro material (recomendado) o dejarlos vacíos.
+ * Archivar un material del catálogo (ya no se borra: se puede devolver desde "Archivados").
+ * Si alguna ficha lo usa, se puede pasar a otro material; si no, esas fichas lo conservan
+ * con su precio de hoy, pero ya no se ofrece al agregar ni lo usa el cotizador.
  */
 import { ref, onMounted } from 'vue'
 import { XMarkIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline'
@@ -39,10 +40,10 @@ async function eliminar() {
     await api.delete(`/materiales/${props.material.id}`, {
       data: { reemplazar_con_id: usos.value.length && modo.value === 'reemplazar' ? reemplazo.value?.id ?? null : null },
     })
-    toast.success('Material eliminado')
+    toast.success('Material archivado')
     emit('eliminado', { id: props.material.id, afectados: usos.value.length })
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo eliminar el material.')
+    toast.error(e.response?.data?.message ?? 'No se pudo archivar el material.')
   } finally {
     eliminando.value = false
   }
@@ -55,7 +56,7 @@ async function eliminar() {
       <div role="dialog" aria-modal="true" class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col">
         <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200 shrink-0">
           <div class="min-w-0">
-            <h3 class="text-base font-bold text-gray-800">Eliminar material</h3>
+            <h3 class="text-base font-bold text-gray-800">Archivar material</h3>
             <p class="text-xs text-gray-400 truncate">{{ material.nombre }}</p>
           </div>
           <button @click="emit('cerrar')" class="text-gray-400 hover:text-gray-600 p-1" aria-label="Cerrar"><XMarkIcon class="w-5 h-5" /></button>
@@ -64,7 +65,7 @@ async function eliminar() {
         <div class="overflow-y-auto flex-1 px-5 py-4 space-y-4">
           <p v-if="cargando" class="text-sm text-gray-400">Buscando dónde se usa…</p>
 
-          <p v-else-if="!usos.length" class="text-sm text-gray-600">Ninguna ficha usa este material. Se puede eliminar sin afectar ningún costo.</p>
+          <p v-else-if="!usos.length" class="text-sm text-gray-600">Ninguna ficha usa este material. Se puede archivar sin afectar ningún costo.</p>
 
           <template v-else>
             <div>
@@ -95,11 +96,11 @@ async function eliminar() {
                   </button>
                 </span>
               </label>
-              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', modo === 'vaciar' ? 'border-red-400' : 'border-gray-200']">
-                <input v-model="modo" type="radio" value="vaciar" class="mt-0.5 accent-red-600" />
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', modo === 'vaciar' ? 'border-blue-500' : 'border-gray-200']">
+                <input v-model="modo" type="radio" value="vaciar" class="mt-0.5 accent-blue-600" />
                 <span>
-                  <span class="block text-sm font-medium text-gray-800">Dejarlos vacíos</span>
-                  <span class="block text-xs text-gray-500">Quedan sin nombre ni precio y las fichas aparecen para revisar.</span>
+                  <span class="block text-sm font-medium text-gray-800">Dejarlos como están</span>
+                  <span class="block text-xs text-gray-500">Las fichas lo conservan con su precio de hoy; ya no se ofrece al agregar.</span>
                 </span>
               </label>
             </fieldset>
@@ -110,9 +111,9 @@ async function eliminar() {
           <button @click="emit('cerrar')" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-sm text-gray-600 hover:bg-gray-50">Cancelar</button>
           <button @click="eliminar"
             :disabled="eliminando || cargando || (usos.length && modo === 'reemplazar' && !reemplazo)"
-            class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-40 flex items-center justify-center gap-1.5">
+            class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-40 flex items-center justify-center gap-1.5">
             <IconoS v-if="eliminando" class="w-4 h-4" />
-            {{ eliminando ? 'Eliminando…' : 'Eliminar material' }}
+            {{ eliminando ? 'Archivando…' : 'Archivar material' }}
           </button>
         </div>
       </div>

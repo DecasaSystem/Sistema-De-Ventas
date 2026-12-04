@@ -143,6 +143,20 @@ class Orden extends Model
                     : null;
             }
         });
+
+        // Una cotización o un borrador que pasa a venta: el costo de fabricación que se congela
+        // es el de hoy, no el del día en que se cotizó (Costos, CostoDeItem).
+        static::updated(function (Orden $o) {
+            if ($o->wasChanged('estado')
+                && in_array($o->getOriginal('estado'), self::ESTADOS_NO_COMERCIALES, true)
+                && ! in_array($o->estado, self::ESTADOS_NO_COMERCIALES, true)) {
+                try {
+                    \App\Services\Costos\CostoDeItem::recongelarOrden($o->id);
+                } catch (\Throwable $e) {
+                    \Log::warning('recongelarOrden', ['orden' => $o->id, 'err' => $e->getMessage()]);
+                }
+            }
+        });
     }
 
     /**

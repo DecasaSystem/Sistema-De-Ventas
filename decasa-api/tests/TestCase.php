@@ -77,6 +77,11 @@ abstract class TestCase extends BaseTestCase
         // El descuento propio de cada producto (2026_12_04_000001).
         $agregar('orden_items',    'descuento_unitario', fn ($t) => $t->decimal('descuento_unitario', 12, 2)->default(0));
         $agregar('orden_items',    'descuento_pct',      fn ($t) => $t->decimal('descuento_pct', 5, 2)->nullable());
+        // El costo de fabricación congelado el día de la venta (2026_12_05_000001).
+        $agregar('orden_items',    'costo_unitario',            fn ($t) => $t->decimal('costo_unitario', 12, 2)->nullable());
+        $agregar('orden_items',    'costo_materiales_unitario', fn ($t) => $t->decimal('costo_materiales_unitario', 12, 2)->nullable());
+        $agregar('orden_items',    'costo_ficha_id',            fn ($t) => $t->unsignedBigInteger('costo_ficha_id')->nullable());
+        $agregar('orden_items',    'costo_congelado_at',        fn ($t) => $t->timestamp('costo_congelado_at')->nullable());
 
         // Vender con "se lo lleva ahora" abre una entrega de mostrador, así
         // que hasta una prueba que solo crea órdenes necesita dónde escribirla.

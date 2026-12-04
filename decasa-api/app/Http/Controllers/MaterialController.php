@@ -29,6 +29,11 @@ class MaterialController extends Controller
             });
         }
 
+        // Borrar un material lo archiva: solo sale en "Archivados" (?archivados=1)
+        if (self::hayArchivo()) {
+            $request->boolean('archivados') ? $query->whereNotNull('archivado_at') : $query->whereNull('archivado_at');
+        }
+
         $materiales = $query->orderBy('nombre')->get();
 
         return response()->json($materiales);
@@ -78,65 +83,7 @@ class MaterialController extends Controller
             return $this->yaExiste($repetido);
         }
 
-        $precioAnterior = (float) $material->precio_unitario;
-        $precioNuevo    = (float) $data['precio_unitario'];
-        $nombreAnterior = $material->nombre;
-        $unidadAnterior = $material->unidad;
-
-        // La unidad que ve el cotizador sigue a la escrita (antes se quedaba con la vieja)
-        if (array_key_exists('unidad', $data) && $data['unidad'] !== $unidadAnterior) {
-            $data += $this->unidadNorm($data['unidad']);
-        }
-
-        $usuarioId = $request->user()?->id;
-
-        $afectados = DB::transaction(function () use ($material, $data, $precioNuevo, $precioAnterior, $nombreAnterior, $unidadAnterior, $usuarioId) {
-            // Se buscan antes del cambio: los que no tienen material_id todavía se
-            // reconocen por el nombre que tenían ANTES (si no, un renombre los soltaría).
-            $items = $this->itemsDe($material->id, $nombreAnterior);
-
-            $material->update($data);
-
-            $renombrado = trim($material->nombre) !== trim($nombreAnterior);
-            if ($precioNuevo === $precioAnterior && ! $renombrado && $material->unidad === $unidadAnterior) {
-                return 0;
-            }
-
-            $fichaIds      = (clone $items)->distinct()->pluck('ficha_tecnica_id');
-            $subtotalAntes = (float) (clone $items)->sum('subtotal');
-            $cantidadTotal = (float) (clone $items)->sum('cantidad');
-
-            if ($precioNuevo !== $precioAnterior) {
-                DB::table('material_precio_historial')->insert([
-                    'material_id'         => $material->id,
-                    'material_nombre'     => $material->nombre,
-                    'precio_anterior'     => $precioAnterior,
-                    'precio_nuevo'        => $precioNuevo,
-                    'productos_afectados' => $fichaIds->count(),
-                    'impacto_total'       => round($cantidadTotal * $precioNuevo - $subtotalAntes, 2),
-                    'usuario_id'          => $usuarioId,
-                    'created_at'          => now(),
-                ]);
-            }
-
-            $campos = [
-                'material_id'     => $material->id,
-                'descripcion'     => trim($material->nombre),
-                'precio_unitario' => $precioNuevo,
-                'subtotal'        => DB::raw('ROUND(cantidad * ' . $precioNuevo . ', 2)'),
-                'updated_at'      => now(),
-            ];
-            // La unidad de cada ítem viene del Excel y puede variar; solo se pisa si la cambiaron aquí
-            if ($material->unidad !== $unidadAnterior) $campos['unidad'] = $material->unidad;
-
-            $items->update($campos);
-
-            foreach ($fichaIds as $fichaId) {
-                FichaTecnica::recalcularTotales($fichaId);
-            }
-
-            return $fichaIds->count();
-        });
+        $afectados = \App\Services\Costos\PrecioDeMaterial::aplicar($material, $data, $request->user()?->id);
 
         $material->productos_afectados = $afectados;
 
@@ -266,9 +213,7 @@ class MaterialController extends Controller
                 'updated_at'      => now(),
             ]);
 
-            foreach ($fichaIds as $fichaId) {
-                FichaTecnica::recalcularTotales($fichaId);
-            }
+            FichaTecnica::recalcularVarias($fichaIds->all(), 'Se cambió ' . $material->nombre . ' por ' . $nuevo->nombre);
 
             return ['items' => $cantidadItems, 'fichas' => $fichaIds->count()];
         });
@@ -277,54 +222,68 @@ class MaterialController extends Controller
     }
 
     /**
-     * Elimina un material reemplazando o vaciando sus usos en fichas técnicas.
+     * DELETE /materiales/{id} — archiva el material (mejora 13, usuario 2026-12-04). Antes se
+     * borraba y, sin reemplazo, dejaba los renglones de las recetas en blanco y en $0.
      * Body: { reemplazar_con_id?: int|null }
-     *   - Si se provee id: sustituye material/descripcion/unidad/precio en todos los ítems
-     *   - Si es null: deja los ítems con descripcion='' y precio=0
+     *   - Con reemplazo: las recetas que lo usan pasan al otro material (como antes) y se archiva.
+     *   - Sin reemplazo: se archiva y las recetas lo siguen usando con su precio; solo deja de
+     *     salir en la lista, en los buscadores y en el cotizador. Se devuelve desde "Archivados".
      */
     public function destroy(Request $request, Material $material)
     {
         $data = $request->validate([
-            'reemplazar_con_id' => 'nullable|integer|exists:materiales,id',
+            'reemplazar_con_id' => 'nullable|integer|exists:materiales,id|not_in:' . $material->id,
         ]);
 
         DB::transaction(function () use ($material, $data) {
-            $items = $this->itemsDe($material->id, $material->nombre);
-
-            // Obtener fichas afectadas ANTES de modificar los ítems
-            $fichaIds = (clone $items)->distinct()->pluck('ficha_tecnica_id');
-
-            if (!empty($data['reemplazar_con_id'])) {
-                $nuevo = Material::findOrFail($data['reemplazar_con_id']);
-                $nuevoPrecio = (float) $nuevo->precio_unitario;
+            if (! empty($data['reemplazar_con_id'])) {
+                $items    = $this->itemsDe($material->id, $material->nombre);
+                $fichaIds = (clone $items)->distinct()->pluck('ficha_tecnica_id');
+                $nuevo    = Material::findOrFail($data['reemplazar_con_id']);
+                $precio   = (float) $nuevo->precio_unitario;
                 $items->update([
                     'material_id'     => $nuevo->id,
                     'descripcion'     => $nuevo->nombre,
                     'unidad'          => $nuevo->unidad,
-                    'precio_unitario' => $nuevoPrecio,
-                    'subtotal'        => DB::raw("ROUND(cantidad * {$nuevoPrecio}, 2)"),
+                    'precio_unitario' => $precio,
+                    'subtotal'        => DB::raw("ROUND(cantidad * {$precio}, 2)"),
                     'updated_at'      => now(),
                 ]);
-            } else {
-                // Limpiar sin reemplazar
-                $items->update([
-                    'material_id'     => null,
-                    'descripcion'     => '',
-                    'precio_unitario' => 0,
-                    'subtotal'        => 0,
-                    'updated_at'      => now(),
-                ]);
+                FichaTecnica::recalcularVarias($fichaIds->all(), 'Se cambió ' . $material->nombre . ' por ' . $nuevo->nombre);
             }
 
-            // Recalcular totales de cada ficha afectada
-            foreach ($fichaIds as $fichaId) {
-                FichaTecnica::recalcularTotales($fichaId);
+            if (! self::hayArchivo()) {
+                $material->delete();
+                return;
             }
 
-            $material->delete();
+            // `activo` = false: así tampoco lo ofrece el cotizador (que ya filtra por activo)
+            $material->update(['archivado_at' => now()] + (\App\Support\Esquema::columna('materiales', 'activo') ? ['activo' => false] : []));
         });
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'archivado' => self::hayArchivo()]);
+    }
+
+    /** POST /materiales/{id}/restaurar — el material archivado vuelve a la lista y al cotizador. */
+    public function restaurar(Material $material)
+    {
+        abort_unless(self::hayArchivo() && $material->archivado_at, 422, 'Este material no está archivado.');
+
+        if ($repetido = $this->otroConElNombre($material->nombre, $material->id)) {
+            if (! $repetido->archivado_at) return $this->yaExiste($repetido);
+        }
+
+        $campos = ['archivado_at' => null];
+        // Un duplicado marcado (equivalente_a_id) sigue fuera del cotizador
+        if (\App\Support\Esquema::columna('materiales', 'activo') && ! $material->equivalente_a_id) $campos['activo'] = true;
+        $material->update($campos);
+
+        return response()->json($material->fresh());
+    }
+
+    private static function hayArchivo(): bool
+    {
+        return \App\Support\Esquema::columna('materiales', 'archivado_at');
     }
 
     /**
@@ -376,23 +335,10 @@ class MaterialController extends Controller
         ]);
     }
 
-    /**
-     * Ítems de material de las fichas que son de este material: los enlazados por id y,
-     * mientras queden ítems viejos sin enlazar, los que se llaman igual.
-     */
+    /** Ver PrecioDeMaterial::itemsDe (la misma regla para Materiales y Compras). */
     private function itemsDe(int $materialId, string $nombre, string $alias = 'ficha_tecnica_items')
     {
-        $tabla = $alias === 'ficha_tecnica_items' ? $alias : "ficha_tecnica_items as {$alias}";
-
-        return DB::table($tabla)
-            ->where("{$alias}.es_mano_obra", false)
-            ->where(function ($q) use ($alias, $materialId, $nombre) {
-                $q->where("{$alias}.material_id", $materialId)
-                  ->orWhere(function ($q) use ($alias, $nombre) {
-                      $q->whereNull("{$alias}.material_id")
-                        ->whereRaw("LOWER(TRIM({$alias}.descripcion)) = ?", [mb_strtolower(trim($nombre))]);
-                  });
-            });
+        return \App\Services\Costos\PrecioDeMaterial::itemsDe($materialId, $nombre, $alias);
     }
 
     /**
@@ -410,9 +356,14 @@ class MaterialController extends Controller
 
     private function yaExiste(Material $repetido)
     {
+        $archivado = (bool) ($repetido->archivado_at ?? null);
+
         return response()->json([
-            'message'     => "Ya existe un material llamado «{$repetido->nombre}». Edita ese o usa otro nombre.",
+            'message'     => $archivado
+                ? "Ya existe un material llamado «{$repetido->nombre}», archivado. Devuélvelo desde Archivados o usa otro nombre."
+                : "Ya existe un material llamado «{$repetido->nombre}». Edita ese o usa otro nombre.",
             'existente_id' => $repetido->id,
+            'archivado'    => $archivado,
         ], 422);
     }
 

@@ -16,7 +16,7 @@ import { useCostos } from './useCostos'
 
 // Cuando cambian precios, cambian los costos de las fichas
 // `abrir`: abrir una ficha desde "Dónde se usa" del material
-const emit = defineEmits(['fichas-cambiaron', 'abrir'])
+const emit = defineEmits(['fichas-cambiaron', 'abrir', 'archivados'])
 
 const auth  = useAuthStore()
 const toast = useToast()
@@ -125,7 +125,9 @@ onMounted(() => { cargar(); cargarLeyenda() })
     </div>
 
     <div class="flex items-center justify-between gap-2">
-      <p class="text-xs text-gray-400">{{ lista.length }} materiales. Toca uno para cambiar su precio.</p>
+      <p class="text-xs text-gray-400">{{ lista.length }} materiales. Toca uno para cambiar su precio.
+        <button @click="emit('archivados')" class="ml-1 font-semibold text-blue-600 hover:text-blue-800">Archivados</button>
+      </p>
       <div v-if="sinUso" class="flex gap-1 bg-gray-100 rounded-lg p-0.5 flex-shrink-0">
         <button @click="filtro = 'todos'"
           :class="['px-2 py-1 rounded-md text-xs font-semibold', filtro === 'todos' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500']">Todos</button>
@@ -179,7 +181,7 @@ onMounted(() => { cargar(); cargarLeyenda() })
           class="self-stretch px-3 text-gray-300 hover:text-blue-600 hover:bg-gray-50">
           <ArrowsRightLeftIcon class="w-4 h-4" />
         </button>
-        <button v-if="auth.isSupervisor" @click="eliminando = m" title="Eliminar material" :aria-label="`Eliminar ${m.nombre}`"
+        <button v-if="auth.isSupervisor" @click="eliminando = m" title="Archivar material" :aria-label="`Archivar ${m.nombre}`"
           class="self-stretch px-3 text-gray-300 hover:text-red-600 hover:bg-gray-50">
           <TrashIcon class="w-4 h-4" />
         </button>

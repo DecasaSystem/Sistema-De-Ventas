@@ -17,6 +17,7 @@ class Compra extends Model
         'item', 'cantidad', 'notas', 'solicitado_por_id',
         'estado', 'comprador_nombre', 'precio', 'fecha_compra',
         'factura_foto_url', 'registrado_por_id',
+        'material_id', 'cantidad_material', 'precio_material_actualizado',
     ];
 
     protected function casts(): array
@@ -30,6 +31,12 @@ class Compra extends Model
     public function solicitante()
     {
         return $this->belongsTo(Usuario::class, 'solicitado_por_id');
+    }
+
+    /** El material de Costos que se compró (opcional). */
+    public function material()
+    {
+        return $this->belongsTo(Material::class);
     }
 
     public function registradoPor()

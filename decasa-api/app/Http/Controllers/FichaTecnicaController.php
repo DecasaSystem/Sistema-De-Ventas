@@ -36,11 +36,23 @@ class FichaTecnicaController extends Controller
             $query->where('ft.categoria', $categoria);
         }
 
+        // Borrar una receta la archiva: no sale en ningún lado salvo en "Archivadas"
+        $archivadas = $request->boolean('archivadas');
+        if (self::hayArchivo()) {
+            $archivadas ? $query->whereNotNull('ft.archivada_at') : $query->whereNull('ft.archivada_at');
+        } elseif ($archivadas) {
+            $query->whereRaw('1 = 0');
+        }
+
         $cols = [
             'ft.id', 'ft.nombre', 'ft.categoria', 'ft.costo_materiales', 'ft.costo_mano_obra',
             'ft.costo_total', 'ft.foto_url', 'ft.producto_id', 'p.nombre as producto_nombre',
             'p.foto_url as producto_foto',
         ];
+        if (FichaTecnica::hayExtras()) {
+            array_push($cols, 'ft.costo_desperdicio', 'ft.costo_indirectos', 'ft.pct_desperdicio');
+        }
+        if (self::hayArchivo()) $cols[] = 'ft.archivada_at';
 
         // La receta de una versión (la cama de 1.40) se compara contra el precio de esa
         // versión, no contra el del producto: `precio_adicional` es su precio completo
@@ -79,13 +91,16 @@ class FichaTecnicaController extends Controller
             ->get()
             ->keyBy('ficha_tecnica_id');
 
-        $fichas->each(function ($f) use ($revisar) {
+        $unidades = \App\Support\UnidadMaterial::distintasPorFicha($fichas->pluck('id')->all());
+
+        $fichas->each(function ($f) use ($revisar, $unidades) {
             $r = $revisar->get($f->id);
             $f->sin_precio     = (int) ($r->sin_precio ?? 0);
             $f->fuera_catalogo = (int) ($r->fuera_catalogo ?? 0);
+            $f->unidad_distinta = (int) ($unidades[$f->id] ?? 0);
         });
 
-        $categorias = FichaTecnica::distinct()->orderBy('categoria')->pluck('categoria');
+        $categorias = FichaTecnica::vigentes(FichaTecnica::query())->distinct()->orderBy('categoria')->pluck('categoria');
 
         return response()->json([
             'fichas'     => $fichas,
@@ -137,7 +152,25 @@ class FichaTecnicaController extends Controller
             ->join('tipos_variante as t', 't.id', '=', 'c.tipo_variante_id')
             ->where('c.producto_id', $ficha->producto_id)->where('t.afecta_precio', true)->exists();
 
-        return $ficha->setAttribute('producto_con_medidas', $con);
+        // Cada renglón dice si su unidad no es la del material del catálogo (no se convierte: se avisa)
+        if ($ficha->relationLoaded('items')) {
+            $ficha->items->each(function ($it) {
+                $m = $it->relationLoaded('material') ? $it->material : null;
+                $it->setAttribute('unidad_distinta', $m && ! $it->es_mano_obra
+                    && \App\Support\UnidadMaterial::distintas($it->unidad, $m->unidad ?? null, $m->unidad_norm ?? null));
+                $it->setAttribute('unidad_material', $m->unidad ?? null);
+            });
+        }
+
+        return $ficha->setAttribute('producto_con_medidas', $con)
+            // Lo general de Tarifas, para que la pantalla diga de dónde sale el desperdicio
+            ->setAttribute('pct_desperdicio_general', \App\Support\AjustesCostos::pctDesperdicio())
+            ->setAttribute('pct_indirectos', \App\Support\AjustesCostos::pctIndirectos());
+    }
+
+    private static function hayArchivo(): bool
+    {
+        return \App\Support\Esquema::columna('fichas_tecnicas', 'archivada_at');
     }
 
     /**
@@ -178,7 +211,12 @@ class FichaTecnicaController extends Controller
         $r = $items ? ['items', self::PRODUCTO] : [self::PRODUCTO];
         // El color con que marcaron el material en Materiales sale también en la ficha
         // (usuario, 2026-11-10). Sin la columna (antes de migrar) no se pide.
-        if ($items && \Illuminate\Support\Facades\Schema::hasColumn('materiales', 'color')) $r[] = 'items.material:id,color';
+        if ($items) {
+            $cols = ['id', 'unidad'];
+            if (\App\Support\Esquema::columna('materiales', 'color')) $cols[] = 'color';
+            if (\App\Support\Esquema::columna('materiales', 'unidad_norm')) $cols[] = 'unidad_norm';
+            $r[] = 'items.material:' . implode(',', $cols);
+        }
         if (RecetasDeProductos::hayVersiones()) $r[] = 'varianteConfig.opcion:id,nombre';
 
         return $r;
@@ -196,6 +234,8 @@ class FichaTecnicaController extends Controller
             'nombre'                  => 'required|string|max:255',
             'categoria'               => 'required|string|max:255',
             'foto_url'                => 'nullable|string|max:500',
+            // Desperdicio propio de esta receta (% de los materiales); vacío = el general de Tarifas
+            'pct_desperdicio'         => 'nullable|numeric|min:0|max:100',
             // La receta de un producto de Inventario (y, si se manda, de una de sus versiones)
             'producto_id'             => 'nullable|integer|exists:productos,id',
             'variante_config_id'      => 'nullable|integer',
@@ -232,7 +272,7 @@ class FichaTecnicaController extends Controller
                 'foto_url'    => $data['foto_url'] ?? null,
                 'producto_id' => $productoId,
                 'ruta_excel'  => null,
-            ] + $this->version($configId));
+            ] + $this->version($configId) + $this->desperdicio($data));
 
             $porNombre = $this->materialesPorNombre($data['items']);
             $vigentes  = new PreciosVigentes();
@@ -259,7 +299,7 @@ class FichaTecnicaController extends Controller
                 ] + $this->tipoDe($item, $esManoObra, $tarifaId));
             }
 
-            FichaTecnica::recalcularTotales($ficha->id);
+            FichaTecnica::recalcularTotales($ficha->id, FichaTecnica::MOTIVO_CREADA);
 
             return $ficha;
         });
@@ -275,6 +315,7 @@ class FichaTecnicaController extends Controller
 
         // Consultar desde el catálogo maestro de materiales
         $materiales = Material::when($search, fn($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%' . mb_strtolower($search) . '%']))
+            ->when(\App\Support\Esquema::columna('materiales', 'archivado_at'), fn ($q) => $q->whereNull('archivado_at'))
             ->orderBy('nombre')
             ->limit(8)
             ->get()
@@ -296,6 +337,7 @@ class FichaTecnicaController extends Controller
             'descripcion'             => 'sometimes|nullable|string|max:2000',
             'categoria'               => 'sometimes|string|max:255',
             'foto_url'                => 'sometimes|nullable|string|max:500',
+            'pct_desperdicio'         => 'sometimes|nullable|numeric|min:0|max:100',
             'items'                   => 'present|array',
             // Sin id = ítem nuevo; con id = se actualiza
             'items.*.id'              => 'nullable|integer',
@@ -333,6 +375,7 @@ class FichaTecnicaController extends Controller
             }
             if (!empty($data['categoria'])) $camposActualizar['categoria'] = mb_strtoupper(trim($data['categoria']));
             if (array_key_exists('foto_url', $data)) $camposActualizar['foto_url'] = $data['foto_url'];
+            $camposActualizar += $this->desperdicio($data);
             if (!empty($camposActualizar)) $fichaTecnica->update($camposActualizar);
 
             if (!empty($data['eliminar'])) {
@@ -390,7 +433,7 @@ class FichaTecnicaController extends Controller
                 throw ValidationException::withMessages(['items' => 'La ficha debe quedar con al menos un ítem.']);
             }
 
-            FichaTecnica::recalcularTotales($fichaTecnica->id);
+            FichaTecnica::recalcularTotales($fichaTecnica->id, 'Se editó la receta');
         });
 
         if ($huella() !== $huellaAntes) {
@@ -400,12 +443,114 @@ class FichaTecnicaController extends Controller
         return response()->json($this->conMedidas($fichaTecnica->fresh()->load($this->relaciones())));
     }
 
-    /** DELETE /fichas-tecnicas/{id} — los ítems se van en cascada. */
+    /**
+     * DELETE /fichas-tecnicas/{id} — archiva la receta (mejora 13, usuario 2026-12-04). Antes
+     * se borraba con sus ítems y su historial; ahora deja de ser la receta de su producto (el
+     * producto vuelve a quedar en espera), no la ve el cotizador ni Márgenes ni Finanzas, y se
+     * puede devolver desde "Archivadas". Lo vendido con ella conserva su costo congelado.
+     */
     public function destroy(FichaTecnica $fichaTecnica)
     {
-        $fichaTecnica->delete();
+        if (! self::hayArchivo()) {
+            $fichaTecnica->delete();
+            return response()->json(['ok' => true]);
+        }
 
-        return response()->json(['ok' => true]);
+        $fichaTecnica->update(['archivada_at' => now()]);
+        $this->anotar($fichaTecnica->id, 'Se archivó la receta');
+
+        return response()->json(['ok' => true, 'archivada' => true]);
+    }
+
+    /**
+     * POST /fichas-tecnicas/{id}/restaurar — la receta archivada vuelve. Si mientras tanto su
+     * producto (o su medida) ya tiene otra receta, vuelve sin producto, como ficha suelta.
+     */
+    public function restaurar(FichaTecnica $fichaTecnica, RecetasDeProductos $recetas)
+    {
+        abort_unless(self::hayArchivo() && $fichaTecnica->archivada_at, 422, 'Esta receta no está archivada.');
+
+        $campos = ['archivada_at' => null];
+        try {
+            $recetas->validarLugar($fichaTecnica->producto_id, $fichaTecnica->variante_config_id ?? null, $fichaTecnica->id);
+        } catch (ValidationException) {
+            $campos['producto_id'] = null;
+            $campos += $this->version(null);
+        }
+
+        $fichaTecnica->update($campos);
+        // Los precios pudieron cambiar mientras estuvo archivada: vuelve con los de hoy
+        $this->ponerAlDia($fichaTecnica->id, 'Se devolvió la receta del archivo');
+        $this->indexarDespues($fichaTecnica->id);
+
+        return response()->json($this->conMedidas($fichaTecnica->fresh()->load($this->relaciones()))
+            ->setAttribute('sin_producto', array_key_exists('producto_id', $campos)));
+    }
+
+    /**
+     * GET /fichas-tecnicas/{id}/historial — cómo ha cambiado el costo de la receta: cuándo, de
+     * cuánto a cuánto, por qué (precio de un material, tarifa, edición…) y quién (mejora 3).
+     */
+    public function historial(FichaTecnica $fichaTecnica)
+    {
+        if (! \App\Support\Esquema::tabla('ficha_costo_historial')) return response()->json([]);
+
+        return response()->json(DB::table('ficha_costo_historial as h')
+            ->leftJoin('usuarios as u', 'u.id', '=', 'h.usuario_id')
+            ->where('h.ficha_tecnica_id', $fichaTecnica->id)
+            ->orderByDesc('h.created_at')->orderByDesc('h.id')
+            ->limit(200)
+            ->get(['h.id', 'h.costo_total_anterior', 'h.costo_materiales', 'h.costo_mano_obra', 'h.costo_total',
+                   'h.motivo', 'h.created_at', 'u.nombre as usuario'])
+            ->map(fn ($h) => [
+                'id'          => $h->id,
+                'antes'       => (float) $h->costo_total_anterior,
+                'despues'     => (float) $h->costo_total,
+                'materiales'  => (float) $h->costo_materiales,
+                'mano_obra'   => (float) $h->costo_mano_obra,
+                'motivo'      => $h->motivo,
+                'usuario'     => $h->usuario,
+                'fecha'       => \Illuminate\Support\Carbon::parse($h->created_at)->toIso8601String(),
+            ]));
+    }
+
+    /** El desperdicio propio que llegó (vacío = el general). [] sin la columna. */
+    private function desperdicio(array $data): array
+    {
+        if (! FichaTecnica::hayExtras() || ! array_key_exists('pct_desperdicio', $data)) return [];
+
+        $v = $data['pct_desperdicio'];
+
+        return ['pct_desperdicio' => $v === null || $v === '' ? null : round((float) $v, 2)];
+    }
+
+    /** Una línea en el historial sin cambiar el costo (archivar). */
+    private function anotar(int $fichaId, string $motivo): void
+    {
+        if (! \App\Support\Esquema::tabla('ficha_costo_historial')) return;
+        $f = DB::table('fichas_tecnicas')->where('id', $fichaId)->first(['costo_total', 'costo_materiales', 'costo_mano_obra']);
+        DB::table('ficha_costo_historial')->insert([
+            'ficha_tecnica_id'     => $fichaId,
+            'costo_total_anterior' => $f->costo_total,
+            'costo_materiales'     => $f->costo_materiales,
+            'costo_mano_obra'      => $f->costo_mano_obra,
+            'costo_total'          => $f->costo_total,
+            'motivo'               => $motivo,
+            'usuario_id'           => auth()->id(),
+            'created_at'           => now(),
+        ]);
+    }
+
+    /** Pone los ítems enlazados con el precio de hoy y recalcula. */
+    private function ponerAlDia(int $fichaId, string $motivo): void
+    {
+        $vigentes = new PreciosVigentes();
+        FichaTecnicaItem::where('ficha_tecnica_id', $fichaId)->get()->each(function ($it) use ($vigentes) {
+            $precio = $vigentes->de($it->material_id, $it->tarifa_proceso_id);
+            if ($precio === null || (float) $it->precio_unitario === $precio) return;
+            $it->update(['precio_unitario' => $precio, 'subtotal' => round((float) $it->cantidad * $precio, 2)]);
+        });
+        FichaTecnica::recalcularTotales($fichaId, $motivo);
     }
 
     /**
@@ -437,7 +582,8 @@ class FichaTecnicaController extends Controller
                 'foto_url'    => $productoId ? null : $fichaTecnica->foto_url,
                 'producto_id' => $productoId,
             ] + ($productoId ? $this->version($configId) : [])
-              + (RecetasDeProductos::hayDescripcion() ? ['descripcion' => $fichaTecnica->descripcion] : []));
+              + (RecetasDeProductos::hayDescripcion() ? ['descripcion' => $fichaTecnica->descripcion] : [])
+              + (FichaTecnica::hayExtras() ? ['pct_desperdicio' => $fichaTecnica->pct_desperdicio] : []));
 
             $vigentes = new PreciosVigentes();
             $columnas = ['seccion', 'descripcion', 'cantidad', 'unidad', 'precio_unitario',
@@ -451,7 +597,7 @@ class FichaTecnicaController extends Controller
                 );
             }
 
-            FichaTecnica::recalcularTotales($copia->id);
+            FichaTecnica::recalcularTotales($copia->id, 'Se creó como copia de ' . $fichaTecnica->nombre);
 
             return $copia;
         });

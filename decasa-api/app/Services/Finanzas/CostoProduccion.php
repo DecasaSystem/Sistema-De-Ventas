@@ -37,24 +37,22 @@ class CostoProduccion
             return [];
         }
 
-        // Si un producto tiene varias fichas, el promedio de sus materiales.
-        $fichas = DB::table('fichas_tecnicas')
-            ->whereNotNull('producto_id')
-            ->where('costo_materiales', '>', 0)
-            ->groupBy('producto_id')
-            ->selectRaw('producto_id, AVG(costo_materiales) AS costo');
-
+        // El costo de materiales de cada renglón: el congelado el día de la venta, o el de la
+        // receta de la medida vendida (CostoDeItem). Antes: el promedio de todas las recetas
+        // del producto, aunque se hubiera vendido una sola medida.
         $filas = DB::table('orden_items as oi')
-            ->join('ordenes as o', 'o.id', '=', 'oi.orden_id')
-            ->leftJoinSub($fichas, 'f', 'f.producto_id', '=', 'oi.producto_id')
+            ->join('ordenes as o', 'o.id', '=', 'oi.orden_id');
+        $costo = \App\Services\Costos\CostoDeItem::sqlMateriales($filas, 'oi');
+
+        $filas = $filas
             ->whereBetween('o.created_at', Periodo::rangoUtc($desde, $hasta))
             ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where(fn ($q) => $q->whereNull('oi.es_restauracion')->orWhere('oi.es_restauracion', false))
             ->when($tiendaId, fn ($q) => $q->where('o.tienda_id', $tiendaId))
             ->selectRaw(Periodo::sqlMes('o.created_at') . ' AS mes')
             ->selectRaw('SUM(oi.cantidad * oi.precio_unitario) AS ventas_items')
-            ->selectRaw('SUM(CASE WHEN f.costo IS NOT NULL THEN oi.cantidad * oi.precio_unitario ELSE 0 END) AS ventas_con_ficha')
-            ->selectRaw('SUM(CASE WHEN f.costo IS NOT NULL THEN oi.cantidad * f.costo ELSE 0 END) AS costo_con_ficha')
+            ->selectRaw("SUM(CASE WHEN $costo IS NOT NULL THEN oi.cantidad * oi.precio_unitario ELSE 0 END) AS ventas_con_ficha")
+            ->selectRaw("SUM(CASE WHEN $costo IS NOT NULL THEN oi.cantidad * $costo ELSE 0 END) AS costo_con_ficha")
             ->groupBy('mes')
             ->get();
 

@@ -13,3 +13,9 @@ export const crearTipoManoObra   = (nombre)   => api.post('/costos/tipos-mano-ob
 export const editarTipoManoObra  = (id, data) => api.patch(`/costos/tipos-mano-obra/${id}`, data)
 export const borrarTipoManoObra  = (id)       => api.delete(`/costos/tipos-mano-obra/${id}`)
 export const getPrecisionCotizador = () => api.get('/cotizador/precision')
+// Desperdicio e indirectos generales: recalcula todas las recetas
+export const guardarExtrasCostos = (data) => api.put('/configuracion/costos/extras', data)
+export const guardarFactores     = (data) => api.put('/configuracion/costos/factor-venta', data)
+// "¿Qué pasa si…?": no cambia nada, solo calcula
+export const simularCostos       = (data) => api.post('/costos/simular', data)
+export const getMargenVentas     = (params = {}) => api.get('/costos/margen-ventas', { params })

@@ -16,3 +16,8 @@ export const duplicarFicha          = (id, nombre, destino = {}) => api.post(`/f
 export const vincularProducto       = (id, producto_id, variante_config_id = null) =>
   api.patch(`/fichas-tecnicas/${id}/producto`, { producto_id, variante_config_id })
 export const buscarProductos        = (search) => api.get('/productos', { params: { search, limit: 20 } })
+// Archivadas (borrar = archivar): ?archivadas=1 trae solo esas
+export const getFichasArchivadas    = () => api.get('/fichas-tecnicas', { params: { archivadas: 1 } })
+export const restaurarFicha         = (id) => api.post(`/fichas-tecnicas/${id}/restaurar`)
+// Cómo fue cambiando el costo de la receta y por qué
+export const getHistorialFicha      = (id) => api.get(`/fichas-tecnicas/${id}/historial`)

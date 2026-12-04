@@ -15,6 +15,10 @@ class OrdenItem extends Model
     // que rearmar esa mezcla por su cuenta.
     protected $appends = ['tipo_item', 'bocetos_list', 'variante_texto', 'juego_texto', 'trabajo_fabrica_label'];
 
+    // El costo de fabricación no viaja con la orden: lo ve solo quien tiene Costos, por su
+    // propia ruta (Costos → Márgenes → Lo vendido). Un vendedor no debe ver cuánto cuesta.
+    protected $hidden = ['costo_unitario', 'costo_materiales_unitario', 'costo_ficha_id', 'costo_congelado_at'];
+
     protected $fillable = [
         'orden_id',
         'producto_id',
@@ -73,7 +77,29 @@ class OrdenItem extends Model
         // como rastro, pero deja de sumar al total.
         'devuelto_en',
         'motivo_devolucion',
+        // Lo que costaba fabricarlo el día de la venta (Costos, CostoDeItem): el margen de lo
+        // vendido no cambia cuando mañana sube un material. Lo pone el modelo al crearse.
+        'costo_unitario',
+        'costo_materiales_unitario',
+        'costo_ficha_id',
+        'costo_congelado_at',
     ];
+
+    /**
+     * El costo de fabricación se congela al crear el renglón, venga de donde venga (Nueva orden,
+     * Editar orden, cotización, agregar lo olvidado…): una sola puerta. Si cambia el producto o
+     * la medida, se vuelve a tomar. Nunca frena la orden (CostoDeItem lo hace a lo mejor posible).
+     */
+    protected static function booted(): void
+    {
+        static::creating(fn (OrdenItem $i) => \App\Services\Costos\CostoDeItem::congelar($i));
+
+        static::updating(function (OrdenItem $i) {
+            if (($i->isDirty('producto_id') || $i->isDirty('combo_config_id')) && ! $i->isDirty('costo_unitario')) {
+                \App\Services\Costos\CostoDeItem::congelar($i, true);
+            }
+        });
+    }
 
     protected function casts(): array
     {

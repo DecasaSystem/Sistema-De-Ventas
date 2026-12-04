@@ -225,26 +225,99 @@ class CotizadorCostosArreglosTest extends TestCase
 
     public function test_la_restauracion_se_cotiza_por_pieza_y_lo_dice(): void
     {
+        // Fase 1b (2026-12-04): la IA arma la receta de UNA pieza y el código la cobra con los
+        // precios de Materiales y Tarifas; la venta sugerida = costo × factor de restauración (1,8).
+        Schema::create('materiales', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('unidad')->nullable(); $t->string('unidad_norm')->nullable();
+            $t->decimal('precio_unitario', 12, 2)->default(0); $t->boolean('activo')->default(true);
+            $t->unsignedBigInteger('equivalente_a_id')->nullable(); $t->timestamps();
+        });
+        $telaId = DB::table('materiales')->insertGetId(['nombre' => 'Tela para retapizar silla', 'unidad' => 'metro', 'precio_unitario' => 40000]);
+        DB::table('salarios_cargo')->insert(['cargo' => 'tapicero', 'tarifa_hora' => 10000]);
+
+        // Sin embeddings: las recetas de referencia no hacen falta aquí
+        $this->mock(\App\Services\Costos\FichaRetriever::class, fn ($m) => $m->shouldReceive('buscarSimilares')->andReturn(collect()));
+
         OpenAI::fake([CreateResponse::fake([
             'choices' => [['index' => 0, 'finish_reason' => 'stop', 'message' => ['role' => 'assistant',
-                'content' => json_encode(['precio_fabricacion' => 100000, 'precio_sugerido_venta' => 180000,
-                    'desglose_materiales' => [], 'desglose_mano_obra' => [], 'notas' => ''])]]],
+                'content' => json_encode(['componentes' => [[
+                    'nombre' => 'Retapizado',
+                    'materiales' => [['material_id' => $telaId, 'cantidad' => 1.5]],
+                    'mano_obra' => [['cargo' => 'tapicero', 'horas' => 4]],
+                ]], 'supuestos' => [], 'consultar' => [],
+                // Si el modelo escribe cifras, se ignoran
+                'precio_fabricacion' => 999999])]]],
         ])]);
 
         $r = app(AgentService::class)->calcularPrecioItem([
             'es_restauracion' => true, 'nombre' => 'Silla Luis XV', 'trabajo' => 'Retapizar', 'cantidad' => 2,
         ], $this->persona('vendedor'));
 
-        $this->assertTrue($r['ok']);
+        $this->assertTrue($r['ok'], json_encode($r));
         $this->assertTrue($r['por_unidad']);
         $this->assertSame(2, $r['cantidad']);
-        $this->assertSame(100000, $r['precio_fabricacion']);
+        // 1,5 m × $40.000 + 4 h × $10.000 = $100.000 por pieza (no por las dos)
+        $this->assertSame(100000, (int) $r['precio_fabricacion']);
+        $this->assertSame(180000, (int) $r['precio_sugerido_venta']);
 
         // Al modelo no le llega la cantidad: si la recibe, devuelve el total de las dos
         OpenAI::assertSent(Chat::class, function (string $metodo, array $params) {
             $todo = json_encode($params['messages'], JSON_UNESCAPED_UNICODE);
             return ! str_contains($todo, '2 pieza') && str_contains($todo, 'UNA');
         });
+    }
+
+    // ── Mejora 9 (2026-12-04): la consulta respondida se vuelve receta ───────
+
+    public function test_el_desglose_de_una_consulta_se_vuelve_receta_y_congela_el_costo(): void
+    {
+        Schema::table('consulta_costo_desglose', fn (Blueprint $t) => $t->unsignedBigInteger('material_id')->nullable());
+        Schema::table('consulta_costo_items', fn (Blueprint $t) => $t->unsignedBigInteger('ficha_tecnica_id')->nullable());
+        Schema::create('materiales', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('unidad')->nullable(); $t->string('unidad_norm')->nullable();
+            $t->decimal('precio_unitario', 12, 2)->default(0); $t->boolean('activo')->default(true); $t->timestamps();
+        });
+        Schema::create('fichas_tecnicas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('categoria'); $t->unsignedBigInteger('producto_id')->nullable();
+            $t->decimal('costo_materiales', 12, 2)->default(0); $t->decimal('costo_mano_obra', 12, 2)->default(0);
+            $t->decimal('costo_total', 12, 2)->default(0); $t->string('ruta_excel')->nullable(); $t->string('foto_url', 500)->nullable();
+            $t->longText('embedding')->nullable(); $t->timestamp('embedding_at')->nullable(); $t->timestamps();
+        });
+        Schema::create('ficha_tecnica_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('ficha_tecnica_id'); $t->string('seccion')->nullable();
+            $t->string('descripcion'); $t->decimal('cantidad', 12, 4)->default(0); $t->string('unidad')->nullable();
+            $t->decimal('precio_unitario', 12, 2)->default(0); $t->decimal('subtotal', 12, 2)->default(0);
+            $t->boolean('es_mano_obra')->default(false); $t->unsignedBigInteger('tarifa_proceso_id')->nullable();
+            $t->unsignedBigInteger('material_id')->nullable(); $t->integer('orden')->default(0); $t->timestamps();
+        });
+        $this->mock(\App\Services\Costos\FichaRetriever::class)->shouldReceive('indexarFicha')->andReturnTrue();
+        $tela = DB::table('materiales')->insertGetId(['nombre' => 'TELA LINO', 'unidad' => 'metro', 'precio_unitario' => 30000]);
+
+        [, $consultaId, $ciId, $ebanista] = $this->cotizacionConConsulta();
+        $this->actingAs($ebanista)->putJson("/api/consultas-costo/{$consultaId}/items/{$ciId}", [
+            'margen_ganancia_pct' => 100,
+            'desglose' => [
+                ['tipo' => 'material', 'nombre' => 'TELA LINO', 'cantidad' => 5, 'precio_unitario' => 30000, 'material_id' => $tela],
+                ['tipo' => 'tapicero', 'nombre' => 'Tapizar cabecero', 'cantidad' => 1, 'precio_unitario' => 80000],
+            ],
+        ])->assertOk();
+        $this->actingAs($ebanista)->postJson("/api/consultas-costo/{$consultaId}/enviar")->assertOk();
+
+        // El costo de lo que respondió el ebanista queda congelado en el renglón vendido
+        $oiId = DB::table('consulta_costo_items')->where('id', $ciId)->value('orden_item_id');
+        $oi = DB::table('orden_items')->find($oiId);
+        $this->assertEquals(230000, $oi->costo_unitario);
+        $this->assertEquals(150000, $oi->costo_materiales_unitario);
+
+        $r = $this->actingAs($ebanista)->postJson("/api/consultas-costo/{$consultaId}/items/{$ciId}/receta")->assertCreated();
+        $fichaId = $r->json('id');
+        $this->assertEquals(230000, DB::table('fichas_tecnicas')->where('id', $fichaId)->value('costo_total'));
+        $this->assertSame($tela, (int) DB::table('ficha_tecnica_items')->where('ficha_tecnica_id', $fichaId)->where('es_mano_obra', false)->value('material_id'));
+        $this->assertSame('Tapicería: Tapizar cabecero', DB::table('ficha_tecnica_items')->where('ficha_tecnica_id', $fichaId)->where('es_mano_obra', true)->value('descripcion'));
+        $this->assertSame($fichaId, (int) DB::table('consulta_costo_items')->where('id', $ciId)->value('ficha_tecnica_id'));
+
+        // Dos veces no
+        $this->actingAs($ebanista)->postJson("/api/consultas-costo/{$consultaId}/items/{$ciId}/receta")->assertStatus(422);
     }
 
     // ── 4. Cordura de un cambio sobre un mueble del catálogo ────────────────

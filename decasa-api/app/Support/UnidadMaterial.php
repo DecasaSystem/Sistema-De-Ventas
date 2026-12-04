@@ -77,6 +77,46 @@ class UnidadMaterial
         return self::PRIMERA_PALABRA[$primera] ?? 'otro';
     }
 
+    /**
+     * La cantidad de un renglón de receta está en una unidad y el material del catálogo se
+     * cobra en otra (la receta dice "metros", el material se cobra por "lámina"): el costo sale mal
+     * y nadie lo nota (mejora 7, usuario 2026-12-04). No se convierte nada: solo se avisa.
+     * Si alguna de las dos no se reconoce ('otro' o vacía) no se marca, para no llenar de
+     * avisos lo que vino del Excel con unidades escritas a mano.
+     */
+    public static function distintas(?string $unidadItem, ?string $unidadMaterial, ?string $normMaterial = null): bool
+    {
+        $a = self::normalizar($unidadItem);
+        $b = $normMaterial ?: self::normalizar($unidadMaterial);
+
+        return $a && $b && $a !== 'otro' && $b !== 'otro' && $a !== $b;
+    }
+
+    /**
+     * Cuántos renglones de cada receta tienen una unidad distinta a la de su material.
+     *
+     * @param  int[]|null  $fichaIds  null = todas
+     * @return array<int, int>  ficha_id => renglones
+     */
+    public static function distintasPorFicha(?array $fichaIds = null): array
+    {
+        $q = \Illuminate\Support\Facades\DB::table('ficha_tecnica_items as fti')
+            ->join('materiales as m', 'm.id', '=', 'fti.material_id')
+            ->where('fti.es_mano_obra', false)
+            ->when($fichaIds !== null, fn ($q) => $q->whereIn('fti.ficha_tecnica_id', $fichaIds ?: [0]));
+        $cols = ['fti.ficha_tecnica_id', 'fti.unidad', 'm.unidad as m_unidad'];
+        if (Esquema::columna('materiales', 'unidad_norm')) $cols[] = 'm.unidad_norm';
+
+        $out = [];
+        foreach ($q->get($cols) as $r) {
+            if (self::distintas($r->unidad, $r->m_unidad, $r->unidad_norm ?? null)) {
+                $out[$r->ficha_tecnica_id] = ($out[$r->ficha_tecnica_id] ?? 0) + 1;
+            }
+        }
+
+        return $out;
+    }
+
     /** Mayúsculas, sin tildes y con un solo espacio entre palabras. */
     private static function clave(string $s): string
     {

@@ -188,7 +188,7 @@ class RecetasDeProductos
             }
         }
 
-        $ocupada = DB::table('fichas_tecnicas')
+        $ocupada = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->where('producto_id', $productoId)
             ->when(self::hayVersiones(), fn ($q) => $configId
                 ? $q->where('variante_config_id', $configId)
@@ -318,7 +318,7 @@ class RecetasDeProductos
 
     private function categoriasDeFichas(): Collection
     {
-        return $this->categorias ??= DB::table('fichas_tecnicas')->distinct()->pluck('categoria')->filter()->values();
+        return $this->categorias ??= \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))->distinct()->pluck('categoria')->filter()->values();
     }
 
     /**
@@ -361,7 +361,7 @@ class RecetasDeProductos
         if (self::hayVersiones()) $cols[] = 'ft.variante_config_id';
         if (self::hayDescripcion()) $cols[] = 'ft.descripcion';
 
-        $fichas = DB::table('fichas_tecnicas as ft')->orderBy('ft.nombre')->get($cols);
+        $fichas = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas as ft'), 'ft')->orderBy('ft.nombre')->get($cols);
         if (! self::hayVersiones()) $fichas->each(fn ($f) => $f->variante_config_id = null);
 
         // Lo mismo que marca la lista de siempre: ítems sin precio y materiales fuera del catálogo
@@ -372,10 +372,14 @@ class RecetasDeProductos
                 SUM(CASE WHEN es_mano_obra = 0 AND material_id IS NULL AND TRIM(descripcion) <> '' THEN 1 ELSE 0 END) AS fuera_catalogo")
             ->get()->keyBy('ficha_tecnica_id');
 
-        return $fichas->each(function ($f) use ($revisar) {
+        $unidades = \App\Support\UnidadMaterial::distintasPorFicha();
+
+        return $fichas->each(function ($f) use ($revisar, $unidades) {
             $r = $revisar->get($f->id);
             $f->sin_precio     = (int) ($r->sin_precio ?? 0);
             $f->fuera_catalogo = (int) ($r->fuera_catalogo ?? 0);
+            // Aviso aparte: no cambia el estado del producto (lo del Excel trae unidades a mano)
+            $f->unidad_distinta = (int) ($unidades[$f->id] ?? 0);
         });
     }
 
@@ -392,6 +396,7 @@ class RecetasDeProductos
             'costo_total'      => (float) $f->costo_total,
             'sin_precio'       => $f->sin_precio,
             'fuera_catalogo'   => $f->fuera_catalogo,
+            'unidad_distinta'  => $f->unidad_distinta ?? 0,
             'precio_venta'     => $precioVenta,
         ];
     }

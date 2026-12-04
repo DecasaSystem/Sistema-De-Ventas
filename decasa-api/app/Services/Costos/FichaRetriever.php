@@ -167,7 +167,7 @@ class FichaRetriever
     {
         if ($this->memo !== null) return $this->memo;
 
-        return $this->memo = DB::table('fichas_tecnicas')
+        return $this->memo = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->whereNotNull('embedding')
             ->get(['id', 'nombre', 'categoria', 'costo_materiales', 'costo_mano_obra', 'costo_total', 'embedding'])
             ->map(function ($f) {
@@ -200,7 +200,7 @@ class FichaRetriever
             ->filter(fn($p) => mb_strlen($p) >= 4)
             ->unique();
 
-        $query = DB::table('fichas_tecnicas');
+        $query = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'));
 
         if ($palabras->isNotEmpty()) {
             $query->where(function ($q) use ($palabras) {

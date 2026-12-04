@@ -122,19 +122,19 @@ class RentabilidadTiendas
             return [];
         }
 
-        $fichas = DB::table('fichas_tecnicas')->whereNotNull('producto_id')->where('costo_materiales', '>', 0)
-            ->groupBy('producto_id')->selectRaw('producto_id, AVG(costo_materiales) AS costo');
-
+        // Mismo costo que CostoProduccion: congelado o el de la receta de la medida vendida
         $filas = DB::table('orden_items as oi')
-            ->join('ordenes as o', 'o.id', '=', 'oi.orden_id')
-            ->leftJoinSub($fichas, 'f', 'f.producto_id', '=', 'oi.producto_id')
+            ->join('ordenes as o', 'o.id', '=', 'oi.orden_id');
+        $c = \App\Services\Costos\CostoDeItem::sqlMateriales($filas, 'oi');
+
+        $filas = $filas
             ->whereBetween('o.created_at', $rango)
             ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where(fn ($q) => $q->whereNull('oi.es_restauracion')->orWhere('oi.es_restauracion', false))
-            ->selectRaw('o.tienda_id,
+            ->selectRaw("o.tienda_id,
                 SUM(oi.cantidad * oi.precio_unitario) AS ventas,
-                SUM(CASE WHEN f.costo IS NOT NULL THEN oi.cantidad * oi.precio_unitario ELSE 0 END) AS con_ficha,
-                SUM(CASE WHEN f.costo IS NOT NULL THEN oi.cantidad * f.costo ELSE 0 END) AS costo')
+                SUM(CASE WHEN $c IS NOT NULL THEN oi.cantidad * oi.precio_unitario ELSE 0 END) AS con_ficha,
+                SUM(CASE WHEN $c IS NOT NULL THEN oi.cantidad * $c ELSE 0 END) AS costo")
             ->groupBy('o.tienda_id')->get();
 
         $out = [];

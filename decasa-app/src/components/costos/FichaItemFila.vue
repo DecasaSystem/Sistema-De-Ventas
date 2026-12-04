@@ -99,6 +99,11 @@ const unidad        = computed(() => {
         <template v-if="sinPrecio">Sin precio: no suma al costo</template>
         <template v-else>No está en el catálogo: no se actualiza si cambia el precio del material</template>
       </p>
+      <!-- La receta lo cuenta en una unidad y el catálogo lo vende en otra: no se convierte -->
+      <p v-else-if="item.unidad_distinta" class="flex items-center gap-1 text-xs text-amber-700 mt-1">
+        <ExclamationTriangleIcon class="w-3.5 h-3.5 flex-shrink-0" />
+        Aquí va en {{ item.unidad || '—' }} y en Materiales se vende por {{ item.unidad_material || '—' }}: revisa la cantidad
+      </p>
     </div>
   </div>
 </template>

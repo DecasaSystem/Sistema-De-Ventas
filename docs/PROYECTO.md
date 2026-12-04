@@ -978,6 +978,45 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
 - Benchmark: `php artisan cotizador:benchmark`. Detalle: `docs/plan-cotizador-ia.md`.
+- **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,
+  solo agrega). Con los valores de fábrica no cambia ninguna cifra.
+  1. **Costo por medida** (`Services/Costos/CostoDeItem`): Finanzas (`CostoProduccion`,
+     `RentabilidadTiendas`) y "Qué fabricar" toman la receta de la medida vendida
+     (`orden_items.combo_config_id` = `fichas_tecnicas.variante_config_id`), si no la general y
+     por último el promedio. Antes, el promedio de todas.
+  2. **Costo congelado por venta**: `OrdenItem` (hook `creating`) guarda `costo_unitario`,
+     `costo_materiales_unitario` y `costo_ficha_id`. Una cotización o un borrador que pasa a venta
+     se vuelve a congelar con el costo de ese día (`Orden::updated`). Una consulta de costo
+     respondida congela lo del ebanista. Son campos `$hidden`: no viajan con la orden. Se ven en
+     Márgenes → **Lo vendido** (`GET /costos/margen-ventas`); lo vendido antes sale "estimado".
+  3. **Historial del costo** de cada receta (`ficha_costo_historial`): todo pasa por
+     `FichaTecnica::recalcularVarias` (motivo y quién). Se ve en la ficha (`GET /fichas-tecnicas/{id}/historial`).
+  4. **Historial de tarifas** (`tarifa_hora_historial`): guardar Tarifas dice cuántas recetas
+     movió y cuánto.
+  5. **Compras → Materiales**: al marcar comprado, quien tiene Costos (o el ebanista) puede
+     enlazar el material y poner su precio = precio ÷ unidades (`PrecioDeMaterial::aplicar`, la
+     misma puerta que editar el material). Sin Costos da 403.
+  6. **Desperdicio e indirectos** (`Support/AjustesCostos`, Tarifas → Ajustes generales):
+     desperdicio % sobre materiales (cada receta puede tener el suyo,
+     `fichas_tecnicas.pct_desperdicio`) e indirectos % sobre todo. De fábrica 0 %. Cambiarlos
+     recalcula todas las recetas (`PUT /configuracion/costos/extras`).
+     costo_total = materiales + desperdicio + mano de obra + indirectos.
+  7. **Unidades distintas**: un renglón cuya unidad no es la del material sale marcado (chip
+     "unidad"). Solo avisa, no cambia el estado.
+  8. El **cotizador conoce la mano de obra por trabajo** (`tipos_mano_obra`). La IA dice qué
+     trabajo y cuántos; el precio es el promedio de ese trabajo en las recetas reales. También
+     suma desperdicio e indirectos.
+  9. **Consulta → receta**: el desglose del ebanista puede usar materiales del catálogo
+     (`consulta_costo_desglose.material_id`). "Guardar como receta en Costos"
+     (`POST /consultas-costo/{id}/items/{itemId}/receta`) crea la ficha, opcionalmente del producto.
+  10. **Restauración, Fase 1b**: la IA arma la receta de UNA pieza y el código la cobra. La venta
+      sugerida es costo × `factor_venta_restauracion` (Tarifas, de fábrica 1,8).
+  11. **Excel** de productos con costo y margen (Productos) y Excel/imprimir de una receta.
+  12. **Simulador** (pestaña): "si la espuma sube 10 %…" (`POST /costos/simular`, solo lee).
+      Dice cuánto sube cada receta y cuáles quedan con margen bajo o a pérdida.
+  13. **Archivar en vez de borrar**, recetas y materiales (`archivada_at` / `archivado_at`; un
+      material archivado queda `activo = false` y sigue en sus recetas). Se devuelven desde
+      "Archivadas" / "Archivados". Toda lectura de costos usa `FichaTecnica::vigentes`.
 
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:

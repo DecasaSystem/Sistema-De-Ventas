@@ -16,6 +16,8 @@ import TabMateriales from '@/components/costos/TabMateriales.vue'
 import TabTarifas from '@/components/costos/TabTarifas.vue'
 import TabMargenes from '@/components/costos/TabMargenes.vue'
 import TabPrecision from '@/components/costos/TabPrecision.vue'
+import TabSimulador from '@/components/costos/TabSimulador.vue'
+import ArchivadosCostos from '@/components/costos/ArchivadosCostos.vue'
 import FichaDetalle from '@/components/costos/FichaDetalle.vue'
 import FichaNueva from '@/components/costos/FichaNueva.vue'
 import RecetaProducto from '@/components/costos/RecetaProducto.vue'
@@ -28,6 +30,7 @@ const PESTANAS = [
   { id: 'materiales', label: 'Materiales' },
   { id: 'tarifas',    label: 'Tarifas' },
   { id: 'margenes',   label: 'Márgenes' },
+  { id: 'simulador',  label: 'Simulador' },
   { id: 'precision',  label: 'Precisión IA' },
 ]
 
@@ -47,6 +50,8 @@ function irA(id) {
 // ── Paneles ──────────────────────────────────────────────────────────────────
 const fichaAbierta = ref(null)
 const creando      = ref(false)
+// Lo archivado: 'fichas' | 'materiales' | null
+const archivados   = ref(null)
 // Receta de un producto de Inventario: { producto, version, categoria_ficha } o null (ficha suelta)
 const destinoNueva = ref(null)
 
@@ -124,12 +129,15 @@ watch(pestana, () => { fichaAbierta.value = null; productoAbierto.value = null }
 
     <KeepAlive :include="['TabProductos']">
       <TabProductos v-if="pestana === 'productos'" ref="refProductos"
-        @abrir="id => fichaAbierta = id" @producto="id => productoAbierto = id" @cargado="d => recetas = d" />
+        @abrir="id => fichaAbierta = id" @producto="id => productoAbierto = id" @cargado="d => recetas = d" @archivadas="archivados = 'fichas'" />
     </KeepAlive>
-    <TabMateriales v-if="pestana === 'materiales'" @fichas-cambiaron="fichasCambiaron" @abrir="id => fichaAbierta = id" />
+    <TabMateriales v-if="pestana === 'materiales'" @fichas-cambiaron="fichasCambiaron" @abrir="id => fichaAbierta = id" @archivados="archivados = 'materiales'" />
     <TabTarifas    v-if="pestana === 'tarifas'" ref="refTarifas" @fichas-cambiaron="fichasCambiaron" />
     <TabMargenes   v-if="pestana === 'margenes'" ref="refMargenes" @abrir="id => fichaAbierta = id" />
+    <TabSimulador  v-if="pestana === 'simulador'" @abrir="id => fichaAbierta = id" />
     <TabPrecision  v-if="pestana === 'precision'" />
+
+    <ArchivadosCostos v-if="archivados" :key="archivados" :tipo="archivados" @cerrar="archivados = null" @devuelto="fichasCambiaron" />
 
     <RecetaProducto v-if="producto" :key="`p${producto.id}`" :producto="producto" :sueltas="recetas.sueltas"
       @cerrar="productoAbierto = null" @abrir="id => fichaAbierta = id" @crear="crearReceta" @cambio="fichasCambiaron" />

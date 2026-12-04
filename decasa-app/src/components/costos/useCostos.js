@@ -11,6 +11,8 @@ import { getCostos, getTiposManoObra } from '@/api/configuracion'
 const salarios       = ref([])
 const procesos       = ref([])
 const factorVenta    = ref(2)
+// Lo general del costo (Tarifas): desperdicio, indirectos, factor de restauración e historial
+const ajustesCostos  = ref({ pct_desperdicio: 0, pct_indirectos: 0, factor_venta_restauracion: 1.8, historial_tarifas: [] })
 const tarifasCargadas = ref(false)
 const cargandoTarifas = ref(false)
 
@@ -29,6 +31,12 @@ async function cargarTarifas(forzar = false) {
     // En la BD el tiempo se guarda en días (dias_por_unidad); en pantalla, en horas
     procesos.value = data.procesos.map(p => ({ ...p, _horas: String(Math.round((p.dias_por_unidad ?? 0) * 8 * 100) / 100) }))
     if (data.factor_venta_sugerido) factorVenta.value = Number(data.factor_venta_sugerido)
+    ajustesCostos.value = {
+      pct_desperdicio:           Number(data.pct_desperdicio) || 0,
+      pct_indirectos:            Number(data.pct_indirectos) || 0,
+      factor_venta_restauracion: Number(data.factor_venta_restauracion) || 1.8,
+      historial_tarifas:         data.historial_tarifas ?? [],
+    }
     tarifasCargadas.value = true
   } finally {
     cargandoTarifas.value = false
@@ -152,7 +160,7 @@ function porRevisar(f) {
 
 export function useCostos() {
   return {
-    salarios, procesos, factorVenta, tarifasCargadas, cargandoTarifas, cargarTarifas,
+    salarios, procesos, factorVenta, ajustesCostos, tarifasCargadas, cargandoTarifas, cargarTarifas,
     tarifaHoraDe, costoProceso, procesosPorCargo, nombreCargo, nombreProceso,
     tiposManoObra, tiposActivos, cargandoTipos, cargarTiposManoObra,
     margenDe, COLOR_MARGEN, TEXTO_MARGEN,

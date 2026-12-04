@@ -1156,6 +1156,21 @@ escribiendo precios (Fase 1b).
   `acceso_costos` o el ebanista. El cotizador de IA sigue usando solo los oficios por hora
   (`salarios_cargo`): no conoce estos tipos. Test en `CostosFichasTest`.
   `FichaTecnicaController::$hayTipos` está registrado en `CachesDePeticion`.
+- **13 mejoras del módulo de Costos** (usuario, 2026-12-04: "aplica esas 13 mejoras y luego te pido
+  mi función", **subido a `main`** el 2026-12-04 a pedido del usuario, rama `claude/analisis-modulo-costos-aebfbc`, trae **migración**
+  `2026_12_05_000001_mejoras_del_modulo_de_costos`, solo agrega). Detalle en `docs/PROYECTO.md`
+  §6.11. Con los valores de fábrica no cambia ninguna cifra. Restauración, Fase 1b: la IA ya no
+  escribe precios. Tests en `MejorasModuloCostosTest` y `CotizadorCostosArreglosTest`.
+  Por defecto mío (**falta confirmar**):
+  - desperdicio e indirectos en 0 %;
+  - el costo se congela al crear el renglón y otra vez cuando la cotización o el borrador pasa a venta;
+  - el aviso de unidad distinta no cambia el estado de la receta;
+  - un material archivado sigue en sus recetas con su precio;
+  - factor de restauración ×1,8, editable en Tarifas;
+  - la receta que sale de una consulta toma el precio del catálogo en lo enlazado;
+  - archivar sigue siendo solo de supervisor con Costos.
+
+  Trampa: `CostoDeItem::sqlMateriales` arma un COALESCE y SQLite no acepta uno de un solo argumento.
 - **Roles y módulos personalizables** (2026-11-19, solo diseño, sin código; rama
   `claude/roles-responsabilidades-metodologia-2ba06b`, `docs/metodologia-de-trabajo-por-rol.md`).
   Pedido del usuario: que el programa sirva a cualquier empresa que fabrica y vende (ropa,

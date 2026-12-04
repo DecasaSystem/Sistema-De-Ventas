@@ -247,6 +247,8 @@ class ConsultaCostoController extends Controller
             'desglose.*.nombre'   => 'required_with:desglose|string|max:200',
             'desglose.*.cantidad' => 'required_with:desglose|numeric|min:0.001',
             'desglose.*.precio_unitario' => 'required_with:desglose|numeric|min:0',
+            // Una fila de material puede venir del catálogo de Materiales (mejora 9)
+            'desglose.*.material_id' => 'nullable|integer|exists:materiales,id',
         ]);
 
         $esModoManual = isset($data['precio_manual']) && $data['precio_manual'] !== null;
@@ -268,6 +270,7 @@ class ConsultaCostoController extends Controller
                 ]);
             } else {
                 $precioBase = 0;
+                $conMaterial = \App\Support\Esquema::columna('consulta_costo_desglose', 'material_id');
                 foreach ($data['desglose'] as $fila) {
                     $subtotal = round($fila['cantidad'] * $fila['precio_unitario'], 2);
                     $precioBase += $subtotal;
@@ -278,7 +281,7 @@ class ConsultaCostoController extends Controller
                         'cantidad'         => $fila['cantidad'],
                         'precio_unitario'  => $fila['precio_unitario'],
                         'subtotal'         => $subtotal,
-                    ]);
+                    ] + ($conMaterial && $fila['tipo'] === 'material' ? ['material_id' => $fila['material_id'] ?? null] : []));
                 }
 
                 $margen      = $data['margen_ganancia_pct'] ?? 0;
@@ -336,6 +339,12 @@ class ConsultaCostoController extends Controller
                     continue;
                 }
                 $item->ordenItem->update(['precio_unitario' => $item->precio_final]);
+
+                // Con desglose, lo que calculó el ebanista ES el costo de fabricación de esa
+                // venta: queda congelado en el ítem para Finanzas y el margen de lo vendido
+                // (mejora 2). Sin ficha (no salió de una receta). Con "Precio manual" no: es
+                // precio de venta, no costo.
+                $this->congelarCostoDeLaConsulta($item);
 
                 // Bucle de aprendizaje: el precio_base del ebanista es el COSTO real de
                 // fabricación, comparable con el precio_ia del estimado. Se enlaza con el
@@ -404,6 +413,101 @@ class ConsultaCostoController extends Controller
         );
 
         return response()->json(['message' => 'Precios enviados al vendedor.']);
+    }
+
+    private function congelarCostoDeLaConsulta(ConsultaCostoItem $item): void
+    {
+        try {
+            if (! \App\Services\Costos\CostoDeItem::hayCongelado()) return;
+            $filas = $item->desglose()->get(['tipo', 'subtotal']);
+            if ($filas->isEmpty()) return;
+
+            $item->ordenItem->forceFill([
+                'costo_unitario'            => round((float) $item->precio_base, 2),
+                'costo_materiales_unitario' => round((float) $filas->where('tipo', 'material')->sum('subtotal'), 2),
+                'costo_ficha_id'            => null,
+                'costo_congelado_at'        => now(),
+            ])->saveQuietly();
+        } catch (\Throwable $e) {
+            \Log::warning('enviar: no se congeló el costo', ['err' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * POST /api/consultas-costo/{id}/items/{itemId}/receta — el desglose que armó el ebanista
+     * pasa a ser una receta de Costos (mejora 9, usuario 2026-12-04), así lo que se calculó a
+     * mano para un mueble no se pierde y el próximo parecido ya tiene receta.
+     *
+     * Las filas de material se enlazan al catálogo (por el material escogido o por el nombre)
+     * y toman su precio de hoy, como cualquier receta; carpintero/tapicero/laquero quedan
+     * como mano de obra con el costo escrito. Body: `vincular_producto` (bool): si el ítem es
+     * de un producto de Inventario y ese producto todavía no tiene receta general, la receta
+     * queda como la suya; si no, queda suelta (un personalizado casi nunca es el producto tal cual).
+     */
+    public function crearReceta(Request $request, int $id, int $itemId, \App\Services\Costos\RecetasDeProductos $recetas)
+    {
+        $usuario = $request->user();
+        $consulta = ConsultaCosto::findOrFail($id);
+        $consultaItem = ConsultaCostoItem::with(['desglose', 'ordenItem.producto:id,nombre,categoria'])
+            ->where('consulta_id', $id)->findOrFail($itemId);
+
+        $puede = $usuario->rol === 'supervisor' || $usuario->rol === 'ebanista'
+            || $usuario->tienePermiso('acceso_costos') || $consulta->asignado_a_id === $usuario->id;
+        if (! $puede) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+        if ($consultaItem->desglose->isEmpty()) {
+            return response()->json(['message' => 'Este ítem se respondió con precio manual: no hay desglose para armar la receta.'], 422);
+        }
+        $hayEnlace = \App\Support\Esquema::columna('consulta_costo_items', 'ficha_tecnica_id');
+        if ($hayEnlace && $consultaItem->ficha_tecnica_id && \App\Models\FichaTecnica::whereKey($consultaItem->ficha_tecnica_id)->exists()) {
+            return response()->json(['message' => 'Ya se creó la receta de este ítem.', 'ficha_tecnica_id' => $consultaItem->ficha_tecnica_id], 422);
+        }
+
+        $oi = $consultaItem->ordenItem;
+        $producto = $oi?->producto;
+        $productoId = null;
+        if ($request->boolean('vincular_producto') && $producto) {
+            try {
+                $recetas->validarLugar($producto->id, null);
+                $productoId = $producto->id;
+            } catch (\Illuminate\Validation\ValidationException) {
+                $productoId = null;   // ya tiene receta: queda suelta
+            }
+        }
+
+        $oficios = ['carpintero' => 'Carpintería', 'tapicero' => 'Tapicería', 'laquero' => 'Lacado'];
+        $items = $consultaItem->desglose->map(function ($f) use ($oficios) {
+            $esMo = $f->tipo !== 'material';
+            return [
+                'seccion'         => $esMo ? 'MANO DE OBRA' : 'MATERIALES',
+                'descripcion'     => $esMo ? ($oficios[$f->tipo] ?? ucfirst($f->tipo)) . ': ' . $f->nombre : $f->nombre,
+                'cantidad'        => (float) $f->cantidad,
+                'unidad'          => $esMo ? 'trabajo' : null,
+                'precio_unitario' => (float) $f->precio_unitario,
+                'es_mano_obra'    => $esMo,
+                'material_id'     => $esMo ? null : ($f->material_id ?? null),
+            ];
+        })->values()->all();
+
+        $nombre = $oi?->nombre_custom ?: ($producto?->nombre ?: 'Consulta #' . $consulta->id);
+        $sub = Request::create('/', 'POST', [
+            'nombre'      => $nombre,
+            'categoria'   => $oi?->categoria_custom ?: ($producto?->categoria ?: 'PERSONALIZADO'),
+            'producto_id' => $productoId,
+            'items'       => $items,
+        ]);
+        $sub->setUserResolver(fn () => $usuario);
+
+        $respuesta = DB::transaction(function () use ($sub, $recetas, $consultaItem, $hayEnlace) {
+            $r = app(FichaTecnicaController::class)->store($sub, $recetas);
+            if ($hayEnlace) {
+                $consultaItem->forceFill(['ficha_tecnica_id' => $r->getData(true)['id'] ?? null])->saveQuietly();
+            }
+            return $r;
+        });
+
+        return $respuesta;
     }
 
     /**

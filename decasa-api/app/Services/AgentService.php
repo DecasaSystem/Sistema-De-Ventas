@@ -600,10 +600,10 @@ class AgentService
         // La receta enlazada al producto de Inventario manda sobre buscarla por el nombre
         // (el nombre de la ficha del Excel casi nunca es el del producto).
         $ficha = ! empty($args['ficha_id'])
-            ? DB::table('fichas_tecnicas')->where('id', $args['ficha_id'])->first()
+            ? \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))->where('id', $args['ficha_id'])->first()
             : null;
 
-        $ficha ??= DB::table('fichas_tecnicas')
+        $ficha ??= \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($nombre)])
             ->orderByRaw('CHAR_LENGTH(nombre) ASC')
             ->first();
@@ -619,13 +619,13 @@ class AgentService
 
             $acumulado = collect();
             foreach ($palabras as $palabra) {
-                $count = DB::table('fichas_tecnicas')
+                $count = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
                     ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($palabra)])
                     ->count();
                 if ($count === 0) continue;
                 // peso = 100/count × (longitud/4): palabras raras y largas valen más
                 $peso       = round((100 / $count) * (mb_strlen($palabra) / 4), 4);
-                $resultados = DB::table('fichas_tecnicas')
+                $resultados = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
                     ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($palabra)])
                     ->get(['id', 'nombre', 'categoria', 'costo_total'])
                     ->each(fn($r) => $r->_peso = $peso);
@@ -750,7 +750,7 @@ class AgentService
 
     private function handleBuscarFichasPorCategoria(array $args): array
     {
-        $query = DB::table('fichas_tecnicas');
+        $query = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'));
 
         if (!empty($args['categoria'])) {
             $query->whereRaw('LOWER(categoria) LIKE ?', [$this->likeI($args['categoria'])]);
@@ -765,7 +765,7 @@ class AgentService
         $fichas = $query->orderBy('categoria')->orderBy('nombre')
             ->get(['id', 'nombre', 'categoria', 'costo_materiales', 'costo_mano_obra', 'costo_total']);
 
-        $categorias = DB::table('fichas_tecnicas')->distinct()->orderBy('categoria')->pluck('categoria');
+        $categorias = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))->distinct()->orderBy('categoria')->pluck('categoria');
 
         return [
             'fichas'     => $fichas,
@@ -3094,7 +3094,7 @@ class AgentService
     {
         if (! $productoId || ! \Illuminate\Support\Facades\Schema::hasColumn('fichas_tecnicas', 'producto_id')) return null;
 
-        $q = DB::table('fichas_tecnicas')->where('producto_id', $productoId)->where('costo_total', '>', 0);
+        $q = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))->where('producto_id', $productoId)->where('costo_total', '>', 0);
         if (\App\Services\Costos\RecetasDeProductos::hayVersiones()) {
             $q->orderByRaw('CASE WHEN variante_config_id IS NULL THEN 0 ELSE 1 END');
         }
@@ -3593,6 +3593,13 @@ EOT;
 
     // ─── Cotizador de precio para restauración de muebles ───────────────────────
 
+    /**
+     * Fase 1b (usuario, 2026-12-04, mejora 10): igual que la fabricación, la IA arma la
+     * receta de la restauración (materiales del catálogo por id, horas por oficio, trabajos
+     * por tipo) y el código pone los precios. Antes la IA escribía las cifras y el ×1,8
+     * estaba en el texto del prompt; ahora el factor es `factor_venta_restauracion`
+     * (Costos → Tarifas, de fábrica 1,8). La respuesta trae los mismos campos de antes.
+     */
     private function calcularPrecioRestauracion(array $params): array
     {
         $nombre   = trim($params['nombre']  ?? 'Mueble');
@@ -3600,104 +3607,68 @@ EOT;
         $cantidad = max(1, (int) ($params['cantidad'] ?? 1));
         $boceto   = $params['boceto_url'] ?? null;
 
-        $tarifasTexto = DB::table('tarifas_proceso')
-            ->orderBy('proceso')
-            ->get(['proceso', 'descripcion', 'unidad', 'tarifa', 'cargo'])
-            ->map(fn($t) =>
-                "- {$t->proceso} ({$t->descripcion}): \${$t->tarifa} por {$t->unidad}" .
-                ($t->cargo ? " [operario: {$t->cargo}]" : '')
-            )->implode("\n");
-
-        $salariosTexto = DB::table('salarios_cargo')
-            ->orderBy('cargo')
-            ->get(['cargo', 'descripcion', 'tarifa_hora'])
-            ->map(fn($s) => "- {$s->cargo} ({$s->descripcion}): \${$s->tarifa_hora}/hora")
-            ->implode("\n");
-
-        // Fallback si las tablas aún no tienen datos
-        if (empty($tarifasTexto)) {
-            $tarifasTexto = "- tapizado: $18.000 por hora [tapicero]\n- carpinteria: $15.000 por hora [carpintero]\n- lacado: $12.000 por hora [pintor]\n- lijado: $10.000 por hora [lijador]";
-        }
-        if (empty($salariosTexto)) {
-            $salariosTexto = "- tapicero: $18.000/hora\n- carpintero: $15.000/hora\n- pintor: $12.000/hora\n- lijador: $10.000/hora";
-        }
-
-        $system = <<<SYSTEM
-Eres el cotizador de DECASA Muebles para servicios de RESTAURACIÓN de muebles del cliente.
-Calcula el costo del servicio y el precio de venta.
-DEVUELVE SOLO JSON VÁLIDO sin markdown ni texto adicional.
-
-Estructura del JSON (exactamente estos campos):
-{
-  "precio_fabricacion": number,
-  "precio_sugerido_venta": number,
-  "desglose_materiales": [{"descripcion": string, "subtotal": number}],
-  "desglose_mano_obra": [{"descripcion": string, "subtotal": number}],
-  "notas": string
-}
-
-TARIFAS DE PROCESO DISPONIBLES:
-{$tarifasTexto}
-
-TARIFAS DE PERSONAL POR HORA:
-{$salariosTexto}
-
-REGLAS:
-- precio_sugerido_venta = precio_fabricacion × 1.8 (margen estándar de servicio)
-- precio_fabricacion = total materiales + total mano de obra
-- Cotiza UNA SOLA pieza: todas las cifras son por unidad. El sistema multiplica por la cantidad
-  de la orden; si tú también multiplicas, se cobra doble.
-- Mano de obra: usa las tarifas disponibles. Si el trabajo combina varias operaciones (ej: tapizado + laca), suma cada proceso por separado
-- Materiales: solo los que el trabajo realmente requiere (tela, espuma, laca, barniz, puntillas, etc.). Si no se especifica el material, usa un estimado razonable para el mueble
-- Si hay imagen del mueble: analiza su estado, tamaño estimado y componentes para refinar el estimado
-- Si algo es incierto (material exacto, dimensiones, estado), indícalo en notas con ⚠️
-- desglose_materiales puede estar vacío [] si el trabajo es solo mano de obra (ej: solo laca)
-SYSTEM;
-
         // La cantidad NO va al modelo. Nueva orden pone lo que devuelve como precio
         // UNITARIO del ítem y la orden lo multiplica por la cantidad: cuando el modelo
         // ya traía el total de las N piezas, 2 sillas se cobraban como 4.
-        $userText = "Mueble: {$nombre}\n";
-        if ($trabajo) $userText .= "Trabajo solicitado: {$trabajo}\n";
-        $userText .= 'Cotiza el precio de UNA pieza.';
+        $contexto = "RESTAURACIÓN de un mueble que YA EXISTE (es del cliente): \"{$nombre}\"."
+            . ($trabajo ? " Trabajo solicitado: {$trabajo}." : '')
+            . ' Arma la receta de UNA pieza.';
 
-        $messages = [['role' => 'system', 'content' => $system]];
-        $messages[] = $boceto
-            ? [
-                'role'    => 'user',
-                'content' => [
-                    ['type' => 'text',      'text'      => $userText],
-                    // Si el boceto es un video, la IA ve su primer cuadro.
-                    ['type' => 'image_url', 'image_url' => ['url' => \App\Support\VideosCloudinary::comoFoto($boceto), 'detail' => 'high']],
-                ],
-            ]
-            : ['role' => 'user', 'content' => $userText];
-
+        // Referencias: recetas parecidas (para calibrar cuánta tela o espuma lleva un mueble así)
+        $fichasRef = collect();
         try {
-            $response = OpenAI::chat()->create([
-                'model'           => config('openai.model', 'gpt-4o-mini'),
-                'messages'        => $messages,
-                'max_tokens'      => 1200,
-                'response_format' => ['type' => 'json_object'],
-            ]);
-
-            $raw     = trim($response->choices[0]->message->content ?? '');
-            $decoded = json_decode($raw, true);
-
-            if (!$decoded || !isset($decoded['precio_fabricacion'])) {
-                return ['ok' => false, 'error' => 'No se pudo calcular. Agrega más detalles del trabajo a realizar.'];
-            }
-
-            // `por_unidad` + `cantidad`: la pantalla dice "c/u" cuando son varias piezas
-            return array_merge($decoded, [
-                'ok'         => true,
-                'tool_usado' => 'restauracion',
-                'por_unidad' => true,
-                'cantidad'   => $cantidad,
-            ]);
+            $fichasRef = $this->fichasReferenciaPorContexto($nombre . ' ' . $trabajo, '', 3);
         } catch (\Throwable $e) {
-            \Log::error('calcularPrecioRestauracion', ['err' => $e->getMessage()]);
+            \Log::warning('restauración: sin referencias', ['err' => $e->getMessage()]);
+        }
+        $itemsRef = $fichasRef->isEmpty() ? collect() : DB::table('ficha_tecnica_items')
+            ->whereIn('ficha_tecnica_id', $fichasRef->pluck('id'))
+            ->get(['ficha_tecnica_id', 'seccion', 'descripcion', 'cantidad', 'unidad', 'es_mano_obra', 'material_id']);
+        $referencia = [
+            'fichas_parecidas' => $fichasRef->map(fn ($f) => [
+                'nombre' => $f->nombre ?? null,
+                'items'  => $itemsRef->where('ficha_tecnica_id', $f->id)->values(),
+            ])->values(),
+        ];
+
+        $candidatos = $this->materialesCandidatos(trim("{$nombre} {$trabajo}"), $itemsRef);
+
+        $reglas = <<<'REGLAS'
+ESTE TRABAJO ES UNA RESTAURACIÓN
+- El mueble YA EXISTE y es del cliente. La receta lleva SOLO lo que pide el trabajo:
+  · Retapizar: tela, espuma o guata si hace falta, grapas/pegante, y horas de tapicero.
+  · Lacar o pintar: lija, sellador, laca o pintura, y horas de lacado (lijado incluido).
+  · Reparar estructura: solo la madera o los herrajes del arreglo y las horas de carpintero.
+- NUNCA la receta completa de un mueble nuevo: nada de esqueleto, tablero ni estructura que no se cambie.
+- Las fichas de referencia son muebles NUEVOS: úsalas solo para saber cuánta tela, espuma o laca lleva
+  un mueble de ese tamaño, no para copiar su receta.
+- Si no se sabe el estado o el tamaño del mueble, asume lo razonable y dilo en "supuestos".
+REGLAS;
+
+        $bom = $this->bomBuilder->construir($contexto, $referencia, $candidatos, $boceto, [], $reglas);
+
+        if (! empty($bom['error'])) {
             return ['ok' => false, 'error' => 'Error al consultar la IA. Intenta de nuevo.'];
         }
+
+        $factor = \App\Support\AjustesCostos::factorRestauracion();
+        $resultado = $this->calculator->calcular($bom, [
+            'multiplicador' => $factor,
+            'regla_venta'   => 'multiplicador',
+            'cantidad'      => 1,
+        ]);
+
+        if ($resultado['requiere_revision'] && (int) $resultado['precio_fabricacion'] === 0) {
+            return ['ok' => false, 'error' => 'No se pudo calcular. Agrega más detalles del trabajo a realizar.'];
+        }
+
+        // `por_unidad` + `cantidad`: la pantalla dice "c/u" cuando son varias piezas
+        return array_merge($resultado, [
+            'ok'         => true,
+            'tool_usado' => 'restauracion',
+            'por_unidad' => true,
+            'cantidad'   => $cantidad,
+            'bom'        => $bom,
+        ]);
     }
 }

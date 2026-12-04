@@ -35,6 +35,21 @@ class BomBuilder
         })();
     }
 
+    private ?array $tipos = null;
+
+    /**
+     * Mano de obra por trabajo (Costos → Tarifas, tipos_mano_obra): id => nombre, solo los
+     * activos. Las fichas reales usan estos trabajos con un costo escrito (no por hora); el
+     * modelo puede pedirlos por id y el precio lo pone CostoCalculator (mejora 8).
+     */
+    public function tipos(): array
+    {
+        return $this->tipos ??= \App\Support\Esquema::tabla('tipos_mano_obra')
+            ? DB::table('tipos_mano_obra')->where('activo', true)->orderBy('orden')->pluck('nombre', 'id')
+                ->mapWithKeys(fn ($n, $id) => [(int) $id => $n])->all()
+            : [];
+    }
+
     /**
      * @param string      $contexto    Descripción del trabajo a cotizar.
      * @param array       $referencia  Fichas e items similares (datos reales de la BD).
@@ -47,8 +62,10 @@ class BomBuilder
         array $candidatos,
         ?string $bocetoUrl = null,
         array $ejemplos = [],
+        ?string $reglasExtra = null,
     ): array {
-        $systemPrompt = $this->systemPrompt();
+        // Reglas propias de un tipo de trabajo (restauración: el mueble ya existe) van al final
+        $systemPrompt = $this->systemPrompt() . ($reglasExtra ? "\n\n" . trim($reglasExtra) : '');
 
         $contenido = $contexto
             . "\n\nMATERIALES DEL CATÁLOGO QUE PUEDES USAR (elige material_id de esta lista, y solo de esta lista):\n"
@@ -154,12 +171,24 @@ class BomBuilder
                 ];
             }
 
-            if (empty($materiales) && empty($manoObra)) continue;
+            // Trabajos (tipo de mano de obra + cuántos): solo tipos que existen
+            $trabajos = [];
+            foreach (($comp['trabajos'] ?? []) as $tr) {
+                if (! is_array($tr) || ! isset($tr['tipo_mano_obra_id']) || ! is_numeric($tr['tipo_mano_obra_id'])) continue;
+                $tipoId = (int) $tr['tipo_mano_obra_id'];
+                if (! isset($this->tipos()[$tipoId])) continue;
+                $cant = isset($tr['cantidad']) && is_numeric($tr['cantidad']) ? (float) $tr['cantidad'] : 1.0;
+
+                $trabajos[] = ['tipo_mano_obra_id' => $tipoId, 'cantidad' => $cant];
+            }
+
+            if (empty($materiales) && empty($manoObra) && empty($trabajos)) continue;
 
             $componentes[] = [
                 'nombre'     => isset($comp['nombre']) ? (string) $comp['nombre'] : '',
                 'materiales' => $materiales,
                 'mano_obra'  => $manoObra,
+                'trabajos'   => $trabajos,
             ];
         }
 
@@ -173,6 +202,16 @@ class BomBuilder
     private function systemPrompt(): string
     {
         $cargos = implode(', ', $this->cargos());
+        $tipos  = $this->tipos();
+        $tiposTexto = $tipos
+            ? "\n\nMANO DE OBRA POR TRABAJO\n"
+              . "Algunas fichas de referencia traen mano de obra con \"tipo_mano_obra_id\" (un trabajo con costo\n"
+              . "fijo por pieza, no por hora). Si la ficha que copias la trae, ponla igual en \"trabajos\":\n"
+              . "  { \"tipo_mano_obra_id\": <id>, \"cantidad\": <número de trabajos, normalmente 1> }\n"
+              . "Tipos que existen (id: nombre): "
+              . implode(', ', array_map(fn ($id, $n) => "{$id}: {$n}", array_keys($tipos), $tipos)) . ".\n"
+              . "No repitas ese mismo trabajo como horas en \"mano_obra\": se cobraría dos veces."
+            : '';
 
         return <<<EOT
 Eres el ebanista jefe de Decasa (muebles, Colombia). Tu trabajo es descomponer un mueble en su
@@ -192,6 +231,9 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
       ],
       "mano_obra": [
         { "cargo": "<uno de: {$cargos}>", "proceso": "string (ej: esqueleteria_cama, tapizado, laca)", "horas": <número> }
+      ],
+      "trabajos": [
+        { "tipo_mano_obra_id": <entero>, "cantidad": <número> }
       ]
     }
   ],
@@ -212,6 +254,7 @@ REGLAS DEL BOM
   oficio en muebles equivalentes. No inventes horas si tienes una ficha parecida.
 - Incluye SIEMPRE los consumibles que las fichas de referencia muestran (pegante, puntillas,
   tornillos, deslizadores). Son baratos pero forman parte del costo real.
+- "trabajos" puede ir vacío []. Úsalo solo con los tipos de la lista de abajo.{$tiposTexto}
 
 CÓMO CONSTRUIR LA RECETA — MÉTODO OBLIGATORIO
 No inventes la receta desde cero. Trabaja SIEMPRE por diferencias contra las fichas de referencia,

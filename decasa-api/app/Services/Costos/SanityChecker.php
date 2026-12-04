@@ -135,7 +135,7 @@ class SanityChecker
     /** Costo mínimo y máximo reales de una categoría. */
     private function limitesCategoria(string $categoria): ?array
     {
-        $r = DB::table('fichas_tecnicas')
+        $r = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->whereRaw('LOWER(categoria) = ?', [mb_strtolower(trim($categoria))])
             ->where('costo_total', '>', 0)
             ->selectRaw('MIN(costo_total) AS min, MAX(costo_total) AS max, COUNT(*) AS n')
