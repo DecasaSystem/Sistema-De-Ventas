@@ -34,8 +34,13 @@ export const descargarPdfOrden = (id) => api.get(`/ordenes/${id}/pdf`, { respons
 export const descargarActaEntrega = (id, entregaId) => api.get(`/ordenes/${id}/acta-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
 // La hoja de entrega para imprimir: lo que va, el total y lo que se cobra.
 export const descargarOrdenEntrega = (id, entregaId) => api.get(`/ordenes/${id}/orden-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
-export const reenviarCotizacion = (id, email = null) =>
-  api.post(`/ordenes/${id}/reenviar-cotizacion`, email ? { email } : {})
+// `documentos`: 'orden' (lo de siempre), 'anexo' (solo el anexo firmado) o
+// 'ambos' (los dos en un solo correo).
+export const reenviarCotizacion = (id, email = null, documentos = null) =>
+  api.post(`/ordenes/${id}/reenviar-cotizacion`, {
+    ...(email ? { email } : {}),
+    ...(documentos ? { documentos } : {}),
+  })
 export const asignarFechasEntrega = (id, items) =>
   api.patch(`/ordenes/${id}/fechas-entrega`, { items })
 export const editarOrden = (id, data) => api.patch(`/ordenes/${id}`, data)

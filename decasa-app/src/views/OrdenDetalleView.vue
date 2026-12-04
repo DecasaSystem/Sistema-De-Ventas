@@ -93,6 +93,14 @@ const estadoError = ref('')
 const enviandoEmail = ref(false)
 const emailManual = ref('')
 const mostrarEmailManual = ref(false)
+// Qué va en el correo cuando la orden tiene el anexo firmado en el sistema:
+// la orden, el anexo o los dos juntos (pedido del usuario, 2026-12-04).
+const documentosCorreo = ref('ambos')
+const OPCIONES_CORREO = [
+  { valor: 'orden', texto: 'Orden' },
+  { valor: 'anexo', texto: 'Anexo' },
+  { valor: 'ambos', texto: 'Los dos' },
+]
 
 const fechasEdicion = ref({})
 
@@ -1805,7 +1813,9 @@ async function abrirWhatsApp() {
 async function enviarEmail(emailDestino = null) {
   enviandoEmail.value = true
   try {
-    const { data } = await reenviarCotizacion(orden.value.id, emailDestino)
+    // Sin anexo firmado en el sistema no hay qué escoger: va la orden, como siempre.
+    const documentos = orden.value.anexo_garantia ? documentosCorreo.value : null
+    const { data } = await reenviarCotizacion(orden.value.id, emailDestino, documentos)
     toast.success(data.message)
     mostrarEmailManual.value = false
     emailManual.value = ''
@@ -3811,6 +3821,34 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
 
         <template v-if="!['pendiente_cotizacion', 'borrador'].includes(orden.estado)">
+          <!-- Con el anexo firmado en el sistema: qué lleva el correo. -->
+          <div v-if="orden.anexo_garantia" class="space-y-1.5">
+            <p class="text-xs text-gray-500">Qué mandar por correo</p>
+            <div class="flex bg-gray-100 rounded-xl p-1" role="tablist">
+              <button
+                v-for="op in OPCIONES_CORREO"
+                :key="op.valor"
+                type="button"
+                role="tab"
+                :aria-selected="documentosCorreo === op.valor"
+                @click="documentosCorreo = op.valor"
+                :class="[
+                  'flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors',
+                  documentosCorreo === op.valor ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700',
+                ]"
+              >
+                {{ op.texto }}
+              </button>
+            </div>
+            <p class="text-xs text-gray-400">
+              {{ documentosCorreo === 'orden'
+                ? 'Solo el PDF de la orden.'
+                : documentosCorreo === 'anexo'
+                  ? 'Solo el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' y la declaración de diseños especiales.' : '.')
+                  : 'Un solo correo con la orden y el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
+            </p>
+          </div>
+
           <div class="flex gap-2">
             <!-- WhatsApp -->
             <button

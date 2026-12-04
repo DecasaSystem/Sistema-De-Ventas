@@ -13,6 +13,7 @@ use App\Support\AnexoGarantiaTexto;
 use App\Support\ConvierteImagenesPdf;
 use App\Support\DeclaracionEspeciales;
 use App\Support\Esquema;
+use App\Support\PdfDelAnexo;
 use App\Support\PlantillasDocumento;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -652,49 +653,16 @@ class AnexoGarantiaController extends Controller
 
     private function documentoAnexo(AnexoGarantia $anexo)
     {
-        ini_set('memory_limit', '512M');
-        set_time_limit(120);
+        [$pdf, $nombre] = PdfDelAnexo::anexo($anexo);
 
-        $firma = $this->urlToBase64($anexo->firma_url);
-        $logo  = $this->avifToPngBase64(public_path('img/logo.avif'));
-        $texto = AnexoGarantiaTexto::delAnexo($anexo);
-
-        $pdf = Pdf::loadView('pdf.anexo_garantia', compact('anexo', 'firma', 'logo', 'texto'))->setPaper('letter');
-
-        $nombre = ($anexo->plantilla === PlantillasDocumento::ANEXO_RESTAURACION ? 'anexo-restauracion-' : 'anexo-garantias-')
-            . ($anexo->orden?->referencia ?? $anexo->id) . '.pdf';
-        return $pdf->stream(Str::slug(pathinfo($nombre, PATHINFO_FILENAME)) . '.pdf');
+        return $pdf->stream($nombre);
     }
 
     private function documentoDeclaracion(AnexoGarantia $anexo)
     {
-        ini_set('memory_limit', '512M');
-        set_time_limit(120);
+        [$pdf, $nombre] = PdfDelAnexo::declaracion($anexo);
 
-        $firma = $this->urlToBase64($anexo->firma_url);
-        $logo  = $this->avifToPngBase64(public_path('img/logo.avif'));
-        $texto = DeclaracionEspeciales::deVersion($anexo->declaracion_version);
-
-        // Los bocetos, en JPG y de un tamaño que quepa en la hoja: Cloudinary
-        // los convierte (DomPDF no lee WebP ni AVIF).
-        $productos = collect($anexo->especiales ?? [])->map(fn ($p) => [
-            ...$p,
-            'grupos'  => DeclaracionEspeciales::grupos($p['ficha'] ?? null),
-            'imagenes' => collect($p['bocetos'] ?? [])->map(fn ($u) => $this->urlToBase64(self::comoJpg($u)))->filter()->values()->all(),
-        ])->all();
-
-        $pdf = Pdf::loadView('pdf.declaracion_especiales', compact('anexo', 'firma', 'logo', 'texto', 'productos'))->setPaper('letter');
-
-        $nombre = 'declaracion-disenos-especiales-' . ($anexo->orden?->referencia ?? $anexo->id);
-        return $pdf->stream(Str::slug($nombre) . '.pdf');
-    }
-
-    /** Una imagen de Cloudinary pedida en JPG y a lo sumo 900 px de ancho. */
-    private static function comoJpg(string $url): string
-    {
-        return str_contains($url, 'res.cloudinary.com') && str_contains($url, '/image/upload/')
-            ? preg_replace('#/image/upload/#', '/image/upload/f_jpg,q_80,w_900,c_limit/', $url, 1)
-            : $url;
+        return $pdf->stream($nombre);
     }
 
     // ── Página pública (sin sesión) ──────────────────────────────────────────

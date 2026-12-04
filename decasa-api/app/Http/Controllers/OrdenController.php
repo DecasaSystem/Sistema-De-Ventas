@@ -1734,6 +1734,12 @@ class OrdenController extends Controller
     /**
      * POST /api/ordenes/{id}/reenviar-cotizacion
      * Re-envía la cotización por email al cliente.
+     *
+     * { email?, documentos?: orden | anexo | ambos } — pedido del usuario
+     * (2026-12-04): desde el detalle se escoge si va solo la orden, solo el
+     * anexo firmado (el que firman desde Nueva orden, en la tienda o a
+     * distancia) o los dos en un solo correo. Sin `documentos`, solo la orden,
+     * como siempre (Nueva orden lo llama así al crearla).
      */
     public function reenviarCotizacion(Request $request, int $id)
     {
@@ -1742,26 +1748,48 @@ class OrdenController extends Controller
 
         $usuario = $request->user();
 
+        $data = $request->validate([
+            'email'      => 'nullable|email|max:150',
+            'documentos' => 'nullable|in:orden,anexo,ambos',
+        ]);
+        $documentos = $data['documentos'] ?? 'orden';
+
         $orden = Orden::with('cliente:id,nombre,email')->findOrFail($id);
 
         if (! $orden->laPuedeEditar($usuario)) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        $email = $request->input('email') ?? $orden->cliente->email;
+        $email = $data['email'] ?? $orden->cliente?->email;
 
         if (! $email) {
             return response()->json(['message' => 'El cliente no tiene email registrado.'], 422);
         }
 
+        // El anexo firmado en el sistema (el último). La foto del papel no
+        // cuenta: no es un documento que el sistema arme.
+        $anexoId = null;
+        if ($documentos !== 'orden') {
+            $anexoId = \App\Models\AnexoGarantia::hayTabla() ? $orden->anexoGarantia?->id : null;
+            if (! $anexoId) {
+                return response()->json(['message' => 'Esta orden no tiene un anexo firmado en el sistema.'], 422);
+            }
+        }
+
         try {
-            Mail::to($email)->send(new CotizacionMail($orden->id));
+            Mail::to($email)->send(new CotizacionMail($orden->id, $documentos !== 'anexo', $anexoId));
         } catch (\Throwable $e) {
             try { \Log::error('reenviarCotizacion: fallo', ['orden_id' => $orden->id, 'error' => $e->getMessage()]); } catch (\Throwable) {}
             return response()->json(['message' => 'No se pudo enviar el correo: ' . $e->getMessage()], 502);
         }
 
-        return response()->json(['message' => "Cotización enviada a {$email}."]);
+        $que = match ($documentos) {
+            'anexo' => 'Anexo firmado enviado',
+            'ambos' => 'Orden y anexo firmado enviados',
+            default => 'Cotización enviada',
+        };
+
+        return response()->json(['message' => "{$que} a {$email}."]);
     }
 
     /**

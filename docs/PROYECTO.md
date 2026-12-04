@@ -1273,6 +1273,18 @@ desde 2026-10-15 se edita en Gestión → Documentos, ver §6.19).
 Firma presencial (en el aparato del vendedor) o remota (enlace `/firmar/:token`
 por WhatsApp/correo). Se pega a la orden al crearla; PDF y envío por correo.
 
+**Mandarle al cliente la orden, el anexo o los dos (2026-12-04):** en el detalle de la
+orden, tarjeta "Compartir cotización", si la orden tiene el anexo firmado en el sistema
+(`orden.anexo_garantia`) sale "Qué mandar por correo": Orden · Anexo · Los dos (de entrada,
+Los dos). `POST /ordenes/{id}/reenviar-cotizacion` con `documentos` = `orden` | `anexo` |
+`ambos` (sin el campo, solo la orden, como antes: Nueva orden lo llama así al crearla). Un
+solo correo (`CotizacionMail($ordenId, $conOrden, $anexoId)`) con asunto y texto según lo que
+lleva; con el anexo va también la declaración de diseños especiales si se firmó con él. Los
+PDF del anexo y de la declaración salen de `Support/PdfDelAnexo`, la misma puerta que la
+descarga: el del correo es el mismo que se descarga. Si el PDF del anexo no se puede armar,
+el envío falla (502) en vez de mandar un correo sin adjunto. La foto del anexo en papel
+(`anexo_foto_url`) no entra: sin anexo firmado en el sistema, `anexo`/`ambos` dan 422.
+
 **Anexo de restauraciones (2026-11-17):** una orden que es solo restauración
 (`Orden::esSoloRestauracion`) firma otro texto, el del papel "Anexo informativo orden de
 pedido — Refacciones" (`Support/AnexoRestauracionTexto`, clave `anexo_restauracion`,

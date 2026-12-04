@@ -921,4 +921,71 @@ class AnexoGarantiaTest extends TestCase
         [, $tokenV] = $this->anexoEnTienda($v, restauracion: false);
         $this->getJson("/api/public/anexos/{$tokenV}")->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::TITULO);
     }
+
+    // ── Mandarle al cliente la orden, el anexo o los dos (2026-12-04) ───────
+
+    /** Una orden con su anexo firmado a distancia; devuelve [orden, anexoId]. */
+    private function ordenConAnexoFirmado(Usuario $v): array
+    {
+        [$id, $token] = $this->anexoRemoto($v);
+        $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas())->assertOk();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'whatsapp', 'anticipo_monto' => 0,
+            'anexo_id' => $id,
+            'items' => [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+        ])->assertCreated();
+
+        return [Orden::find($r->json('id')), $id];
+    }
+
+    public function test_desde_el_detalle_se_escoge_si_va_la_orden_el_anexo_o_los_dos(): void
+    {
+        $v = $this->vendedor();
+        [$orden, $anexoId] = $this->ordenConAnexoFirmado($v);
+        \Illuminate\Support\Facades\Mail::fake();
+
+        // Sin decir nada: solo la orden, como siempre.
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion")->assertOk()
+            ->assertJsonPath('message', 'Cotización enviada a ana@x.com.');
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\CotizacionMail::class,
+            fn ($m) => $m->conOrden && $m->anexoId === null && $m->queLleva() === 'orden');
+
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'anexo'])->assertOk()
+            ->assertJsonPath('message', 'Anexo firmado enviado a ana@x.com.');
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\CotizacionMail::class,
+            fn ($m) => ! $m->conOrden && $m->anexoId === $anexoId && $m->queLleva() === 'anexo');
+
+        // Los dos en un solo correo, y a otro correo si se escribe.
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'ambos', 'email' => 'otro@x.com'])->assertOk();
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\CotizacionMail::class,
+            fn ($m) => $m->hasTo('otro@x.com') && $m->conOrden && $m->anexoId === $anexoId && $m->queLleva() === 'ambos');
+        \Illuminate\Support\Facades\Mail::assertSentCount(3);
+    }
+
+    public function test_sin_anexo_firmado_en_el_sistema_no_se_manda_el_anexo(): void
+    {
+        $v = $this->vendedor();
+        $orden = $this->ordenSinFirma();
+        \Illuminate\Support\Facades\Mail::fake();
+
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'anexo'])->assertStatus(422);
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'ambos'])->assertStatus(422);
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/reenviar-cotizacion", ['documentos' => 'otra'])->assertStatus(422);
+        \Illuminate\Support\Facades\Mail::assertNothingSent();
+    }
+
+    public function test_el_correo_del_anexo_lleva_el_mismo_pdf_que_se_descarga(): void
+    {
+        $v = $this->vendedor();
+        [$orden, $anexoId] = $this->ordenConAnexoFirmado($v);
+
+        $mail = new \App\Mail\CotizacionMail($orden->id, false, $anexoId);
+        $adjuntos = $mail->attachments();
+        set_time_limit(0); // el PDF pone un límite de tiempo: no matar las pruebas siguientes
+
+        $this->assertCount(1, $adjuntos, 'solo el anexo: la orden no va');
+        $this->assertSame('anexo-garantias-' . \Illuminate\Support\Str::slug($orden->fresh()->referencia) . '.pdf', $adjuntos[0]->as);
+        $this->assertStringContainsString('Anexo firmado', $mail->envelope()->subject);
+        $this->assertStringContainsString('el anexo que firmaste', $mail->render());
+    }
 }

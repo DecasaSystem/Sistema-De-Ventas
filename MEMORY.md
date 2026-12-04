@@ -274,6 +274,10 @@ La regla técnica que no hay que romper: al arreglar en el taller el producto se
 **reactiva** en la misma orden y se vuelve a entregar por el camino normal, **sin
 descontar stock otra vez** (`orden_items.cantidad_en_garantia`, `EntregaService`).
 
+- **Mandar por correo la orden, el anexo firmado o los dos** (usuario, 2026-12-04, **subido a `main`** ese día, sin
+  migración). En el detalle de la orden se escoge qué lleva el correo cuando hay anexo firmado en el
+  sistema; detalle en `docs/PROYECTO.md` §6.16. Por defecto mío (**falta confirmar**): de entrada "Los dos";
+  la foto del anexo en papel no se manda; WhatsApp no cambió (sigue abriendo el PDF de la orden).
 - **"No se hacen devoluciones de dinero"** (usuario, 2026-11-30, **subido a `main`** ese día, trae **migración**
   `2026_12_01_000001_no_se_hacen_devoluciones_en_los_anexos`, solo inserta versiones de los anexos).
   La orden de papel lo traía y la del sistema no ("si no lo dice, nos toca devolverle el dinero").
