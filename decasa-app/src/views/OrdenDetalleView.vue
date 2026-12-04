@@ -870,9 +870,11 @@ const descuentoEnProductos = computed(() =>
 // que se guarda es el monto rebajado.
 const subtotalBruto = computed(() => {
   if (!orden.value) return 0
+  // Sin el flete: va encima de los productos, no es parte de lo rebajado.
   return Number(orden.value.valor_total || 0)
     + Number(orden.value.descuento_total || 0)
     + Number(orden.value.descuento_condicionado || 0)
+    - Number(orden.value.costo_envio || 0)
 })
 
 // ¿Puede dar la orden por lista para entregar? El supervisor siempre; el
@@ -2763,6 +2765,11 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             <span class="text-gray-400">({{ formatPct(pctDeMonto(orden.descuento_condicionado, subtotalBruto)) }}%)</span>
           </span>
           <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_condicionado" /></span>
+        </div>
+        <!-- El flete (usuario, 2026-12-04): se cobra entero, sin descuentos. -->
+        <div v-if="Number(orden.costo_envio) > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Flete (costo de envío)</span>
+          <span class="font-medium text-gray-700">+ <MoneyDisplay :amount="orden.costo_envio" /></span>
         </div>
         <div class="flex justify-between text-sm">
           <span class="text-gray-500">Total</span>

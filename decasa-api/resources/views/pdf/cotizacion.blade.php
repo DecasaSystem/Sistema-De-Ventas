@@ -166,6 +166,7 @@
             <tfoot>
                 @php
                     $condicionado = (float) ($cotizacion->descuento_condicionado ?? 0);
+                    $flete = round(max(0, (float) ($cotizacion->costo_envio ?? 0)), 2);
                     $descProductos = $cotizacion->items->sum(fn ($i) => $i->es_regalo ? 0
                         : (float) ($i->descuento_unitario ?? 0) * (int) $i->cantidad);
                 @endphp
@@ -175,10 +176,10 @@
                     <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($descProductos, 0, ',', '.') }}</td>
                 </tr>
                 @endif
-                @if($cotizacion->descuento_total > 0 || $condicionado > 0)
+                @if($cotizacion->descuento_total > 0 || $condicionado > 0 || $flete > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">Subtotal:</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">$ {{ number_format($cotizacion->valor_total + $cotizacion->descuento_total + $condicionado, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">$ {{ number_format($cotizacion->valor_total - $flete + $cotizacion->descuento_total + $condicionado, 0, ',', '.') }}</td>
                 </tr>
                 @endif
                 @if($cotizacion->descuento_total > 0)
@@ -194,6 +195,12 @@
                     <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($condicionado, 0, ',', '.') }}</td>
                 </tr>
                 @endif
+                @if($flete > 0)
+                <tr>
+                    <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #374151;">Flete (costo de envío):</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #374151;">+ $ {{ number_format($flete, 0, ',', '.') }}</td>
+                </tr>
+                @endif
                 <tr style="background-color: #faf5ff;">
                     <td colspan="4" style="padding: 8px; text-align: right; font-weight: bold;">TOTAL COTIZADO:</td>
                     <td style="padding: 8px; text-align: right; font-weight: bold; font-size: 13px; color: #7c3aed;">$ {{ number_format($cotizacion->valor_total, 0, ',', '.') }}</td>
@@ -202,7 +209,7 @@
                      pesos y en % de lo que valía sin esos descuentos. --}}
                 @php
                     $descGeneral = $descProductos + (float) $cotizacion->descuento_total + $condicionado;
-                    $antesDeDesc = (float) $cotizacion->valor_total + $descGeneral;
+                    $antesDeDesc = (float) $cotizacion->valor_total - $flete + $descGeneral;
                     $pctGeneral  = $antesDeDesc > 0 ? round($descGeneral / $antesDeDesc * 100, 1) : 0;
                 @endphp
                 @if($descGeneral > 0)

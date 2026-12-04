@@ -56,6 +56,7 @@ abstract class TestCase extends BaseTestCase
         $agregar('orden_items',    'cantidad_cancelada', fn ($t) => $t->unsignedInteger('cantidad_cancelada')->default(0));
         $agregar('ordenes',        'descuento_total',    fn ($t) => $t->decimal('descuento_total', 15, 2)->default(0));
         $agregar('ordenes',        'descuento_condicionado', fn ($t) => $t->decimal('descuento_condicionado', 15, 2)->default(0));
+        $agregar('ordenes',        'costo_envio',        fn ($t) => $t->decimal('costo_envio', 15, 2)->default(0));
         $agregar('ordenes',        'descuento_condicionado_pct', fn ($t) => $t->decimal('descuento_condicionado_pct', 5, 2)->nullable());
         $agregar('ordenes',        'tienda_abonada_id',  fn ($t) => $t->unsignedBigInteger('tienda_abonada_id')->nullable());
         $agregar('ordenes',        'covendedor_id',      fn ($t) => $t->unsignedBigInteger('covendedor_id')->nullable());

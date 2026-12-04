@@ -149,6 +149,7 @@ const mensajeWhatsapp = computed(() => {
     `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de Decasa.`,
     '',
     ...lineas,
+    ...(Number(c.costo_envio) > 0 ? [`• Flete (envío) — ${pesos(c.costo_envio)}`] : []),
     '',
     `Total: ${pesos(c.valor_total)}`,
   ]
@@ -386,6 +387,11 @@ onMounted(cargar)
         <div v-if="Number(cotizacion.descuento_condicionado) > 0" class="flex justify-between text-sm pt-1">
           <span class="text-emerald-600">Descuento pagando en efectivo o transferencia</span>
           <span class="text-emerald-600">− {{ formatMoney(cotizacion.descuento_condicionado) }}</span>
+        </div>
+        <!-- El flete: se cobra entero, sin descuentos. -->
+        <div v-if="Number(cotizacion.costo_envio) > 0" class="flex justify-between text-sm pt-1">
+          <span class="text-gray-600">Flete (costo de envío)</span>
+          <span class="text-gray-700">+ {{ formatMoney(cotizacion.costo_envio) }}</span>
         </div>
         <div class="flex justify-between font-bold pt-2 border-t border-gray-100 mt-1">
           <span>Total</span>

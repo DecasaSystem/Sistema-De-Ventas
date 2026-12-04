@@ -239,11 +239,20 @@ class ArmarFactura
         $subtotal = (float) $vivos->sum(fn ($i) => (float) $i->cantidad * (float) $i->precio_unitario);
         if ($subtotal <= 0) return [];
 
+        // El flete (usuario, 2026-12-04) no se reparte en el precio de los
+        // muebles: no es un producto. Queda fuera de la factura, como lo que
+        // no se factura, y se avisa para agregarlo a mano en Alegra si va.
+        $flete = $o->costoEnvio();
+        if ($flete > 0) {
+            $this->valorSinFacturar += $flete;
+            $this->advertencia('flete_fuera', 'La orden tiene ' . self::pesos($flete) . ' de flete (costo de envío): no va en la factura. Si se factura, agrégalo a mano en Alegra.', false);
+        }
+
         // Lo que de verdad paga el cliente por cada peso de lista.
-        $factor = (float) $o->valor_total / $subtotal;
+        $factor = $o->valorSinEnvio() / $subtotal;
         $esperado = max(0, $subtotal - (float) $o->descuento_total - (float) $o->descuento_condicionado);
-        if (abs($esperado - (float) $o->valor_total) >= 1) {
-            $this->advertencia('total_no_cuadra', 'El total de la orden (' . self::pesos((float) $o->valor_total)
+        if (abs($esperado - $o->valorSinEnvio()) >= 1) {
+            $this->advertencia('total_no_cuadra', 'El total de la orden (' . self::pesos($o->valorSinEnvio())
                 . ') no es productos menos descuentos (' . self::pesos($esperado) . '). Se factura el total de la orden.');
         }
 

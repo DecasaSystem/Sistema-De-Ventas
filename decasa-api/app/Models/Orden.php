@@ -93,6 +93,7 @@ class Orden extends Model
         'valor_total',
         'descuento_total',
         'descuento_condicionado',
+        'costo_envio',
         'descuento_condicionado_pct',
         'descuento_condicionado_revertido_at',
         'anticipo_pct',
@@ -191,6 +192,7 @@ class Orden extends Model
             'valor_total'      => 'decimal:2',
             'descuento_total'  => 'decimal:2',
             'descuento_condicionado' => 'decimal:2',
+            'costo_envio'      => 'decimal:2',
             // Los porcentajes viajan como número, no como "50.00".
             //
             // `decimal:2` los serializa a texto con dos decimales, y la
@@ -259,7 +261,46 @@ class Orden extends Model
     {
         return (float) $this->valor_total
             + (float) $this->descuento_total
-            + (float) $this->descuento_condicionado;
+            + (float) $this->descuento_condicionado
+            - $this->costoEnvio();
+    }
+
+    // ── Flete (costo de envío) ───────────────────────────────────────────────
+    //
+    // Usuario, 2026-12-04: el flete se le cobra al cliente como un agregado de
+    // la orden. Va DENTRO de `valor_total` (es lo que el cliente paga: saldo,
+    // cartera, el 50 %, los pagos y las entregas lo cobran sin cambiar nada) y
+    // aparte en `costo_envio`, porque:
+    //  - no es venta: no suma a la meta, al pool, al 5 % ni a "lo vendido" de
+    //    Reportes y Estadísticas (usuario, mismo día);
+    //  - ningún descuento lo rebaja (ni el general ni el de efectivo): se suma
+    //    al final, entero.
+    // Para "cuánto se vendió" usar `valorSinEnvio()` / `sqlValorSinEnvio()`,
+    // nunca `valor_total` a secas.
+
+    /** El flete de la orden (0 si no tiene, o si la base no tiene la columna). */
+    public function costoEnvio(): float
+    {
+        return round(max(0.0, (float) ($this->costo_envio ?? 0)), 2);
+    }
+
+    /** Lo que vale la venta sin el flete: la base de bonificación y de lo vendido. */
+    public function valorSinEnvio(): float
+    {
+        return max(0.0, (float) $this->valor_total - $this->costoEnvio());
+    }
+
+    /**
+     * SQL de `valorSinEnvio()` para sumar ventas en una consulta. Si la base
+     * todavía no tiene la columna (pruebas con esquemas a mano), es el total.
+     */
+    public static function sqlValorSinEnvio(string $alias = 'ordenes'): string
+    {
+        $col = $alias !== '' ? "{$alias}." : '';
+
+        return \App\Support\Esquema::columna('ordenes', 'costo_envio')
+            ? "({$col}valor_total - COALESCE({$col}costo_envio, 0))"
+            : "{$col}valor_total";
     }
 
     /**
@@ -831,7 +872,8 @@ class Orden extends Model
         $this->update([
             'descuento_total'        => $descuento,
             'descuento_condicionado' => $condicionado,
-            'valor_total'            => $baseCond - $condicionado,
+            // El flete va encima, entero: ningún descuento lo rebaja.
+            'valor_total'            => $baseCond - $condicionado + $this->costoEnvio(),
         ]);
     }
 

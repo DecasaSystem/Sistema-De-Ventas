@@ -90,7 +90,8 @@ class AnexoGarantiaController extends Controller
 
         $resumen = $data['modo'] === 'remoto' ? ($data['resumen'] ?? null) : null;
         $huella  = $resumen && isset($resumen['lineas'])
-            ? AnexoGarantia::huella($resumen['lineas'], (float) ($resumen['descuentos'] ?? 0))
+            // El flete sube el total: entra a la huella como un descuento al revés.
+            ? AnexoGarantia::huella($resumen['lineas'], (float) ($resumen['descuentos'] ?? 0) - (float) ($resumen['costo_envio'] ?? 0))
             : null;
 
         // La orden entera, no lo validado: validate() con la regla de
@@ -184,7 +185,7 @@ class AnexoGarantiaController extends Controller
         }
         // Lo que se va a crear es lo que el cliente ve y firma: si no cuadran,
         // la pantalla armó una cosa y mostró otra.
-        if ($huella && ! hash_equals($huella, AnexoGarantia::huella($orden['items'], (float) ($resumen['descuentos'] ?? 0)))) {
+        if ($huella && ! hash_equals($huella, AnexoGarantia::huella($orden['items'], (float) ($resumen['descuentos'] ?? 0) - (float) ($orden['costo_envio'] ?? 0)))) {
             return [null, 'La orden no cuadra con lo que verá el cliente. Recarga la página y vuelve a enviarla.'];
         }
         // Lo que espera el precio del taller necesita que alguien pida la
@@ -270,6 +271,7 @@ class AnexoGarantiaController extends Controller
             'resumen.subtotal'           => 'nullable|numeric',
             'resumen.descuentos'         => 'nullable|numeric|min:0',
             'resumen.descuento_efectivo' => 'nullable|numeric|min:0',
+            'resumen.costo_envio'        => 'nullable|numeric|min:0',
             'resumen.anticipo'           => 'nullable|numeric|min:0',
             'resumen.pagado'             => 'nullable|numeric',
             'resumen.saldo'              => 'nullable|numeric',
@@ -439,7 +441,7 @@ class AnexoGarantiaController extends Controller
             'precio_unitario' => $i->precio_unitario,
         ])->values()->all();
 
-        return AnexoGarantia::huella($lineas, (float) $orden->descuento_total + (float) $orden->descuento_condicionado);
+        return AnexoGarantia::huella($lineas, (float) $orden->descuento_total + (float) $orden->descuento_condicionado - $orden->costoEnvio());
     }
 
     /**

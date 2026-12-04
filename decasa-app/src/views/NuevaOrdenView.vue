@@ -32,7 +32,7 @@ import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta } from '@/utils/promociones'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
-import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, TruckIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AnexoFirma from '@/components/anexo/AnexoFirma.vue'
@@ -2091,6 +2091,8 @@ function resumenParaCliente() {
     subtotal:           Math.round(subtotalItems.value),
     descuentos:         Math.round((Number(descuentoTotal.value) || 0) + (Number(descuentoCondicionado.value) || 0)),
     descuento_efectivo: Math.round(Number(descuentoCondicionado.value) || 0),
+    // El flete: el cliente ve que se le cobra (y entra en la huella).
+    costo_envio:        costoEnvio.value,
     total,
     anticipo,
     saldo:              Math.max(0, total - anticipo),
@@ -2676,7 +2678,7 @@ const rebajaPromociones = computed(() =>
  * Todo lo rebajado sobre el precio de lista: promociones, cada producto, el
  * descuento al total y el de efectivo. Lo que espera precio no entra.
  */
-const descuentoGeneral = computed(() => Math.max(0, precioListaItems.value - Number(valorTotal.value || 0)))
+const descuentoGeneral = computed(() => Math.max(0, precioListaItems.value - (Number(valorTotal.value || 0) - costoEnvio.value)))
 /** Lo rebajado producto por producto por el vendedor (sin la promoción). */
 const descuentoEnProductos = computed(() =>
   Math.max(0, precioListaItems.value - rebajaPromociones.value
@@ -2759,15 +2761,22 @@ const descuentoRecortado = computed(() => {
 
 /** El total quedaría en cero: casi siempre es un error de digitación. */
 const totalEnCero = computed(() =>
-  subtotalItems.value > 0 && valorTotal.value === 0
+  subtotalItems.value > 0 && valorTotal.value - costoEnvio.value === 0
 )
 
 const descuentoCondicionadoPct = computed(() =>
   pctDeMonto(descuentoCondicionado.value, baseCondicionado.value)
 )
 
+// ── Flete (costo de envío) ────────────────────────────────────────────────────
+// Usuario, 2026-12-04: un agregado que se le cobra al cliente. Va al final,
+// entero: ningún descuento lo rebaja, y no es venta (no suma a la meta ni a la
+// bonificación; eso lo cuenta el servidor, ver Orden::costoEnvio).
+const costoEnvioInput = ref(0)
+const costoEnvio = computed(() => Math.round(Math.max(0, Number(costoEnvioInput.value) || 0)))
+
 const valorTotal = computed(() =>
-  Math.max(0, baseCondicionado.value - descuentoCondicionado.value)
+  Math.max(0, baseCondicionado.value - descuentoCondicionado.value) + costoEnvio.value
 )
 
 const minimoAnticipo = computed(() =>
@@ -3089,6 +3098,7 @@ const resumenOrden = computed(() => {
     subtotal:    subtotalItems.value,
     descuento:   Number(descuentoTotal.value) || 0,
     descuentoCondicionado: Number(descuentoCondicionado.value) || 0,
+    flete:       costoEnvio.value,
     // Lo rebajado sumado, para el resumen (en pesos y % del precio de lista).
     descuentos: {
       lista:       precioListaItems.value,
@@ -3378,6 +3388,8 @@ function armarPayload() {
       // Lo recoge en la tienda más tarde (el servidor lo vuelve a revisar).
       recoge_en_tienda:     (puedeRecogerEnTienda.value && recogeEnTienda.value) || undefined,
       descuento_total:      Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
+      // Siempre, también en 0: al seguir un borrador que lo tenía, quitarlo es mandarlo en 0.
+      costo_envio:          costoEnvio.value,
       notas:                notas.value || undefined,
       fecha_sugerida_vendedor: fechaSugeridaVendedor.value || undefined,
       es_compartida:        esCompartida.value || undefined,
@@ -3495,6 +3507,7 @@ async function submitCotizacion() {
       descuento_total:   Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
       // El de efectivo o transferencia también se cotiza (antes se perdía).
       descuento_condicionado_monto: Number(descuentoCondicionado.value) > 0 ? Number(descuentoCondicionado.value) : undefined,
+      costo_envio:       costoEnvio.value > 0 ? costoEnvio.value : undefined,
       dias_vigencia:     Number(diasVigencia.value) || undefined,
       items: items.value.map((i) => ({
         producto_id:           i.producto_id || undefined,
@@ -3664,7 +3677,7 @@ const camposBorrador = {
   clienteQuery, clienteSeleccionado, modoNuevoCliente, nuevoCliente, formCompletarCliente,
   tiendaId, canal, tiendaBusqueda,
   items, mostrarFormRestauracion, restauracionItem, modoProductoCustom, productoCustomForm,
-  descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput,
+  descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput, costoEnvioInput,
   anticipo_pct, anticipo_monto, anticipo_metodo, anticipo_referencia,
   pagoSplit, anticipo_monto1_input, anticipo_metodo2, anticipo_referencia2,
   notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata, recogeEnTienda,
@@ -3983,6 +3996,7 @@ async function cargarBorradorServidor() {
     descuentoInput.value     = Number(o.descuento_total) || 0
     descuentoCondModo.value  = 'monto'
     descuentoCondInput.value = Number(o.descuento_condicionado) || 0
+    costoEnvioInput.value    = Number(o.costo_envio) || 0
     anticipo_pct.value       = Number(o.anticipo_pct) || 50
     // El anticipo que se había puesto (el borrador no lo registra como pago).
     const ap = o.anticipo_borrador
@@ -6231,6 +6245,21 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <!-- Flete: un agregado que se cobra entero, después de los descuentos -->
+        <div class="bg-white rounded-xl shadow-sm px-4 py-3 space-y-1">
+          <div class="flex items-center gap-2">
+            <TruckIcon class="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <span class="text-sm text-gray-600 flex-shrink-0">Flete (costo de envío)</span>
+            <div class="flex items-center gap-1 ml-auto">
+              <span class="text-xs text-gray-400">+$</span>
+              <InputPesos v-model="costoEnvioInput" placeholder="0" class="input text-sm text-right w-28" />
+            </div>
+          </div>
+          <p class="text-xs text-gray-400">
+            Se suma al total y lo paga el cliente. No lleva descuentos ni suma a la meta ni a la bonificación.
+          </p>
+        </div>
+
         <!-- Total -->
         <div class="bg-blue-50 rounded-xl px-4 py-3 space-y-1">
           <div class="flex justify-between items-center">
@@ -6718,11 +6747,11 @@ onBeforeUnmount(() => {
 
         <template v-if="esCompartida">
           <p v-if="covendedorAyuda" class="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">
-            Tu mitad, <strong>${{ Math.round(valorTotal / 2).toLocaleString('es-CO') }}</strong>, suma a tu meta.
+            Tu mitad, <strong>${{ Math.round((valorTotal - costoEnvio) / 2).toLocaleString('es-CO') }}</strong>, suma a tu meta.
             {{ covendedorAyuda.nombre }} no es de una tienda: cobra su bonificación sobre su mitad y esa mitad no suma a ninguna meta.
           </p>
           <p v-else class="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">
-            Cada vendedor suma <strong>${{ Math.round(valorTotal / 2).toLocaleString('es-CO') }}</strong> a su meta mensual.
+            Cada vendedor suma <strong>${{ Math.round((valorTotal - costoEnvio) / 2).toLocaleString('es-CO') }}</strong> a su meta mensual.
           </p>
 
           <div v-if="cargandoVendedores" class="text-xs text-gray-400 text-center py-2">Cargando asesores...</div>

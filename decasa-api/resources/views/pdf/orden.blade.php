@@ -265,7 +265,7 @@
                 </tr>
                 @endif
 
-                @if($orden->descuento_total > 0 || $orden->descuento_condicionado > 0)
+                @if($orden->descuento_total > 0 || $orden->descuento_condicionado > 0 || round(max(0, (float) ($orden->costo_envio ?? 0)), 2) > 0)
                 <tr>
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #6b7280;">Subtotal:</td>
                     <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #6b7280;">$ {{ number_format($subtotalBruto, 0, ',', '.') }}</td>
@@ -289,6 +289,14 @@
                         Descuento por pago en efectivo o transferencia ({{ $pctTexto($orden->descuento_condicionado) }}%):
                     </td>
                     <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($orden->descuento_condicionado, 0, ',', '.') }}</td>
+                    <td></td>
+                </tr>
+                @endif
+                {{-- El flete va al final, entero: ningún descuento lo rebaja. --}}
+                @if(round(max(0, (float) ($orden->costo_envio ?? 0)), 2) > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #374151;">Flete (costo de envío):</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #374151;">+ $ {{ number_format(round(max(0, (float) ($orden->costo_envio ?? 0)), 2), 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
                 @endif

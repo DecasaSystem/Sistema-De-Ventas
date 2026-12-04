@@ -530,7 +530,8 @@ class ComisionIndependientes
             ->tap(fn ($q) => Orden::sinLasFueraDelPool($q))
             ->select(
                 'o.id', 'o.numero_orden', 'o.serie', 'o.serie_numero',
-                'o.valor_total as valor_orden', 'o.es_compartida',
+                // Sin el flete: se cobra pero no es venta (usuario, 2026-12-04).
+                DB::raw(Orden::sqlValorSinEnvio('o') . ' as valor_orden'), 'o.es_compartida',
                 'o.estado', 'o.created_at', 'o.tienda_abonada_id', 'o.sin_descontar_iva',
                 'u.nombre as vendedor', 'o.vendedor_id',
                 't.nombre as almacen', 'tv.nombre as tienda', 'c.nombre as cliente'
@@ -594,7 +595,7 @@ class ComisionIndependientes
                 // almacén y mes es un CASE que mira `created_at`, y afuera del
                 // SUM MySQL (ONLY_FULL_GROUP_BY) lo rechazaría. Da lo mismo:
                 // con la mitad, SUM(x × 0,5) = SUM(x) × 0,5 exacto.
-                'SUM((valor_total - ROUND(COALESCE(' .
+                'SUM((' . Orden::sqlValorSinEnvio('ordenes') . ' - ROUND(COALESCE(' .
                 '  (SELECT SUM(p.monto) FROM pagos p' .
                 '   WHERE p.orden_id = ordenes.id AND ' . ReglasComision::sqlEnLista('franquicia_metodos', 'p.metodo', $mesSql) . '), 0) * ' .
                 ReglasComision::sql('franquicia_pct', 'ordenes.tienda_abonada_id', $mesSql) . ')) * ' .

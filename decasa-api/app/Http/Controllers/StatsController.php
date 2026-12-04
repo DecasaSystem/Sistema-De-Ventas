@@ -181,13 +181,14 @@ class StatsController extends Controller
             ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES);
         if ($tiendaId)   $vendidoQ->where('tienda_id',   $tiendaId);
         if ($vendedorId) $vendidoQ->where('vendedor_id', $vendedorId);
-        $totalVendido = (float) (clone $vendidoQ)->sum('valor_total');
+        // Sin el flete: se cobra pero no es venta (usuario, 2026-12-04).
+        $totalVendido = (float) (clone $vendidoQ)->sum(DB::raw(Orden::sqlValorSinEnvio('')));
 
         // De qué es esa plata: venta, restauración o la serie con descuento.
         // Se pregunta sobre lo MISMO que ya se sumó, así que los tres cajones
         // dan justo el total de arriba.
         $porTipo = (clone $vendidoQ)
-            ->selectRaw(Orden::selectMontosPorTipo('o.valor_total'))
+            ->selectRaw(Orden::selectMontosPorTipo(Orden::sqlValorSinEnvio('o')))
             ->selectRaw('
                 SUM(CASE WHEN (' . Orden::sqlTipo() . ") = 'venta'        THEN 1 ELSE 0 END) AS ordenes_venta,
                 SUM(CASE WHEN (" . Orden::sqlTipo() . ") = 'restauracion' THEN 1 ELSE 0 END) AS ordenes_restauracion,
@@ -321,7 +322,7 @@ class StatsController extends Controller
         $ordenesQ = DB::table('ordenes')
             ->whereBetween('created_at', $rango)
             ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
-            ->selectRaw("DATE_FORMAT(" . sprintf($aHoraLocal, 'created_at') . ", '{$fmtMysql}') AS periodo, SUM(valor_total) AS total")
+            ->selectRaw("DATE_FORMAT(" . sprintf($aHoraLocal, 'created_at') . ", '{$fmtMysql}') AS periodo, SUM(" . Orden::sqlValorSinEnvio('') . ") AS total")
             ->groupBy('periodo')->orderBy('periodo');
         if ($tiendaId)   $ordenesQ->where('tienda_id',   $tiendaId);
         if ($vendedorId) $ordenesQ->where('vendedor_id', $vendedorId);
@@ -621,7 +622,7 @@ class StatsController extends Controller
      */
     private function miParteEnTiendas(int $vendedorId, array $tiendaIds, array $rango): array
     {
-        $valor = 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END';
+        $valor = 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END';
 
         $ppal = DB::table('ordenes as o')
             ->whereBetween('o.created_at', $rango)
@@ -809,8 +810,8 @@ class StatsController extends Controller
             ->whereIn('vendedor_id', $ids)
             ->whereBetween('created_at', $rango)
             ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
-            ->selectRaw("vendedor_id AS quien, COUNT(*) AS total, SUM(estado='entregado') AS entregadas, SUM(valor_total) AS vendido, "
-                        . Orden::selectMontosPorTipo('valor_total', 'ordenes'))
+            ->selectRaw("vendedor_id AS quien, COUNT(*) AS total, SUM(estado='entregado') AS entregadas, SUM(" . Orden::sqlValorSinEnvio('') . ") AS vendido, "
+                        . Orden::selectMontosPorTipo(Orden::sqlValorSinEnvio(''), 'ordenes'))
             ->groupBy('vendedor_id')->get()->keyBy('quien');
 
         return $gente
@@ -994,7 +995,7 @@ class StatsController extends Controller
 
     private function ordenesPorTienda(array $rango, array $porSuCuenta): array
     {
-        $valor = 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END';
+        $valor = 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END';
         // Y de qué tipo es lo vendido: la tarjeta lo muestra al lado del
         // total, porque el reparto de lo COBRADO (que ya se mostraba) no
         // explica un total que todavía tiene cartera por cobrar.
@@ -1154,7 +1155,7 @@ class StatsController extends Controller
     {
         // Las canceladas entran a la consulta solo para contarlas: el total de
         // órdenes y lo vendido son sin ellas (Orden::ESTADOS_FUERA_DE_REPORTES).
-        $valor = "CASE WHEN estado = 'cancelado' THEN 0 WHEN es_compartida = 1 THEN valor_total / 2 ELSE valor_total END";
+        $valor = "CASE WHEN estado = 'cancelado' THEN 0 WHEN es_compartida = 1 THEN " . Orden::sqlValorSinEnvio('') . " / 2 ELSE " . Orden::sqlValorSinEnvio('') . " END";
         $cols  = "SUM(estado <> 'cancelado') AS total, SUM(estado='entregado') AS entregadas,
                   SUM(estado='cancelado') AS canceladas, SUM($valor) AS vendido";
 
@@ -1536,7 +1537,7 @@ class StatsController extends Controller
         // fecha, así que a cada persona se le sumaba toda la deuda que venía
         // arrastrando de meses anteriores y sus ventas salían infladas.
         $valorExpr = $esVendedor
-            ? 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END'
+            ? 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END'
             : 'o.valor_total';
 
         $vendidoQ = DB::table('ordenes as o')
@@ -1748,7 +1749,7 @@ class StatsController extends Controller
                 $q->where('o.vendedor_id', $vendedorId)
                   ->orWhere(fn ($q2) => $q2->where('o.covendedor_id', $vendedorId)->where('o.es_compartida', true));
             })
-            ->selectRaw('SUM(CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END) AS total')
+            ->selectRaw('SUM(CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END) AS total')
             ->value('total') ?? 0;
     }
 

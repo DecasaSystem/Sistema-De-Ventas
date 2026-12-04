@@ -2363,7 +2363,7 @@ class ComisionController extends Controller
             $primera = $filas->first();
             $costo   = (float) ($primera['costo_datafono'] ?? 0);
             if ($costo <= 0) continue;
-            $neto       = (float) ($primera['orden']['valor_total'] ?? 0) - $costo;
+            $neto       = (float) ($primera['orden']['valor_total'] ?? 0) - (float) ($primera['orden']['costo_envio'] ?? 0) - $costo;
             $deLaTienda = $filas->sum(fn ($i) => (float) $i['valor_orden']);
             $fraccion   = $neto > 0 ? min(1, $deLaTienda / $neto) : 0;
             $tarjeta   += (float) ($primera['pagado_tarjeta'] ?? 0) * $fraccion;
@@ -4754,7 +4754,8 @@ class ComisionController extends Controller
         // y sin meta, no como una venta de su tienda. Pasa al llevar la regla
         // a meses ya pagados (usuario, 2026-11-25: "todo se tiene que
         // recalcular agosto, septiembre y octubre").
-        $entera = round((float) $orden->valor_total - self::costoDatafono($orden));
+        // Sin el flete: no es venta (usuario, 2026-12-04).
+        $entera = round($orden->valorSinEnvio() - self::costoDatafono($orden));
         $falta  = round($entera - (float) $pagadas->sum(fn ($c) => (float) $c->valor_orden));
 
         if ($falta < 1) {
@@ -4831,7 +4832,7 @@ class ComisionController extends Controller
 
         // Sobre cuánto cobra la gente del almacén. Antes del 50/50: el 5% de la
         // venta entera que deja el independiente, ADEMÁS de su mitad en la meta.
-        $base = (float) $orden->valor_total - self::costoDatafono($orden);
+        $base = $orden->valorSinEnvio() - self::costoDatafono($orden);
 
         // 50/50 entre las dos partes (dueño, 2026-11-12: "que no se pague dos
         // veces y sea 2,5 para cada uno"). Juan vende $4 M con El Edén: $2 M
@@ -5083,7 +5084,9 @@ class ComisionController extends Controller
     public static function valorComisionable(Orden $orden, ?int $vendedorId = null): float
     {
         $mes  = self::mesDeOrden($orden);
-        $base = (float) $orden->valor_total - self::costoDatafono($orden);
+        // El flete se cobra pero no es venta: no suma a la meta, al pool ni
+        // al 5 % (usuario, 2026-12-04; ver Orden::costoEnvio).
+        $base = $orden->valorSinEnvio() - self::costoDatafono($orden);
 
         // Con otro vendedor: a quien vendió le toca su parte (la mitad, hoy)
         // y al covendedor el resto. Se multiplica por la parte en vez de

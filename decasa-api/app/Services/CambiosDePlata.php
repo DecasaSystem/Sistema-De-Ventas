@@ -101,6 +101,9 @@ class CambiosDePlata
             && $distinto($payload['descuento_condicionado_monto'], $orden->descuento_condicionado)) {
             $filas[] = self::fila('Descuento por pago en efectivo', $num($orden->descuento_condicionado), $num($payload['descuento_condicionado_monto']), 'plata');
         }
+        if (array_key_exists('costo_envio', $payload) && $distinto($payload['costo_envio'], $orden->costo_envio)) {
+            $filas[] = self::fila('Flete (costo de envío)', $num($orden->costo_envio), $num($payload['costo_envio']), 'plata');
+        }
         if (array_key_exists('anticipo_pct', $payload) && $payload['anticipo_pct'] !== null
             && $distinto($payload['anticipo_pct'], $orden->anticipo_pct)) {
             $filas[] = self::fila('% de anticipo', $num($orden->anticipo_pct) . '%', $num($payload['anticipo_pct']) . '%');
@@ -198,7 +201,7 @@ class CambiosDePlata
     public static function soloPlata(array $payload): array
     {
         $out = array_intersect_key($payload, array_flip([
-            'descuento_total', 'descuento_condicionado_monto', 'anticipo_pct', 'items_eliminar', 'items_nuevos',
+            'descuento_total', 'descuento_condicionado_monto', 'costo_envio', 'anticipo_pct', 'items_eliminar', 'items_nuevos',
         ]));
         $items = [];
         foreach ($payload['items'] ?? [] as $i) {

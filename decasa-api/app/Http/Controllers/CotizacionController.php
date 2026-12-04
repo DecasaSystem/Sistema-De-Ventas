@@ -140,6 +140,8 @@ class CotizacionController extends Controller
             // el que se veía). Monto primero, como en la orden.
             'descuento_condicionado_monto'       => 'nullable|numeric|min:0',
             'descuento_condicionado_pct'         => 'nullable|numeric|min:0|max:100',
+            // El flete (usuario, 2026-12-04): se cotiza y pasa a la orden.
+            'costo_envio'                        => 'nullable|numeric|min:0|max:100000000',
             'dias_vigencia'                      => 'nullable|integer|min:1|max:180',
 
             'items'                              => 'required|array|min:1',
@@ -217,12 +219,15 @@ class CotizacionController extends Controller
         $descuentoCondicionado = max(0.0, min(round($condMonto, 2), $base));
         $pctCondicionado = $descuentoCondicionado > 0 && $base > 0 ? $descuentoCondicionado / $base * 100 : null;
 
-        $valorTotal = $base - $descuentoCondicionado;
+        // El flete va encima, entero (ningún descuento lo rebaja; ver Orden::costoEnvio).
+        $costoEnvio = round(max(0.0, (float) ($data['costo_envio'] ?? 0)), 2);
+
+        $valorTotal = $base - $descuentoCondicionado + $costoEnvio;
 
         $promos = OrdenController::promocionesDeLaVenta($data['items'], (int) $tiendaId);
 
         try {
-        $cotizacion = DB::transaction(function () use ($data, $tiendaId, $valorTotal, $descuentoTotal, $request, $esRestauracion, $descuentoCondicionado, $pctCondicionado, $promos) {
+        $cotizacion = DB::transaction(function () use ($data, $tiendaId, $valorTotal, $descuentoTotal, $request, $esRestauracion, $descuentoCondicionado, $pctCondicionado, $promos, $costoEnvio) {
             $orden = Orden::create([
                 ...Orden::conClaveEnvio($data['clave_envio'] ?? null),
                 'cliente_id'              => $data['cliente_id'] ?? null,
@@ -244,6 +249,7 @@ class CotizacionController extends Controller
                     'descuento_condicionado'     => $descuentoCondicionado,
                     'descuento_condicionado_pct' => $pctCondicionado,
                 ] : []),
+                ...(\App\Support\Esquema::columna('ordenes', 'costo_envio') ? ['costo_envio' => $costoEnvio] : []),
                 'anticipo_pct'            => 0,
                 'notas'                   => $data['notas'] ?? null,
             ]);

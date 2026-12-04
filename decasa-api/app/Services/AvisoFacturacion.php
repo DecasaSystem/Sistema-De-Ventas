@@ -22,6 +22,7 @@ class AvisoFacturacion
         'valor_total',
         'descuento_total',
         'descuento_condicionado',
+        'costo_envio',
         // Cambia cuánto se le pide al cliente por adelantado: facturación
         // cuadra contra eso aunque el precio final no se mueva.
         'anticipo_pct',

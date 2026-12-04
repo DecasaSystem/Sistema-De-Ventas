@@ -58,7 +58,7 @@ class OrdenController extends Controller
      * cobrarlo dos veces.
      */
     private const CAMPOS_QUE_MUEVEN_PLATA = [
-        'descuento_total', 'descuento_condicionado_monto', 'anticipo_pct',
+        'descuento_total', 'descuento_condicionado_monto', 'costo_envio', 'anticipo_pct',
         'vendedor_id', 'tienda_id', 'tienda_abonada_id', 'covendedor_id', 'es_compartida',
     ];
 
@@ -71,7 +71,7 @@ class OrdenController extends Controller
      * precio (de cada ítem y los descuentos). No toca bodega, solo cuánto
      * valió la venta — y de ahí, la comisión y la cartera.
      */
-    private const CAMPOS_PRECIO_ORDEN = ['descuento_total', 'descuento_condicionado_monto'];
+    private const CAMPOS_PRECIO_ORDEN = ['descuento_total', 'descuento_condicionado_monto', 'costo_envio'];
 
     /**
      * Lo otro que un supervisor puede corregir en una orden que ya salió: con
@@ -441,6 +441,8 @@ class OrdenController extends Controller
             // conclusión era "solo me deja crear la orden con el 50%".
             'anticipo_pct'                  => 'nullable|numeric|min:0|max:100',
             'descuento_total'               => 'nullable|numeric|min:0',
+            // El flete que se le cobra al cliente (usuario, 2026-12-04).
+            'costo_envio'                   => 'nullable|numeric|min:0|max:100000000',
             // `after` ademas de `date`: un ano mal tecleado —"0026" por
             // "2026"— pasa como fecha valida y queda guardado, y luego
             // encabeza cualquier lista ordenada por entrega.
@@ -797,7 +799,11 @@ class OrdenController extends Controller
             $descuentoCondicionado = max(0.0, min($descuentoCondicionado, $baseCondicionado));
         }
 
-        $valorTotal = $baseCondicionado - $descuentoCondicionado;
+        // El flete va encima, entero: ningún descuento lo rebaja y no es venta
+        // (no suma a la meta ni a la bonificación; ver Orden::costoEnvio).
+        $costoEnvio = round(max(0.0, (float) ($data['costo_envio'] ?? 0)), 2);
+
+        $valorTotal = $baseCondicionado - $descuentoCondicionado + $costoEnvio;
 
         // Una restauración no le suma a la meta de la tienda y una venta sí,
         // así que no pueden ir juntas: la orden entera es de una cosa o de la
@@ -844,7 +850,7 @@ class OrdenController extends Controller
                 return response()->json(['message' => 'El anexo lo firmó otro cliente.'], 422);
             }
             if ($anexo->resumen_hash && ! $guardarBorrador) {
-                if (! $anexo->coincideCon($data['items'], (float) $descuentoTotal + (float) $descuentoCondicionado)) {
+                if (! $anexo->coincideCon($data['items'], (float) $descuentoTotal + (float) $descuentoCondicionado - $costoEnvio)) {
                     return response()->json([
                         'message' => 'La orden cambió después de que el cliente la firmó (productos, cantidades o precios). '
                                    . 'Envíale el enlace otra vez para que firme lo que de verdad va.',
@@ -956,7 +962,7 @@ class OrdenController extends Controller
         }
 
         try {
-        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion) {
+        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio) {
 
             $borrador = null;
             if ($borradorId) {
@@ -1051,6 +1057,7 @@ class OrdenController extends Controller
                 'descuento_total'   => $descuentoTotal,
                 'descuento_condicionado'     => $descuentoCondicionado,
                 'descuento_condicionado_pct' => $descuentoCondicionado > 0 ? $pctCondicionado : null,
+                ...(\App\Support\Esquema::columna('ordenes', 'costo_envio') ? ['costo_envio' => $costoEnvio] : []),
                 'anticipo_pct'      => $anticupoPct,
                 'notas'             => $data['notas'] ?? null,
                 // Lo que el vendedor le prometió al cliente pasa a ser la fecha
@@ -2078,6 +2085,7 @@ class OrdenController extends Controller
             'anticipo_pct'                  => 'sometimes|nullable|numeric|min:0|max:100',
             'descuento_total'               => 'sometimes|nullable|numeric|min:0',
             'descuento_condicionado_monto'  => 'sometimes|nullable|numeric|min:0',
+            'costo_envio'                   => 'sometimes|nullable|numeric|min:0|max:100000000',
             'vendedor_id'                   => 'sometimes|nullable|integer|exists:usuarios,id',
             'tienda_id'                     => 'sometimes|nullable|integer|exists:tiendas,id',
             'tienda_abonada_id'             => 'sometimes|nullable|integer|exists:tiendas,id',
@@ -3151,7 +3159,18 @@ class OrdenController extends Controller
                 : (float) $orden->descuento_condicionado;
             $condicionado = $condicionadoVigente ? min(max(0.0, $condicionado), $baseCondicionado) : 0.0;
 
-            $nuevoTotal = $baseCondicionado - $condicionado;
+            // El flete (usuario, 2026-12-04): va encima, entero, sin descuentos.
+            $envioAntes = $orden->costoEnvio();
+            $envio      = array_key_exists('costo_envio', $data) && \App\Support\Esquema::columna('ordenes', 'costo_envio')
+                ? round(max(0.0, (float) ($data['costo_envio'] ?? 0)), 2)
+                : $envioAntes;
+
+            $nuevoTotal = $baseCondicionado - $condicionado + $envio;
+
+            if (abs($envio - $envioAntes) >= 0.01) {
+                $cambios[] = ['campo' => 'costo_envio', 'label' => 'Flete (costo de envío)', 'antes' => $envioAntes, 'despues' => $envio];
+                $updateOrden['costo_envio'] = $envio;
+            }
 
             if ((float) $descuento !== (float) $orden->descuento_total) {
                 $cambios[]                      = ['campo' => 'descuento_total', 'label' => 'Descuento al total', 'antes' => (float) $orden->descuento_total, 'despues' => (float) $descuento];

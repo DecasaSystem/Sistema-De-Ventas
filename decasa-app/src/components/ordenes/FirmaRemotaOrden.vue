@@ -94,6 +94,7 @@ function resumen() {
     subtotal:           Math.round(subtotal),
     descuentos:         Math.round(Number(o.descuento_total || 0) + Number(o.descuento_condicionado || 0)),
     descuento_efectivo: Math.round(Number(o.descuento_condicionado || 0)),
+    costo_envio:        Math.round(Number(o.costo_envio || 0)),
     total:              Math.round(Number(o.valor_total || 0)),
     pagado:             Math.round(Number(o.total_pagado || 0)),
     saldo:              Math.round(Number(o.saldo_pendiente ?? (o.valor_total - (o.total_pagado || 0)))),

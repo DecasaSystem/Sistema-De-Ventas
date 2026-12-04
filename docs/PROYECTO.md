@@ -268,6 +268,19 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
 - **Visibilidad:** `Orden::scopeVisiblesPara` / `laPuedeVer` / `laPuedeCobrar` /
   `laPuedeEditar` (ver `MEMORY.md` §2).
+- **Flete (costo de envío)** (usuario, 2026-12-04): `ordenes.costo_envio`. Se pone en Nueva
+  orden (también al cotizar y en borradores; va en el respaldo del aparato y en la cuenta) y
+  se corrige en Editar orden (el vendedor lo pide como solicitud; el supervisor lo cambia
+  directo, también en una orden entregada). Va **dentro** de `valor_total` (es lo que paga el
+  cliente: saldo, cartera, pagos, entregas y el 50 % lo cuentan solos), al final y **sin
+  descuentos** (`Orden::recalcularTotal`, `store`, `update`, `CotizacionController::store`).
+  **No es venta:** la bonificación (`valorComisionable`, `ComisionIndependientes`), la meta y
+  "lo vendido" de Estadísticas y Reportes usan `Orden::valorSinEnvio()` /
+  `Orden::sqlValorSinEnvio()`; nunca `valor_total` a secas para eso. Sale en el detalle, el
+  resumen, el PDF de orden y de cotización, el mensaje de WhatsApp de la cotización y la página
+  de firma del cliente (entra en la huella del anexo como un descuento al revés). Facturación
+  no lo reparte en el precio de los muebles: queda fuera de la factura con un aviso
+  (`flete_fuera`). Finanzas y el asistente de IA lo siguen contando dentro de lo vendido.
 
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean

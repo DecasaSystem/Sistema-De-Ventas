@@ -137,6 +137,9 @@ const fecha = (iso) => iso
               <div v-if="resumen.descuentoCondicionado > 0" class="flex justify-between text-green-700">
                 <span>Descuento por pago en efectivo o transferencia</span><span class="font-medium">− {{ pesos(resumen.descuentoCondicionado) }}</span>
               </div>
+              <div v-if="resumen.flete > 0" class="flex justify-between">
+                <span class="text-gray-600">Flete (costo de envío)</span><span class="font-medium">+ {{ pesos(resumen.flete) }}</span>
+              </div>
               <div class="flex justify-between text-base font-bold border-t border-gray-200 pt-2">
                 <span>Total</span><span class="text-blue-700">{{ pesos(resumen.total) }}</span>
               </div>

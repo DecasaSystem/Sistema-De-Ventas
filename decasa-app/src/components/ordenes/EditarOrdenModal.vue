@@ -119,7 +119,7 @@ const solicitud = ref(null)   // { cambios, pedido } cuando hay que pedir aproba
  */
 function sinDinero(payload) {
   const {
-    anticipo_pct, descuento_total, descuento_condicionado_monto, items_eliminar, items_nuevos,
+    anticipo_pct, descuento_total, descuento_condicionado_monto, costo_envio, items_eliminar, items_nuevos,
     ...resto
   } = payload
   if (resto.items) {
@@ -236,8 +236,12 @@ const condicionadoRevertido = computed(() =>
   !!props.orden?.descuento_condicionado_revertido_at
 )
 
+// El flete (usuario, 2026-12-04): se cobra entero, encima de los descuentos.
+const costoEnvioInputEdit = ref(0)
+const costoEnvioEdit = computed(() => Math.round(Math.max(0, Number(costoEnvioInputEdit.value) || 0)))
+
 const totalEstimado = computed(() =>
-  Math.max(0, baseCondEdit.value - descCondEdit.value)
+  Math.max(0, baseCondEdit.value - descCondEdit.value) + costoEnvioEdit.value
 )
 
 // ── Consulta de costo dejada activada por error ──────────────────────────────
@@ -259,7 +263,7 @@ const seDestrabaAlGuardar = computed(() =>
 
 /** El total quedaría en cero: casi siempre es una digitación mal puesta. */
 const totalEditEnCero = computed(() =>
-  subtotalEstimado.value > 0 && totalEstimado.value === 0
+  subtotalEstimado.value > 0 && totalEstimado.value - costoEnvioEdit.value === 0
 )
 
 // ── Eliminar ítem existente ──────────────────────────────────────────────────
@@ -1186,6 +1190,7 @@ watch(() => props.show, (v) => {
 
   descCondModoEdit.value  = 'monto'
   descCondInputEdit.value = Number(props.orden.descuento_condicionado || 0)
+  costoEnvioInputEdit.value = Number(props.orden.costo_envio || 0)
 
   pagoAnticipo.value       = (props.orden.pagos ?? []).find(p => p.tipo === 'anticipo') ?? null
   anticipoMonto.value      = pagoAnticipo.value?.monto ?? ''
@@ -1582,6 +1587,7 @@ async function guardar() {
       ...(puedeTocarPrecio.value ? {
         descuento_total: Number(descuentoTotalEdit.value) || 0,
         descuento_condicionado_monto: Number(descCondEdit.value) || 0,
+        costo_envio: costoEnvioEdit.value,
       } : {}),
       fecha_sugerida_vendedor: fechaSugeridaVendedor.value || null,
       // null explícito para poder QUITAR una foto, no solo reemplazarla
@@ -3140,6 +3146,19 @@ function solicitudEnviada() {
             <p v-else class="text-xs text-gray-400">
               El descuento por efectivo/transferencia ya se perdió (se pagó con tarjeta).
             </p>
+
+            <!-- Flete (costo de envío): se cobra entero, sin descuentos -->
+            <div v-if="puedeTocarPrecio" class="flex items-center gap-2 text-sm">
+              <span class="text-gray-500 flex-shrink-0">Flete (costo de envío)</span>
+              <div class="flex items-center gap-1 ml-auto">
+                <span class="text-xs text-gray-400">+$</span>
+                <InputPesos
+                  v-model="costoEnvioInputEdit"
+                  placeholder="0"
+                  class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
 
             <div v-if="totalEditEnCero" class="bg-red-50 border border-red-300 rounded-lg px-3 py-2 text-xs text-red-700 leading-snug">
               <p class="font-semibold">El total queda en $0.</p>

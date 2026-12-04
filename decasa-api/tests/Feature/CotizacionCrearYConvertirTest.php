@@ -407,4 +407,80 @@ class CotizacionCrearYConvertirTest extends TestCase
         $this->assertSame('pendiente_anticipo', Orden::find($cot->id)->estado);
         $this->assertSame(1, Orden::count());
     }
+
+    // ── Flete (costo de envío), usuario 2026-12-04 ───────────────────────────
+    // Se cobra al cliente (suma al total), ningún descuento lo rebaja y no es
+    // venta: no entra a la base de la bonificación ni a la meta.
+
+    public function test_la_cotizacion_guarda_el_flete_encima_de_los_descuentos(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+            ['descuento_total' => 10000, 'descuento_condicionado_pct' => 10, 'costo_envio' => 30000]);
+
+        $this->assertEquals(30000, (float) $cot->costo_envio);
+        $this->assertEquals(9000, (float) $cot->descuento_condicionado, 'el 10 % es de los productos (90.000), no del flete');
+        $this->assertEquals(111000, (float) $cot->valor_total, '100.000 − 10.000 − 9.000 + 30.000');
+        $this->assertEquals(81000, $cot->valorSinEnvio());
+    }
+
+    public function test_el_flete_pasa_a_la_orden_y_no_cuenta_para_la_bonificacion(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 90000,
+            'descuento_unitario' => 10000, 'es_personalizado' => false]], ['costo_envio' => 25000]);
+
+        $this->actingAs($v)->postJson('/api/ordenes', $this->pedidoDeOrden($cot, ['costo_envio' => 25000]))->assertCreated();
+
+        $orden = Orden::find($cot->id);
+        $this->assertEquals(25000, (float) $orden->costo_envio);
+        $this->assertEquals(115000, (float) $orden->valor_total, 'el cliente paga el flete');
+        $this->assertEquals(115000, $orden->saldoPendiente());
+        $this->assertEquals(90000, \App\Http\Controllers\ComisionController::valorComisionable($orden), 'la bonificación es sin el flete');
+
+        $valores = DB::table('comisiones')->where('orden_id', $orden->id)->pluck('valor_orden')->map(fn ($x) => (float) $x)->all();
+        foreach ($valores as $valor) {
+            $this->assertEquals(90000, $valor, 'la meta y el pool tampoco cuentan el flete');
+        }
+    }
+
+    public function test_el_borrador_conserva_el_flete_al_seguirlo(): void
+    {
+        $v = $this->vendedor();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'guardar_borrador' => true,
+            'anticipo_monto' => 0, 'costo_envio' => 40000,
+            'items' => [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+        ])->assertCreated();
+
+        $this->actingAs($v)->getJson('/api/ordenes/' . $r->json('id') . '/para-continuar')->assertOk()
+            ->assertJsonPath('costo_envio', '40000.00')
+            ->assertJsonPath('valor_total', '140000.00');
+    }
+
+    public function test_editar_la_orden_cambia_el_flete_y_lo_deja_en_el_historial(): void
+    {
+        $v = $this->vendedor();
+        $sup = Usuario::create(['nombre' => 'Sup', 'email' => 's@d.com', 'password' => 'x', 'rol' => 'supervisor',
+            'tienda_default_id' => 1, 'created_at' => now()]);
+        $r = $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png', 'anexo_foto_url' => 'https://ejemplo/anexo.png',
+            'descuento_total' => 20000, 'costo_envio' => 30000,
+            'items' => [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]],
+        ])->assertCreated();
+        $id = $r->json('id');
+        $this->assertEquals(110000, (float) Orden::find($id)->valor_total);
+
+        // Una edición que no toca el flete lo deja quieto.
+        $this->actingAs($sup)->patchJson("/api/ordenes/{$id}", ['notas' => 'Llamar antes'])->assertOk();
+        $this->assertEquals(110000, (float) Orden::find($id)->valor_total);
+
+        $this->actingAs($sup)->patchJson("/api/ordenes/{$id}", ['costo_envio' => 50000])->assertOk();
+        $orden = Orden::find($id);
+        $this->assertEquals(50000, (float) $orden->costo_envio);
+        $this->assertEquals(130000, (float) $orden->valor_total);
+        $this->assertTrue(DB::table('orden_ediciones')->where('orden_id', $id)->get()
+            ->contains(fn ($e) => str_contains((string) $e->cambios, 'costo_envio')));
+    }
 }

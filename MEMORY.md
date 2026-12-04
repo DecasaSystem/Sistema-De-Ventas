@@ -1171,6 +1171,20 @@ escribiendo precios (Fase 1b).
   - archivar sigue siendo solo de supervisor con Costos.
 
   Trampa: `CostoDeItem::sqlMateriales` arma un COALESCE y SQLite no acepta uno de un solo argumento.
+- **Flete (costo de envío)** (usuario, 2026-12-04, **subido a `main`** ese día, rama `claude/shipping-cost-new-order-957d2e`,
+  trae **migración** `2026_12_07_000001_costo_envio_en_ordenes`, solo agrega `ordenes.costo_envio`).
+  Un agregado que se le cobra al cliente en Nueva orden, cotizaciones y Editar orden. Se guarda en el respaldo,
+  en el borrador y en la cotización, y pasa a la orden. Va dentro de `valor_total` (saldo, cartera, pagos y
+  entregas lo cobran solos) y además aparte en su columna. Se muestra en el detalle, el PDF, el resumen y la
+  firma remota (entra en la huella como descuento negativo).
+  - **Decidido por el usuario:** no suma a la meta, al pool, al 5 % ni a "lo vendido" (`Orden::valorSinEnvio`
+    / `sqlValorSinEnvio`). Ningún descuento lo rebaja: va al final, entero.
+  - **Por defecto mío (falta confirmar):**
+    - el 50 % se mide contra el total con flete;
+    - Finanzas y el asistente lo siguen contando como vendido;
+    - Facturación lo deja fuera de la factura, con un aviso;
+    - un vendedor que lo cambia en Editar orden genera una solicitud (es plata).
+  - Detalle en `docs/PROYECTO.md` §6.1. Tests al final de `CotizacionCrearYConvertirTest`.
 - **Copiar la receta a otra medida con un %** (usuario, 2026-12-04, **subido a `main`** ese día; misma rama, trae
   **migración** `2026_12_06_000001_copia_ajustada_de_recetas`, solo agrega
   `fichas_tecnicas.copia_de_id` y `copia_pct`).

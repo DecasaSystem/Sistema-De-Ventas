@@ -327,6 +327,9 @@ async function firmar(payload) {
               <div v-if="resumen.descuento_efectivo > 0" class="flex justify-between gap-3 text-gray-600">
                 <span>Descuento por efectivo o transferencia</span><span class="whitespace-nowrap">−{{ pesos(resumen.descuento_efectivo) }}</span>
               </div>
+              <div v-if="resumen.costo_envio > 0" class="flex justify-between gap-3 text-gray-600">
+                <span>Flete (costo de envío)</span><span class="whitespace-nowrap">+{{ pesos(resumen.costo_envio) }}</span>
+              </div>
               <div class="flex justify-between font-bold text-gray-900 text-[1.15em] pt-1">
                 <span>Total</span><span>{{ pesos(resumen.total) }}</span>
               </div>

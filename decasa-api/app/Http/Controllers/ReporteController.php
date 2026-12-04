@@ -184,7 +184,7 @@ class ReporteController extends Controller
             ->selectRaw('
                 COALESCE(o.canal, "otro")  AS canal,
                 COUNT(*)                   AS total_ordenes,
-                SUM(o.valor_total)         AS valor_bruto
+                SUM(' . Orden::sqlValorSinEnvio('o') . ') AS valor_bruto
             ')
             ->groupBy('o.canal')
             ->orderByDesc('total_ordenes')
@@ -380,7 +380,7 @@ class ReporteController extends Controller
         // tres veces: el "valor bruto" y el ticket promedio salían inflados.
         $valores = DB::table('ordenes as o')
             ->whereIn('o.id', (clone $baseVentas)->select('o.id')->distinct())
-            ->selectRaw('SUM(o.valor_total) AS valor_bruto, AVG(o.valor_total) AS ticket_promedio')
+            ->selectRaw('SUM(' . Orden::sqlValorSinEnvio('o') . ') AS valor_bruto, AVG(' . Orden::sqlValorSinEnvio('o') . ') AS ticket_promedio')
             ->first();
 
         $resumen->valor_bruto     = $valores->valor_bruto ?? 0;
@@ -453,7 +453,7 @@ class ReporteController extends Controller
                     ->whereColumn('o2.vendedor_id', 'u.id')
                     ->whereBetween('o2.created_at', $rango)
                     ->whereNotIn('o2.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
-                    ->selectRaw('COALESCE(AVG(o2.valor_total), 0)'),
+                    ->selectRaw('COALESCE(AVG(' . Orden::sqlValorSinEnvio('o2') . '), 0)'),
                 'ticket_promedio'
             )
             ->groupBy('u.id', 'u.nombre', 'u.rol')
