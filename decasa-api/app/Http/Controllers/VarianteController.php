@@ -7,6 +7,7 @@ use App\Models\Inventario;
 use App\Models\InventarioMovimiento;
 use App\Models\InventarioVariante;
 use App\Models\ProductoVariante;
+use App\Support\QuienMueveStock;
 use App\Support\StockMedida;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -239,10 +240,7 @@ class VarianteController extends Controller
 
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes quitar stock de tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         $inv = InventarioVariante::where('variante_id', $data['variante_id'])
             ->where('tienda_id', $data['tienda_id'])
@@ -318,7 +316,8 @@ class VarianteController extends Controller
         ]);
 
         $user = $request->user();
-        if ($user->rol === 'vendedor') {
+        // Quien maneja la Reserva crea variantes para la fábrica, que no es su tienda.
+        if ($user->rol === 'vendedor' && ! $user->tienePermiso('acceso_reserva')) {
             $existeEnTienda = Inventario::where('producto_id', $productoId)
                 ->where('tienda_id', $user->tienda_default_id)
                 ->exists();
@@ -449,10 +448,7 @@ class VarianteController extends Controller
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
         // Verificar que solo supervisor puede agregar stock en tienda ajena
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes agregar stock en tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         // Validar que las variantes no superen el stock base del producto en esta tienda
         $baseInv = Inventario::where('producto_id', $variante->producto_id)
@@ -489,7 +485,7 @@ class VarianteController extends Controller
             'tipo'         => 'entrada',
             'cantidad'     => $data['cantidad'],
             'motivo'       => $data['motivo'] ?? "Entrada variante: " . implode(' · ', array_filter([$variante->medida, $variante->marca, $variante->marca_tela, $variante->nombre_color])),
-            'usuario_id'   => $user->id,
+            'usuario_id'   => $request->user()->id,
         ]);
 
         return response()->json($inv->fresh(), 201);

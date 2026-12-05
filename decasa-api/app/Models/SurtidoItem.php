@@ -18,10 +18,12 @@ class SurtidoItem extends Model
         'cantidad',
         'cantidad_aceptada',
         'especificaciones',
+        'variante_apartada',
     ];
 
     protected $casts = [
-        'especificaciones' => 'array',
+        'especificaciones'  => 'array',
+        'variante_apartada' => 'boolean',
     ];
 
     public function surtidoTienda()

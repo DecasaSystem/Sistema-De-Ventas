@@ -12,6 +12,8 @@ export const descargarPdfSurtido = (id, surtidoTiendaId = null) =>
     params: surtidoTiendaId ? { tienda: surtidoTiendaId } : {},
     responseType: 'blob',
   })
+// Cancela lo que ninguna tienda ha respondido y suelta lo apartado en la fábrica.
+export const cancelarSurtido     = (id, motivo) => api.post(`/inventario/surtidos/${id}/cancelar`, { motivo })
 export const getVendedoresTienda = (tiendaId) => api.get(`/inventario/vendedores-tienda/${tiendaId}`)
 export const getRecomendaciones  = (params)  => api.get('/inventario/recomendaciones', { params })
 

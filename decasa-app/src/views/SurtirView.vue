@@ -20,6 +20,7 @@ import {
   crearSurtido,
   getSurtidos,
   getSurtido,
+  cancelarSurtido,
   descargarPdfSurtido,
   getVendedoresTienda,
   getRecomendaciones,
@@ -272,9 +273,44 @@ const vcPickerGrupos    = ref([])   // [{ tipo_variante_id, tipo, items:[{id, op
 const vcPickerCargando  = ref(false)
 const vcPickerSelec     = ref({})   // { config_id: cantidad }
 
+// ── "Sin escoger variante" ───────────────────────────────────────────────────
+// Escoger la variante al surtir desde la fábrica es opcional (usuario,
+// 2026-12-04): en Inventario un producto no tiene que tener variante marcada,
+// así que tampoco para mandarlo. Antes el selector solo dejaba agregar
+// variantes, y si ninguna tenía stock quedaba "No hay variantes con stock" sin
+// salida aunque la Reserva sí tuviera el producto. Esta fila agrega el
+// producto sin variante; null = no está marcada.
+const sinVarianteCant = ref(null)
+
+/** Lo libre del producto en la fábrica (todo, marcado o no). */
+function libreEnFabrica(prod) {
+  const n = fabricaStockMap.value[prod?.id]
+  return n == null ? null : Math.max(0, Number(n) || 0)
+}
+
+function toggleSinVariante(prod) {
+  sinVarianteCant.value = sinVarianteCant.value === null ? 1 : null
+  const max = libreEnFabrica(prod)
+  if (sinVarianteCant.value !== null && max === 0) sinVarianteCant.value = null
+}
+
+function ajustarSinVariante(prod, delta) {
+  const max = libreEnFabrica(prod) ?? Infinity
+  sinVarianteCant.value = Math.min(max, Math.max(1, (Number(sinVarianteCant.value) || 1) + delta))
+}
+
+/** Agrega el producto tal cual, sin variante (o le suma a la fila que ya estaba). */
+function agregarSinVariante(prod, cantidad = 1) {
+  const cant = Math.max(1, Number(cantidad) || 1)
+  const ya = productosAgr.value.find(p => p.producto.id === prod.id && !p._variante_id && !p._config_id)
+  if (ya) { ya.cantidad += cant; return }
+  productosAgr.value.push({ producto: prod, cantidad: cant, especificaciones: { marca: '', tela: '', color: '', medidas: '', acabado: '', medida: '' } })
+}
+
 async function agregarProducto(prod) {
   resultados.value = []
   busquedaProd.value = ''
+  sinVarianteCant.value = null
   if (desdeFabrica.value && (prod.es_tapizado || prod.tiene_tallas)) {
     prodParaVariantes.value    = prod
     selecVariantesFab.value    = {}
@@ -283,8 +319,18 @@ async function agregarProducto(prod) {
     try {
       const { data } = await getVariantes(prod.id, fabricaId.value)
       variantesFabrica.value = data.filter(v => v.stock_libre > 0)
+    } catch {
+      variantesFabrica.value = []
     } finally {
       cargandoVariantesFab.value = false
+    }
+    // Sin ninguna variante con stock no hay nada que escoger: se agrega
+    // directo, como un producto sin variantes (lo mismo que ya pasaba con
+    // las variantes personalizadas, más abajo).
+    if (variantesFabrica.value.length === 0) {
+      mostrarVariantesFabrica.value = false
+      if (productosAgr.value.some(p => p.producto.id === prod.id && !p._variante_id && !p._config_id)) return
+      agregarSinVariante(prod)
     }
     return
   }
@@ -320,11 +366,12 @@ async function agregarProducto(prod) {
   }
 
   if (productosAgr.value.some(p => p.producto.id === prod.id && !p._variante_id && !p._config_id)) return
-  productosAgr.value.push({ producto: prod, cantidad: 1, especificaciones: { marca: '', tela: '', color: '', medidas: '', acabado: '', medida: '' } })
+  agregarSinVariante(prod)
 }
 
 function confirmarVCPicker() {
   const prod = vcPickerProd.value
+  if (sinVarianteCant.value !== null) agregarSinVariante(prod, sinVarianteCant.value)
   Object.entries(vcPickerSelec.value).forEach(([cidStr, cant]) => {
     const cid = parseInt(cidStr)
     let found = null, tipoNombre = ''
@@ -367,6 +414,7 @@ function seleccionarTodasVariantesFab() {
 
 function confirmarVariantesFab() {
   const prod = prodParaVariantes.value
+  if (sinVarianteCant.value !== null) agregarSinVariante(prod, sinVarianteCant.value)
   Object.entries(selecVariantesFab.value).forEach(([k, cant]) => {
     const v = variantesFabrica.value.find(x => vKey(x) === k)
     if (!v) return
@@ -603,6 +651,43 @@ async function cargarHistorial() {
   }
 }
 
+// ── Cancelar un surtido ───────────────────────────────────────────────────────
+// Lo que ninguna tienda ha respondido (usuario, 2026-12-04). Antes no había
+// cómo: si el validador nunca contestaba, lo apartado en la fábrica quedaba
+// apartado para siempre. Lo ya aceptado o rechazado se queda como está.
+const cancelando       = ref(null)   // surtido que se está cancelando
+const motivoCancelar   = ref('')
+const enviandoCancelar = ref(false)
+const errCancelar      = ref('')
+
+function puedeCancelar(s) {
+  return ['programado', 'enviado'].includes(s.estado) && (s.tiendas ?? []).some(t => t.estado === 'pendiente')
+}
+
+function abrirCancelar(s) {
+  cancelando.value = s
+  motivoCancelar.value = ''
+  errCancelar.value = ''
+}
+
+async function confirmarCancelar() {
+  if (motivoCancelar.value.trim().length < 3) { errCancelar.value = 'Escribe por qué se cancela.'; return }
+  enviandoCancelar.value = true
+  errCancelar.value = ''
+  try {
+    const id = cancelando.value.id
+    const { data } = await cancelarSurtido(id, motivoCancelar.value.trim())
+    detalleData.value[id] = data
+    cancelando.value = null
+    toast.success(`Surtido #${id} cancelado. Lo apartado volvió a quedar libre.`)
+    await cargarHistorial()
+  } catch (e) {
+    errCancelar.value = e.response?.data?.message ?? 'No se pudo cancelar el surtido.'
+  } finally {
+    enviandoCancelar.value = false
+  }
+}
+
 async function toggleDetalle(id) {
   detalleAbierto.value[id] = !detalleAbierto.value[id]
   if (detalleAbierto.value[id] && !detalleData.value[id]) {
@@ -644,6 +729,7 @@ function badgeEstado(estado) {
     enviado:           'bg-amber-100 text-amber-700',
     completado:        'bg-green-100 text-green-700',
     rechazado_parcial: 'bg-red-100 text-red-700',
+    cancelado:         'bg-gray-100 text-gray-600',
   }
   return map[estado] ?? 'bg-gray-100 text-gray-600'
 }
@@ -654,6 +740,7 @@ function labelEstado(estado) {
     enviado:           'Enviado',
     completado:        'Completado',
     rechazado_parcial: 'Rechazado parcial',
+    cancelado:         'Cancelado',
   }[estado] ?? estado
 }
 
@@ -673,7 +760,7 @@ function labelEstadoTraslado(estado) {
 }
 
 function badgeEstadoTienda(estado) {
-  const map = { pendiente: 'bg-amber-100 text-amber-700', aceptado: 'bg-green-100 text-green-700', rechazado: 'bg-red-100 text-red-700' }
+  const map = { pendiente: 'bg-amber-100 text-amber-700', aceptado: 'bg-green-100 text-green-700', rechazado: 'bg-red-100 text-red-700', cancelado: 'bg-gray-100 text-gray-600' }
   return map[estado] ?? 'bg-gray-100 text-gray-600'
 }
 
@@ -1983,6 +2070,13 @@ onMounted(async () => {
                  detalle hay una por tienda: es la que se imprime para cada
                  camión. -->
             <button
+              v-if="puedeCancelar(s)"
+              @click.stop="abrirCancelar(s)"
+              class="text-xs font-semibold text-red-600 hover:text-red-700 px-2 py-1.5 flex-shrink-0"
+            >
+              Cancelar
+            </button>
+            <button
               @click.stop="pdfSurtido(s.id)"
               :disabled="generandoPdf !== null"
               class="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-40 px-2 py-1.5 flex-shrink-0"
@@ -2046,6 +2140,11 @@ onMounted(async () => {
                 </p>
               </div>
 
+              <p v-if="detalleData[s.id].motivo_cancelacion" class="text-xs text-gray-600">
+                <span class="font-semibold">Cancelado</span>
+                <template v-if="detalleData[s.id].cancelado_at"> el {{ fmtFecha(detalleData[s.id].cancelado_at) }}</template>:
+                "{{ detalleData[s.id].motivo_cancelacion }}"
+              </p>
               <p v-if="detalleData[s.id].notas" class="text-xs text-gray-500 italic">
                 Notas: "{{ detalleData[s.id].notas }}"
               </p>
@@ -2057,6 +2156,46 @@ onMounted(async () => {
 
   </div>
 
+  <!-- ── Modal: cancelar surtido ── -->
+  <Teleport to="body">
+    <Transition name="fade">
+      <div v-if="cancelando" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="cancelando = null">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-4 space-y-3">
+          <div>
+            <p class="text-sm font-bold text-gray-800">Cancelar surtido #{{ cancelando.id }}</p>
+            <p class="text-xs text-gray-500 mt-1">
+              Se cancela lo que las tiendas todavía no han recibido<template v-if="cancelando.estado === 'programado'"> y el envío programado ya no sale</template>.
+              Lo que una tienda ya aceptó o rechazó se queda como está.
+              <template v-if="cancelando.fuente_fabrica"> Lo apartado en la Reserva vuelve a quedar libre.</template>
+            </p>
+          </div>
+          <textarea
+            v-model="motivoCancelar"
+            rows="3"
+            maxlength="500"
+            placeholder="¿Por qué se cancela?"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+          />
+          <p v-if="errCancelar" class="text-xs text-red-600">{{ errCancelar }}</p>
+          <div class="flex gap-2">
+            <button
+              @click="cancelando = null"
+              class="flex-1 border border-gray-300 text-gray-600 rounded-xl py-2.5 text-sm font-semibold hover:bg-gray-50"
+            >Volver</button>
+            <button
+              @click="confirmarCancelar"
+              :disabled="enviandoCancelar"
+              class="flex-1 flex items-center justify-center gap-2 bg-red-600 text-white rounded-xl py-2.5 text-sm font-bold hover:bg-red-700 disabled:opacity-50"
+            >
+              <IconoS v-if="enviandoCancelar" class="w-4 h-4" />
+              Cancelar surtido
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+
   <!-- ── Modal: picker variantes personalizadas fábrica ── -->
   <Transition name="fade">
     <div v-if="mostrarVCPicker" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
@@ -2065,7 +2204,7 @@ onMounted(async () => {
 
         <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
           <div class="min-w-0">
-            <p class="text-sm font-bold text-gray-800">Variantes disponibles en fábrica</p>
+            <p class="text-sm font-bold text-gray-800">Variantes disponibles en fábrica <span class="font-normal text-gray-400">(opcional)</span></p>
             <p class="text-xs text-gray-400 truncate">{{ vcPickerProd?.nombre }}</p>
           </div>
           <button @click="mostrarVCPicker = false" class="text-gray-400 hover:text-gray-600 ml-3 flex-shrink-0">
@@ -2074,12 +2213,52 @@ onMounted(async () => {
         </div>
 
         <div class="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+          <!-- Sin escoger variante: opcional, igual que en Inventario -->
+          <div
+            v-if="!vcPickerCargando"
+            @click="toggleSinVariante(vcPickerProd)"
+            :class="[
+              'flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors',
+              sinVarianteCant !== null ? 'border-indigo-400 bg-indigo-50' : 'border-gray-200 bg-white hover:bg-gray-50',
+            ]"
+          >
+            <div :class="[
+              'w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors',
+              sinVarianteCant !== null ? 'border-indigo-500 bg-indigo-500' : 'border-gray-300',
+            ]">
+              <CheckIcon v-if="sinVarianteCant !== null" class="w-3 h-3 text-white" />
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-medium text-gray-800">Sin escoger variante</p>
+              <p class="text-xs text-gray-500">
+                Sale del stock general<template v-if="libreEnFabrica(vcPickerProd) !== null"> · {{ libreEnFabrica(vcPickerProd) }} libres en total</template>
+              </p>
+            </div>
+            <div v-if="sinVarianteCant !== null" class="flex items-center gap-1 flex-shrink-0" @click.stop>
+              <button
+                @click="ajustarSinVariante(vcPickerProd, -1)"
+                class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
+              >−</button>
+              <input
+                v-model.number="sinVarianteCant"
+                type="number"
+                :min="1"
+                :max="libreEnFabrica(vcPickerProd) ?? undefined"
+                class="w-12 text-center rounded border border-gray-300 py-0.5 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <button
+                @click="ajustarSinVariante(vcPickerProd, 1)"
+                class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
+              >+</button>
+            </div>
+          </div>
+
           <div v-if="vcPickerCargando" class="flex justify-center py-8">
             <IconoS class="w-6 h-6 text-indigo-500" />
           </div>
 
           <div v-else-if="vcPickerGrupos.length === 0" class="text-center py-8 text-sm text-gray-400">
-            No hay variantes con stock disponible en fábrica para este producto.
+            No hay variantes con stock en fábrica. Puedes mandarlo sin escoger variante.
           </div>
 
           <template v-else>
@@ -2140,10 +2319,10 @@ onMounted(async () => {
           </button>
           <button
             @click="confirmarVCPicker"
-            :disabled="Object.keys(vcPickerSelec).length === 0"
+            :disabled="(Object.keys(vcPickerSelec).length + (sinVarianteCant !== null ? 1 : 0)) === 0"
             class="flex-1 bg-indigo-600 text-white rounded-xl py-2.5 text-sm font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors"
           >
-            Agregar{{ Object.keys(vcPickerSelec).length > 0 ? ` (${Object.keys(vcPickerSelec).length})` : '' }}
+            Agregar{{ (Object.keys(vcPickerSelec).length + (sinVarianteCant !== null ? 1 : 0)) > 0 ? ` (${(Object.keys(vcPickerSelec).length + (sinVarianteCant !== null ? 1 : 0))})` : '' }}
           </button>
         </div>
 
@@ -2163,7 +2342,7 @@ onMounted(async () => {
         <!-- Header -->
         <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
           <div class="min-w-0">
-            <p class="text-sm font-bold text-gray-800">Variantes disponibles en fábrica</p>
+            <p class="text-sm font-bold text-gray-800">Variantes disponibles en fábrica <span class="font-normal text-gray-400">(opcional)</span></p>
             <p class="text-xs text-gray-400 truncate">{{ prodParaVariantes?.nombre }}</p>
           </div>
           <button @click="mostrarVariantesFabrica = false" class="text-gray-400 hover:text-gray-600 ml-3 flex-shrink-0">
@@ -2174,6 +2353,46 @@ onMounted(async () => {
         <!-- Body -->
         <div class="flex-1 overflow-y-auto px-4 py-3 space-y-2">
 
+          <!-- Sin escoger variante: opcional, igual que en Inventario -->
+          <div
+            v-if="!cargandoVariantesFab"
+            @click="toggleSinVariante(prodParaVariantes)"
+            :class="[
+              'flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors',
+              sinVarianteCant !== null ? 'border-purple-400 bg-purple-50' : 'border-gray-200 bg-white hover:bg-gray-50',
+            ]"
+          >
+            <div :class="[
+              'w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors',
+              sinVarianteCant !== null ? 'border-purple-500 bg-purple-500' : 'border-gray-300',
+            ]">
+              <CheckIcon v-if="sinVarianteCant !== null" class="w-3 h-3 text-white" />
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-medium text-gray-800">Sin escoger variante</p>
+              <p class="text-xs text-gray-500">
+                Sale del stock general<template v-if="libreEnFabrica(prodParaVariantes) !== null"> · {{ libreEnFabrica(prodParaVariantes) }} libres en total</template>
+              </p>
+            </div>
+            <div v-if="sinVarianteCant !== null" class="flex items-center gap-1 flex-shrink-0" @click.stop>
+              <button
+                @click="ajustarSinVariante(prodParaVariantes, -1)"
+                class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
+              >−</button>
+              <input
+                v-model.number="sinVarianteCant"
+                type="number"
+                :min="1"
+                :max="libreEnFabrica(prodParaVariantes) ?? undefined"
+                class="w-12 text-center rounded border border-gray-300 py-0.5 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-purple-500"
+              />
+              <button
+                @click="ajustarSinVariante(prodParaVariantes, 1)"
+                class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
+              >+</button>
+            </div>
+          </div>
+
           <!-- Cargando -->
           <div v-if="cargandoVariantesFab" class="flex justify-center py-8">
             <IconoS class="w-6 h-6 text-purple-500" />
@@ -2181,7 +2400,7 @@ onMounted(async () => {
 
           <!-- Sin variantes con stock -->
           <div v-else-if="variantesFabrica.length === 0" class="text-center py-8 text-sm text-gray-400">
-            No hay variantes con stock disponible en fábrica para este producto.
+            No hay variantes con stock en fábrica. Puedes mandarlo sin escoger variante.
           </div>
 
           <!-- Lista de variantes -->
@@ -2259,10 +2478,10 @@ onMounted(async () => {
           </button>
           <button
             @click="confirmarVariantesFab"
-            :disabled="Object.keys(selecVariantesFab).length === 0"
+            :disabled="(Object.keys(selecVariantesFab).length + (sinVarianteCant !== null ? 1 : 0)) === 0"
             class="flex-1 bg-purple-600 text-white rounded-xl py-2.5 text-sm font-bold hover:bg-purple-700 disabled:opacity-50 transition-colors"
           >
-            Agregar{{ Object.keys(selecVariantesFab).length > 0 ? ` (${Object.keys(selecVariantesFab).length})` : '' }}
+            Agregar{{ (Object.keys(selecVariantesFab).length + (sinVarianteCant !== null ? 1 : 0)) > 0 ? ` (${(Object.keys(selecVariantesFab).length + (sinVarianteCant !== null ? 1 : 0))})` : '' }}
           </button>
         </div>
 

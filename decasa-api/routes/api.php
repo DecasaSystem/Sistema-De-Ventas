@@ -621,6 +621,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:supervisor,vendedor')->group(function () {
         Route::post('/inventario/entrada',                             [InventarioController::class, 'entrada']);
         Route::post('/inventario/salida',                              [InventarioController::class, 'salida']);
+    });
+    // Stock por variante: además, quien tiene la Reserva mueve el de la
+    // fábrica (usuario, 2026-12-04). La tienda la revisa QuienMueveStock.
+    Route::middleware('permiso:acceso_reserva,supervisor,vendedor')->group(function () {
         Route::post('/inventario/variantes/entrada',                   [VarianteController::class, 'entrada']);
         Route::post('/inventario/variantes/salida',                    [VarianteController::class, 'salida']);
         Route::post('/inventario/variante-configs/salida',             [ProductoVarianteConfigController::class, 'salidaConfig']);
@@ -639,6 +643,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/inventario/surtir',                          [SurtidoController::class, 'crear']);
     Route::get('/inventario/surtidos',                         [SurtidoController::class, 'index']);
     Route::get('/inventario/surtidos/{id}',                    [SurtidoController::class, 'show'])->whereNumber('id');
+    Route::post('/inventario/surtidos/{id}/cancelar',          [SurtidoController::class, 'cancelar'])->whereNumber('id');
     // La remisión que acompaña la mercancía y se firma al descargarla.
     Route::get('/inventario/surtidos/{id}/pdf',                [SurtidoController::class, 'pdf'])->whereNumber('id');
     Route::get('/inventario/recomendaciones',                  [SurtidoController::class, 'recomendaciones']);
@@ -667,8 +672,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/variantes/telas',         [VarianteController::class, 'telas']);
     Route::get('/productos/{id}/variantes',  [VarianteController::class, 'index']);
     Route::get('/productos/{id}/variantes/{varianteId}/uso', [VarianteController::class, 'uso'])->whereNumber(['id', 'varianteId']);
+    // Crear la variante (tela/medida) también desde la Reserva.
+    Route::post('/productos/{id}/variantes', [VarianteController::class, 'store'])
+        ->middleware('permiso:acceso_reserva,supervisor,vendedor');
     Route::middleware('role:supervisor,vendedor')->group(function () {
-        Route::post('/productos/{id}/variantes', [VarianteController::class, 'store']);
         Route::delete('/productos/{id}/variantes/{varianteId}', [VarianteController::class, 'destroy'])->whereNumber(['id', 'varianteId']);
     });
 

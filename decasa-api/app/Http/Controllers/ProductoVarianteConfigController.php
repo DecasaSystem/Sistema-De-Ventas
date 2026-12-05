@@ -9,6 +9,7 @@ use App\Models\InventarioVarianteCombinacion;
 use App\Models\Inventario;
 use App\Models\ProductoVariante;
 use App\Models\ProductoVarianteConfig;
+use App\Support\QuienMueveStock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -206,6 +207,9 @@ class ProductoVarianteConfigController extends Controller
             'motivo'      => 'nullable|string|max:200',
         ]);
 
+        // Antes no miraba quién: cualquiera repartía stock en cualquier tienda.
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
+
         $config   = ProductoVarianteConfig::with(['tipo', 'opcion'])->findOrFail($data['config_id']);
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
@@ -275,6 +279,9 @@ class ProductoVarianteConfigController extends Controller
             'motivo'    => 'nullable|string|max:200',
         ]);
 
+        // Antes no miraba quién: cualquiera repartía stock en cualquier tienda.
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
+
         $config = ProductoVarianteConfig::with(['tipo', 'opcion'])->findOrFail($data['config_id']);
 
         $baseInv = Inventario::where('producto_id', $config->producto_id)
@@ -333,10 +340,7 @@ class ProductoVarianteConfigController extends Controller
 
         $config = ProductoVarianteConfig::with(['tipo', 'opcion'])->findOrFail($data['config_id']);
 
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes quitar stock de tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         $inv = InventarioVarianteConfig::where('config_id', $data['config_id'])
             ->where('tienda_id', $data['tienda_id'])
@@ -390,10 +394,7 @@ class ProductoVarianteConfigController extends Controller
         $config   = ProductoVarianteConfig::with(['tipo', 'opcion'])->findOrFail($data['config_id']);
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes quitar stock de tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         $combo = InventarioVarianteCombinacion::where('variante_id', $data['variante_id'])
             ->where('config_id', $data['config_id'])

@@ -757,6 +757,28 @@ escribiendo precios (Fase 1b).
   Trampa de entorno: la herramienta Bash de este equipo se come las barras invertidas
   (`\App\...` queda `AppSupport...`) en sed/perl/heredocs; para código con `\` usar Edit
   o Write.
+- **Surtir desde la Reserva: la variante es opcional** (usuario, 2026-12-04, **subido a `main`** el 2026-12-05 junto con lo de abajo,
+  rama `claude/reserva-module-errors-8ddcda`): "en inventario no es obligado que haya una variante asignada".
+  Los dos selectores de Surtir (tela/medida y variantes personalizadas) tienen la fila "Sin escoger
+  variante"; sin variantes con stock se agrega directo. Al aceptar, lo que sale de la fábrica sin variante
+  baja el total y `StockVariantes::cuadrar` recorta lo marcado. De paso: la salida de la Reserva ya no se
+  lleva lo apartado por surtidos/órdenes, aceptar/rechazar un surtido con doble toque ya no cuenta dos
+  veces (fila bloqueada) y `stockLote` no pisa el total con la suma de variantes. Tests al final de
+  `SurtidoFabricaReservaTest`. Mismo día, el usuario pidió arreglar lo que quedaba ("sí, arréglalos"),
+  trae **migración** `2026_12_08_000001_cancelar_surtidos_y_apartar_variantes` (solo agrega: estado
+  `cancelado` en los enum de `surtidos` y `surtido_tiendas`, `surtidos.cancelado_at/cancelado_por_id/
+  motivo_cancelacion`, `surtido_items.variante_apartada`):
+  - **Cancelar surtido** (`POST /inventario/surtidos/{id}/cancelar`, quien tiene Surtir, motivo
+    obligatorio): cancela solo las tiendas pendientes, suelta lo apartado y avisa al validador
+    (`surtido_cancelado`, grupo Traslados). Lo aceptado o rechazado no se toca.
+  - **Programado:** no sale en pendientes ni se acepta/rechaza antes de su fecha.
+  - **La tela/medida/variante se aparta al crear** el surtido desde la fábrica (y se suelta al aceptar,
+    rechazar o cancelar). Los surtidos de antes tienen `variante_apartada` en falso: no se les suelta nada.
+  - **Quien tiene `acceso_reserva` maneja la Reserva** (antes "solo lectura" si no era supervisor) y
+    mueve las variantes de la fábrica. Regla única `App\Support\QuienMueveStock` (supervisor en todas;
+    Reserva en la fábrica; vendedor en su tienda) en los endpoints de stock por variante; de paso
+    `variante-configs/entrada` y `variante-combinaciones/entrada` ya revisan quién (antes nada).
+  Por defecto mío (**falta confirmar**): cancela cualquiera con Surtir, no solo quien lo creó.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

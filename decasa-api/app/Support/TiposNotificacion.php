@@ -118,7 +118,7 @@ class TiposNotificacion
             'tipos'       => [
                 'traslado_pendiente', 'traslado_aceptado', 'traslado_rechazado', 'traslado_recibido',
                 'traslado_completado', 'traslado_fallido',
-                'surtido_enviado', 'surtido_aceptado', 'surtido_rechazado',
+                'surtido_enviado', 'surtido_aceptado', 'surtido_rechazado', 'surtido_cancelado',
             ],
             'aviso'       => 'Si es quien valida lo que llega a su tienda, sin este aviso tiene que revisarlo a mano.',
         ],

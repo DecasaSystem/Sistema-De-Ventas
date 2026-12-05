@@ -184,9 +184,12 @@ class ReservaController extends Controller
             ->selectRaw('producto_variantes.producto_id, SUM(inventario_variantes.cantidad_disponible - inventario_variantes.cantidad_reservada) as stock_libre')
             ->get();
 
+        // Lo marcado por variantes es parte del total, no algo aparte: el libre
+        // es el mayor de los dos. Antes la suma de variantes pisaba el total y
+        // un sofá con 5 unidades, 2 marcadas de una tela, salía con 2.
         foreach ($varianteRows as $v) {
             $libre = max(0, (int) $v->stock_libre);
-            if ($libre > 0) {
+            if ($libre > ($result[$v->producto_id] ?? 0)) {
                 $result[$v->producto_id] = $libre;
             }
         }
@@ -251,8 +254,15 @@ class ReservaController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($inv->cantidad_disponible < $data['cantidad']) {
-                abort(422, 'No hay suficiente stock disponible en fábrica.');
+            // Lo apartado (surtidos esperando que la tienda los reciba, órdenes
+            // que salen de la fábrica) no se puede quitar: antes solo se miraba
+            // el total y la salida se llevaba unidades ya comprometidas; al
+            // aceptar el surtido, la fábrica quedaba en negativo.
+            $libre = $inv->cantidad_disponible - $inv->cantidad_reservada;
+            if ($libre < $data['cantidad']) {
+                abort(422, $inv->cantidad_reservada > 0
+                    ? "Solo hay " . max(0, $libre) . " libre(s): {$inv->cantidad_reservada} están apartadas para surtidos u órdenes."
+                    : 'No hay suficiente stock disponible en fábrica.');
             }
 
             // Validar que el stock base resultante no quede por debajo de lo asignado a variantes

@@ -22,7 +22,10 @@ import InputPesos from '@/components/common/InputPesos.vue'
 
 const toast      = useToast()
 const auth       = useAuthStore()
-const soloLectura = computed(() => !auth.isSupervisor)
+// Quien tiene el módulo Reserva la maneja (usuario, 2026-12-04). Antes solo el
+// supervisor: a los demás les salía "solo lectura" aunque el servidor ya les
+// dejaba agregar y quitar stock.
+const soloLectura = computed(() => !auth.isSupervisor && !auth.puedeReserva)
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
 const { cargarFotosTela, fotosPorColor } = useTelaFotos()
