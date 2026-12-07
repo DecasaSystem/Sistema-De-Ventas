@@ -369,6 +369,18 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     (`producto_variante_configs` + `inventario_variante_configs`).
   - **Combinaciones** de opciones (`inventario_variante_combinaciones`).
   - El desglose nunca supera el total (`Support/StockVariantes`).
+- **Eliminar una opción o un tipo** (Configuración de variantes, usuario 2026-12-07, copia de
+  "Archivar material" de Costos; `components/inventario/VarianteEliminar.vue`). Antes se borraba
+  de una. Ahora abre una hoja que dice en qué productos está (`GET /tipos-variante/opciones/{id}/usos`
+  y `GET /tipos-variante/{id}/usos`: precio, stock de todas las tiendas, órdenes, receta) y pide
+  marcar "Sí, estoy seguro". Una opción se puede **reemplazar por otra del mismo tipo**
+  (`DELETE /tipos-variante/opciones/{id}` con `reemplazar_con_id`): a la misma fila de
+  `producto_variante_configs` se le cambia `opcion_id`, así precio, stock, telas, apartado,
+  recetas, promociones y órdenes siguen con ella sin mover nada (las órdenes hechas guardan su
+  texto). El producto que ya tenía la opción nueva **no se junta**: se queda con las dos y la
+  respuesta lo nombra (`se_quedan`). Sin reemplazo, o al eliminar un tipo, la opción se desactiva
+  y los productos que la tienen la siguen usando (como siempre); solo deja de ofrecerse.
+  Tests en `VarianteEliminarConReemplazoTest`.
 - **Total y valor del inventario** (2026-11-06, tarjeta arriba de la lista; `Support/ValorInventario`,
   `GET /inventario/resumen-categoria`, `GET /reserva/resumen`). Con una categoría da sus
   unidades (en tienda / apartado / disponible) y en "Todas las tiendas" cuánto hay en cada una;

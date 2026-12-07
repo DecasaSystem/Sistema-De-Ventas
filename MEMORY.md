@@ -779,6 +779,15 @@ escribiendo precios (Fase 1b).
     Reserva en la fábrica; vendedor en su tienda) en los endpoints de stock por variante; de paso
     `variante-configs/entrada` y `variante-combinaciones/entrada` ya revisan quién (antes nada).
   Por defecto mío (**falta confirmar**): cancela cualquiera con Surtir, no solo quien lo creó.
+- **Eliminar una variante pregunta y deja reemplazarla** (usuario, 2026-12-07, **subido a `main`** ese día, sin
+  migración, rama `claude/variant-deletion-confirmation-c3847c`). En Configuración de variantes la
+  papelera de una opción o un tipo borraba de una. Ahora, como "Archivar material" de Costos: dice en
+  qué productos está y pide "estoy seguro"; una opción se puede reemplazar por otra del mismo tipo.
+  Detalle en `docs/PROYECTO.md` §6.5. Por defecto mío (**falta confirmar**): reemplazo en todos los
+  productos de una vez (no escogiendo cuáles, como sí deja Costos); un producto que ya tiene la
+  opción nueva no se junta (dos versiones con stock): se queda con las dos y se avisa; el tipo no
+  tiene reemplazo. Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-07.
+  Trampa: `useToast` no tiene `warning` (solo success/error/info); llamarlo revienta y cae al `catch`.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

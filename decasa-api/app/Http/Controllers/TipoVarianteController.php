@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ProductoVarianteConfig;
 use App\Models\TipoVariante;
 use App\Models\TipoVarianteOpcion;
+use App\Support\Esquema;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class TipoVarianteController extends Controller
@@ -92,8 +95,39 @@ class TipoVarianteController extends Controller
     }
 
     /**
+     * GET /api/tipos-variante/{id}/usos
+     * En qué productos está el tipo, para avisar antes de eliminarlo (usuario,
+     * 2026-12-07: "no me pregunta si estoy seguro, no me dice si se está usando").
+     */
+    public function usosTipo(int $id)
+    {
+        $tipo = TipoVariante::findOrFail($id);
+
+        $configs = DB::table('producto_variante_configs as pvc')
+            ->join('productos as p', 'p.id', '=', 'pvc.producto_id')
+            ->join('tipo_variante_opciones as tvo', 'tvo.id', '=', 'pvc.opcion_id')
+            ->where('pvc.tipo_variante_id', $tipo->id)
+            ->orderBy('p.nombre')->orderBy('tvo.nombre')
+            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url', 'tvo.nombre as opcion_nombre']);
+
+        $stock = $this->stockDeConfigs($configs->pluck('config_id'));
+
+        $usos = $configs->groupBy('producto_id')->map(fn ($filas) => [
+            'producto_id'     => (int) $filas->first()->producto_id,
+            'producto_nombre' => $filas->first()->producto_nombre,
+            'foto_url'        => $filas->first()->foto_url,
+            'opciones'        => $filas->pluck('opcion_nombre')->values(),
+            'stock'           => (int) $filas->sum(fn ($f) => $stock[$f->config_id] ?? 0),
+        ])->values();
+
+        return response()->json(['tipo' => $tipo->only(['id', 'nombre']), 'usos' => $usos, 'total' => $usos->count()]);
+    }
+
+    /**
      * DELETE /api/tipos-variante/{id}
-     * Desactiva un tipo.
+     * Desactiva un tipo. Los productos que lo tienen lo siguen usando con sus
+     * precios y su stock (por eso no se borra): solo deja de ofrecerse para
+     * agregarlo a otros productos. La pantalla lo avisa antes con `usosTipo`.
      */
     public function destroy(int $id)
     {
@@ -163,14 +197,145 @@ class TipoVarianteController extends Controller
     }
 
     /**
-     * DELETE /api/tipos-variante/opciones/{id}
-     * Desactiva una opción.
+     * GET /api/tipos-variante/opciones/{id}/usos
+     * En qué productos está la opción ("1.40" de Medida), con su precio, stock,
+     * órdenes y recetas, y las otras opciones del mismo tipo con las que se
+     * puede reemplazar. Copia de "Dónde se usa" de los materiales de Costos
+     * (usuario, 2026-12-07).
      */
-    public function destroyOpcion(int $id)
+    public function usosOpcion(int $id)
     {
         $opcion = TipoVarianteOpcion::findOrFail($id);
-        $opcion->update(['activo' => false]);
-        return response()->json(['ok' => true]);
+        $tipo   = TipoVariante::find($opcion->tipo_variante_id);
+
+        $configs = DB::table('producto_variante_configs as pvc')
+            ->join('productos as p', 'p.id', '=', 'pvc.producto_id')
+            ->where('pvc.opcion_id', $opcion->id)
+            ->orderBy('p.nombre')
+            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url', 'pvc.precio_adicional']);
+
+        $configIds = $configs->pluck('config_id');
+        $stock     = $this->stockDeConfigs($configIds);
+
+        $ordenes = Esquema::columna('orden_items', 'combo_config_id')
+            ? DB::table('orden_items')->whereIn('combo_config_id', $configIds)
+                ->selectRaw('combo_config_id, COUNT(DISTINCT orden_id) as n')->groupBy('combo_config_id')
+                ->pluck('n', 'combo_config_id')
+            : collect();
+
+        $recetas = Esquema::columna('fichas_tecnicas', 'variante_config_id')
+            ? DB::table('fichas_tecnicas')->whereIn('variante_config_id', $configIds)
+                ->selectRaw('variante_config_id, COUNT(*) as n')->groupBy('variante_config_id')
+                ->pluck('n', 'variante_config_id')
+            : collect();
+
+        // Qué opciones de este tipo ya tiene cada producto: si ya tiene la que
+        // la reemplaza, no se puede pasar (serían dos veces la misma medida).
+        $delTipo = DB::table('producto_variante_configs')
+            ->where('tipo_variante_id', $opcion->tipo_variante_id)
+            ->whereIn('producto_id', $configs->pluck('producto_id'))
+            ->get(['producto_id', 'opcion_id'])
+            ->groupBy('producto_id');
+
+        $usos = $configs->map(fn ($c) => [
+            'config_id'         => (int) $c->config_id,
+            'producto_id'       => (int) $c->producto_id,
+            'producto_nombre'   => $c->producto_nombre,
+            'foto_url'          => $c->foto_url,
+            'precio_adicional'  => (float) $c->precio_adicional,
+            'stock'             => (int) ($stock[$c->config_id] ?? 0),
+            'ordenes'           => (int) ($ordenes[$c->config_id] ?? 0),
+            'recetas'           => (int) ($recetas[$c->config_id] ?? 0),
+            'opciones_del_tipo' => ($delTipo[$c->producto_id] ?? collect())->pluck('opcion_id')->map(fn ($x) => (int) $x)->values(),
+        ])->values();
+
+        $otras = TipoVarianteOpcion::where('tipo_variante_id', $opcion->tipo_variante_id)
+            ->where('activo', true)->where('id', '!=', $opcion->id)
+            ->orderBy('nombre')->get(['id', 'nombre']);
+
+        return response()->json([
+            'opcion'         => $opcion->only(['id', 'nombre']),
+            'tipo'           => $tipo?->only(['id', 'nombre']),
+            'usos'           => $usos,
+            'total'          => $usos->count(),
+            'otras_opciones' => $otras,
+        ]);
+    }
+
+    /**
+     * DELETE /api/tipos-variante/opciones/{id}
+     * Body: { reemplazar_con_id?: int|null }
+     *
+     * Igual que eliminar un material en Costos (usuario, 2026-12-07):
+     *   - Sin reemplazo: se desactiva y los productos que la tienen la siguen
+     *     usando con su precio, su stock y sus recetas (como siempre). Solo deja
+     *     de ofrecerse para agregarla a otros productos.
+     *   - Con reemplazo (otra opción del mismo tipo): en cada producto la versión
+     *     pasa a llamarse con la otra opción. Es la misma fila
+     *     (producto_variante_configs), así que precio, stock por tienda, telas,
+     *     lo apartado, recetas, promociones y órdenes siguen con ella sin mover
+     *     nada. Las órdenes ya hechas conservan el texto con que se vendieron.
+     *     El producto que ya tenía la otra opción se queda como estaba (no se
+     *     juntan dos versiones con stock): la respuesta dice cuáles.
+     */
+    public function destroyOpcion(Request $request, int $id)
+    {
+        $opcion = TipoVarianteOpcion::findOrFail($id);
+
+        $data = $request->validate([
+            'reemplazar_con_id' => ['nullable', 'integer', 'not_in:' . $opcion->id,
+                Rule::exists('tipo_variante_opciones', 'id')
+                    ->where('tipo_variante_id', $opcion->tipo_variante_id)
+                    ->where('activo', true)],
+        ], [
+            'reemplazar_con_id.not_in' => 'Escoge una opción distinta a la que se elimina.',
+            'reemplazar_con_id.exists' => 'La opción para reemplazar tiene que ser del mismo tipo y estar en uso.',
+        ]);
+
+        $resultado = DB::transaction(function () use ($opcion, $data) {
+            $pasados  = 0;
+            $seQuedan = [];
+
+            if (! empty($data['reemplazar_con_id'])) {
+                $nuevaId = (int) $data['reemplazar_con_id'];
+                $configs = ProductoVarianteConfig::where('opcion_id', $opcion->id)->lockForUpdate()->get();
+                $yaLaTienen = ProductoVarianteConfig::where('opcion_id', $nuevaId)
+                    ->where('tipo_variante_id', $opcion->tipo_variante_id)
+                    ->whereIn('producto_id', $configs->pluck('producto_id'))
+                    ->pluck('producto_id')->flip();
+
+                foreach ($configs as $config) {
+                    if (isset($yaLaTienen[$config->producto_id])) {
+                        $seQuedan[] = (int) $config->producto_id;
+                        continue;
+                    }
+                    $config->update(['opcion_id' => $nuevaId]);
+                    $pasados++;
+                }
+            }
+
+            $opcion->update(['activo' => false]);
+
+            return [
+                'pasados'   => $pasados,
+                'se_quedan' => $seQuedan
+                    ? DB::table('productos')->whereIn('id', $seQuedan)->orderBy('nombre')->pluck('nombre')->values()
+                    : [],
+            ];
+        });
+
+        return response()->json(['ok' => true] + $resultado);
+    }
+
+    /** Unidades de cada versión (config) sumando todas las tiendas. */
+    private function stockDeConfigs($configIds)
+    {
+        if (collect($configIds)->isEmpty() || ! Esquema::tabla('inventario_variante_configs')) return collect();
+
+        return DB::table('inventario_variante_configs')
+            ->whereIn('config_id', $configIds)
+            ->selectRaw('config_id, SUM(cantidad_disponible) as n')->groupBy('config_id')
+            ->pluck('n', 'config_id');
     }
 
     /** "Roble" eliminado → "Roble (eliminado #12)", sin pasar de 100 caracteres. */

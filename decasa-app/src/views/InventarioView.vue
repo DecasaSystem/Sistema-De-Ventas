@@ -3351,7 +3351,7 @@ onMounted(async () => {
     </template>
 
     <!-- Modal Catálogo Tela -->
-    <ModalVariantes v-if="mostrarVariantes" @close="mostrarVariantes = false" />
+    <ModalVariantes v-if="mostrarVariantes" @close="mostrarVariantes = false" @cambio="cargarInventario(true)" />
     <PromocionesModal :show="mostrarPromociones" :tiendas="tiendas" @close="mostrarPromociones = false" @cambio="cargarPromosTienda" />
     <CategoriasModal :show="mostrarCategorias" :etiquetas="CATEGORY_LABELS" @close="mostrarCategorias = false" @cambio="categoriaRenombrada" />
 
