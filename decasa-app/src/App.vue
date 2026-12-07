@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import api from '@/api'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -22,13 +22,17 @@ import VisorFoto from '@/components/common/VisorFoto.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { esUrlDeFoto } from '@/utils/fotos'
 import { esVideo } from '@/utils/video'
+import { esFotoTocable, fotosDelGrupo } from '@/utils/fotoTocable'
 
 // Fotos y los videos cortos de Cloudinary (bocetos, garantías) van al visor.
 const vaAlVisor = (url) => esUrlDeFoto(url) || (esVideo(url) && url.includes('res.cloudinary.com'))
 import AppInstallPrompt from '@/components/common/AppInstallPrompt.vue'
 import ResumenNotificacion from '@/components/common/ResumenNotificacion.vue'
 import AvisoVersionNueva from '@/components/common/AvisoVersionNueva.vue'
-import AgentChat from '@/components/AgentChat.vue'
+// El asistente de IA va en su propio archivo: solo lo usan supervisores y
+// vendedores, y meterlo en el paquete inicial lo bajaba también el conductor
+// y el taller (~45 KB + DOMPurify) antes de pintar la primera pantalla.
+const AgentChat = defineAsyncComponent(() => import('@/components/AgentChat.vue'))
 import {
   HomeIcon,
   ClipboardDocumentListIcon,
@@ -194,7 +198,7 @@ function abrirDesdeNotificacionInicial() {
 // facturas, soportes, chat, garantías…) se abre en el visor, que trae Descargar
 // (en JPG, no el WebP "raro" de Cloudinary) y Compartir. Ctrl/clic medio sigue
 // abriendo pestaña; `data-sin-visor` deja un enlace como estaba.
-const { abrirFoto } = useVisorFoto()
+const { abrirFoto, visor: visorAbierto } = useVisorFoto()
 function abrirEnlaceDeFoto(e) {
   if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
   const a = e.target.closest?.('a[href]')
@@ -210,8 +214,22 @@ function abrirEnlaceDeFoto(e) {
   abrirFoto(fotos, { indice: Math.max(fotos.indexOf(url), 0), nombre: a.getAttribute('data-nombre-foto') || '' })
 }
 
+// Y toda <img> suelta (miniaturas de productos, entregas, surtidos, telas…) que no
+// tenga otra tarea al tocarla también se abre en grande. La regla de cuál sí y cuál
+// no está en utils/fotoTocable.js. El catálogo del cliente tiene su propio visor.
+function abrirImagenSuelta(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+  if (visorAbierto.value) return // otra parte de la pantalla ya la abrió con este toque
+  if (route.name === 'catalogo-visor') return
+  const img = e.target
+  if (!esFotoTocable(img)) return
+  const { fotos, indice } = fotosDelGrupo(img)
+  abrirFoto(fotos, { indice, nombre: img.getAttribute('alt') || '' })
+}
+
 onMounted(() => {
   document.addEventListener('click', abrirEnlaceDeFoto)
+  document.addEventListener('click', abrirImagenSuelta)
   // Los módulos no se piden aquí: ya los pide el watch de isAuthenticated de
   // abajo (immediate), y pedirlos en los dos sitios eran dos llamadas iguales
   // al abrir la app.
@@ -235,6 +253,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', alVolverCampana)
   clearInterval(relojCampana)
   document.removeEventListener('click', abrirEnlaceDeFoto)
+  document.removeEventListener('click', abrirImagenSuelta)
   navigator.serviceWorker?.removeEventListener('message', onSwMessage)
   document.removeEventListener('visibilitychange', refrescarPermisos)
   window.removeEventListener('focus', refrescarPermisos)

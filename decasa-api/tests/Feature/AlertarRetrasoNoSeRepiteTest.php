@@ -50,6 +50,9 @@ class AlertarRetrasoNoSeRepiteTest extends TestCase
         Schema::create('orden_items', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('producto_id')->nullable();
             $t->string('nombre_custom')->nullable(); $t->date('fecha_entrega_prom')->nullable();
+            // Solo avisa de lo que al cliente le falta (OrdenItem::porEntregar).
+            $t->integer('cantidad')->default(1); $t->integer('cantidad_entregada')->default(0);
+            $t->date('devuelto_en')->nullable();
             $t->timestamps();
         });
         Schema::create('produccion', function (Blueprint $t) {

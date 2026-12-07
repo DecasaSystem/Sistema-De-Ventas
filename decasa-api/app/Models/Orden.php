@@ -442,6 +442,34 @@ class Orden extends Model
         return $query->whereNotIn('estado', ['cotizacion', 'borrador']);
     }
 
+    /** Estados en los que una orden nunca sale "Atrasado". */
+    public const ESTADOS_SIN_ATRASO = ['entregado', 'cancelado', 'devuelto'];
+
+    /**
+     * ¿La orden está atrasada? Sigue abierta y algún producto que el cliente
+     * TODAVÍA no tiene ya pasó su fecha de entrega. Lo ya entregado no cuenta:
+     * en una entrega parcial, lo que salió a tiempo no deja la orden atrasada
+     * por lo que queda para después (#1328, usuario, 2026-12-07).
+     * Una sola regla para la lista, el detalle, el filtro, Reportes y el aviso
+     * diario: si se cambia aquí, cambiar también scopeAtrasadas.
+     * Necesita los items cargados.
+     */
+    public function estaAtrasada(?\Carbon\CarbonInterface $hoy = null): bool
+    {
+        if (in_array($this->estado, self::ESTADOS_SIN_ATRASO, true)) return false;
+        $hoy ??= \App\Services\RangoFechas::hoy();
+
+        return $this->items->contains(fn (OrdenItem $i) => $i->estaAtrasado($hoy));
+    }
+
+    /** La misma regla que estaAtrasada(), en la consulta (filtro "Atrasadas"). */
+    public function scopeAtrasadas($query)
+    {
+        return $query->whereNotIn('estado', self::ESTADOS_SIN_ATRASO)
+            ->whereHas('items', fn ($q) => $q->porEntregar()
+                ->whereDate('fecha_entrega_prom', '<', \App\Services\RangoFechas::hoyTexto()));
+    }
+
     public function scopeCotizaciones($query)
     {
         return $query->where('estado', 'cotizacion');

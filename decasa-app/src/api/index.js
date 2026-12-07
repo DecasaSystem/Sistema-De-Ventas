@@ -22,6 +22,15 @@ api.interceptors.request.use((config) => {
   if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
     config.headers['Content-Type'] = 'multipart/form-data'
   }
+  // Una consulta (GET) que se queda colgada —celular que cambió de wifi a datos,
+  // señal que se cae a mitad— dejaba la pantalla cargando para siempre: axios no
+  // trae límite. Render corta cualquier petición a los ~100 s, así que pasado ese
+  // tiempo no va a llegar nada: mejor el error, que la pantalla ya sabe mostrar
+  // y permite reintentar. Solo a las consultas: una subida de video por datos
+  // lentos puede tardar más y no se corta. Quien necesite otro, lo pasa.
+  if (config.timeout == null || config.timeout === 0) {
+    if ((config.method || 'get').toLowerCase() === 'get') config.timeout = 100_000
+  }
   if (!config.silencioso) {
     config.contadaEnBarra = true
     iniciarPeticion()

@@ -634,6 +634,32 @@ class OrdenItem extends Model
         return $query->whereNull('devuelto_en');
     }
 
+    /**
+     * Los que al cliente todavía le faltan (la versión en SQL de
+     * pendienteEntregar() > 0). Es lo único que puede estar atrasado: lo ya
+     * entregado cumplió su fecha aunque esa fecha haya pasado.
+     */
+    public function scopePorEntregar($query)
+    {
+        return $query->whereNull('devuelto_en')
+            ->whereRaw('cantidad > COALESCE(cantidad_entregada, 0)');
+    }
+
+    /**
+     * ¿Este producto está atrasado? Le falta al cliente y su fecha de entrega
+     * ya pasó. Caso real (#1328, usuario, 2026-12-07): la base y las sillas
+     * (prometidas el 4 dic) se entregaron el 5; el sofá cama quedó para el 30
+     * de enero. La orden salía "Atrasado" porque se miraba la fecha de la base
+     * y las sillas, que ya tenía el cliente.
+     */
+    public function estaAtrasado(?\Carbon\CarbonInterface $hoy = null): bool
+    {
+        if (! $this->fecha_entrega_prom || $this->pendienteEntregar() <= 0) return false;
+        $hoy ??= \App\Services\RangoFechas::hoy();
+
+        return \Carbon\Carbon::parse($this->fecha_entrega_prom)->startOfDay()->lt($hoy->copy()->startOfDay());
+    }
+
     public function orden()
     {
         return $this->belongsTo(Orden::class, 'orden_id');

@@ -242,7 +242,10 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
         // semana, los lunes, para no volver ruido la lista de atrasados.
         $esLunes = now()->isMonday();
 
-        $itemsEntregaAtrasada = OrdenItem::whereDate('fecha_entrega_prom', '<', $hoy)
+        // Solo lo que al cliente le falta: en una entrega parcial, lo que ya se
+        // le entregó no está atrasado aunque su fecha haya pasado (#1328).
+        $itemsEntregaAtrasada = OrdenItem::porEntregar()
+            ->whereDate('fecha_entrega_prom', '<', $hoy)
             ->whereHas('orden', fn($q) => $q->whereNotIn('estado', ['entregado', 'cancelado']))
             ->where(function ($q) {
                 $q->whereDoesntHave('produccion')

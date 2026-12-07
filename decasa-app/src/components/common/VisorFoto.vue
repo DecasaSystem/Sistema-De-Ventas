@@ -91,6 +91,7 @@ onUnmounted(() => window.removeEventListener('keydown', alTeclado, true))
     <Transition name="visor-foto">
       <div
         v-if="visor"
+        data-sin-visor
         class="fixed inset-0 z-[150] bg-black/95 flex flex-col"
         role="dialog"
         aria-modal="true"

@@ -250,4 +250,59 @@ class AgregarProductoAlEditarTest extends TestCase
         $prod = Produccion::where('orden_item_id', $item->id)->first();
         $this->assertSame('2027-01-20', substr((string) $prod->fecha_compromiso, 0, 10));
     }
+
+    // ── Quitar un producto suelta TODO lo que tenía apartado (2026-12-05) ──
+    // Antes se soltaba solo el producto: la variante (tela) y la combinación
+    // tela × medida quedaban apartadas para siempre en el inventario.
+
+    /** Mesa con tela 5 y medida 9, 2 unidades apartadas en la tienda 1. */
+    private function mesaConTelaYMedida(Orden $orden, int $entregadas = 0): OrdenItem
+    {
+        if (! Schema::hasColumn('orden_items', 'cantidad_entregada')) {
+            Schema::table('orden_items', fn (Blueprint $t) => $t->integer('cantidad_entregada')->default(0));
+        }
+        foreach (['inventario_variantes', 'inventario_variante_combinaciones'] as $tabla) {
+            if (! Schema::hasColumn($tabla, 'updated_at')) Schema::table($tabla, fn (Blueprint $t) => $t->timestamps());
+        }
+        DB::table('inventario')->where('producto_id', self::MESAS)->update(['cantidad_reservada' => 2 - $entregadas]);
+        DB::table('inventario_variantes')->insert(['variante_id' => 5, 'tienda_id' => 1, 'cantidad_disponible' => 4, 'cantidad_reservada' => 2 - $entregadas]);
+        DB::table('inventario_variante_combinaciones')->insert(['variante_id' => 5, 'config_id' => 9, 'tienda_id' => 1, 'cantidad_disponible' => 4, 'cantidad_reservada' => 2 - $entregadas]);
+
+        return OrdenItem::create([
+            'orden_id' => $orden->id, 'producto_id' => self::MESAS, 'tienda_origen_id' => 1,
+            'variante_id' => 5, 'combo_config_id' => 9, 'cantidad' => 2, 'precio_unitario' => 450000,
+            'cantidad_entregada' => $entregadas,
+        ]);
+    }
+
+    public function test_quitar_un_producto_suelta_su_tela_y_su_combinacion(): void
+    {
+        $orden = $this->orden();
+        $mesa  = $this->mesaConTelaYMedida($orden);
+
+        $this->actingAs($this->jefe())
+            ->patchJson("/api/ordenes/{$orden->id}", ['items_eliminar' => [$mesa->id]])
+            ->assertOk();
+
+        $this->assertSame(0, (int) DB::table('inventario')->where('producto_id', self::MESAS)->value('cantidad_reservada'));
+        $this->assertSame(0, (int) DB::table('inventario_variantes')->where('variante_id', 5)->value('cantidad_reservada'));
+        $this->assertSame(0, (int) DB::table('inventario_variante_combinaciones')->where('variante_id', 5)->value('cantidad_reservada'));
+        // El escritorio que se quedó en la orden sigue apartado.
+        $this->assertSame(1, (int) DB::table('inventario')->where('producto_id', self::ESCRITORIO)->value('cantidad_reservada'));
+    }
+
+    public function test_quitar_un_producto_ya_entregado_no_suelta_de_mas(): void
+    {
+        // Las 2 mesas ya se entregaron: la entrega bajó lo apartado en su momento.
+        $orden = $this->orden();
+        $mesa  = $this->mesaConTelaYMedida($orden, entregadas: 2);
+        DB::table('inventario')->where('producto_id', self::MESAS)->update(['cantidad_reservada' => 1]); // de otra orden
+
+        $this->actingAs($this->jefe())
+            ->patchJson("/api/ordenes/{$orden->id}", ['items_eliminar' => [$mesa->id]])
+            ->assertOk();
+
+        // Antes bajaba 2 y le quitaba el apartado a la otra orden.
+        $this->assertSame(1, (int) DB::table('inventario')->where('producto_id', self::MESAS)->value('cantidad_reservada'));
+    }
 }

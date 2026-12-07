@@ -32,6 +32,12 @@
   textarea:disabled {
     cursor: not-allowed;
   }
+  /* Lupa en las fotos que se abren en grande al tocarlas (App.vue →
+     utils/fotoTocable.js). Misma lista de "ya hacen otra cosa" que NO_TOCABLE:
+     si se cambia una, cambiar la otra. */
+  :is(img[src^="http"], img[src^="data:image"], img[src^="blob:"]):not(:is(a, button, label, summary, [role="button"], [role="link"], [role="tab"], [role="option"], [role="switch"], .cursor-pointer, [data-sin-visor]) img) {
+    cursor: zoom-in;
+  }
 }
 
 /* ── Selects: flecha consistente en todos los dispositivos ─────────────────── */

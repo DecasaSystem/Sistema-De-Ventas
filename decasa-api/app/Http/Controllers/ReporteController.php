@@ -535,6 +535,18 @@ class ReporteController extends Controller
         $tipoOrden  = $request->query('tipo_orden');
         $sqlTipo    = Orden::sqlTipo('o');
 
+        // Solo cuenta lo que al cliente todavía le falta (Orden::estaAtrasada):
+        // en una entrega parcial, la base y las sillas que ya salieron no dejan
+        // atrasada la orden por el sofá que quedó para enero (#1328, 2026-12-07).
+        // Antes se tomaba la fecha más vieja de TODOS los productos y piezas.
+        // "Hoy" en Bogotá: CURDATE() de la base es UTC y desde las 7 p. m. ya
+        // era mañana.
+        $hoy       = DB::getPdo()->quote(\App\Services\RangoFechas::hoyTexto());
+        $falta     = 'oi.devuelto_en IS NULL AND oi.cantidad > COALESCE(oi.cantidad_entregada, 0)';
+        $fechaItem = "MIN(CASE WHEN {$falta} THEN oi.fecha_entrega_prom END)";
+        $fechaPza  = "MIN(CASE WHEN {$falta} AND pr.estado NOT IN ('entregado', 'cancelado') THEN pr.fecha_compromiso END)";
+        $retrasada = "MAX(CASE WHEN {$falta} AND pr.estado = 'retrasado' THEN 1 ELSE 0 END)";
+
         $filas = DB::table('ordenes as o')
             ->join('clientes as c',         'c.id',            '=', 'o.cliente_id')
             ->join('usuarios as u',         'u.id',            '=', 'o.vendedor_id')
@@ -548,13 +560,13 @@ class ReporteController extends Controller
                 fn($q) => $q->whereRaw("({$sqlTipo}) = ?", [$tipoOrden]))
             ->groupBy('o.id', 'o.numero_orden', 'o.serie', 'o.serie_numero', 'o.numero_anulado', 'o.cotizacion_numero',
                       'o.valor_total', 'c.nombre', 'c.telefono', 'u.nombre', 't.nombre', 'o.estado', 'o.created_at')
-            ->havingRaw('
-                (MIN(pr.fecha_compromiso) IS NOT NULL AND MIN(pr.fecha_compromiso) < CURDATE())
-                OR MAX(pr.estado = "retrasado") = 1
-                OR (MIN(oi.fecha_entrega_prom) IS NOT NULL AND MIN(oi.fecha_entrega_prom) < CURDATE())
-                OR (COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) IS NULL
-                    AND o.created_at < DATE_SUB(CURDATE(), INTERVAL 30 DAY))
-            ')
+            ->havingRaw("
+                ({$fechaPza} IS NOT NULL AND {$fechaPza} < {$hoy})
+                OR {$retrasada} = 1
+                OR ({$fechaItem} IS NOT NULL AND {$fechaItem} < {$hoy})
+                OR (COALESCE({$fechaPza}, {$fechaItem}) IS NULL
+                    AND o.created_at < DATE_SUB({$hoy}, INTERVAL 30 DAY))
+            ")
             ->selectRaw('
                 o.id                  AS orden_id,
                 o.numero_orden,
@@ -566,18 +578,18 @@ class ReporteController extends Controller
                 t.nombre              AS tienda,
                 o.estado,
                 o.created_at,
-                COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) AS fecha_compromiso,
+                COALESCE(' . $fechaPza . ', ' . $fechaItem . ') AS fecha_compromiso,
                 CASE
-                    WHEN COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) IS NOT NULL
-                    THEN DATEDIFF(CURDATE(), COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)))
-                    ELSE DATEDIFF(CURDATE(), DATE_ADD(DATE(o.created_at), INTERVAL 30 DAY))
+                    WHEN COALESCE(' . $fechaPza . ', ' . $fechaItem . ') IS NOT NULL
+                    THEN DATEDIFF(' . $hoy . ', COALESCE(' . $fechaPza . ', ' . $fechaItem . '))
+                    ELSE DATEDIFF(' . $hoy . ', DATE_ADD(DATE(o.created_at), INTERVAL 30 DAY))
                 END                   AS dias_retraso,
                 COUNT(DISTINCT oi.id) AS items_count,
                 o.numero_anulado,
                 o.cotizacion_numero,
                 o.valor_total,
                 (' . $sqlTipo . ') AS tipo,
-                MAX(CASE WHEN pr.estado = "retrasado" THEN 1 ELSE 0 END) AS marcada_retrasada,
+                ' . $retrasada . ' AS marcada_retrasada,
                 COUNT(DISTINCT CASE WHEN pr.estado = "pendiente" THEN pr.id END) AS piezas_sin_empezar,
                 COUNT(DISTINCT CASE WHEN pr.estado IN ("en_proceso", "retrasado") THEN pr.id END) AS piezas_en_proceso,
                 COUNT(DISTINCT CASE WHEN pr.estado IN ("listo", "pendiente_despachador", "entregado") THEN pr.id END) AS piezas_listas

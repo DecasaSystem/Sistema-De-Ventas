@@ -165,6 +165,25 @@ class Produccion extends Model
      * borrador) y al eliminar en Producción una pieza cancelada. Antes el
      * borrador borraba la pieza sin sus pasos y la base lo frenaba.
      */
+    /**
+     * Le pone al taller la nueva fecha de entrega de un producto.
+     *
+     * Si el aviso de las 7 a. m. ya había marcado la pieza "retrasado" (su
+     * fecha venció estando en proceso) y ahora se le da una fecha que todavía
+     * no llega, deja de estar retrasada y vuelve a "en proceso" (el aviso solo
+     * pasa a retrasado lo que estaba en proceso). Antes quedaba "retrasado"
+     * para siempre y Reportes → Atrasos la seguía contando (#1328, 2026-12-07).
+     */
+    public static function moverFechaCompromiso(int $ordenItemId, ?string $fecha): void
+    {
+        static::where('orden_item_id', $ordenItemId)->update(['fecha_compromiso' => $fecha]);
+
+        if ($fecha && substr($fecha, 0, 10) >= \App\Services\RangoFechas::hoyTexto()) {
+            static::where('orden_item_id', $ordenItemId)->where('estado', 'retrasado')
+                ->update(['estado' => 'en_proceso']);
+        }
+    }
+
     public static function borrarConLoQueCuelga(iterable $ids): void
     {
         $ids = collect($ids)->filter()->values();

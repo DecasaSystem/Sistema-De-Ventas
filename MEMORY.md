@@ -807,6 +807,12 @@ escribiendo precios (Fase 1b).
   Se quitaron los visores propios de Inventario, Nueva orden, Reserva, Telas, Despacho,
   Orden, Consultas, Costos, soportes de cambios, chat de IA, catálogo público y firma del
   anexo. **Para una foto nueva en grande, usar el visor; no hacer otro lightbox.**
+  **Desde el 2026-12-05 (usuario: "abrir las fotos en todo lado", sin subir, solo front):** toda
+  `<img>` suelta abre el visor sola (`utils/fotoTocable.js` + `abrirImagenSuelta` en App.vue, lupa
+  en `main.css`). No abre si está dentro de algo que ya hace otra cosa (botón, enlace, label,
+  `cursor-pointer`), si es de la propia app (logo) o mide < 28 px. `data-sin-visor` la excluye;
+  `data-galeria` junta fotos lejanas. Una foto nueva no necesita nada. Informe del análisis del
+  sistema de ese día (bugs, velocidad medida): `docs/analisis-sistema-2026-12-05.md`.
 - **Retomar la firma remota en Nueva orden** (2026-10-19, **sin subir**, rama
   `claude/nueva-orden-data-persistence-d8771d`, sin migración). Queja: si la página se
   recargaba o el vendedor salía, Nueva orden volvía a ofrecer "Enviar al cliente" en vez de
@@ -1999,6 +2005,18 @@ Decisiones del dueño del 2026-10-08:
   Chrome 109), recargaba sin fin. Ahora (subido a `main` el 2026-10-17) recarga una vez por pantalla por minuto y luego
   avisa. Si vuelve a pasar, preguntar navegador y versión de ese PC.
 
+- **"Atrasado" solo mira lo que al cliente le falta** (usuario, 2026-12-07, caso #1328, **sin subir**, sin
+  migración). La base y las sillas (prometidas el 4 dic) se entregaron el 5 en una entrega parcial; el sofá
+  cama quedó para el 30 de enero y la orden salía "⚠ Atrasado" por la fecha de lo ya entregado. Usuario: si
+  lo de antes no se hubiera entregado, ahí sí estaría atrasada. La regla estaba copiada en la lista, el detalle,
+  el filtro "Atrasadas", Reportes → Atrasos y el aviso diario (sección 4), todas mirando todos los productos;
+  ahora es una sola: `Orden::estaAtrasada()` / `scopeAtrasadas` y `OrdenItem::estaAtrasado()` / `scopePorEntregar`
+  (cantidad > entregada y no devuelto). Carga de trabajo ya lo hacía bien. De paso: dar una fecha nueva que
+  todavía no llega le quita el "retrasado" que puso el aviso de las 7 a. m. a la pieza del taller
+  (`Produccion::moverFechaCompromiso`, en Editar orden y Asignar fechas); antes quedaba retrasada para siempre.
+  Reportes → Atrasos ahora usa "hoy" en Bogotá (era CURDATE() en UTC). Reportes → Atrasos no corre en
+  el arnés (SQLite no tiene `DATE_SUB … INTERVAL`); se probó su SQL en producción (solo lectura, 2026-12-07):
+  corre bien, la vieja daba 73 y la nueva 72, la única que sale es la #1328 y no entra ninguna. Tests en `AtrasadoSoloLoQueFaltaTest`.
 - **"Fecha de entrega 10 jul · Prometida 10 nov"** (2026-10-31, subido a `main` ese día, sin
   migración). Los ítems nacen con la fecha prometida, pero corregir la prometida en Editar orden
   no los movía (el vendedor se equivocó de mes y lo arregló solo arriba). Ahora
@@ -2121,8 +2139,12 @@ Decisiones del dueño del 2026-10-08:
   ficha; tampoco apartaba la combinación tela × medida, y lo personalizado entraba al taller sin la fecha
   prometida. No cambió ninguna regla de plata: el precio llega ya rebajado como en `store`. No se agregó
   "consultar costo" (en una orden ya creada la pasaría a esperar cotización) ni "se lo lleva ahora" (se entrega
-  desde el detalle). Trampa vista (no tocada): quitar un ítem en Editar orden suelta la reserva del producto
-  pero no la de su variante ni su combinación. Tests en `AgregarProductoAlEditarTest`.
+  desde el detalle). Quitar un ítem en Editar orden soltaba la reserva del producto pero no la de su
+  variante ni su combinación, y la soltaba entera aunque ya se hubiera entregado algo: **arreglado el
+  2026-12-05** (usuario: "sí, arréglalo", **sin subir**, sin migración) con `soltarApartadoItem` y
+  `pendienteEntregar()`, la misma puerta de cancelar y eliminar la orden. Revisado en producción
+  (solo lectura, 2026-12-07): no quedó nada descuadrado (81 apartadas = 81 esperadas por las
+  órdenes abiertas, también por tela y tela × medida). Tests en `AgregarProductoAlEditarTest`.
 - **Revisión de cotizaciones: crear y pasar a orden sin perder nada** (usuario, 2026-12-03, **subido a `main`** ese día, sin
   migración). La cotización no guardaba si un producto era restauración, obsequio, con promoción o "tela por
   definir", ni el descuento por efectivo (la pantalla lo dejaba poner y el total guardado era otro). Lo grave: una

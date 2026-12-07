@@ -324,11 +324,11 @@ class OrdenController extends Controller
                 : $query->where('serie', strtoupper($v));
         }
         // Atrasadas: la misma regla que la etiqueta "Atrasado" de cada orden
-        // (un producto con la fecha de entrega vencida y la orden sin cerrar),
-        // en el estado que esté: en producción, lista, esperando anticipo...
+        // (un producto que el cliente todavía no tiene, con la fecha de entrega
+        // vencida, y la orden sin cerrar), en el estado que esté: en
+        // producción, lista, esperando anticipo... Regla en Orden::scopeAtrasadas.
         if ($request->boolean('atrasados')) {
-            $query->whereNotIn('estado', ['entregado', 'cancelado', 'devuelto'])
-                  ->whereHas('items', fn ($q) => $q->whereDate('fecha_entrega_prom', '<', \App\Services\RangoFechas::hoyTexto()));
+            $query->atrasadas();
         }
         if ($search = $request->query('search')) {
             $this->buscarPorClienteONumero($query, (string) $search);
@@ -407,12 +407,9 @@ class OrdenController extends Controller
                 }
             }
 
-            // Detectar si algún item tiene fecha_entrega_prom vencida y la orden no está entregada/cancelada
-            $o->atrasado = !in_array($o->estado, ['entregado', 'cancelado', 'devuelto']) &&
-                $o->items->some(fn($item) =>
-                    $item->fecha_entrega_prom &&
-                    \Carbon\Carbon::parse($item->fecha_entrega_prom)->lt($hoy)
-                );
+            // ¿Algún producto que al cliente le falta ya pasó su fecha? (lo
+            // entregado no cuenta; regla en Orden::estaAtrasada).
+            $o->atrasado = $o->estaAtrasada($hoy);
 
             unset($o->items);
             return $o;
@@ -1835,11 +1832,7 @@ class OrdenController extends Controller
         $orden->saldo_pendiente = $orden->saldoPendiente();
         // Lo que se le puede devolver (en una cancelada, todo lo pagado).
         $orden->saldo_a_favor   = $orden->saldoAFavor();
-        $orden->atrasado        = !in_array($orden->estado, ['entregado', 'cancelado', 'devuelto']) &&
-            $orden->items->some(fn($item) =>
-                $item->fecha_entrega_prom &&
-                $item->fecha_entrega_prom->lt(\App\Services\RangoFechas::hoy())
-            );
+        $orden->atrasado        = $orden->estaAtrasada();
 
         // ¿Puede este usuario entregarla él mismo, sin conductor? (permiso
         // `acceso_entregas`, algo listo para entregar, y suya / de su tienda si
@@ -2399,7 +2392,7 @@ class OrdenController extends Controller
                             $nombreProd = $item->producto?->nombre ?? $item->nombre_custom ?? "Ítem #{$item->id}";
                             $cambios[] = ['campo' => "item_{$item->id}_fecha", 'label' => "{$nombreProd} — fecha entrega", 'antes' => $fechaItem, 'despues' => $nuevaSug];
                             OrdenItem::where('id', $item->id)->update(['fecha_entrega_prom' => $nuevaSug]);
-                            Produccion::where('orden_item_id', $item->id)->update(['fecha_compromiso' => $nuevaSug]);
+                            Produccion::moverFechaCompromiso($item->id, $nuevaSug);
                             // Y en memoria: el bloque de ítems de abajo compara
                             // contra esto y no debe anotar el cambio dos veces.
                             $item->fecha_entrega_prom = $nuevaSug;
@@ -2668,7 +2661,7 @@ class OrdenController extends Controller
                         if ($nueva !== $actual) {
                             $cambios[]                      = ['campo' => "item_{$item->id}_fecha", 'label' => "{$nombreProd} — fecha entrega", 'antes' => $actual, 'despues' => $nueva];
                             $updateItem['fecha_entrega_prom'] = $nueva;
-                            \App\Models\Produccion::where('orden_item_id', $item->id)->update(['fecha_compromiso' => $nueva]);
+                            \App\Models\Produccion::moverFechaCompromiso($item->id, $nueva);
                         }
                     }
 
@@ -2911,7 +2904,6 @@ class OrdenController extends Controller
                     // nombre_custom el historial decía "Ítem #161", que no le
                     // dice nada a quien lee el aviso.
                     $nombreProd = $item->producto?->nombre ?? $item->nombre_custom ?? "Ítem #{$item->id}";
-                    $origenId   = $item->tienda_origen_id ?? $orden->tienda_id;
 
                     // Bloquear si la producción ya avanzó.
                     //
@@ -2938,21 +2930,20 @@ class OrdenController extends Controller
                     // de borrar el ítem: su reserva se va con él.
                     ConsumoTelas::liberarItem((int) $item->id);
 
-                    // Liberar reserva de inventario (solo ítems no personalizados).
-                    // Un borrador nunca reservó nada, así que quitarle un ítem
-                    // tampoco suelta stock.
-                    if (! $item->es_personalizado && $item->producto_id && $orden->estado !== 'borrador') {
-                        Inventario::where('producto_id', $item->producto_id)
-                            ->where('tienda_id', $origenId)
-                            ->decrement('cantidad_reservada', max(0, (int) $item->cantidad));
-                        InventarioMovimiento::create([
-                            'producto_id' => $item->producto_id,
-                            'tienda_id'   => $origenId,
-                            'tipo'        => 'liberacion',
-                            'cantidad'    => (int) $item->cantidad,
-                            'motivo'      => "Edición orden #{$orden->id} — ítem eliminado",
-                            'usuario_id'  => $usuario->id,
-                        ]);
+                    // Soltar lo que el ítem tenía apartado, por la misma puerta que
+                    // cancelar y eliminar la orden (soltarApartadoItem). Antes se
+                    // soltaba solo el producto: la variante (la tela, la talla) y
+                    // la combinación tela × medida quedaban apartadas para siempre,
+                    // y en Inventario esa versión salía "apartada" sin orden que la
+                    // esperara (análisis del 2026-12-05). Además se soltaba la
+                    // cantidad entera: lo ya entregado o devuelto se había soltado
+                    // en su momento y se descontaba otra vez. Ahora, solo lo que
+                    // falta por entregar. Un borrador (o lo ya cancelado) nunca tuvo
+                    // nada apartado; el mueble único no sale del inventario.
+                    if (! $item->es_personalizado && ! $item->producto_unico && $item->producto_id
+                        && ! in_array($orden->estado, ['borrador', 'cotizacion', 'cancelado'], true)) {
+                        self::soltarApartadoItem($orden, $item, $usuario,
+                            "Edición orden #{$orden->id} — ítem eliminado", $item->pendienteEntregar());
                     }
 
                     $cambios[] = [
@@ -4669,8 +4660,7 @@ class OrdenController extends Controller
                 // Sincronizar fecha_compromiso en producción si existe
                 $item = $orden->items->firstWhere('id', $itemData['id']);
                 if ($item) {
-                    \App\Models\Produccion::where('orden_item_id', $item->id)
-                        ->update(['fecha_compromiso' => $itemData['fecha']]);
+                    \App\Models\Produccion::moverFechaCompromiso($item->id, $itemData['fecha']);
                 }
             }
         });
