@@ -888,6 +888,95 @@ class EntregaPorProductoTest extends TestCase
         $this->actingAs($this->vendedora())->get("/api/despacho/{$ruta['id']}/hoja-ruta")->assertStatus(403);
     }
 
+    // ── Orden de entrega desde Despacho: solo lo listo (usuario, 2026-12-07) ──
+
+    public function test_la_orden_de_entrega_sin_entrega_lleva_solo_lo_listo_y_lo_del_taller_queda_pendiente(): void
+    {
+        // Reloj de catálogo listo y comedor en el taller: antes la hoja decía los dos.
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+
+        $h = $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json")->assertOk()->json();
+
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+        $this->assertTrue($h['parcial']);
+        $this->assertFalse($h['sin_nada_listo']);
+        $this->assertSame(200000.0, (float) $h['valor_entrega']);
+        $this->assertCount(1, $h['pendientes']);
+        $this->assertSame('en el taller', $h['pendientes'][0]['motivo']);
+        $this->assertStringEndsWith('.pdf', $h['archivo']);
+
+        // El descuento de la orden sale en la hoja: explica por qué los
+        // renglones no suman el total del pedido.
+        $orden->forceFill(['descuento_total' => 10000])->save();
+        $datos = null;
+        \Illuminate\Support\Facades\View::composer('pdf.orden_entrega', function ($vista) use (&$datos) { $datos = $vista->getData(); });
+        $this->actingAs($jefa)->get("/api/ordenes/{$orden->id}/orden-entrega")->assertOk();
+        $html = view('pdf.orden_entrega', $datos)->render();
+        $this->assertStringContainsString('DESCUENTO DEL PEDIDO', $html);
+        $this->assertStringContainsString('Queda pendiente para otra entrega', $html);
+    }
+
+    public function test_la_orden_de_entrega_con_lo_marcado_en_la_cola_y_no_deja_meter_lo_del_taller(): void
+    {
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+        $url   = "/api/ordenes/{$orden->id}/orden-entrega?formato=json&lineas=";
+
+        $bien = json_encode([['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]]);
+        $h = $this->actingAs($jefa)->getJson($url . urlencode($bien))->assertOk()->json();
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+
+        // El comedor sigue en el taller: no se imprime como si fuera.
+        $mal = json_encode([['orden_item_id' => $this->mueble($orden)->id, 'cantidad' => 1]]);
+        $this->actingAs($jefa)->getJson($url . urlencode($mal))->assertStatus(422);
+
+        // Y el PDF sale con lo mismo.
+        $r = $this->actingAs($jefa)->get("/api/ordenes/{$orden->id}/orden-entrega?lineas=" . urlencode($bien));
+        $r->assertOk();
+        $this->assertStringContainsString('application/pdf', $r->headers->get('content-type'));
+    }
+
+    public function test_la_orden_de_entrega_de_una_ruta_lleva_lo_cargado_y_el_pdf_de_toda_la_ruta_sale(): void
+    {
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => '2026-12-24',
+        ])->json();
+        $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", [
+            'orden_id' => $orden->id,
+            'lineas'   => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+        ])->assertStatus(201)->json();
+
+        $h = $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json&entrega={$parada['id']}")->assertOk()->json();
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+        // La fecha es la del viaje, no la de hoy.
+        $this->assertStringContainsString('24 de diciembre de 2026', $h['fecha']);
+
+        $r = $this->actingAs($jefa)->get("/api/despacho/{$ruta['id']}/ordenes-entrega");
+        $r->assertOk();
+        $this->assertStringContainsString('application/pdf', $r->headers->get('content-type'));
+
+        $this->actingAs($this->vendedora())->get("/api/despacho/{$ruta['id']}/ordenes-entrega")->assertStatus(403);
+    }
+
+    public function test_la_orden_de_entrega_avisa_cuando_nada_esta_listo(): void
+    {
+        $v = $this->vendedora();
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png',
+            'items' => [['nombre_custom' => 'Comedor a la medida', 'cantidad' => 1, 'precio_unitario' => 3000000]],
+        ])->assertCreated();
+        $orden = Orden::latest('id')->first();
+
+        $h = $this->actingAs($v)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json")->assertOk()->json();
+        $this->assertTrue($h['sin_nada_listo']);
+        $this->assertCount(1, $h['lineas']);
+    }
+
     // ── Fotos de lo entregado, una o más por producto ────────────────────────
 
     private const LAMPARA = 6;

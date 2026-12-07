@@ -554,6 +554,17 @@ Pedido del dueño (2026-10-28): "saber cuánto trabajo tenemos y vamos a tener".
   negativo `tipo=reembolso`; `GET /saldos-a-favor` (supervisor o facturación) alimenta la
   lista de Reportes → Cartera.
 - PDFs: acta de entrega, orden de entrega, hoja de ruta.
+- **Orden de entrega** (`GET /ordenes/{id}/orden-entrega`, `DespachoController::datosHojaEntrega`;
+  cuerpo en `pdf/partials/hoja_entrega`). Lista solo lo que va en ESA entrega: con `?entrega=`
+  lo cargado en ese viaje (si sigue abierta, recortado a lo que todavía se puede entregar,
+  igual que `leerLineas`); con `?lineas=` lo marcado en la cola (revisado con
+  `EntregaService::validarLineas`: lo del taller da 422); sin nada, lo listo
+  (`entregablesDe`). Lo del taller o con la tela por definir sale en "Queda pendiente", con
+  el motivo. Si nada está listo, lista lo que falta con un aviso rojo. `?formato=json` es la
+  vista previa (`OrdenEntregaVistaPrevia.vue`), que se abre desde cada orden en Despacho (cola,
+  rutas, activos) y desde el detalle de la orden, y descarga el PDF. `GET /despacho/{id}/ordenes-entrega`
+  junta las de todas las paradas de una ruta, una por hoja. La fecha es la del viaje (o hoy, en
+  Bogotá); trae el descuento de la orden y el flete para que la suma cuadre con el total.
 
 ### 6.9b Garantías (posventa)
 `GarantiaController`, `GarantiaService`, modelo `Garantia`. Detalle y decisiones:

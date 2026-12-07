@@ -1367,6 +1367,15 @@ escribiendo precios (Fase 1b).
   solo es obligatoria al no realizarla; cancela quien la asignó o un supervisor; quien la hace también
   puede reasignarla o cambiarle la fecha; el supervisor ve todas con "Ver las de todos"; recordatorio
   a las 8:00 del día de la visita; una cerrada no se reabre (no hay "deshacer").
+- **Orden de entrega desde Despacho, con vista previa** (usuario, 2026-12-07, **subido a `main`** ese día, sin migración,
+  rama `claude/delivery-order-print-dispatch-8cb974`). Pedido: imprimir la orden de entrega de cada orden
+  desde Despacho antes de mandarla al camión, solo con lo que va (3 cosas, 2 listas y 1 en producción = 2).
+  Bug de fondo: sin `?entrega=` la hoja listaba TODO lo que faltaba, también lo del taller (también en el
+  detalle de la orden). Ahora lista lo listo o lo marcado, y lo del taller sale como pendiente. Botón en cada
+  orden de la cola (con lo marcado para el camión), de las rutas y de los activos; "📄 Órdenes" baja las de toda
+  la ruta en un PDF. Además: fecha en hora de Bogotá (después de las 7 p. m. decía mañana) y la del viaje si
+  tiene ruta; descuento y flete en la hoja. Detalle en `docs/PROYECTO.md` §6.9. Tests al final de la sección
+  "Los papeles para imprimir" de `EntregaPorProductoTest`. Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-07.
 - **Filtro por vendedor en Órdenes** (usuario, 2026-11-27, **subido a `main`** ese día, sin migración).
   `GET /ordenes?vendedor_id=` trae lo que vendió **y lo que le compartieron** (`covendedor_id`), encima de
   `visiblesPara` (nunca abre órdenes de otra tienda). La lista del menú sale de `GET /ordenes/vendedores`:

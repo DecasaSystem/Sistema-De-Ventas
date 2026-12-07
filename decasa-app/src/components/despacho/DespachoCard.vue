@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
+import { ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon, DocumentTextIcon } from '@heroicons/vue/24/outline'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
@@ -16,7 +16,7 @@ const props = defineProps({
   permiteRetorno: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'devolver-al-taller'])
+const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'devolver-al-taller', 'orden-entrega'])
 
 /**
  * Lo que se puede mandar de vuelta al taller: lo que el taller ya dio por
@@ -117,13 +117,22 @@ function formatFecha(iso) {
       </div>
     </div>
 
-    <!-- Botón ver detalle de orden -->
-    <button
-      @click.stop="emit('ver-detalle', orden.id)"
-      class="w-full flex items-center justify-end gap-1 px-4 py-2 border-t border-gray-100 text-xs text-blue-600 hover:bg-blue-50 transition-colors"
-    >
-      Ver orden
-      <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5" />
-    </button>
+    <!-- Orden de entrega (vista previa + PDF) y ver la orden -->
+    <div class="flex border-t border-gray-100">
+      <button
+        @click.stop="emit('orden-entrega', orden)"
+        class="flex-1 flex items-center justify-center gap-1 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors border-r border-gray-100"
+      >
+        <DocumentTextIcon class="w-3.5 h-3.5" />
+        Orden de entrega
+      </button>
+      <button
+        @click.stop="emit('ver-detalle', orden.id)"
+        class="flex-1 flex items-center justify-center gap-1 px-4 py-2 text-xs text-blue-600 hover:bg-blue-50 transition-colors"
+      >
+        Ver orden
+        <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5" />
+      </button>
+    </div>
   </div>
 </template>

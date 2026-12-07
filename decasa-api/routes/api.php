@@ -913,6 +913,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/mis-entregas/rutas/{despachoId}/iniciar', [DespachoController::class, 'iniciarRuta'])->whereNumber('despachoId');
         // La hoja de ruta para imprimir: paradas, productos y cobros.
         Route::get('/{id}/hoja-ruta',                        [DespachoController::class, 'hojaRuta'])->whereNumber('id');
+        // Las órdenes de entrega de todas las paradas, una por hoja, en un PDF.
+        Route::get('/{id}/ordenes-entrega',                  [DespachoController::class, 'ordenesEntregaDeRuta'])->whereNumber('id');
         Route::get('/mis-entregas',                          [DespachoController::class, 'misEntregas']);
         Route::get('/mis-entregas/historial',                [DespachoController::class, 'misHistorial']);
         Route::get('/mis-entregas/{despachoItemId}',         [DespachoController::class, 'showEntrega']);

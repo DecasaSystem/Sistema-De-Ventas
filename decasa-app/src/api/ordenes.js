@@ -33,7 +33,17 @@ export const descargarPdfOrden = (id) => api.get(`/ordenes/${id}/pdf`, { respons
 // entregada por partes tiene un acta por cada viaje.
 export const descargarActaEntrega = (id, entregaId) => api.get(`/ordenes/${id}/acta-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
 // La hoja de entrega para imprimir: lo que va, el total y lo que se cobra.
-export const descargarOrdenEntrega = (id, entregaId) => api.get(`/ordenes/${id}/orden-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
+// Qué lista: con `entregaId`, lo cargado en ese viaje; con `lineas`
+// ([{orden_item_id, cantidad}], lo marcado en la cola de Despacho), eso; sin
+// nada, lo que ya está listo para entregar (lo del taller va como pendiente).
+function paramsHojaEntrega(entregaId, lineas) {
+  if (entregaId) return { entrega: entregaId }
+  if (lineas?.length) return { lineas: JSON.stringify(lineas) }
+  return {}
+}
+export const descargarOrdenEntrega = (id, entregaId, lineas) => api.get(`/ordenes/${id}/orden-entrega`, { responseType: 'blob', params: paramsHojaEntrega(entregaId, lineas) })
+// Lo mismo que imprime, en datos: la vista previa antes de descargar.
+export const vistaPreviaOrdenEntrega = (id, entregaId, lineas) => api.get(`/ordenes/${id}/orden-entrega`, { params: { ...paramsHojaEntrega(entregaId, lineas), formato: 'json' } })
 // `documentos`: 'orden' (lo de siempre), 'anexo' (solo el anexo firmado) o
 // 'ambos' (los dos en un solo correo).
 export const reenviarCotizacion = (id, email = null, documentos = null) =>

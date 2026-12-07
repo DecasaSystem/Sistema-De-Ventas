@@ -22,11 +22,12 @@ import { revisarCambiosDePlata } from '@/api/ordenes'
 import { devolverPlata as devolverPlataApi } from '@/api/ordenes'
 import { marcarRecogeEnTienda } from '@/api/ordenes'
 import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
-import { getOrden, updateEstado, previsualizarAnulacion, revertirEntrega, descargarPdfOrden, descargarActaEntrega, descargarOrdenEntrega, reenviarCotizacion, asignarFechasEntrega, confirmarCotizacion, editarPago, eliminarBorrador as eliminarBorradorApi, previsualizarEliminacion, eliminarOrden as eliminarOrdenApi, previsualizarNumeracion, convertirSerie, cambiarNumeroOrden } from '@/api/ordenes'
+import { getOrden, updateEstado, previsualizarAnulacion, revertirEntrega, descargarPdfOrden, descargarActaEntrega, reenviarCotizacion, asignarFechasEntrega, confirmarCotizacion, editarPago, eliminarBorrador as eliminarBorradorApi, previsualizarEliminacion, eliminarOrden as eliminarOrdenApi, previsualizarNumeracion, convertirSerie, cambiarNumeroOrden } from '@/api/ordenes'
 import api from '@/api'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { despachoPorOrden, crearEntregaDirecta, cancelarEntregaDirecta, entregasDeOrden, deshacerEntrega as deshacerEntregaApi } from '@/api/despacho'
 import EntregaDetalleModal from '@/components/despacho/EntregaDetalleModal.vue'
+import OrdenEntregaVistaPrevia from '@/components/despacho/OrdenEntregaVistaPrevia.vue'
 import { getDevoluciones, crearDevolucion } from '@/api/devoluciones'
 import { getGarantias } from '@/api/garantias'
 import ReportarGarantiaModal from '@/components/garantias/ReportarGarantiaModal.vue'
@@ -1621,17 +1622,14 @@ async function abrirPdf(pedir, errorMsg) {
 // Se pasa el despacho que la tiene tomada —la ruta del conductor o la
 // entrega directa abierta—: la hoja sale con lo que se CARGÓ en ese viaje,
 // no con todo lo que falta. Sin despacho activo, lista lo pendiente.
-async function descargarHojaEntrega() {
-  if (descargandoHojaEntrega.value) return
-  descargandoHojaEntrega.value = true
-  try {
-    await abrirPdf(() => descargarOrdenEntrega(orden.value.id, despachoActivo.value?.id),
-      'El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes.')
-  } catch {
-    toast.error('No se pudo generar la orden de entrega.')
-  } finally {
-    descargandoHojaEntrega.value = false
-  }
+//
+// Primero se ve (OrdenEntregaVistaPrevia) y desde ahí se descarga: sin
+// despacho activo la hoja lleva solo lo que ya está listo, y en una parcial
+// conviene ver qué va antes de imprimir. Además el PDF ya no se abre en otra
+// ventana después de esperar al servidor (el celular la bloqueaba).
+const hojaEntregaAbierta = ref(false)
+function descargarHojaEntrega() {
+  hojaEntregaAbierta.value = true
 }
 
 async function descargarPdf() {
@@ -4466,6 +4464,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :despacho-item-id="entregaModalId"
       @cerrar="cerrarEntregaModal"
       @entregado="trasEntregaDirecta"
+    />
+
+    <!-- La orden de entrega: vista previa y descarga -->
+    <OrdenEntregaVistaPrevia
+      v-if="hojaEntregaAbierta && orden"
+      :orden-id="orden.id"
+      :entrega-id="despachoActivo?.id ?? null"
+      @cerrar="hojaEntregaAbierta = false"
     />
 
     <RegistroPagoModal

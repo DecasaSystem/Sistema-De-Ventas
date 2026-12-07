@@ -12,7 +12,9 @@ import { asignar, asignados, historialDespacho, detalleDespacho, camiones as get
 import { useToast } from '@/composables/useToast'
 import { ChevronDownIcon, XMarkIcon, ArrowTopRightOnSquareIcon, TruckIcon, PencilSquareIcon, CheckIcon, TrashIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
 import DespachoCard from '@/components/despacho/DespachoCard.vue'
-import { descargarHojaRuta } from '@/api/despacho'
+import { descargarHojaRuta, descargarOrdenesEntregaRuta } from '@/api/despacho'
+import OrdenEntregaVistaPrevia from '@/components/despacho/OrdenEntregaVistaPrevia.vue'
+import { DocumentTextIcon } from '@heroicons/vue/24/outline'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
 import ColaCamionesModal from '@/components/despacho/ColaCamionesModal.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
@@ -541,6 +543,55 @@ async function imprimirHojaRuta(despachoId) {
   }
 }
 
+// ── Orden de entrega de cada orden, con vista previa ─────────────────────────
+// En la cola sale con lo marcado para el camión (por defecto, lo que está
+// listo: lo del taller queda como pendiente); en una ruta o un despacho
+// activo, con lo que se cargó en ese viaje.
+const vistaPrevia = ref(null)   // { ordenId, entregaId, lineas, contexto }
+
+function ordenEntregaDeCola(orden) {
+  let lineas = null
+  if (orden.items && tieneEntregables(orden)) {
+    lineas = comoLista(lineasDe(orden))
+    if (!lineas.length) { toast.error('Marca al menos un producto para el camión.'); return }
+  }
+  vistaPrevia.value = { ordenId: orden.id, entregaId: null, lineas, contexto: orden.cliente?.nombre ?? '' }
+}
+
+function ordenEntregaDeParada(item, nombreRuta) {
+  vistaPrevia.value = {
+    ordenId: item.orden_id ?? item.orden?.id,
+    entregaId: item.id,
+    lineas: null,
+    contexto: [nombreRuta, item.posicion ? `parada ${item.posicion}` : null].filter(Boolean).join(' · '),
+  }
+}
+
+// Todas las órdenes de entrega de la ruta en un PDF, una por hoja, para
+// imprimirlas de una vez antes de cargar el camión.
+const descargandoOrdenesRuta = ref(null)
+async function descargarOrdenesDeRuta(despachoId, nombre) {
+  if (!despachoId || descargandoOrdenesRuta.value) return
+  descargandoOrdenesRuta.value = despachoId
+  try {
+    const res = await descargarOrdenesEntregaRuta(despachoId)
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
+    const a   = document.createElement('a')
+    a.href     = url
+    a.download = `ordenes-entrega-${(nombre || `ruta-${despachoId}`).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000)
+  } catch (e) {
+    let msg = null
+    try { msg = JSON.parse(await e.response?.data?.text?.())?.message } catch {}
+    toast.error(msg || 'No se pudieron generar las órdenes de entrega')
+  } finally {
+    descargandoOrdenesRuta.value = null
+  }
+}
+
 function fmtFechaCorta(f) {
   if (!f) return ''
   return new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -715,6 +766,7 @@ onBeforeUnmount(() => {
           @toggle="toggleSeleccion"
           @ver-detalle="verDetalle"
           @devolver-al-taller="abrirRetorno"
+          @orden-entrega="ordenEntregaDeCola"
         />
 
         <!-- Botón Asignar flotante -->
@@ -888,6 +940,14 @@ onBeforeUnmount(() => {
             </div>
             <!-- Botones subir/bajar/quitar -->
             <div class="flex items-center gap-1 flex-shrink-0">
+              <button
+                @click="ordenEntregaDeParada(item, ruta.nombre_ruta)"
+                title="Orden de entrega (vista previa y PDF)"
+                aria-label="Orden de entrega"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all"
+              >
+                <DocumentTextIcon class="w-4 h-4" />
+              </button>
               <button @click="subirOrden(ruta, idx)" :disabled="idx === 0" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 transition-all text-sm font-bold">↑</button>
               <button @click="bajarOrden(ruta, idx)" :disabled="idx >= ruta.items.length - 1" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 transition-all text-sm font-bold">↓</button>
               <button
@@ -946,30 +1006,42 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Acciones -->
-        <div class="px-4 py-3 flex gap-2 border-t border-gray-100">
-          <button
-            @click="rutaAgregando = rutaAgregando === ruta.id ? null : ruta.id"
-            class="flex-1 border border-blue-200 text-blue-600 rounded-lg py-2 text-xs font-semibold hover:bg-blue-50 transition-colors"
-          >
-            {{ rutaAgregando === ruta.id ? 'Cerrar lista' : '+ Agregar orden' }}
-          </button>
-          <button
-            v-if="ruta.items?.length > 0"
-            @click="imprimirHojaRuta(ruta.id)"
-            :disabled="imprimiendoRuta === ruta.id"
-            title="Hoja de ruta para imprimir"
-            class="border border-gray-300 text-gray-700 rounded-lg px-3 py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
-          >
-            {{ imprimiendoRuta === ruta.id ? '…' : '🖨 Hoja' }}
-          </button>
-          <button
-            v-if="ruta.items?.length > 0"
-            @click="rutaEnviando = ruta; camionEnvio = camionesList[0]?.id ?? ''; editNombreRuta = ruta.nombre_ruta ?? ''; editInstrucciones = ruta.instrucciones ?? ''"
-            class="flex-1 bg-green-600 text-white rounded-lg py-2 text-xs font-semibold hover:bg-green-700 transition-colors"
-          >
-            🚛 Cerrar y enviar
-          </button>
+        <!-- Acciones. En dos filas: con los cuatro botones en una sola, a 390 px
+             "Agregar orden" y "Cerrar y enviar" se partían en dos renglones. -->
+        <div class="px-4 py-3 space-y-2 border-t border-gray-100">
+          <div class="flex gap-2">
+            <button
+              @click="rutaAgregando = rutaAgregando === ruta.id ? null : ruta.id"
+              class="flex-1 border border-blue-200 text-blue-600 rounded-lg py-2 text-xs font-semibold hover:bg-blue-50 transition-colors"
+            >
+              {{ rutaAgregando === ruta.id ? 'Cerrar lista' : '+ Agregar orden' }}
+            </button>
+            <button
+              v-if="ruta.items?.length > 0"
+              @click="rutaEnviando = ruta; camionEnvio = camionesList[0]?.id ?? ''; editNombreRuta = ruta.nombre_ruta ?? ''; editInstrucciones = ruta.instrucciones ?? ''"
+              class="flex-1 bg-green-600 text-white rounded-lg py-2 text-xs font-semibold hover:bg-green-700 transition-colors"
+            >
+              🚛 Cerrar y enviar
+            </button>
+          </div>
+          <div v-if="ruta.items?.length > 0" class="flex gap-2">
+            <button
+              @click="imprimirHojaRuta(ruta.id)"
+              :disabled="imprimiendoRuta === ruta.id"
+              title="Hoja de ruta para imprimir"
+              class="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              {{ imprimiendoRuta === ruta.id ? '…' : '🖨 Hoja de ruta' }}
+            </button>
+            <button
+              @click="descargarOrdenesDeRuta(ruta.id, ruta.nombre_ruta)"
+              :disabled="descargandoOrdenesRuta === ruta.id"
+              title="Las órdenes de entrega de todas las paradas, una por hoja"
+              class="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              {{ descargandoOrdenesRuta === ruta.id ? '…' : '📄 Órdenes de entrega' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1272,6 +1344,14 @@ onBeforeUnmount(() => {
                 <p v-if="item.orden?.cliente?.direccion" class="text-xs text-gray-400 truncate">{{ item.orden.cliente.direccion }}</p>
               </div>
               <BadgeEstado :estado="item.estado" />
+              <button
+                @click.stop="ordenEntregaDeParada(item, grupo[0]?.despacho?.nombre_ruta)"
+                title="Orden de entrega (vista previa y PDF)"
+                aria-label="Orden de entrega"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 flex-shrink-0"
+              >
+                <DocumentTextIcon class="w-4 h-4" />
+              </button>
               <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
             </div>
           </div>
@@ -1280,12 +1360,18 @@ onBeforeUnmount(() => {
             @click="toggleDetalleAsignado(grupo)"
             class="flex items-center gap-2 cursor-pointer hover:bg-gray-50 transition-colors -mx-4 px-4 pb-2 pt-2 border-t border-gray-100 mt-2"
           >
-            <span class="text-xs text-blue-600 font-medium flex-1">Ver detalle del despacho</span>
+            <span class="text-xs text-blue-600 font-medium flex-1 whitespace-nowrap">Ver detalle</span>
             <button
               @click.stop="imprimirHojaRuta(grupo[0]?.despacho_id)"
               :disabled="imprimiendoRuta === grupo[0]?.despacho_id"
               class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-2.5 py-1 hover:bg-gray-100 disabled:opacity-50"
             >{{ imprimiendoRuta === grupo[0]?.despacho_id ? '…' : '🖨 Hoja de ruta' }}</button>
+            <button
+              @click.stop="descargarOrdenesDeRuta(grupo[0]?.despacho_id, grupo[0]?.despacho?.nombre_ruta)"
+              :disabled="descargandoOrdenesRuta === grupo[0]?.despacho_id"
+              title="Las órdenes de entrega de todas las paradas, una por hoja"
+              class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-2.5 py-1 hover:bg-gray-100 disabled:opacity-50"
+            >{{ descargandoOrdenesRuta === grupo[0]?.despacho_id ? '…' : '📄 Órdenes' }}</button>
             <ChevronDownIcon
               class="w-4 h-4 text-gray-400 transition-transform"
               :class="detalleExpandidoAsignado?.id === grupo[0]?.despacho_id ? 'rotate-180' : ''"
@@ -1503,6 +1589,16 @@ onBeforeUnmount(() => {
       :producto-nombre="retorno?.nombre"
       @cerrar="retorno = null"
       @devuelto="trasDevolverAlTaller"
+    />
+
+    <!-- Orden de entrega de una orden: vista previa y descarga -->
+    <OrdenEntregaVistaPrevia
+      v-if="vistaPrevia"
+      :orden-id="vistaPrevia.ordenId"
+      :entrega-id="vistaPrevia.entregaId"
+      :lineas="vistaPrevia.lineas"
+      :contexto="vistaPrevia.contexto"
+      @cerrar="vistaPrevia = null"
     />
 
     <!-- Modal reprogramar ruta -->

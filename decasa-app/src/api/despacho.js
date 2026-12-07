@@ -31,6 +31,8 @@ export const iniciarRuta             = (id)     => api.patch(`/despacho/mis-entr
 export const reprogramarRuta         = (id, d)  => api.patch(`/despacho/${id}/reprogramar`, d)
 // La hoja de ruta para imprimir: paradas, productos y cobros.
 export const descargarHojaRuta       = (id)     => api.get(`/despacho/${id}/hoja-ruta`, { responseType: 'blob' })
+// Las órdenes de entrega de todas las paradas de la ruta, una por hoja, en un PDF.
+export const descargarOrdenesEntregaRuta = (id)  => api.get(`/despacho/${id}/ordenes-entrega`, { responseType: 'blob' })
 export const despachoPorOrden        = (id)     => api.get(`/despacho/por-orden/${id}`)
 // Todas las entregas ya hechas de una orden (puede haber varias, por partes).
 export const entregasDeOrden         = (id)     => api.get(`/despacho/entregas-de/${id}`)
