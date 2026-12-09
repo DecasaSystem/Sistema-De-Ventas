@@ -33,6 +33,7 @@ import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
+import { confirmar } from '@/composables/useConfirmar'
 
 const auth   = useAuthStore()
 const router = useRouter()
@@ -108,7 +109,7 @@ function productoSigueEnLaOrden(p) {
   return !!item && !item.devuelto_en && (item.cantidad_entregada ?? 0) < (item.cantidad ?? 0)
 }
 async function descancelarPieza(p) {
-  if (!confirm('¿Descancelar? La pieza vuelve al taller como pendiente y, si había salido de la orden, vuelve a cobrarse.')) return
+  if (!await confirmar('¿Descancelar? La pieza vuelve al taller como pendiente y, si había salido de la orden, vuelve a cobrarse.', { boton: 'Descancelar', tono: 'normal' })) return
   accionCancelada.value = p.id
   try {
     await descancelarProduccion(p.id)
@@ -127,7 +128,7 @@ function sePuedeEliminar(p) {
   return !productoSigueEnLaOrden(p) || p.orden_item?.orden?.estado === 'cancelado'
 }
 async function eliminarPieza(p) {
-  if (!confirm('¿Eliminar esta pieza cancelada de Producción? No mueve plata ni inventario, pero ya no se podrá descancelar.')) return
+  if (!await confirmar('¿Eliminar esta pieza cancelada de Producción? No mueve plata ni inventario, pero ya no se podrá descancelar.', { boton: 'Eliminar', tono: 'peligro' })) return
   accionCancelada.value = p.id
   try {
     await eliminarProduccion(p.id)
@@ -140,7 +141,7 @@ async function eliminarPieza(p) {
   }
 }
 async function quitarPiezaDeLaOrden(p) {
-  if (!confirm('¿El cliente ya no lo quiere? Sale de la orden y deja de cobrarse; lo pagado de más queda a favor. Se puede descancelar después.')) return
+  if (!await confirmar('¿El cliente ya no lo quiere? Sale de la orden y deja de cobrarse; lo pagado de más queda a favor. Se puede descancelar después.', { boton: 'Sacar de la orden', tono: 'peligro' })) return
   accionCancelada.value = p.id
   try {
     await quitarProduccionDeLaOrden(p.id)

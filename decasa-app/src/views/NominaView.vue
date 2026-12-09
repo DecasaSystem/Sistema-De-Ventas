@@ -10,6 +10,7 @@ import PrestacionesPanel from '@/components/nomina/PrestacionesPanel.vue'
 import TiposHoraExtraConfig from '@/components/nomina/TiposHoraExtraConfig.vue'
 import TrabajoTallerPanel from '@/components/nomina/TrabajoTallerPanel.vue'
 import { getEmpleados, actualizarEmpleado, eliminarEmpleado, asignarEnLote } from '@/api/empleados'
+import { confirmar } from '@/composables/useConfirmar'
 import { getPrestamos, crearPrestamo, editarPrestamo, borrarPrestamo, abonarPrestamo, quitarAbonoPrestamo, getAdelantos, darAdelanto, quitarAdelanto } from '@/api/nomina'
 import {
   getSueldos, crearSueldo, actualizarSueldo, eliminarSueldo,
@@ -160,7 +161,7 @@ const pagandoPersona = ref(null)
 
 async function pagarPersona(persona) {
   const n = persona.ciclos.length
-  if (!confirm(`¿Marcar como pagados los ${n} ciclos de ${persona.nombre}, por ${formatoPesos(persona.total)}?`)) return
+  if (!await confirmar(`¿Marcar como pagados los ${n} ciclos de ${persona.nombre}, por ${formatoPesos(persona.total)}?`, { boton: 'Marcar pagados', tono: 'aviso' })) return
   pagandoPersona.value = persona.usuario_id
   try {
     await pagarFilas(persona.ciclos)
@@ -185,7 +186,7 @@ async function pagarUno(p) {
 
 async function pagarTodos() {
   const n = pendientes.value.length
-  if (!confirm(`¿Marcar como pagados los ${n} pagos pendientes, por ${formatoPesos(totalGeneral.value)}?`)) return
+  if (!await confirmar(`¿Marcar como pagados los ${n} pagos pendientes, por ${formatoPesos(totalGeneral.value)}?`, { boton: 'Marcar pagados', tono: 'aviso' })) return
   pagandoTodos.value = true
   try {
     // Del más viejo al más nuevo, por lo mismo que bloqueadoPorUnoViejo.
@@ -253,7 +254,7 @@ async function abrirHistorial() {
 }
 
 async function deshacer(p) {
-  if (!confirm(`¿Deshacer el pago de ${p.empleado_nombre} (${p.nombre}) por ${formatoPesos(p.total)}?\n\nEl ciclo vuelve a quedar pendiente con sus faltas.`)) return
+  if (!await confirmar(`¿Deshacer el pago de ${p.empleado_nombre} (${p.nombre}) por ${formatoPesos(p.total)}?\n\nEl ciclo vuelve a quedar pendiente con sus faltas.`, { boton: 'Deshacer pago', tono: 'aviso' })) return
   try {
     await deshacerPago(p.id)
     toast.success('Pago deshecho')
@@ -345,7 +346,7 @@ async function guardarSueldo() {
 }
 
 async function borrarSueldo(s) {
-  if (!confirm(`¿Eliminar el sueldo "${s.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar el sueldo "${s.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarSueldo(s.id)
     toast.success(data?.message ?? 'Sueldo eliminado')
@@ -584,7 +585,7 @@ async function guardarBono() {
 }
 
 async function borrarBono(b) {
-  if (!confirm(`¿Eliminar "${b.nombre}"? Si algún trabajador la tiene asignada, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar "${b.nombre}"? Si algún trabajador la tiene asignada, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarBonificacion(b.id)
     toast.success(data?.message ?? 'Bonificación eliminada')
@@ -736,7 +737,7 @@ async function guardarEmpleado() {
 // No borra a la persona —eso es en Trabajadores—: le quita el sueldo, con
 // lo cual deja de aparecer para cobrar pero sigue existiendo.
 async function borrarEmpleado(e) {
-  if (!confirm(`¿Sacar a "${e.nombre}" de nómina?\n\nSe le quita el sueldo y deja de aparecer para cobrar. La persona y su historial de pagos se conservan; para borrarla del todo hay que ir a Trabajadores.`)) return
+  if (!await confirmar(`¿Sacar a "${e.nombre}" de nómina?\n\nSe le quita el sueldo y deja de aparecer para cobrar. La persona y su historial de pagos se conservan; para borrarla del todo hay que ir a Trabajadores.`, { boton: 'Sacar de nómina', tono: 'peligro' })) return
   try {
     const { data } = await eliminarEmpleado(e.id)
     toast.success(data?.message ?? 'Trabajador eliminado')
@@ -882,7 +883,7 @@ async function pausarPrestamo(pr) {
 }
 
 async function quitarPrestamo(pr) {
-  if (!confirm(`¿Borrar el préstamo de ${formatoPesos(pr.monto)}?`)) return
+  if (!await confirmar(`¿Borrar el préstamo de ${formatoPesos(pr.monto)}?`, { boton: 'Borrar préstamo', tono: 'peligro' })) return
   try {
     await borrarPrestamo(pr.id)
     const { data } = await getPrestamos(empPrestamo.value.id, true)
@@ -923,7 +924,7 @@ async function guardarAbono(pr) {
 }
 
 async function quitarAbono(pr, ab) {
-  if (!confirm(`¿Deshacer el abono de ${formatoPesos(ab.monto)}? Vuelve a deberlo.`)) return
+  if (!await confirmar(`¿Deshacer el abono de ${formatoPesos(ab.monto)}? Vuelve a deberlo.`, { boton: 'Deshacer abono', tono: 'aviso' })) return
   try {
     await quitarAbonoPrestamo(pr.id, ab.id)
     const { data } = await getPrestamos(empPrestamo.value.id, true)
@@ -979,7 +980,7 @@ async function guardarAdelanto() {
 }
 
 async function quitarAdelantoDe(a) {
-  if (!confirm(`¿Borrar el adelanto de ${formatoPesos(a.monto)}? Úsalo solo si se anotó por error.`)) return
+  if (!await confirmar(`¿Borrar el adelanto de ${formatoPesos(a.monto)}? Úsalo solo si se anotó por error.`, { boton: 'Borrar adelanto', tono: 'peligro' })) return
   try {
     const { data } = await quitarAdelanto(a.id)
     resumenAdelanto.value = data

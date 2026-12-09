@@ -7,6 +7,7 @@ import { XMarkIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { getEmpleados } from '@/api/empleados'
 import { calcularLiquidacion, registrarLiquidacion } from '@/api/nomina'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const emit = defineEmits(['cerrar', 'guardado'])
 const toast = useToast()
@@ -74,7 +75,7 @@ async function calcular() {
 }
 
 async function registrar() {
-  if (!confirm(`¿Registrar la liquidación de ${calculo.value.nombre} por ${pesos(calculo.value.total)}?\n\nSe pagan sus ciclos pendientes, queda fuera de nómina y se guarda para el PDF. Si te equivocas, se puede anular.`)) return
+  if (!await confirmar(`¿Registrar la liquidación de ${calculo.value.nombre} por ${pesos(calculo.value.total)}?\n\nSe pagan sus ciclos pendientes, queda fuera de nómina y se guarda para el PDF. Si te equivocas, se puede anular.`, { boton: 'Registrar liquidación', tono: 'aviso' })) return
   guardando.value = true
   try {
     await registrarLiquidacion(payload())

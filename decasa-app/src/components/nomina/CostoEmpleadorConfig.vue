@@ -13,6 +13,7 @@ import {
   agregarTarifaConcepto, quitarTarifaConcepto, guardarAjustesConceptos,
 } from '@/api/nomina'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const emit  = defineEmits(['guardado'])
 const toast = useToast()
@@ -107,7 +108,7 @@ async function guardarConcepto(c, cambios = formEdit.value) {
 }
 
 async function desactivar(c) {
-  if (c.activo && !confirm(`¿Desactivar "${c.nombre}"?\n\nDeja de calcularse en los ciclos que no se han pagado. Lo ya pagado no cambia.`)) return
+  if (c.activo && !await confirmar(`¿Desactivar "${c.nombre}"?\n\nDeja de calcularse en los ciclos que no se han pagado. Lo ya pagado no cambia.`, { boton: 'Desactivar', tono: 'aviso' })) return
   await guardarConcepto(c, { activo: !c.activo })
 }
 
@@ -130,7 +131,7 @@ async function guardarTarifa(c) {
 }
 
 async function quitarTarifa(c, t) {
-  if (!confirm(`¿Quitar el cambio a ${pct(t.porcentaje)} programado para el ${fecha(t.desde)}?`)) return
+  if (!await confirmar(`¿Quitar el cambio a ${pct(t.porcentaje)} programado para el ${fecha(t.desde)}?`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     await quitarTarifaConcepto(t.id)
     await cargar()

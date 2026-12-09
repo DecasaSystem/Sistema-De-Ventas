@@ -10,6 +10,7 @@
 import { ref, computed } from 'vue'
 import { guardarExtrasCostos, guardarFactores } from '@/api/configuracion'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 import { useCostos } from './useCostos'
 
 const emit = defineEmits(['fichas-cambiaron'])
@@ -35,7 +36,7 @@ const ejemplo = computed(() => {
 async function guardarExtras() {
   const pd = n(desp.value), pi = n(ind.value)
   if (!(pd >= 0 && pd <= 100) || !(pi >= 0 && pi <= 100)) { toast.error('Los porcentajes van de 0 a 100.'); return }
-  if (!confirm('Se van a recalcular todas las recetas con estos porcentajes. ¿Seguir?')) return
+  if (!await confirmar('Se van a recalcular todas las recetas con estos porcentajes. ¿Seguir?', { titulo: '¿Recalcular todas las recetas?', boton: 'Recalcular', tono: 'aviso' })) return
   guardandoExtras.value = true
   try {
     const { data } = await guardarExtrasCostos({ pct_desperdicio: pd, pct_indirectos: pi })

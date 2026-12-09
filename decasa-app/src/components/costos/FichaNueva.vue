@@ -17,6 +17,7 @@ import CostoBarra from './CostoBarra.vue'
 import FichaItemFila from './FichaItemFila.vue'
 import PickerMaterial from './PickerMaterial.vue'
 import PickerTarifa from './PickerTarifa.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useCostos } from './useCostos'
 
 const props = defineProps({
@@ -87,8 +88,8 @@ function onFoto(e) {
   fotoUrl.value = URL.createObjectURL(file)
 }
 
-function cerrar() {
-  if (hayAlgo.value && !confirm('¿Descartar la ficha nueva?')) return
+async function cerrar() {
+  if (hayAlgo.value && !await confirmar('¿Descartar la ficha nueva?', { boton: 'Descartar', tono: 'peligro' })) return
   emit('cerrar')
 }
 

@@ -1709,6 +1709,15 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **Ningún `confirm()` del navegador** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración, solo front: "cámbiala
+  por una propia dependiendo de lo que se haga"). Los 72 que había (borrar, descartar cambios, pagar nómina,
+  cerrar mes, cambiar número de orden…) pasaron a `confirmar(texto, { boton, tono, titulo? })` de
+  `composables/useConfirmar.js`, una sola hoja en App.vue (`HojaConfirmar.vue`, z-[90], Escape cancela).
+  La pregunta del principio del texto sale de título; cada llamada dice su botón ("Eliminar", "Marcar
+  pagados"…) y su color. La hoja propia de pagar de Bonificaciones (`pedirConfirmacion`) se dejó como estaba.
+  Trampa: en `ReglasComisionView` ya existía una variable `confirmar` (se importa como `pedirConfirmar`).
+  Visto en el navegador con servidor falso (390 px, claro y oscuro); las 72 pantallas no se abrieron una por una.
+
 - **"?" en el PDF o la imagen de la orden** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración). Los PDF en
   Helvetica (orden, cotización, entregas, ruta, surtido, nómina) solo tienen Windows-1252: el menos de los
   descuentos (−), la flecha del cambio de tela ("Azul → Rojo"), ✓, ≈ y los emojis de notas o nombres salían como

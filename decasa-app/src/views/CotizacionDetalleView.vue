@@ -9,6 +9,7 @@ import {
   descargarPdfCotizacion, enviarCotizacionEmail,
 } from '@/api/cotizaciones'
 import { urlWhatsapp, tieneWhatsapp } from '@/utils/whatsapp'
+import { confirmar } from '@/composables/useConfirmar'
 import { getReceptores, crearConsulta, getConsultas } from '@/api/consultas'
 import {
   DocumentArrowDownIcon, PaperAirplaneIcon, CheckCircleIcon,
@@ -228,7 +229,7 @@ function abrirConvertir() {
 }
 
 async function borrar() {
-  if (!confirm('¿Eliminar esta cotización? No afecta inventario ni ventas.')) return
+  if (!await confirmar('¿Eliminar esta cotización? No afecta inventario ni ventas.', { boton: 'Eliminar', tono: 'peligro' })) return
   if (borrando.value) return
   borrando.value = true
   try {

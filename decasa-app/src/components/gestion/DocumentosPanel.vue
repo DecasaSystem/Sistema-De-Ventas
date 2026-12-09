@@ -22,6 +22,7 @@ import EditorAnexoGarantia from '@/components/gestion/EditorAnexoGarantia.vue'
 import EditorOrdenEntrega from '@/components/gestion/EditorOrdenEntrega.vue'
 import EditorCampos from '@/components/gestion/EditorCampos.vue'
 import AnexoFirma from '@/components/anexo/AnexoFirma.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { cargarTextosNegocio } from '@/utils/textosNegocio'
 import {
   DocumentTextIcon, ShieldCheckIcon, WrenchScrewdriverIcon, TruckIcon, XMarkIcon, PencilSquareIcon, EyeIcon, ClockIcon,
@@ -100,8 +101,8 @@ function ponerDoc(data) {
   editorKey.value++
 }
 
-function cerrar() {
-  if (hayCambios.value && !confirm('Tienes cambios sin guardar. ¿Descartarlos?')) return
+async function cerrar() {
+  if (hayCambios.value && !await confirmar('Tienes cambios sin guardar. ¿Descartarlos?', { titulo: '¿Descartar los cambios?', boton: 'Descartar', tono: 'peligro' })) return
   doc.value = null
   borrador.value = null
 }
@@ -126,8 +127,8 @@ async function guardar() {
 }
 
 /** Lleva el texto de una versión vieja al editor; queda vigente al guardar. */
-function usarVersion(v) {
-  if (hayCambios.value && !confirm('Tienes cambios sin guardar. ¿Reemplazarlos por esta versión?')) return
+async function usarVersion(v) {
+  if (hayCambios.value && !await confirmar('Tienes cambios sin guardar. ¿Reemplazarlos por esta versión?', { titulo: '¿Cambiar por esta versión?', boton: 'Usar esta versión', tono: 'aviso' })) return
   borrador.value = JSON.parse(JSON.stringify(v.contenido))
   nota.value = v.fabrica ? 'Volver al texto de fábrica' : `Volver a la versión ${v.version}`
   editorKey.value++

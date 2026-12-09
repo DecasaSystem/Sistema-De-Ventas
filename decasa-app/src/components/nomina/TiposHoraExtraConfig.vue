@@ -11,6 +11,7 @@ import {
   agregarTarifaHoraExtra, quitarTarifaHoraExtra,
 } from '@/api/nomina'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const props = defineProps({
   // Debajo del título. En Novedades se dice otra cosa que en Sueldos.
@@ -104,7 +105,7 @@ async function guardarTarifa(t) {
 }
 
 async function quitarTarifa(t, tarifa) {
-  if (!confirm(`¿Quitar el ${pct(tarifa.porcentaje)} desde ${fecha(tarifa.desde)}?`)) return
+  if (!await confirmar(`¿Quitar el ${pct(tarifa.porcentaje)} desde ${fecha(tarifa.desde)}?`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     const { data } = await quitarTarifaHoraExtra(tarifa.id)
     reemplazar(data)
@@ -132,7 +133,7 @@ async function cambiarCalculo(t, calculo) {
   const texto = calculo === 'recargo'
     ? `"${t.nombre}" pasará a sumar solo el ${pct(t.porcentaje)} (la hora ya va en el sueldo).`
     : `"${t.nombre}" pasará a pagar la hora completa más el ${pct(t.porcentaje)}.`
-  if (!confirm(`${texto}\n\nCambia las horas de este tipo que no se han pagado. ¿Seguir?`)) return
+  if (!await confirmar(`${texto}\n\nCambia las horas de este tipo que no se han pagado. ¿Seguir?`, { titulo: '¿Cambiar cómo se calcula?', boton: 'Cambiar el cálculo', tono: 'aviso' })) return
   await guardarTipo(t, { calculo })
 }
 

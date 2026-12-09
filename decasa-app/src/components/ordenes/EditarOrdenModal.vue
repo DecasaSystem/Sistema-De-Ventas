@@ -28,6 +28,7 @@ import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { esVideo } from '@/utils/video'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import api from '@/api'
+import { confirmar } from '@/composables/useConfirmar'
 
 const props = defineProps({
   show: Boolean,
@@ -1565,9 +1566,9 @@ async function guardar() {
       } catch (e) {
         const riesgo = e.response?.status === 409 ? e.response.data?.descuento_en_riesgo : null
         if (!riesgo) throw e
-        const ok = confirm(
+        const ok = await confirmar(
           `${e.response.data.message}\n\nTotal actual: $${Number(riesgo.valor_actual).toLocaleString('es-CO')} → sin descuento: $${Number(riesgo.valor_sin_descuento).toLocaleString('es-CO')}.\n\n¿Registrar el anticipo de todas formas?`
-        )
+        , { titulo: '¿Se pierde el descuento?', boton: 'Seguir sin descuento', tono: 'aviso' })
         if (!ok) { guardando.value = false; return }
         await registrarAnticipo(props.orden.id, { ...datos, aceptar_perdida_descuento: true })
       }
@@ -1724,9 +1725,9 @@ async function guardar() {
         // Pasarlo a tarjeta quita el descuento por efectivo: se confirma antes.
         const riesgo = e.response?.status === 409 ? e.response.data?.descuento_en_riesgo : null
         if (!riesgo) throw e
-        const ok = confirm(
+        const ok = await confirmar(
           `${e.response.data.message}\n\nTotal actual: $${Number(riesgo.valor_actual).toLocaleString('es-CO')} → sin descuento: $${Number(riesgo.valor_sin_descuento).toLocaleString('es-CO')}.\n\n¿Corregir el anticipo de todas formas?`
-        )
+        , { titulo: '¿Se pierde el descuento?', boton: 'Seguir sin descuento', tono: 'aviso' })
         if (!ok) return
         await editarPago(id, { ...datos, aceptar_perdida_descuento: true })
       }

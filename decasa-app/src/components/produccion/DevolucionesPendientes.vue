@@ -17,6 +17,7 @@ import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
 import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
 import { getDevoluciones, decidirDevolucion } from '@/api/devoluciones'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   ArrowUturnLeftIcon, WrenchScrewdriverIcon, BanknotesIcon,
   XMarkIcon, ChevronDownIcon, ChevronUpIcon, ArrowPathIcon, ArrowsRightLeftIcon,
@@ -65,7 +66,7 @@ defineExpose({ cargar })
 const enviando = ref(null)
 
 async function aProduccion(d) {
-  if (!confirm(`¿"${d.producto}" vuelve al taller para arreglo?`)) return
+  if (!await confirmar(`¿"${d.producto}" vuelve al taller para arreglo?`, { boton: 'Mandar al taller', tono: 'normal' })) return
   enviando.value = d.id
   try {
     await decidirDevolucion(d.id, { decision: 'a_produccion' })
@@ -85,7 +86,7 @@ async function cambiar(d, decision) {
   const pregunta = decision === 'cambio_mismo'
     ? `¿"${d.producto}" se cambia por otra unidad igual? ${d.es_personalizado ? 'Se fabrica de nuevo.' : 'Se aparta otra del inventario y la dañada sale como merma.'}`
     : `¿"${d.producto}" se cambia por otro producto? Deja de cobrarse y la orden queda abierta para que el vendedor agregue el nuevo (si vale más paga la diferencia, si vale menos queda a favor).`
-  if (!confirm(pregunta)) return
+  if (!await confirmar(pregunta, { boton: 'Cambiar', tono: 'aviso' })) return
   enviando.value = d.id
   try {
     await decidirDevolucion(d.id, { decision })

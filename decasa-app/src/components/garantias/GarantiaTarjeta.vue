@@ -21,6 +21,7 @@ import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
 import { ESTADOS, DECISION_TEXTO, PREFERENCIA_TEXTO, fechaCorta, pesos, diasPara } from './garantias'
 import { ShieldCheckIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { esVideo, miniatura } from '@/utils/video'
 
 const props = defineProps({
@@ -46,7 +47,7 @@ const decidiendo = ref(false)
 const enviando   = ref(false)
 
 async function recibir() {
-  if (!confirm(`¿"${g.value.producto}" ya llegó al taller? Se arman los pasos del arreglo.`)) return
+  if (!await confirmar(`¿"${g.value.producto}" ya llegó al taller? Se arman los pasos del arreglo.`, { boton: 'Sí, ya llegó', tono: 'normal' })) return
   enviando.value = true
   try {
     await recibirGarantiaEnTaller(g.value.id)

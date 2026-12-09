@@ -9,6 +9,7 @@
  * le cambia la `key`.
  */
 import { ref, watch } from 'vue'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   ChevronDownIcon, ChevronUpIcon, ArrowUpIcon, ArrowDownIcon, TrashIcon, PlusIcon,
 } from '@heroicons/vue/24/outline'
@@ -61,9 +62,9 @@ function agregarSeccion() {
   abierta.value = s.key
 }
 
-function quitarSeccion(s) {
+async function quitarSeccion(s) {
   const tiene = s.titulo.trim() || s.texto.trim()
-  if (tiene && !confirm(`¿Quitar la sección "${s.titulo || 'sin título'}"? Se va del anexo cuando guardes.`)) return
+  if (tiene && !await confirmar(`¿Quitar la sección "${s.titulo || 'sin título'}"? Se va del anexo cuando guardes.`, { boton: 'Quitar', tono: 'peligro' })) return
   secciones.value = secciones.value.filter(x => x.key !== s.key)
 }
 

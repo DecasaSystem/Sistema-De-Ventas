@@ -16,6 +16,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { useCostos } from './useCostos'
 import TiposManoObra from './TiposManoObra.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import AjustesGeneralesCostos from './AjustesGeneralesCostos.vue'
 
 const emit = defineEmits(['fichas-cambiaron'])
@@ -74,7 +75,7 @@ async function guardar() {
 }
 
 async function descartar() {
-  if (!confirm('¿Descartar los cambios sin guardar?')) return
+  if (!await confirmar('¿Descartar los cambios sin guardar?', { boton: 'Descartar', tono: 'peligro' })) return
   hayCambios.value = false
   await cargarTarifas(true)
 }
@@ -130,7 +131,7 @@ async function crearOficio() {
 }
 
 async function borrarOficio(cargo) {
-  if (!confirm(`¿Eliminar el oficio "${nombreCargo(cargo)}"?`)) return
+  if (!await confirmar(`¿Eliminar el oficio "${nombreCargo(cargo)}"?`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     await eliminarCargo(cargo)
     await cargarTarifas(true)
@@ -161,7 +162,7 @@ async function crearTrabajo() {
 }
 
 async function borrarTrabajo(p) {
-  if (!confirm(`¿Eliminar el trabajo "${nombreProceso(p)}"?`)) return
+  if (!await confirmar(`¿Eliminar el trabajo "${nombreProceso(p)}"?`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     await eliminarProceso(p.id)
     await cargarTarifas(true)

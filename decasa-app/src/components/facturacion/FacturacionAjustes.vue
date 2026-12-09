@@ -16,6 +16,7 @@ import AjusteSeccion from './AjusteSeccion.vue'
 import AjusteInterruptor from './AjusteInterruptor.vue'
 import { useToast } from '@/composables/useToast'
 import { reglasFE, guardarReglasFE, catalogosAlegra, itemsAlegra, contactosAlegra } from '@/api/facturacionElectronica'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   PowerIcon, DocumentTextIcon, CalculatorIcon, UserIcon, LinkIcon, BuildingStorefrontIcon,
   CreditCardIcon, MagnifyingGlassIcon, ChevronDownIcon, CheckIcon, ExclamationTriangleIcon, ArrowPathIcon,
@@ -167,7 +168,7 @@ function normalizar(reglas) {
 
 async function guardar() {
   if (r.value.activo && r.value.modo === 'emitir'
-    && !confirm('Con "Mandar a la DIAN" cada factura que se haga es legal y no se puede borrar. ¿Guardar así?')) return
+    && !await confirmar('Con "Mandar a la DIAN" cada factura que se haga es legal y no se puede borrar. ¿Guardar así?', { titulo: '¿Mandar las facturas a la DIAN?', boton: 'Guardar así', tono: 'aviso' })) return
   guardando.value = true
   try {
     // Lo vacío no se manda: una tienda sin numeración propia usa la general.

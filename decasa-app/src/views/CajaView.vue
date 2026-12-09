@@ -22,6 +22,7 @@ import {
 import { exportarExcel } from '@/utils/exportarExcel'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const auth = useAuthStore()
 const toast = useToast()
@@ -222,7 +223,7 @@ const motivosAnular = reactive({})
 
 async function eliminar(mov) {
   if (!mov.id.startsWith('mov_') || mov.anulado) return
-  if (!confirm(`¿Anular "${mov.concepto}"? Deja de sumar en la caja y queda a la vista como anulado.`)) return
+  if (!await confirmar(`¿Anular "${mov.concepto}"? Deja de sumar en la caja y queda a la vista como anulado.`, { boton: 'Anular', tono: 'peligro' })) return
   eliminando.value = mov.id
   try {
     await eliminarMovimiento(mov.id.replace('mov_', ''), (motivosAnular[mov.id] || '').trim() || null)

@@ -26,6 +26,7 @@ import { useToast } from '@/composables/useToast'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,7 +36,7 @@ const toast  = useToast()
 const eliminando = ref(false)
 async function eliminarClienteActual() {
   if (!cliente.value) return
-  if (!confirm(`¿Eliminar a "${cliente.value.nombre}"? Esta acción no se puede deshacer.`)) return
+  if (!await confirmar(`¿Eliminar a "${cliente.value.nombre}"? Esta acción no se puede deshacer.`, { boton: 'Eliminar', tono: 'peligro' })) return
   eliminando.value = true
   try {
     await eliminarCliente(cliente.value.id)

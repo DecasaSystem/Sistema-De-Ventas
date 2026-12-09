@@ -21,6 +21,7 @@ import { pesos } from '@/utils/pesos'
 // Los textos de Comisiones (Ayuda, desglose, Excel) guardan las reglas del
 // mes mientras la app está abierta: con una regla nueva hay que olvidarlas.
 import { olvidarReglasVigentes } from '@/utils/reglasComision'
+import { confirmar as pedirConfirmar } from '@/composables/useConfirmar'
 
 const router = useRouter()
 const toast  = useToast()
@@ -224,12 +225,12 @@ async function guardar(confirmado = false) {
 
 async function quitar(fila) {
   const r = catalogo.value[fila.clave]
-  if (!confirm(`¿Quitar "${r.nombre}" (${fila.alcance_nombre}, desde ${fmtMes(fila.desde_mes)})? Vuelve a regir lo de antes.`)) return
+  if (!await pedirConfirmar(`¿Quitar "${r.nombre}" (${fila.alcance_nombre}, desde ${fmtMes(fila.desde_mes)})? Vuelve a regir lo de antes.`, { boton: 'Quitar regla', tono: 'peligro' })) return
   try {
     await api.delete(`/comisiones/reglas/${fila.id}`)
   } catch (e) {
     if (e.response?.status === 409 && e.response.data?.requiere_confirmacion) {
-      if (!confirm(e.response.data.message + ' ¿Quitarla de todos modos?')) return
+      if (!await pedirConfirmar(e.response.data.message + ' ¿Quitarla de todos modos?', { titulo: '¿Quitarla de todos modos?', boton: 'Quitar de todos modos', tono: 'peligro' })) return
       try {
         await api.delete(`/comisiones/reglas/${fila.id}`, { data: { confirmar: true } })
       } catch (e2) {

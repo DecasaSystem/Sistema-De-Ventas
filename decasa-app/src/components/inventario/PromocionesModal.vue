@@ -16,6 +16,7 @@ import { formatearPesos } from '@/utils/pesos'
 import { textoRebaja } from '@/utils/promociones'
 import InputPesos from '@/components/common/InputPesos.vue'
 import AppSpinner from '@/components/common/AppSpinner.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { MagnifyingGlassIcon, PhotoIcon, PlusIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -98,7 +99,7 @@ async function alternar(p) {
 }
 
 async function borrar(p) {
-  if (!confirm(`¿Borrar la promoción de ${p.producto?.nombre ?? 'este producto'}?`)) return
+  if (!await confirmar(`¿Borrar la promoción de ${p.producto?.nombre ?? 'este producto'}?`, { boton: 'Borrar', tono: 'peligro' })) return
   ocupado.value = p.id
   try {
     await eliminarPromocion(p.id)

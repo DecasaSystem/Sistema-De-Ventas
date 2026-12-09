@@ -26,6 +26,7 @@ import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
 import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 import { registrarPush } from '@/composables/usePushNotifications'
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/solid'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   SunIcon, MoonIcon, UserCircleIcon, TrashIcon, PlusCircleIcon,
   LockClosedIcon, BellIcon, SwatchIcon, PencilSquareIcon, UsersIcon,
@@ -254,8 +255,8 @@ async function activarPerfilAlternativo() {
   }
 }
 
-function quitarPerfil(p) {
-  if (!confirm(`¿Quitar a ${p.usuario?.nombre} de este equipo? Su sesión aquí se cierra.`)) return
+async function quitarPerfil(p) {
+  if (!await confirmar(`¿Quitar a ${p.usuario?.nombre} de este equipo? Su sesión aquí se cierra.`, { boton: 'Quitar', tono: 'peligro' })) return
   auth.eliminarPerfilAlternativo(p.idx)
 }
 

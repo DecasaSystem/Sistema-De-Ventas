@@ -8,6 +8,7 @@ import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
 import PickerMaterial from '@/components/costos/PickerMaterial.vue'
 import { comprimirImagen } from '@/utils/comprimirImagen'
+import { confirmar } from '@/composables/useConfirmar'
 import { getCompras, crearCompra, marcarComprado, eliminarCompra } from '@/api/compras'
 import {
   ShoppingCartIcon, PlusIcon, XMarkIcon, TrashIcon, CheckCircleIcon,
@@ -200,7 +201,7 @@ async function guardarPedido() {
 }
 
 async function borrarPendiente(c) {
-  if (!confirm(`¿Quitar "${c.item}" de la lista? Ya no se va a comprar.`)) return
+  if (!await confirmar(`¿Quitar "${c.item}" de la lista? Ya no se va a comprar.`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     await eliminarCompra(c.id)
     toast.success('Quitado de la lista')

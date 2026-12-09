@@ -10,6 +10,7 @@ import { PlusIcon, PencilSquareIcon, ArchiveBoxIcon, ArrowUturnLeftIcon, TrashIc
 import { crearTipoManoObra, editarTipoManoObra, borrarTipoManoObra } from '@/api/configuracion'
 import { useToast } from '@/composables/useToast'
 import { useCostos } from './useCostos'
+import { confirmar } from '@/composables/useConfirmar'
 
 const toast = useToast()
 const { tiposManoObra, cargarTiposManoObra } = useCostos()
@@ -68,7 +69,7 @@ async function archivar(t, activo) {
 }
 
 async function borrar(t) {
-  if (!confirm(`¿Borrar «${t.nombre}»?`)) return
+  if (!await confirmar(`¿Borrar «${t.nombre}»?`, { boton: 'Borrar', tono: 'peligro' })) return
   ocupado.value = t.id
   try {
     await borrarTipoManoObra(t.id)

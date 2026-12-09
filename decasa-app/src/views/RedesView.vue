@@ -6,6 +6,7 @@ import { useToast } from '@/composables/useToast'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import RedesHerramientas from '@/components/RedesHerramientas.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useTextosNegocio, rellenar, datosEmpresa } from '@/utils/textosNegocio'
 import {
   ChatBubbleLeftRightIcon,
@@ -98,7 +99,7 @@ async function tomar(id) {
 }
 
 async function terminar(id) {
-  if (!confirm('¿Marcar esta conversación como terminada?')) return
+  if (!await confirmar('¿Marcar esta conversación como terminada?', { boton: 'Terminar', tono: 'normal' })) return
   if (terminando.value === id) return
   terminando.value = id
   try {
@@ -115,7 +116,7 @@ const limpiando = ref(false)
 async function limpiarTerminadas() {
   const n = badges.value.terminada
   if (!n) return
-  if (!confirm(`¿Archivar las ${n} conversaciones terminadas? Dejan de verse aquí, pero se conservan para el historial y las métricas.`)) return
+  if (!await confirmar(`¿Archivar las ${n} conversaciones terminadas? Dejan de verse aquí, pero se conservan para el historial y las métricas.`, { boton: 'Archivar', tono: 'normal' })) return
   limpiando.value = true
   try {
     const { data } = await api.delete('/redes/conversaciones/terminadas')

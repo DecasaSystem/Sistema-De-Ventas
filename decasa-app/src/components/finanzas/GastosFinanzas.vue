@@ -12,6 +12,7 @@ import { iconoPorNombre } from '@/constants/iconos'
 import GraficaFinanzas from './GraficaFinanzas.vue'
 import PlantillaForm from './PlantillaForm.vue'
 import CuentasPorPagar from './CuentasPorPagar.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps({ mes: String, version: Number })
@@ -60,7 +61,7 @@ const grupos = computed(() => {
 })
 
 async function omitir(p) {
-  if (!confirm(`¿"${p.nombre}" no se cobró en este periodo?\n\nDeja de salir como pendiente. Si después llega el cobro, se registra como gasto suelto.`)) return
+  if (!await confirmar(`¿"${p.nombre}" no se cobró en este periodo?\n\nDeja de salir como pendiente. Si después llega el cobro, se registra como gasto suelto.`, { boton: 'No se cobró', tono: 'normal' })) return
   try {
     await omitirPeriodo({ gasto_recurrente_id: p.gasto_recurrente_id, periodo: p.periodo })
     toast.success('Periodo omitido')

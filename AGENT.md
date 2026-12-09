@@ -160,8 +160,10 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   tarjetas `bg-white rounded-xl shadow-sm`, chips `rounded-full text-xs font-semibold`,
   botón primario `bg-blue-600 rounded-lg text-xs font-semibold`, modales como hoja
   inferior (`fixed inset-0 bg-black/40 … rounded-t-2xl sm:rounded-2xl`),
-  carga con `AppSpinner`, avisos con `useToast` (no `alert`), `confirm()` solo
-  para borrar/descartar.
+  carga con `AppSpinner`, avisos con `useToast` (no `alert`). **Nunca `confirm()`
+  del navegador**: `await confirmar('¿Eliminar X? Explicación.', { boton: 'Eliminar',
+  tono: 'peligro' })` de `@/composables/useConfirmar` (hoja propia; tono `peligro`
+  para borrar o quitar, `aviso` para plata o lo que no se deshace, `normal` lo demás).
 - **Modo oscuro:** no hay variantes `dark:`; las clases de siempre se vuelven a
   pintar. Los colores (grises, blanco, tintes `*-50…300`, textos de color) salen de
   `src/assets/modo-oscuro.css`, **generado** con `node scripts/generar-modo-oscuro.mjs`

@@ -21,6 +21,7 @@ import ArchivadosCostos from '@/components/costos/ArchivadosCostos.vue'
 import FichaDetalle from '@/components/costos/FichaDetalle.vue'
 import FichaNueva from '@/components/costos/FichaNueva.vue'
 import RecetaProducto from '@/components/costos/RecetaProducto.vue'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route  = useRoute()
 const router = useRouter()
@@ -41,9 +42,9 @@ const refProductos = ref(null)
 const refMargenes  = ref(null)
 const refTarifas   = ref(null)
 
-function irA(id) {
+async function irA(id) {
   if (id === pestana.value) return
-  if (refTarifas.value?.hayCambios && !confirm('Hay cambios de tarifas sin guardar. ¿Salir sin guardarlos?')) return
+  if (refTarifas.value?.hayCambios && !await confirmar('Hay cambios de tarifas sin guardar. ¿Salir sin guardarlos?', { titulo: '¿Salir sin guardar las tarifas?', boton: 'Salir sin guardar', tono: 'peligro' })) return
   router.replace({ query: { ...route.query, tab: id } })
 }
 

@@ -30,6 +30,7 @@ import PickerMaterial from './PickerMaterial.vue'
 import PickerProducto from './PickerProducto.vue'
 import PickerTarifa from './PickerTarifa.vue'
 import PasarAInventario from './PasarAInventario.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useCostos } from './useCostos'
 
 const props = defineProps({
@@ -91,8 +92,8 @@ function empezarEdicion() {
   editando.value   = true
 }
 
-function cancelarEdicion() {
-  if (hayCambios.value && !confirm('¿Descartar los cambios sin guardar?')) return
+async function cancelarEdicion() {
+  if (hayCambios.value && !await confirmar('¿Descartar los cambios sin guardar?', { boton: 'Descartar', tono: 'peligro' })) return
   editando.value = false
   borrador.value = null
 }
@@ -217,8 +218,8 @@ async function guardar() {
   }
 }
 
-function cerrar() {
-  if (editando.value && hayCambios.value && !confirm('Hay cambios sin guardar. ¿Cerrar de todas formas?')) return
+async function cerrar() {
+  if (editando.value && hayCambios.value && !await confirmar('Hay cambios sin guardar. ¿Cerrar de todas formas?', { titulo: '¿Cerrar sin guardar?', boton: 'Cerrar sin guardar', tono: 'peligro' })) return
   emit('cerrar')
 }
 
@@ -363,7 +364,7 @@ async function duplicar() {
 }
 
 async function eliminar() {
-  if (!confirm(`¿Archivar la receta "${ficha.value.nombre}"? Deja de contar en Costos, Finanzas y el cotizador. Se puede devolver desde "Archivadas".`)) return
+  if (!await confirmar(`¿Archivar la receta "${ficha.value.nombre}"? Deja de contar en Costos, Finanzas y el cotizador. Se puede devolver desde "Archivadas".`, { boton: 'Archivar', tono: 'aviso' })) return
   ocupado.value = true
   try {
     await eliminarFicha(ficha.value.id)

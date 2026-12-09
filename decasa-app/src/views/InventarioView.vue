@@ -53,6 +53,7 @@ import { pesos } from '@/utils/pesos'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { piezasPorJuego, enJuegos, precioPieza } from '@/utils/juegos'
 import { crearCola, conReintento } from '@/utils/colaPeticiones'
+import { confirmar } from '@/composables/useConfirmar'
 
 // Las telas y medidas de cada tarjeta se piden en fila, de a 4: todas a la vez
 // (hasta 80 por página) hacían que el servidor respondiera 500 a muchas.
@@ -559,7 +560,7 @@ async function guardarFoto2Producto() {
 // Antes la segunda foto solo se podía cambiar, no quitar: si era de otro
 // producto, Elena la seguía mandando al cliente.
 async function borrarFoto2Producto() {
-  if (!confirm('¿Quitar la foto adicional? Elena dejará de mandarla.')) return
+  if (!await confirmar('¿Quitar la foto adicional? Elena dejará de mandarla.', { boton: 'Quitar foto', tono: 'peligro' })) return
   gestionFoto2Error.value = ''
   gestionFoto2Loading.value = true
   try {
@@ -791,7 +792,7 @@ async function corregirDescuadre(d = null, tipo = 'reservado') {
   // volver a calcular cuando sea), pero completar una entrega que no descontó
   // SÍ baja el stock físico. Se dice cuántas unidades y de qué antes de
   // tocarlo — pulsar un botón no puede ser la única forma de enterarse.
-  if (! d && ! confirm(textoConfirmarTodos())) return
+  if (! d && ! await confirmar(textoConfirmarTodos(), { titulo: '¿Corregir todos?', boton: 'Corregir todos', tono: 'aviso' })) return
 
   corrigiendoDescuadre.value = true
   try {

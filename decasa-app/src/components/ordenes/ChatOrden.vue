@@ -8,6 +8,7 @@ import { useNotificacionesStore } from '@/stores/notificaciones'
 import IconoS from '@/components/common/IconoS.vue'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { conReintento } from '@/utils/colaPeticiones'
+import { confirmar } from '@/composables/useConfirmar'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import {
   ChatBubbleLeftRightIcon, PaperAirplaneIcon, AtSymbolIcon, LockClosedIcon,
@@ -381,7 +382,7 @@ async function guardarEdicion() {
 }
 async function eliminarMensaje(m) {
   menuDe.value = null
-  if (!confirm('¿Eliminar este mensaje? Queda la marca "Mensaje eliminado" con la fecha y la hora.')) return
+  if (!await confirmar('¿Eliminar este mensaje? Queda la marca "Mensaje eliminado" con la fecha y la hora.', { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await api.delete(`/ordenes/${props.ordenId}/mensajes/${m.id}`, { silencioso: true })
     reemplazar(data)

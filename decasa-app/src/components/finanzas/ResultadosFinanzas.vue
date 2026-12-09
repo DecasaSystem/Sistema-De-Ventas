@@ -8,6 +8,7 @@ import { pesos, pesosCorto, pct, mesActual, sumarMeses, nombreMes, NOMBRE_AREA }
 import GraficaFinanzas from './GraficaFinanzas.vue'
 import FotoAviso from './FotoAviso.vue'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 import { recordado, recordar } from '@/utils/memoriaFinanzas'
 
 const props = defineProps({ version: Number })
@@ -164,7 +165,7 @@ function armarAreas(c) {
 const cerrables = computed(() => columnas.value.filter(f => !f.parcial))
 
 async function cerrar(f) {
-  if (!confirm(`¿Cerrar ${f.nombre}?\n\nSu estado de resultados queda congelado tal como está hoy y no se pueden registrar ni anular gastos de ese mes. Se puede reabrir.`)) return
+  if (!await confirmar(`¿Cerrar ${f.nombre}?\n\nSu estado de resultados queda congelado tal como está hoy y no se pueden registrar ni anular gastos de ese mes. Se puede reabrir.`, { boton: 'Cerrar el mes', tono: 'aviso' })) return
   try { await cerrarMes(f.mes); toast.success(`${f.nombre} cerrado`); cargar() }
   catch (e) { const err = e.response?.data?.errors; toast.error(err ? Object.values(err)[0][0] : 'No se pudo cerrar') }
 }

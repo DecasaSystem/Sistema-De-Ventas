@@ -47,6 +47,7 @@ import BocetoCanvas from '@/components/BocetoCanvas.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
 import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
 import ComboInput from '@/components/common/ComboInput.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
 const router = useRouter()
@@ -2394,9 +2395,9 @@ onMounted(cargarEnlacesSinOrden)
 const otrosEnlaces = computed(() => enlacesSinOrden.value.filter(a => a.id !== anexo.value?.id))
 async function quitarEnlaceDeLaLista(a) {
   const firmado = a.estado === 'firmado'
-  if (!confirm(firmado
+  if (!await confirmar(firmado
     ? `¿Quitar el pedido de ${a.cliente_nombre ?? 'este cliente'} de la lista? Su firma queda guardada, pero la orden no se crea.`
-    : `¿Cancelar el envío a ${a.cliente_nombre ?? 'este cliente'}? El enlace deja de servir.`)) return
+    : `¿Cancelar el envío a ${a.cliente_nombre ?? 'este cliente'}? El enlace deja de servir.`, { boton: 'Quitar de la lista', tono: 'peligro' })) return
   try {
     await anularAnexo(a.id)
     enlacesSinOrden.value = enlacesSinOrden.value.filter(x => x.id !== a.id)

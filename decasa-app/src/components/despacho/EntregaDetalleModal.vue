@@ -14,6 +14,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import ComoLlegar from '@/components/despacho/ComoLlegar.vue'
 import { comprimirImagen, esPdf } from '@/utils/comprimirImagen'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { miniatura } from '@/utils/video'
 
 // Antes había aquí una copia propia que cargaba la foto ENTERA de la cámara
@@ -548,10 +549,10 @@ const hayAlgoCargado = computed(() =>
   || !!firmaBlob.value
 )
 
-function intentarCerrar() {
+async function intentarCerrar() {
   if (registrando.value) return
   if (!esEntregado.value && hayAlgoCargado.value
-      && !confirm('¿Salir sin registrar la entrega? Se pierden las fotos y la firma que ya cargaste.')) {
+      && !await confirmar('¿Salir sin registrar la entrega? Se pierden las fotos y la firma que ya cargaste.', { boton: 'Salir sin registrar', tono: 'peligro' })) {
     return
   }
   emit('cerrar')

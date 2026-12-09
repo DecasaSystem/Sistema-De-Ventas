@@ -9,6 +9,7 @@ import { getCategorias, crearRecurrente, editarRecurrente } from '@/api/finanzas
 import { getTiendas } from '@/api/ordenes'
 import { hoyISO, FRECUENCIAS, METODOS } from '@/utils/finanzas'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const props = defineProps({ plantilla: { type: Object, required: true } })
 const emit = defineEmits(['cerrar', 'guardado'])
@@ -73,8 +74,8 @@ async function guardar(cambios = null) {
   }
 }
 
-function desactivar() {
-  if (!confirm(`¿Dejar de pagar "${props.plantilla.nombre}"?\n\nNo aparece más por pagar. Lo ya pagado se queda.`)) return
+async function desactivar() {
+  if (!await confirmar(`¿Dejar de pagar "${props.plantilla.nombre}"?\n\nNo aparece más por pagar. Lo ya pagado se queda.`, { boton: 'Dejar de pagar', tono: 'peligro' })) return
   guardar({ activo: false })
 }
 </script>

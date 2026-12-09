@@ -24,6 +24,7 @@ import HerramientasPanel from '@/components/gestion/HerramientasPanel.vue'
 import CatalogosPanel from '@/components/gestion/CatalogosPanel.vue'
 import DocumentosPanel from '@/components/gestion/DocumentosPanel.vue'
 import AjustesPanel from '@/components/gestion/AjustesPanel.vue'
+import { confirmar } from '@/composables/useConfirmar'
 
 const router = useRouter()
 const toast  = useToast()
@@ -123,7 +124,7 @@ async function guardarRol() {
 }
 
 async function eliminarRolItem(r) {
-  if (!confirm(`¿Eliminar el rol "${r.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar el rol "${r.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarRol(r.id)
     toast.success(data?.message ?? 'Rol eliminado')
@@ -220,7 +221,7 @@ async function guardar() {
 }
 
 async function eliminar(t) {
-  if (!confirm(`¿Eliminar "${t.nombre}"? Si tiene datos asociados, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar "${t.nombre}"? Si tiene datos asociados, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarTienda(t.id)
     toast.success(data?.message ?? 'Tienda eliminada')

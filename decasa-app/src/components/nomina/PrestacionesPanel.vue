@@ -13,6 +13,7 @@ import {
   getLiquidaciones, anularLiquidacion, pdfLiquidacion, getAjustesPrestaciones, guardarAjustesPrestaciones,
 } from '@/api/nomina'
 import LiquidacionForm from './LiquidacionForm.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
@@ -79,7 +80,7 @@ const totalElegido = computed(() => (resumen.value?.trabajadores ?? [])
 
 async function pagar() {
   const verbo = sub.value === 'cesantias' ? 'consignar al fondo' : 'pagar'
-  if (!confirm(`¿Marcar como ${sub.value === 'cesantias' ? 'consignadas' : 'pagadas'} ${resumen.value.nombre.toLowerCase()} de ${elegidos.value.length} persona(s) por ${pesos(totalElegido.value)}?\n\nSe registra lo que el sistema calculó; Finanzas lo cuenta como salida de caja.`)) return
+  if (!await confirmar(`¿Marcar como ${sub.value === 'cesantias' ? 'consignadas' : 'pagadas'} ${resumen.value.nombre.toLowerCase()} de ${elegidos.value.length} persona(s) por ${pesos(totalElegido.value)}?\n\nSe registra lo que el sistema calculó; Finanzas lo cuenta como salida de caja.`, { boton: 'Marcar', tono: 'aviso' })) return
   pagando.value = true
   try {
     await pagarPrestacion({ tipo: sub.value, fecha: ref_.value, usuarios: elegidos.value })

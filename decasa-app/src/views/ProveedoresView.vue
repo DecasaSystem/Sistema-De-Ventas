@@ -4,6 +4,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import api from '@/api'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   BuildingStorefrontIcon,
   PlusIcon,
@@ -114,7 +115,7 @@ async function guardar() {
 }
 
 async function eliminar(p) {
-  if (!confirm(`¿Quitar a "${p.nombre}" de la lista de proveedores?`)) return
+  if (!await confirmar(`¿Quitar a "${p.nombre}" de la lista de proveedores?`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     await api.delete(`/proveedores/${p.id}`)
     proveedores.value = proveedores.value.filter(x => x.id !== p.id)

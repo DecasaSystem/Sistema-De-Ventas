@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
 import EntregaModal from '@/components/encargos/EntregaModal.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   getTrabajador, cerrarEncargo, borrarEncargo,
   guardarRevision, getRevision, guardarConfig,
@@ -115,7 +116,7 @@ async function confirmarCierre() {
 }
 
 async function borrar(e) {
-  if (!confirm(`¿Quitar "${e.nombre}"? Esto es solo para lo que se anotó por error.`)) return
+  if (!await confirmar(`¿Quitar "${e.nombre}"? Esto es solo para lo que se anotó por error.`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     await borrarEncargo(e.id)
     toast.success('Quitado')

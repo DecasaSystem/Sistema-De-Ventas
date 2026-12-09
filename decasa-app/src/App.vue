@@ -19,6 +19,8 @@ import CargandoS from '@/components/common/CargandoS.vue'
 import ScrollToTop from '@/components/common/ScrollToTop.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import VisorFoto from '@/components/common/VisorFoto.vue'
+import HojaConfirmar from '@/components/common/HojaConfirmar.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { esUrlDeFoto } from '@/utils/fotos'
 import { esVideo } from '@/utils/video'
@@ -755,8 +757,8 @@ function destinoNotificacion(tipo, datos) {
 
 // Borra todas, también las que no se han cargado: un toque sin querer no puede
 // dejar a nadie sin sus avisos.
-function limpiarNotificaciones() {
-  if (!confirm('¿Borrar todas tus notificaciones? No se pueden recuperar.')) return
+async function limpiarNotificaciones() {
+  if (!await confirmar('¿Borrar todas tus notificaciones? No se pueden recuperar.', { boton: 'Borrar todas', tono: 'peligro' })) return
   notif.eliminarTodas()
 }
 
@@ -1267,6 +1269,9 @@ function formatFecha(iso) {
 
     <!-- Foto en grande con Descargar y Compartir (useVisorFoto) -->
     <VisorFoto />
+
+    <!-- Confirmar con una hoja propia, no con el confirm() del navegador (useConfirmar) -->
+    <HojaConfirmar />
 
     <!-- Agente de IA — solo supervisor, vendedor y ebanista -->
     <!-- Tampoco en las páginas para el cliente (catálogos): aunque quien las

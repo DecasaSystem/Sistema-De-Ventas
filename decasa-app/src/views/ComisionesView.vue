@@ -35,6 +35,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import DesgloseComision from '@/components/comisiones/DesgloseComision.vue'
 import TotalesTienda from '@/components/comisiones/TotalesTienda.vue'
 import CuentaDeLaTienda from '@/components/comisiones/CuentaDeLaTienda.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { formatPct } from '@/utils/descuentos'
 
 const router = useRouter()
@@ -769,7 +770,7 @@ function diaDelAbono(creado) {
 
 /** Un abono anotado por error (solo mientras no se haya pagado ese mes). */
 async function quitarAbono(a, m) {
-  if (!confirm(`¿Quitar el abono de ${cop(m.monto)} a ${a.nombre} (${nombreMes(m.mes)})?`)) return
+  if (!await confirmar(`¿Quitar el abono de ${cop(m.monto)} a ${a.nombre} (${nombreMes(m.mes)})?`, { boton: 'Quitar abono', tono: 'peligro' })) return
   try {
     await api.delete(`/comisiones/abonos/${m.id}`)
     toast.success('Abono quitado')
@@ -958,7 +959,7 @@ async function guardarMeta(tiendaId) {
     } catch (e) {
       // El mes ya tiene pagos: el servidor pide confirmarlo a propósito.
       if (e.response?.status !== 409 || !e.response?.data?.requiere_confirmacion) throw e
-      if (!confirm(e.response.data.message + '\n\n¿Cambiar la meta de todas formas?')) return
+      if (!await confirmar(e.response.data.message + '\n\n¿Cambiar la meta de todas formas?', { titulo: '¿Cambiar la meta de todas formas?', boton: 'Cambiar la meta', tono: 'aviso' })) return
       await api.post('/comisiones/metas', { ...datos, forzar: true })
     }
     toast.success('Meta guardada')
@@ -973,7 +974,7 @@ async function guardarMeta(tiendaId) {
 /** Si la tienda liquida el pool cada mes o cada trimestre: queda guardado en la tienda. */
 const guardandoPeriodicidad = ref(null)
 async function cambiarPeriodicidad(meta, periodicidad) {
-  if (!confirm(`¿${meta.nombre} pasa a liquidar el pool ${periodicidad === 'trimestral' ? 'cada TRIMESTRE' : 'cada MES'}?`)) {
+  if (!await confirmar(`¿${meta.nombre} pasa a liquidar el pool ${periodicidad === 'trimestral' ? 'cada TRIMESTRE' : 'cada MES'}?`, { boton: 'Cambiar', tono: 'aviso' })) {
     await cargarMetas()
     return
   }

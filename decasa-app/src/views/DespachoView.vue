@@ -22,6 +22,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import RecogidasPendientes from '@/components/despacho/RecogidasPendientes.vue'
+import { confirmar } from '@/composables/useConfirmar'
 
 const router   = useRouter()
 const despacho = useDespachoStore()
@@ -402,7 +403,7 @@ async function guardarEditRuta() {
 }
 
 async function borrarRuta(ruta) {
-  if (!confirm(`¿Eliminar la ruta "${ruta.nombre_ruta || 'sin nombre'}"? Las órdenes volverán a la cola.`)) return
+  if (!await confirmar(`¿Eliminar la ruta "${ruta.nombre_ruta || 'sin nombre'}"? Las órdenes volverán a la cola.`, { boton: 'Eliminar ruta', tono: 'peligro' })) return
   if (borrandoRutaId.value) return
   borrandoRutaId.value = ruta.id
   try {

@@ -62,6 +62,7 @@ import { PhotoIcon, PlusCircleIcon } from '@heroicons/vue/24/outline'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { restauracionCompartidaCon } from '@/utils/ordenCompartida'
 import { pdfAImagen, sePuedeCompartir, compartirImagen, descargarImagen } from '@/utils/pdfAImagen'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route = useRoute()
 const { cargar: cargarTipos, nombre: nombreProceso } = useTiposProceso()
@@ -220,7 +221,7 @@ function continuarEntregaDirecta() {
 }
 
 async function cancelarMiEntregaDirecta() {
-  if (!confirm('¿Cancelar esta entrega? La orden vuelve a quedar lista para despachar.')) return
+  if (!await confirmar('¿Cancelar esta entrega? La orden vuelve a quedar lista para despachar.', { boton: 'Cancelar entrega', cancelar: 'Volver', tono: 'peligro' })) return
   try {
     await cancelarEntregaDirecta(orden.value.id)
     toast.success('Entrega cancelada.')
@@ -416,7 +417,7 @@ async function aplicarConversion() {
     : `Se convierte a ${numPrevia.value.orden.a} sin correr las siguientes (queda el hueco).`)
     + porItems
     + '\n\nEsto NO se deshace con un botón. ¿Seguro?'
-  if (!confirm(aviso)) return
+  if (!await confirmar(aviso, { titulo: '¿Cambiar el número de la orden?', boton: 'Cambiar número', tono: 'aviso' })) return
 
   numAplicando.value = true
   try {
@@ -444,7 +445,7 @@ async function aplicarNumeroManual() {
   const n = parseInt(numNuevoNumero.value, 10)
   if (!n || n < 1) { toast.error('Escribe un número válido'); return }
   if (n === orden.value.numero_orden) { toast.error('Es el mismo número que ya tiene'); return }
-  if (!confirm(`Cambiar ${orden.value.referencia} a #${n}.\n\nNo corre ninguna otra orden. ¿Seguro?`)) return
+  if (!await confirmar(`Cambiar ${orden.value.referencia} a #${n}.\n\nNo corre ninguna otra orden. ¿Seguro?`, { titulo: '¿Cambiar el número?', boton: 'Cambiar número', tono: 'aviso' })) return
 
   numGuardandoNum.value = true
   try {
@@ -855,7 +856,7 @@ async function guardarMedio() {
       const riesgo = e.response?.status === 409 ? e.response.data?.descuento_en_riesgo : null
       if (!riesgo) throw e
       const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
-      if (!confirm(`${e.response.data.message}\n\nTotal actual: ${pesos(riesgo.valor_actual)} → sin descuento: ${pesos(riesgo.valor_sin_descuento)}.\n\n¿Corregir el pago de todas formas?`)) return
+      if (!await confirmar(`${e.response.data.message}\n\nTotal actual: ${pesos(riesgo.valor_actual)} → sin descuento: ${pesos(riesgo.valor_sin_descuento)}.\n\n¿Corregir el pago de todas formas?`, { titulo: '¿Corregir el pago de todas formas?', boton: 'Corregir el pago', tono: 'aviso' })) return
       resp = await editarPago(pagoCorrigiendo.value.id, { ...datos, aceptar_perdida_descuento: true })
     }
     toast.success(resp?.data?.descuento_revertido
@@ -906,7 +907,7 @@ const puedeMarcarLista = computed(() => {
 const marcandoLista = ref(false)
 
 async function marcarListaParaEntrega() {
-  if (!confirm('¿Ya está toda la mercancía de esta orden en la tienda? Quedará lista para entregar.')) return
+  if (!await confirmar('¿Ya está toda la mercancía de esta orden en la tienda? Quedará lista para entregar.', { boton: 'Sí, está lista', tono: 'normal' })) return
   marcandoLista.value = true
   try {
     await updateEstado(orden.value.id, 'listo_entrega')
@@ -962,7 +963,7 @@ async function devolverAEspera() {
     ? `\n\nOjo: ya se entregaron ${yaEntregados} de ${orden.value.entrega.total} productos, y eso NO se deshace al volver a espera. `
       + 'Si esa entrega fue un error, usa "Deshacer esta entrega" en Entregas realizadas.'
     : ''
-  if (!confirm(`¿Devolver esta orden a espera? Dejará de estar lista para entregar y se podrá editar de nuevo.${aviso}`)) return
+  if (!await confirmar(`¿Devolver esta orden a espera? Dejará de estar lista para entregar y se podrá editar de nuevo.${aviso}`, { boton: 'Devolver a espera', tono: 'aviso' })) return
   devolviendoAEspera.value = true
   try {
     await updateEstado(orden.value.id, 'pendiente_anticipo')
@@ -1292,7 +1293,7 @@ async function cambiarEstado() {
       ? `Esta orden queda con un saldo de $${saldo.toLocaleString('es-CO')}.\n\n`
         + '¿El cliente ya se llevó el producto? Se descuenta del inventario y la orden se cierra.'
       : '¿El cliente ya se llevó el producto? Se descuenta del inventario y la orden se cierra.'
-    if (!confirm(aviso)) return
+    if (!await confirmar(aviso, { titulo: '¿Marcar como entregada?', boton: 'Marcar entregada', tono: 'aviso' })) return
   }
 
   // Cancelar tiene su propia ventana: hay que decidir qué pasa con el número.
