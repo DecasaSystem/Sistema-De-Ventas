@@ -31,6 +31,7 @@ import {
 import { textoDelProducto, opcionesParaCopiar } from '@/utils/textoProducto'
 import PromocionesModal from '@/components/inventario/PromocionesModal.vue'
 import CategoriasModal from '@/components/inventario/CategoriasModal.vue'
+import TipoQuitarDelProducto from '@/components/inventario/TipoQuitarDelProducto.vue'
 import { exportarExcelHojas } from '@/utils/exportarExcel'
 import { getInventario, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
 import SurtidosPendientesPanel from '@/components/inventario/SurtidosPendientesPanel.vue'
@@ -1845,16 +1846,20 @@ async function vcGuardarNuevoTipo() {
   }
 }
 
-async function vcQuitarTipo(tipoId) {
-  if (!confirm('¿Quitar este tipo de variante del producto?')) return
-  try {
-    await api.delete(`/productos/${itemGestionar.value.producto_id}/variante-configs/tipo/${tipoId}`)
-    toast.success('Tipo removido.')
-    await cargarVarConfigs()
-    await _recargarCardVariantes(itemGestionar.value.producto_id)
-  } catch {
-    toast.error('Error al quitar tipo.')
-  }
+// Quitar un tipo del producto abre su propia hoja (TipoQuitarDelProducto):
+// dice qué tiene y deja reemplazarlo por otro tipo. Antes era el confirm() del
+// navegador y se borraba todo (usuario, 2026-12-09).
+const vcQuitandoTipo = ref(null)   // { productoId, tipoId }
+
+function vcQuitarTipo(tipoId) {
+  vcQuitandoTipo.value = { productoId: itemGestionar.value.producto_id, tipoId }
+}
+
+async function vcTipoQuitado() {
+  const pid = vcQuitandoTipo.value?.productoId
+  vcQuitandoTipo.value = null
+  await cargarVarConfigs()
+  if (pid) await _recargarCardVariantes(pid)
 }
 
 async function _recargarCardVariantes(pid) {
@@ -3370,6 +3375,8 @@ onMounted(async () => {
     <ModalVariantes v-if="mostrarVariantes" @close="mostrarVariantes = false" @cambio="cargarInventario(true)" />
     <PromocionesModal :show="mostrarPromociones" :tiendas="tiendas" @close="mostrarPromociones = false" @cambio="cargarPromosTienda" />
     <CategoriasModal :show="mostrarCategorias" :etiquetas="CATEGORY_LABELS" @close="mostrarCategorias = false" @cambio="categoriaRenombrada" />
+    <TipoQuitarDelProducto v-if="vcQuitandoTipo" :producto-id="vcQuitandoTipo.productoId" :tipo-id="vcQuitandoTipo.tipoId"
+      @cerrar="vcQuitandoTipo = null" @quitado="vcTipoQuitado" />
 
     <!-- Modal Agregar Producto -->
     <Transition name="fade">

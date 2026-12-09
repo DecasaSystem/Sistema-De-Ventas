@@ -806,6 +806,12 @@ escribiendo precios (Fase 1b).
   Por defecto mío (**falta confirmar**): las casillas arrancan vacías (pendientes) y "Usar los de
   antes" las llena con el precio viejo. Visto en el navegador con servidor falso (390 px, claro y
   oscuro) el 2026-12-09; el caso de reemplazar un tipo solo tiene prueba de servidor.
+  **Quinta vuelta (2026-12-09, subida a `main` ese día, sin migración):** la papelera del tipo en **Gestionar** (quitar
+  el tipo de UN producto) era el `confirm()` del navegador y borraba stock por medida, promociones y
+  enlace de recetas sin avisar. Ahora tiene su hoja: qué tiene, reemplazarlo por otro tipo solo en ese
+  producto (con precios si cambian) o quitarlo (ver §6.5). Por defecto mío (**falta confirmar**): si el
+  otro tipo no tiene la opción, se le crea; quitar sin reemplazar no se deja con órdenes por entregar.
+  Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-09.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

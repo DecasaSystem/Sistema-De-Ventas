@@ -714,6 +714,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/inventario/variante-combinaciones/entrada',  [ProductoVarianteConfigController::class, 'entradaCombinacion']);
     Route::middleware('role:supervisor')->group(function () {
         Route::post('/productos/{id}/variante-configs', [ProductoVarianteConfigController::class, 'upsert'])->whereNumber('id');
+        Route::get('/productos/{id}/variante-configs/tipo/{tipoId}/usos', [ProductoVarianteConfigController::class, 'usosTipo'])->whereNumber(['id', 'tipoId']);
         Route::delete('/productos/{id}/variante-configs/tipo/{tipoId}', [ProductoVarianteConfigController::class, 'destroyTipo'])->whereNumber(['id', 'tipoId']);
     });
 

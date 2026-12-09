@@ -391,6 +391,17 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   el precio sigue como estaba. Sin reemplazo, la opción o el tipo se desactiva y los productos que lo tienen lo
   siguen usando (como siempre); solo deja de ofrecerse.
   Tests en `VarianteEliminarConReemplazoTest`.
+- **Quitar un tipo de UN producto** (papelera del tipo en Gestionar, usuario 2026-12-09). Antes era el
+  `confirm()` del navegador y se borraban las versiones con su stock por medida, sus promociones y el
+  enlace de las recetas. Ahora abre `TipoQuitarDelProducto` (`GET /productos/{id}/variante-configs/tipo/{tipoId}/usos`):
+  dice cada opción con precio, stock, órdenes por entregar y recetas, y deja **reemplazarlo por otro
+  tipo solo en ese producto** (`DELETE` con `reemplazar_con_id`): cada versión pasa a la opción del otro
+  tipo que se llama igual; si no la tiene, se le **crea** (la vieja sigue en su tipo, la usan otros
+  productos). Misma fila: stock, apartado, recetas, promociones y órdenes siguen. Si el producto ya
+  tenía esa opción en el otro tipo, esa versión se queda (`se_quedan`). Si el otro tipo cambia el
+  precio, pide el de cada versión o lo deja pendiente (igual que arriba). **Quitar sin reemplazar**
+  borra como antes, pero **no se deja con órdenes por entregar** de esas versiones (422: lo apartado
+  quedaría sin medida); las órdenes guardan el texto (`variante_detalle`). Tests en `QuitarTipoDeUnProductoTest`.
 - **Eliminar la variante de tela/color de un producto** ("Eliminar esta variante" en la tarjeta,
   mismo día). Ya mostraba el uso; ahora deja **reemplazarla por otra variante del mismo producto**
   (`DELETE /productos/{id}/variantes/{varianteId}` con `reemplazar_con_id`, solo supervisor):
