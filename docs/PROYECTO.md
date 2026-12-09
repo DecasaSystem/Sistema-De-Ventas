@@ -378,8 +378,13 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   `producto_variante_configs` se le cambia `opcion_id`, así precio, stock, telas, apartado,
   recetas, promociones y órdenes siguen con ella sin mover nada (las órdenes hechas guardan su
   texto). El producto que ya tenía la opción nueva **no se junta**: se queda con las dos y la
-  respuesta lo nombra (`se_quedan`). Sin reemplazo, o al eliminar un tipo, la opción se desactiva
-  y los productos que la tienen la siguen usando (como siempre); solo deja de ofrecerse.
+  respuesta lo nombra (`se_quedan`). Un **tipo** también se reemplaza por otro tipo activo
+  (`DELETE /tipos-variante/{id}` con `reemplazar_con_id`; la hoja ofrece `otros_tipos`): sus
+  productos pasan al otro tipo en la misma fila; cada opción se junta con la del otro que se llama
+  igual (sin importar mayúsculas ni espacios a los lados) y, si no existe, la opción
+  se pasa con su nombre. Un producto que ya tenía esa opción en el tipo nuevo se queda como estaba
+  (`se_quedan`). Sin reemplazo, la opción o el tipo se desactiva y los productos que lo tienen lo
+  siguen usando (como siempre); solo deja de ofrecerse.
   Tests en `VarianteEliminarConReemplazoTest`.
 - **Eliminar la variante de tela/color de un producto** ("Eliminar esta variante" en la tarjeta,
   mismo día). Ya mostraba el uso; ahora deja **reemplazarla por otra variante del mismo producto**

@@ -6,7 +6,8 @@
  *
  * - Opción: dice en qué productos está (precio, stock, órdenes, recetas) y
  *   pregunta si se pasa a otra opción del mismo tipo o si se deja como está.
- * - Tipo: dice en qué productos está y pide confirmar (no hay reemplazo).
+ * - Tipo: dice en qué productos está y pregunta si sus productos pasan a otro
+ *   tipo (las opciones que se llaman igual se juntan) o si se deja como está.
  *
  * En los dos casos, lo que un producto ya tiene no se borra: sigue con su
  * precio y su stock. Solo deja de ofrecerse para agregarlo a otros productos.
@@ -42,8 +43,9 @@ onMounted(async () => {
   try {
     const { data } = await api.get(`${base.value}/usos`)
     usos.value  = data.usos ?? []
-    otras.value = data.otras_opciones ?? []
-    if (esOpcion.value && (!usos.value.length || !otras.value.length)) modo.value = 'dejar'
+    // Con qué se reemplaza: otra opción del mismo tipo, o (al eliminar un tipo) otro tipo.
+    otras.value = (esOpcion.value ? data.otras_opciones : data.otros_tipos) ?? []
+    if (!usos.value.length || !otras.value.length) modo.value = 'dejar'
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo ver dónde se usa.')
     emit('cerrar')
@@ -53,13 +55,21 @@ onMounted(async () => {
 })
 
 const reemplazo = computed(() => otras.value.find(o => o.id === Number(reemplazoId.value)) ?? null)
-const reemplaza = computed(() => esOpcion.value && usos.value.length && modo.value === 'reemplazar')
+const reemplaza = computed(() => !!usos.value.length && modo.value === 'reemplazar')
 
 // Productos que ya tienen la opción escogida: esos no se pasan (quedarían
 // con dos versiones iguales) y siguen con la que se elimina.
-const yaLaTienen = computed(() => reemplazo.value
+const yaLaTienen = computed(() => esOpcion.value && reemplazo.value
   ? usos.value.filter(u => (u.opciones_del_tipo ?? []).includes(reemplazo.value.id))
   : [])
+
+// Al reemplazar un tipo: qué opciones de sus productos ya existen en el otro (se juntan).
+const seJuntan = computed(() => {
+  if (esOpcion.value || !reemplazo.value) return []
+  const delOtro = new Set((reemplazo.value.opciones ?? []).map(o => o.nombre.trim().toLowerCase()))
+  const propias = [...new Set(usos.value.flatMap(u => u.opciones ?? []))]
+  return propias.filter(n => delOtro.has(n.trim().toLowerCase()))
+})
 
 const totalStock   = computed(() => usos.value.reduce((s, u) => s + (u.stock || 0), 0))
 const totalOrdenes = computed(() => usos.value.reduce((s, u) => s + (u.ordenes || 0), 0))
@@ -75,10 +85,11 @@ async function eliminar() {
   eliminando.value = true
   try {
     const { data } = await api.delete(base.value, {
-      data: esOpcion.value ? { reemplazar_con_id: reemplaza.value ? reemplazo.value.id : null } : undefined,
+      data: { reemplazar_con_id: reemplaza.value ? reemplazo.value.id : null },
     })
     if (reemplaza.value && data?.pasados) {
-      toast.success(`"${props.item.nombre}" eliminada: ${data.pasados} producto${data.pasados === 1 ? '' : 's'} pasaron a "${reemplazo.value.nombre}"`)
+      const que = esOpcion.value ? `${data.pasados} producto${data.pasados === 1 ? '' : 's'}` : `${data.pasados} versión${data.pasados === 1 ? '' : 'es'} de productos`
+      toast.success(`"${props.item.nombre}" eliminad${esOpcion.value ? 'a' : 'o'}: ${que} pasaron a "${reemplazo.value.nombre}"`)
     } else {
       toast.success(`${esOpcion.value ? 'Opción' : 'Tipo'} "${props.item.nombre}" eliminad${esOpcion.value ? 'a' : 'o'}`)
     }
@@ -145,21 +156,27 @@ async function eliminar() {
               </ul>
             </div>
 
-            <fieldset v-if="esOpcion" class="space-y-2">
-              <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Qué pasa con esos productos?</legend>
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Lo reemplazas por otra variante?</legend>
               <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5', otras.length ? 'cursor-pointer' : 'opacity-50', modo === 'reemplazar' ? 'border-blue-500' : 'border-gray-200']">
                 <input v-model="modo" type="radio" value="reemplazar" :disabled="!otras.length" class="mt-0.5 accent-blue-600" />
                 <span class="flex-1 min-w-0">
-                  <span class="block text-sm font-medium text-gray-800">Reemplazarla por otra opción</span>
+                  <span class="block text-sm font-medium text-gray-800">{{ esOpcion ? 'Reemplazarla por otra opción' : 'Reemplazarlo por otro tipo' }}</span>
                   <span class="block text-xs text-gray-500">
-                    <template v-if="otras.length">La versión de cada producto pasa a llamarse con la otra y conserva su precio, su stock, sus recetas y lo apartado. Las órdenes ya hechas no cambian.</template>
-                    <template v-else>"{{ tipo?.nombre }}" no tiene otra opción. Créala primero si la quieres usar.</template>
+                    <template v-if="!otras.length && esOpcion">"{{ tipo?.nombre }}" no tiene otra opción. Créala primero si la quieres usar.</template>
+                    <template v-else-if="!otras.length">No hay otro tipo de variante. Créalo primero si lo quieres usar.</template>
+                    <template v-else-if="esOpcion">La versión de cada producto pasa a llamarse con la otra y conserva su precio, su stock, sus recetas y lo apartado. Las órdenes ya hechas no cambian.</template>
+                    <template v-else>Sus productos pasan al otro tipo. Cada opción se junta con la del otro que se llama igual; si no existe, se pasa con su nombre. Precio, stock, recetas y lo apartado siguen con cada versión.</template>
                   </span>
                   <select v-if="modo === 'reemplazar' && otras.length" v-model="reemplazoId"
                     class="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="" disabled>Escoge la opción…</option>
+                    <option value="" disabled>{{ esOpcion ? 'Escoge la opción…' : 'Escoge el tipo…' }}</option>
                     <option v-for="o in otras" :key="o.id" :value="o.id">{{ o.nombre }}</option>
                   </select>
+                  <span v-if="modo === 'reemplazar' && !esOpcion && reemplazo" class="mt-2 block text-xs text-gray-500">
+                    <template v-if="seJuntan.length">Se juntan con las de "{{ reemplazo.nombre }}": {{ seJuntan.join(', ') }}. Un producto que ya tenga esa misma opción en "{{ reemplazo.nombre }}" se queda como está.</template>
+                    <template v-else>Ninguna opción se llama igual: todas pasan a "{{ reemplazo.nombre }}" con su nombre.</template>
+                  </span>
                   <span v-if="modo === 'reemplazar' && yaLaTienen.length" class="mt-2 flex gap-1.5 text-xs text-amber-700">
                     <ExclamationTriangleIcon class="w-4 h-4 shrink-0" />
                     <span>{{ yaLaTienen.length === 1 ? 'Un producto ya tiene' : `${yaLaTienen.length} productos ya tienen` }} "{{ reemplazo.nombre }}": no se juntan, {{ yaLaTienen.length === 1 ? 'se queda' : 'se quedan' }} con las dos. {{ yaLaTienen.length === 1 ? 'Revísalo' : 'Revísalos' }} en Gestionar.</span>
@@ -169,16 +186,11 @@ async function eliminar() {
               <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', modo === 'dejar' ? 'border-blue-500' : 'border-gray-200']">
                 <input v-model="modo" type="radio" value="dejar" class="mt-0.5 accent-blue-600" />
                 <span>
-                  <span class="block text-sm font-medium text-gray-800">Dejarlos como están</span>
-                  <span class="block text-xs text-gray-500">Esos productos la siguen teniendo con su precio y su stock; solo deja de ofrecerse para agregarla a otros.</span>
+                  <span class="block text-sm font-medium text-gray-800">No reemplazar</span>
+                  <span class="block text-xs text-gray-500">Esos productos {{ esOpcion ? 'la' : 'lo' }} siguen teniendo con su precio y su stock; solo deja de ofrecerse para agregar{{ esOpcion ? 'la' : 'lo' }} a otros.</span>
                 </span>
               </label>
             </fieldset>
-
-            <p v-else class="text-xs text-gray-500">
-              Esos productos lo siguen teniendo con sus precios y su stock; solo deja de ofrecerse para agregarlo a otros.
-              Para quitárselo a un producto, hazlo en su Gestionar.
-            </p>
           </template>
 
           <label v-if="!cargando" class="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer select-none">

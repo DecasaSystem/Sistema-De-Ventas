@@ -793,6 +793,12 @@ escribiendo precios (Fase 1b).
   Ahí ahora se reemplaza por otra variante del mismo producto: el stock se junta y lo vivo pasa
   (ver §6.5). Por defecto mío (**falta confirmar**): solo supervisor; lo entregado y las órdenes
   cerradas siguen con la vieja. Esa hoja no se vio en el navegador.
+  **Tercera vuelta (2026-12-09, subida a `main` ese día, sin migración):** el usuario borra desde Configuración de
+  variantes y pedía "reemplazarlo o dejarlo vacío" también al eliminar un **tipo**. Ahora el tipo se
+  reemplaza por otro tipo (ver §6.5). Por defecto mío (**falta confirmar**): las opciones con el mismo
+  nombre se juntan; un producto que ya tiene esa opción en el tipo nuevo se queda como estaba. Visto
+  en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-09. Si una opción no deja
+  reemplazar, es porque su tipo no tiene otra opción (la hoja dice "Créala primero").
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

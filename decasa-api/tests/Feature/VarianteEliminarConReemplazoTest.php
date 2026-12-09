@@ -153,6 +153,37 @@ class VarianteEliminarConReemplazoTest extends TestCase
         $this->assertTrue((bool) DB::table('tipo_variante_opciones')->where('id', $this->op['1,40'])->value('activo'));
     }
 
+    public function test_reemplazar_un_tipo_pasa_sus_productos_y_junta_las_opciones_iguales(): void
+    {
+        // "Tamaño" quedó repetido de "Medida": la Cama Bali usa Tamaño 1.40 y 2.20.
+        $tam  = DB::table('tipos_variante')->insertGetId(['nombre' => 'Tamaño', 'afecta_precio' => true, 'activo' => true]);
+        $t140 = DB::table('tipo_variante_opciones')->insertGetId(['tipo_variante_id' => $tam, 'nombre' => '1.40', 'activo' => true]);
+        $t220 = DB::table('tipo_variante_opciones')->insertGetId(['tipo_variante_id' => $tam, 'nombre' => '2.20', 'activo' => true]);
+        $pid  = DB::table('productos')->insertGetId(['nombre' => 'Cama Bali']);
+        $c140 = DB::table('producto_variante_configs')->insertGetId(['producto_id' => $pid, 'tipo_variante_id' => $tam, 'opcion_id' => $t140, 'precio_adicional' => 1500000]);
+        $c220 = DB::table('producto_variante_configs')->insertGetId(['producto_id' => $pid, 'tipo_variante_id' => $tam, 'opcion_id' => $t220, 'precio_adicional' => 2000000]);
+        // La Cama Roma ya tenía Medida 1.40 y también Tamaño 1.40: esa no se junta.
+        $roma = DB::table('productos')->insertGetId(['nombre' => 'Cama Roma']);
+        DB::table('producto_variante_configs')->insert(['producto_id' => $roma, 'tipo_variante_id' => $this->medida, 'opcion_id' => $this->op['1.40'], 'precio_adicional' => 0]);
+        $cRoma = DB::table('producto_variante_configs')->insertGetId(['producto_id' => $roma, 'tipo_variante_id' => $tam, 'opcion_id' => $t140, 'precio_adicional' => 0]);
+
+        $this->actingAs($this->jefa)->getJson("/api/tipos-variante/{$tam}/usos")
+            ->assertOk()->assertJsonPath('total', 2)->assertJsonPath('otros_tipos.0.nombre', 'Medida');
+
+        $this->actingAs($this->jefa)->deleteJson("/api/tipos-variante/{$tam}", ['reemplazar_con_id' => $this->medida])
+            ->assertOk()->assertJsonPath('pasados', 2)->assertJsonPath('se_quedan', ['Cama Roma']);
+
+        $fila = fn ($id) => DB::table('producto_variante_configs')->where('id', $id)->first();
+        // 1.40 se juntó con la de Medida; 2.20 no existía y se mudó a Medida con su precio.
+        $this->assertSame([$this->medida, $this->op['1.40']], [(int) $fila($c140)->tipo_variante_id, (int) $fila($c140)->opcion_id]);
+        $this->assertSame([$this->medida, $t220], [(int) $fila($c220)->tipo_variante_id, (int) $fila($c220)->opcion_id]);
+        $this->assertSame($this->medida, (int) DB::table('tipo_variante_opciones')->where('id', $t220)->value('tipo_variante_id'));
+        $this->assertEquals(2000000, $fila($c220)->precio_adicional);
+        // La de Roma se quedó en Tamaño.
+        $this->assertSame($tam, (int) $fila($cRoma)->tipo_variante_id);
+        $this->assertFalse((bool) DB::table('tipos_variante')->where('id', $tam)->value('activo'));
+    }
+
     public function test_un_vendedor_no_ve_ni_elimina(): void
     {
         $vende = Usuario::create(['nombre' => 'Vende', 'email' => 'v@d.com', 'password' => 'x', 'rol' => 'vendedor', 'created_at' => now()]);

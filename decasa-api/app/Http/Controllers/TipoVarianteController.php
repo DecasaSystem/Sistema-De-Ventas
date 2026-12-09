@@ -120,20 +120,100 @@ class TipoVarianteController extends Controller
             'stock'           => (int) $filas->sum(fn ($f) => $stock[$f->config_id] ?? 0),
         ])->values();
 
-        return response()->json(['tipo' => $tipo->only(['id', 'nombre']), 'usos' => $usos, 'total' => $usos->count()]);
+        // Con qué tipo se puede reemplazar: los demás en uso, con sus opciones.
+        $otros = TipoVariante::where('activo', true)->where('id', '!=', $tipo->id)
+            ->orderBy('nombre')->with('opciones:id,tipo_variante_id,nombre')->get(['id', 'nombre', 'afecta_precio']);
+
+        return response()->json([
+            'tipo'        => $tipo->only(['id', 'nombre']),
+            'usos'        => $usos,
+            'total'       => $usos->count(),
+            'otros_tipos' => $otros,
+        ]);
     }
 
     /**
      * DELETE /api/tipos-variante/{id}
-     * Desactiva un tipo. Los productos que lo tienen lo siguen usando con sus
-     * precios y su stock (por eso no se borra): solo deja de ofrecerse para
-     * agregarlo a otros productos. La pantalla lo avisa antes con `usosTipo`.
+     * Body: { reemplazar_con_id?: int|null }
+     *
+     *   - Sin reemplazo: se desactiva. Los productos que lo tienen lo siguen
+     *     usando con sus precios y su stock; solo deja de ofrecerse.
+     *   - Con reemplazo (otro tipo en uso; usuario, 2026-12-07: "reemplazarlo o
+     *     dejarlo vacío", como los materiales de Costos): sus productos pasan al
+     *     otro tipo. Cada opción se junta con la del otro tipo que se llama igual
+     *     ("1.40" con "1.40"); si no hay, la opción se muda al otro tipo con su
+     *     nombre. Cada versión del producto es la misma fila, así que precio,
+     *     stock, telas, recetas, promociones y órdenes siguen con ella. El
+     *     producto que ya tenía esa misma opción en el otro tipo no se junta (dos
+     *     versiones con stock): se queda como estaba y la respuesta lo nombra.
      */
-    public function destroy(int $id)
+    public function destroy(Request $request, int $id)
     {
         $tipo = TipoVariante::findOrFail($id);
-        $tipo->update(['activo' => false]);
-        return response()->json(['ok' => true]);
+
+        $data = $request->validate([
+            'reemplazar_con_id' => ['nullable', 'integer', 'not_in:' . $tipo->id,
+                Rule::exists('tipos_variante', 'id')->where('activo', true)],
+        ], [
+            'reemplazar_con_id.not_in' => 'Escoge un tipo distinto al que se elimina.',
+            'reemplazar_con_id.exists' => 'El tipo para reemplazar tiene que estar en uso.',
+        ]);
+
+        $resultado = DB::transaction(function () use ($tipo, $data) {
+            $pasados = 0;
+            $seQuedan = [];
+
+            if (! empty($data['reemplazar_con_id'])) {
+                $destino = (int) $data['reemplazar_con_id'];
+                $configs = ProductoVarianteConfig::where('tipo_variante_id', $tipo->id)->lockForUpdate()->get();
+
+                // Opción vieja → opción del otro tipo (la que se llama igual, o ella misma mudada).
+                $delDestino = TipoVarianteOpcion::where('tipo_variante_id', $destino)->where('activo', true)->get()
+                    ->keyBy(fn ($o) => mb_strtolower(trim($o->nombre)));
+                $mapa = [];
+                foreach (TipoVarianteOpcion::whereIn('id', $configs->pluck('opcion_id')->unique())->get() as $op) {
+                    $igual = $delDestino[mb_strtolower(trim($op->nombre))] ?? null;
+                    if ($igual) { $mapa[$op->id] = $igual->id; continue; }
+
+                    // Un eliminado del otro tipo con ese nombre lo ocupa: se le libera.
+                    TipoVarianteOpcion::where('tipo_variante_id', $destino)->where('nombre', $op->nombre)
+                        ->where('activo', false)->get()
+                        ->each(fn ($o) => $o->update(['nombre' => $this->nombreDeEliminado($o->nombre, $o->id)]));
+                    $op->update(['tipo_variante_id' => $destino, 'activo' => true]);
+                    $delDestino[mb_strtolower(trim($op->nombre))] = $op;
+                    $mapa[$op->id] = $op->id;
+                }
+
+                $yaTienen = ProductoVarianteConfig::where('tipo_variante_id', $destino)
+                    ->whereIn('producto_id', $configs->pluck('producto_id'))
+                    ->get(['producto_id', 'opcion_id'])
+                    ->map(fn ($c) => $c->producto_id . ':' . $c->opcion_id)->flip();
+
+                foreach ($configs as $config) {
+                    $nueva = $mapa[$config->opcion_id];
+                    if (isset($yaTienen[$config->producto_id . ':' . $nueva])) {
+                        $seQuedan[] = (int) $config->producto_id;
+                        continue;
+                    }
+                    $config->update(['tipo_variante_id' => $destino, 'opcion_id' => $nueva]);
+                    $yaTienen[$config->producto_id . ':' . $nueva] = true;
+                    $pasados++;
+                }
+                // Solo se salta una versión cuyo nombre ya existía en el otro tipo
+                // (se juntó por nombre): su opción vieja no se mudó y sigue en este tipo.
+            }
+
+            $tipo->update(['activo' => false]);
+
+            return [
+                'pasados'   => $pasados,
+                'se_quedan' => $seQuedan
+                    ? DB::table('productos')->whereIn('id', array_unique($seQuedan))->orderBy('nombre')->pluck('nombre')->values()
+                    : [],
+            ];
+        });
+
+        return response()->json(['ok' => true] + $resultado);
     }
 
     /**
