@@ -799,6 +799,13 @@ escribiendo precios (Fase 1b).
   nombre se juntan; un producto que ya tiene esa opción en el tipo nuevo se queda como estaba. Visto
   en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-09. Si una opción no deja
   reemplazar, es porque su tipo no tiene otra opción (la hoja dice "Créala primero").
+  **Cuarta vuelta (2026-12-09, subida a `main` ese día, sin migración):** las medidas cambian el precio y no igual
+  en cada producto; al reemplazar por algo que cambia el precio, la hoja pide el precio de cada
+  producto o lo deja **pendiente**. Decisión del usuario: pendiente = se vende al **precio general del
+  producto** (precio_adicional 0, sin columna nueva; no se distingue de "sin precio a propósito").
+  Por defecto mío (**falta confirmar**): las casillas arrancan vacías (pendientes) y "Usar los de
+  antes" las llena con el precio viejo. Visto en el navegador con servidor falso (390 px, claro y
+  oscuro) el 2026-12-09; el caso de reemplazar un tipo solo tiene prueba de servidor.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

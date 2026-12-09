@@ -40,7 +40,8 @@ class VarianteEliminarConReemplazoTest extends TestCase
             $t->unique(['tipo_variante_id', 'nombre']);
         });
         Schema::create('productos', function (Blueprint $t) {
-            $t->id(); $t->string('nombre'); $t->string('foto_url')->nullable(); $t->timestamps();
+            $t->id(); $t->string('nombre'); $t->string('foto_url')->nullable();
+            $t->decimal('precio_base', 12, 2)->default(0); $t->timestamps();
         });
         Schema::create('producto_variante_configs', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tipo_variante_id');
@@ -182,6 +183,62 @@ class VarianteEliminarConReemplazoTest extends TestCase
         // La de Roma se quedó en Tamaño.
         $this->assertSame($tam, (int) $fila($cRoma)->tipo_variante_id);
         $this->assertFalse((bool) DB::table('tipos_variante')->where('id', $tam)->value('activo'));
+    }
+
+    public function test_al_reemplazar_una_medida_se_escribe_el_precio_de_cada_producto_o_queda_pendiente(): void
+    {
+        // La 1,40 valía distinto en cada cama; al pasarla a 1.60 el precio viejo ya no sirve.
+        [$bali, $cb] = $this->producto('Cama Bali', ['1,40' => 1500000]);
+        [$roma, $cr] = $this->producto('Cama Roma', ['1,40' => 900000]);
+
+        $this->actingAs($this->jefa)->getJson("/api/tipos-variante/opciones/{$this->op['1,40']}/usos")
+            ->assertOk()->assertJsonPath('tipo.afecta_precio', true);
+
+        $this->actingAs($this->jefa)->deleteJson("/api/tipos-variante/opciones/{$this->op['1,40']}", [
+            'reemplazar_con_id' => $this->op['1.60'],
+            'precios' => [$cb['1,40'] => 1800000, $cr['1,40'] => null],   // la Roma queda pendiente
+        ])->assertOk()->assertJsonPath('pasados', 2);
+
+        $precio = fn ($id) => (float) DB::table('producto_variante_configs')->where('id', $id)->value('precio_adicional');
+        $this->assertEquals(1800000, $precio($cb['1,40']));
+        $this->assertEquals(0, $precio($cr['1,40']));   // 0 = se vende al precio general del producto
+    }
+
+    public function test_sin_precios_o_con_un_tipo_que_no_cambia_el_precio_se_queda_el_de_antes(): void
+    {
+        // Una app vieja no manda `precios`: el precio sigue como estaba.
+        [$bali, $cb] = $this->producto('Cama Bali', ['1,40' => 1500000]);
+        $this->actingAs($this->jefa)->deleteJson("/api/tipos-variante/opciones/{$this->op['1,40']}", ['reemplazar_con_id' => $this->op['1.60']])
+            ->assertOk();
+        $this->assertEquals(1500000, DB::table('producto_variante_configs')->where('id', $cb['1,40'])->value('precio_adicional'));
+
+        // Un tipo que no cambia el precio no toca el precio aunque lleguen precios.
+        DB::table('tipos_variante')->where('id', $this->medida)->update(['afecta_precio' => false]);
+        $this->actingAs($this->jefa)->deleteJson("/api/tipos-variante/opciones/{$this->op['1.60']}", [
+            'reemplazar_con_id' => $this->op['1.40'], 'precios' => [$cb['1,40'] => 5],
+        ])->assertOk();
+        $this->assertEquals(1500000, DB::table('producto_variante_configs')->where('id', $cb['1,40'])->value('precio_adicional'));
+    }
+
+    public function test_al_reemplazar_un_tipo_se_escribe_el_precio_de_cada_version(): void
+    {
+        $tam  = DB::table('tipos_variante')->insertGetId(['nombre' => 'Tamaño', 'afecta_precio' => true, 'activo' => true]);
+        $t220 = DB::table('tipo_variante_opciones')->insertGetId(['tipo_variante_id' => $tam, 'nombre' => '2.20', 'activo' => true]);
+        $t140 = DB::table('tipo_variante_opciones')->insertGetId(['tipo_variante_id' => $tam, 'nombre' => '1.40', 'activo' => true]);
+        $pid  = DB::table('productos')->insertGetId(['nombre' => 'Cama Bali', 'precio_base' => 1000000]);
+        $c220 = DB::table('producto_variante_configs')->insertGetId(['producto_id' => $pid, 'tipo_variante_id' => $tam, 'opcion_id' => $t220, 'precio_adicional' => 2000000]);
+        $c140 = DB::table('producto_variante_configs')->insertGetId(['producto_id' => $pid, 'tipo_variante_id' => $tam, 'opcion_id' => $t140, 'precio_adicional' => 1500000]);
+
+        $r = $this->actingAs($this->jefa)->getJson("/api/tipos-variante/{$tam}/usos")->assertOk();
+        $r->assertJsonPath('usos.0.precio_base', 1000000)->assertJsonCount(2, 'usos.0.versiones');
+
+        $this->actingAs($this->jefa)->deleteJson("/api/tipos-variante/{$tam}", [
+            'reemplazar_con_id' => $this->medida, 'precios' => [$c220 => 2100000, $c140 => null],
+        ])->assertOk()->assertJsonPath('pasados', 2);
+
+        $precio = fn ($id) => (float) DB::table('producto_variante_configs')->where('id', $id)->value('precio_adicional');
+        $this->assertEquals(2100000, $precio($c220));
+        $this->assertEquals(0, $precio($c140));
     }
 
     public function test_un_vendedor_no_ve_ni_elimina(): void

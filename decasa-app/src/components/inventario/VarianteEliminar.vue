@@ -11,12 +11,18 @@
  *
  * En los dos casos, lo que un producto ya tiene no se borra: sigue con su
  * precio y su stock. Solo deja de ofrecerse para agregarlo a otros productos.
+ *
+ * Si se reemplaza por una variante que cambia el precio (Medida), el precio de
+ * antes ya no sirve y no es el mismo en todos los productos: se escribe el de
+ * cada uno o se deja pendiente (usuario, 2026-12-09). Pendiente = se vende al
+ * precio general del producto (0, como cualquier versión sin precio).
  */
 import { ref, computed, onMounted } from 'vue'
 import { XMarkIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import IconoS from '@/components/common/IconoS.vue'
+import InputPesos from '@/components/common/InputPesos.vue'
 import { pesos } from '@/utils/pesos'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 
@@ -36,6 +42,8 @@ const modo       = ref('reemplazar')   // 'reemplazar' | 'dejar'
 const reemplazoId = ref('')
 const seguro     = ref(false)
 const eliminando = ref(false)
+const afectaPrecio = ref(false)       // el tipo de la opción cambia el precio
+const precios    = ref({})            // config_id → precio nuevo ('' = pendiente)
 
 const base = computed(() => esOpcion.value ? `/tipos-variante/opciones/${props.item.id}` : `/tipos-variante/${props.item.id}`)
 
@@ -45,6 +53,7 @@ onMounted(async () => {
     usos.value  = data.usos ?? []
     // Con qué se reemplaza: otra opción del mismo tipo, o (al eliminar un tipo) otro tipo.
     otras.value = (esOpcion.value ? data.otras_opciones : data.otros_tipos) ?? []
+    afectaPrecio.value = !!data.tipo?.afecta_precio
     if (!usos.value.length || !otras.value.length) modo.value = 'dejar'
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo ver dónde se usa.')
@@ -80,13 +89,50 @@ function precio(u) {
   return u.precio_adicional > 0 ? pesos(u.precio_adicional) : 'precio del producto'
 }
 
+// ¿Se pide el precio nuevo? Solo si lo que queda cambia el precio: la misma
+// opción de Medida, o el tipo escogido si es uno que cambia el precio.
+const pidePrecios = computed(() => reemplaza.value && !!reemplazo.value
+  && (esOpcion.value ? afectaPrecio.value : !!reemplazo.value.afecta_precio))
+
+// Una fila por versión que se pasa. Los que ya tienen la opción no se pasan.
+const filasPrecio = computed(() => {
+  if (!pidePrecios.value) return []
+  if (esOpcion.value) {
+    return usos.value.filter(u => !yaLaTienen.value.includes(u)).map(u => ({
+      config_id: u.config_id, producto: u.producto_nombre, foto: u.foto_url,
+      version: `${props.item.nombre} → ${reemplazo.value.nombre}`,
+      antes: Number(u.precio_adicional) || 0, general: Number(u.precio_base) || 0,
+    }))
+  }
+  return usos.value.flatMap(u => (u.versiones ?? []).map(v => ({
+    config_id: v.config_id, producto: u.producto_nombre, foto: u.foto_url,
+    version: v.opcion_nombre,
+    antes: Number(v.precio_adicional) || 0, general: Number(u.precio_base) || 0,
+  })))
+})
+
+const esPendiente = (f) => !(Number(precios.value[f.config_id]) > 0)
+const pendientes  = computed(() => filasPrecio.value.filter(esPendiente).length)
+
+function usarLosDeAntes() {
+  const n = {}
+  for (const f of filasPrecio.value) n[f.config_id] = f.antes > 0 ? f.antes : ''
+  precios.value = n
+}
+function dejarTodosPendientes() { precios.value = {} }
+
 async function eliminar() {
   if (!puede.value) return
   eliminando.value = true
+  const conPrecios = pidePrecios.value
+  const quedaron = pendientes.value
   try {
-    const { data } = await api.delete(base.value, {
-      data: { reemplazar_con_id: reemplaza.value ? reemplazo.value.id : null },
-    })
+    const cuerpo = { reemplazar_con_id: reemplaza.value ? reemplazo.value.id : null }
+    if (conPrecios) {
+      cuerpo.precios = Object.fromEntries(filasPrecio.value.map(f =>
+        [f.config_id, esPendiente(f) ? null : Number(precios.value[f.config_id])]))
+    }
+    const { data } = await api.delete(base.value, { data: cuerpo })
     if (reemplaza.value && data?.pasados) {
       const que = esOpcion.value ? `${data.pasados} producto${data.pasados === 1 ? '' : 's'}` : `${data.pasados} versión${data.pasados === 1 ? '' : 'es'} de productos`
       toast.success(`"${props.item.nombre}" eliminad${esOpcion.value ? 'a' : 'o'}: ${que} pasaron a "${reemplazo.value.nombre}"`)
@@ -95,6 +141,9 @@ async function eliminar() {
     }
     if (data?.se_quedan?.length) {
       toast.info(`Se quedaron con "${props.item.nombre}" porque ya tenían "${reemplazo.value.nombre}": ${data.se_quedan.join(', ')}`, 8000)
+    }
+    if (conPrecios && quedaron && data?.pasados) {
+      toast.info(`${quedaron === 1 ? '1 precio quedó pendiente' : `${quedaron} precios quedaron pendientes`}: se ${quedaron === 1 ? 'vende' : 'venden'} al precio general del producto hasta que lo pongas en Gestionar.`, 8000)
     }
     emit('eliminado', { reemplazo: reemplaza.value ? reemplazo.value : null })
   } catch (e) {
@@ -165,8 +214,9 @@ async function eliminar() {
                   <span class="block text-xs text-gray-500">
                     <template v-if="!otras.length && esOpcion">"{{ tipo?.nombre }}" no tiene otra opción. Créala primero si la quieres usar.</template>
                     <template v-else-if="!otras.length">No hay otro tipo de variante. Créalo primero si lo quieres usar.</template>
+                    <template v-else-if="esOpcion && afectaPrecio">La versión de cada producto pasa a llamarse con la otra y conserva su stock, sus recetas y lo apartado. El precio nuevo de cada producto lo escribes abajo. Las órdenes ya hechas no cambian.</template>
                     <template v-else-if="esOpcion">La versión de cada producto pasa a llamarse con la otra y conserva su precio, su stock, sus recetas y lo apartado. Las órdenes ya hechas no cambian.</template>
-                    <template v-else>Sus productos pasan al otro tipo. Cada opción se junta con la del otro que se llama igual; si no existe, se pasa con su nombre. Precio, stock, recetas y lo apartado siguen con cada versión.</template>
+                    <template v-else>Sus productos pasan al otro tipo. Cada opción se junta con la del otro que se llama igual; si no existe, se pasa con su nombre. Stock, recetas y lo apartado siguen con cada versión; si el otro tipo cambia el precio, lo escribes abajo.</template>
                   </span>
                   <select v-if="modo === 'reemplazar' && otras.length" v-model="reemplazoId"
                     class="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -191,6 +241,53 @@ async function eliminar() {
                 </span>
               </label>
             </fieldset>
+
+            <!-- Precio de cada producto con la variante nueva: cada uno vale distinto. -->
+            <section v-if="filasPrecio.length" class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h4 class="text-sm font-semibold text-gray-700">Precio con "{{ reemplazo.nombre }}"</h4>
+                  <p class="text-xs text-gray-500">Escribe el de cada producto o déjalo pendiente: se vende al precio general hasta que lo pongas.</p>
+                </div>
+                <span :class="['text-xs font-semibold rounded-full px-2 py-0.5 shrink-0',
+                  pendientes ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700']">
+                  {{ pendientes ? `${pendientes} pendiente${pendientes === 1 ? '' : 's'}` : 'Todos con precio' }}
+                </span>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" @click="usarLosDeAntes"
+                  class="text-xs font-semibold rounded-full px-3 py-1 bg-gray-100 text-gray-700 hover:bg-gray-200">Usar los de antes</button>
+                <button type="button" @click="dejarTodosPendientes"
+                  class="text-xs font-semibold rounded-full px-3 py-1 bg-gray-100 text-gray-700 hover:bg-gray-200">Dejar todos pendientes</button>
+              </div>
+              <ul class="rounded-xl border border-gray-200 divide-y divide-gray-100">
+                <li v-for="f in filasPrecio" :key="f.config_id" class="px-3 py-2.5">
+                  <div class="flex items-center gap-2.5">
+                    <img v-if="f.foto" :src="cloudinaryOpt(f.foto, 80)" alt="" data-sin-visor class="w-8 h-8 rounded-lg object-cover bg-gray-100 shrink-0" />
+                    <div v-else class="w-8 h-8 rounded-lg bg-gray-100 shrink-0"></div>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-medium text-gray-800 truncate">{{ f.producto }}</p>
+                      <p class="text-xs text-gray-500 truncate">{{ f.version }} · antes {{ f.antes > 0 ? pesos(f.antes) : 'precio general' }}</p>
+                    </div>
+                  </div>
+                  <div class="mt-2 flex items-center gap-2">
+                    <div class="relative flex-1">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 pointer-events-none">$</span>
+                      <InputPesos v-model="precios[f.config_id]" permite-vacio placeholder="Pendiente"
+                        :aria-label="`Precio de ${f.producto} con ${reemplazo.nombre}`"
+                        :class="['w-full border rounded-lg pl-7 pr-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500',
+                          esPendiente(f) ? 'border-amber-300' : 'border-gray-300']" />
+                    </div>
+                    <button v-if="f.antes > 0 && Number(precios[f.config_id]) !== f.antes" type="button"
+                      @click="precios[f.config_id] = f.antes"
+                      class="text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap">Usar {{ pesos(f.antes) }}</button>
+                  </div>
+                  <p v-if="esPendiente(f)" class="mt-1 text-xs text-amber-700">
+                    Pendiente: se vende a {{ f.general > 0 ? pesos(f.general) : 'el precio general' }} mientras tanto.
+                  </p>
+                </li>
+              </ul>
+            </section>
           </template>
 
           <label v-if="!cargando" class="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer select-none">

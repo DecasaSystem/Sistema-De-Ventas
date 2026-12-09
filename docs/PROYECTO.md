@@ -383,7 +383,12 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   productos pasan al otro tipo en la misma fila; cada opción se junta con la del otro que se llama
   igual (sin importar mayúsculas ni espacios a los lados) y, si no existe, la opción
   se pasa con su nombre. Un producto que ya tenía esa opción en el tipo nuevo se queda como estaba
-  (`se_quedan`). Sin reemplazo, la opción o el tipo se desactiva y los productos que lo tienen lo
+  (`se_quedan`). **Si lo que queda cambia el precio** (la misma Medida, o el tipo escogido con
+  `afecta_precio`), la hoja pide el precio nuevo de cada producto, porque cada uno vale distinto en
+  esa medida: se escribe, se toma el de antes ("Usar los de antes") o se deja **pendiente**
+  (`precios: {config_id: precio|null}`; null = 0 = se vende al precio general del producto, como
+  cualquier versión sin precio). Sin `precios` (app vieja) o con un tipo que no cambia el precio,
+  el precio sigue como estaba. Sin reemplazo, la opción o el tipo se desactiva y los productos que lo tienen lo
   siguen usando (como siempre); solo deja de ofrecerse.
   Tests en `VarianteEliminarConReemplazoTest`.
 - **Eliminar la variante de tela/color de un producto** ("Eliminar esta variante" en la tarjeta,

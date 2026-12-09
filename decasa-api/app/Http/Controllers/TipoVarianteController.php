@@ -108,15 +108,24 @@ class TipoVarianteController extends Controller
             ->join('tipo_variante_opciones as tvo', 'tvo.id', '=', 'pvc.opcion_id')
             ->where('pvc.tipo_variante_id', $tipo->id)
             ->orderBy('p.nombre')->orderBy('tvo.nombre')
-            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url', 'tvo.nombre as opcion_nombre']);
+            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url',
+                   'p.precio_base', 'pvc.precio_adicional', 'tvo.nombre as opcion_nombre']);
 
         $stock = $this->stockDeConfigs($configs->pluck('config_id'));
 
+        // `versiones` lleva el precio de cada una: si se reemplaza por un tipo
+        // que cambia el precio, la hoja deja escribir el nuevo de cada producto.
         $usos = $configs->groupBy('producto_id')->map(fn ($filas) => [
             'producto_id'     => (int) $filas->first()->producto_id,
             'producto_nombre' => $filas->first()->producto_nombre,
             'foto_url'        => $filas->first()->foto_url,
+            'precio_base'     => (float) $filas->first()->precio_base,
             'opciones'        => $filas->pluck('opcion_nombre')->values(),
+            'versiones'       => $filas->map(fn ($f) => [
+                'config_id'        => (int) $f->config_id,
+                'opcion_nombre'    => $f->opcion_nombre,
+                'precio_adicional' => (float) $f->precio_adicional,
+            ])->values(),
             'stock'           => (int) $filas->sum(fn ($f) => $stock[$f->config_id] ?? 0),
         ])->values();
 
@@ -146,6 +155,7 @@ class TipoVarianteController extends Controller
      *     stock, telas, recetas, promociones y órdenes siguen con ella. El
      *     producto que ya tenía esa misma opción en el otro tipo no se junta (dos
      *     versiones con stock): se queda como estaba y la respuesta lo nombra.
+     *   - `precios` (opcional, { config_id: precio|null }): ver preciosNuevos().
      */
     public function destroy(Request $request, int $id)
     {
@@ -154,6 +164,8 @@ class TipoVarianteController extends Controller
         $data = $request->validate([
             'reemplazar_con_id' => ['nullable', 'integer', 'not_in:' . $tipo->id,
                 Rule::exists('tipos_variante', 'id')->where('activo', true)],
+            'precios'   => 'sometimes|nullable|array',
+            'precios.*' => 'nullable|numeric|min:0',
         ], [
             'reemplazar_con_id.not_in' => 'Escoge un tipo distinto al que se elimina.',
             'reemplazar_con_id.exists' => 'El tipo para reemplazar tiene que estar en uso.',
@@ -165,6 +177,7 @@ class TipoVarianteController extends Controller
 
             if (! empty($data['reemplazar_con_id'])) {
                 $destino = (int) $data['reemplazar_con_id'];
+                $precios = $this->preciosNuevos($data, (bool) TipoVariante::where('id', $destino)->value('afecta_precio'));
                 $configs = ProductoVarianteConfig::where('tipo_variante_id', $tipo->id)->lockForUpdate()->get();
 
                 // Opción vieja → opción del otro tipo (la que se llama igual, o ella misma mudada).
@@ -195,7 +208,8 @@ class TipoVarianteController extends Controller
                         $seQuedan[] = (int) $config->producto_id;
                         continue;
                     }
-                    $config->update(['tipo_variante_id' => $destino, 'opcion_id' => $nueva]);
+                    $config->update(['tipo_variante_id' => $destino, 'opcion_id' => $nueva]
+                        + ($precios === null ? [] : ['precio_adicional' => $precios[$config->id] ?? 0]));
                     $yaTienen[$config->producto_id . ':' . $nueva] = true;
                     $pasados++;
                 }
@@ -292,7 +306,8 @@ class TipoVarianteController extends Controller
             ->join('productos as p', 'p.id', '=', 'pvc.producto_id')
             ->where('pvc.opcion_id', $opcion->id)
             ->orderBy('p.nombre')
-            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url', 'pvc.precio_adicional']);
+            ->get(['pvc.id as config_id', 'pvc.producto_id', 'p.nombre as producto_nombre', 'p.foto_url',
+                   'p.precio_base', 'pvc.precio_adicional']);
 
         $configIds = $configs->pluck('config_id');
         $stock     = $this->stockDeConfigs($configIds);
@@ -322,6 +337,7 @@ class TipoVarianteController extends Controller
             'producto_id'       => (int) $c->producto_id,
             'producto_nombre'   => $c->producto_nombre,
             'foto_url'          => $c->foto_url,
+            'precio_base'       => (float) $c->precio_base,
             'precio_adicional'  => (float) $c->precio_adicional,
             'stock'             => (int) ($stock[$c->config_id] ?? 0),
             'ordenes'           => (int) ($ordenes[$c->config_id] ?? 0),
@@ -335,7 +351,7 @@ class TipoVarianteController extends Controller
 
         return response()->json([
             'opcion'         => $opcion->only(['id', 'nombre']),
-            'tipo'           => $tipo?->only(['id', 'nombre']),
+            'tipo'           => $tipo?->only(['id', 'nombre', 'afecta_precio']),
             'usos'           => $usos,
             'total'          => $usos->count(),
             'otras_opciones' => $otras,
@@ -357,6 +373,7 @@ class TipoVarianteController extends Controller
      *     nada. Las órdenes ya hechas conservan el texto con que se vendieron.
      *     El producto que ya tenía la otra opción se queda como estaba (no se
      *     juntan dos versiones con stock): la respuesta dice cuáles.
+     *   - `precios` (opcional, { config_id: precio|null }): ver preciosNuevos().
      */
     public function destroyOpcion(Request $request, int $id)
     {
@@ -367,6 +384,8 @@ class TipoVarianteController extends Controller
                 Rule::exists('tipo_variante_opciones', 'id')
                     ->where('tipo_variante_id', $opcion->tipo_variante_id)
                     ->where('activo', true)],
+            'precios'   => 'sometimes|nullable|array',
+            'precios.*' => 'nullable|numeric|min:0',
         ], [
             'reemplazar_con_id.not_in' => 'Escoge una opción distinta a la que se elimina.',
             'reemplazar_con_id.exists' => 'La opción para reemplazar tiene que ser del mismo tipo y estar en uso.',
@@ -378,6 +397,7 @@ class TipoVarianteController extends Controller
 
             if (! empty($data['reemplazar_con_id'])) {
                 $nuevaId = (int) $data['reemplazar_con_id'];
+                $precios = $this->preciosNuevos($data, (bool) TipoVariante::where('id', $opcion->tipo_variante_id)->value('afecta_precio'));
                 $configs = ProductoVarianteConfig::where('opcion_id', $opcion->id)->lockForUpdate()->get();
                 $yaLaTienen = ProductoVarianteConfig::where('opcion_id', $nuevaId)
                     ->where('tipo_variante_id', $opcion->tipo_variante_id)
@@ -389,7 +409,8 @@ class TipoVarianteController extends Controller
                         $seQuedan[] = (int) $config->producto_id;
                         continue;
                     }
-                    $config->update(['opcion_id' => $nuevaId]);
+                    $config->update(['opcion_id' => $nuevaId]
+                        + ($precios === null ? [] : ['precio_adicional' => $precios[$config->id] ?? 0]));
                     $pasados++;
                 }
             }
@@ -405,6 +426,28 @@ class TipoVarianteController extends Controller
         });
 
         return response()->json(['ok' => true] + $resultado);
+    }
+
+    /**
+     * El precio nuevo de cada versión que se pasa, o null si no se toca.
+     *
+     * Las medidas cambian el precio, pero no igual en todos los productos (la
+     * 1.60 de la Cama Bali no vale lo de la Roma). Al reemplazar 1.40 por 1.60
+     * el precio viejo ya no sirve: la hoja deja escribir el de cada producto o
+     * dejarlo pendiente (usuario, 2026-12-09). Pendiente = 0, que en todo el
+     * sistema es "se vende al precio general del producto" (decisión del
+     * usuario ese día). Solo si el tipo al que pasa cambia el precio y la app
+     * mandó `precios`; una app vieja no lo manda y el precio sigue como estaba.
+     *
+     * @return array<int,float>|null
+     */
+    private function preciosNuevos(array $data, bool $afectaPrecio): ?array
+    {
+        if (! $afectaPrecio || ! array_key_exists('precios', $data) || ! is_array($data['precios'])) return null;
+
+        return collect($data['precios'])
+            ->mapWithKeys(fn ($precio, $configId) => [(int) $configId => $precio === null ? 0.0 : (float) $precio])
+            ->all();
     }
 
     /** Unidades de cada versión (config) sumando todas las tiendas. */
