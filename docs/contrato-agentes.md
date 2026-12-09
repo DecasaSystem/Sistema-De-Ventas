@@ -47,6 +47,14 @@ validación. **Un 4xx hace que el agente descarte el aviso y alerte**; un 5xx o
 un timeout hacen que lo reintente hasta por un día. No devuelvas 4xx por errores
 transitorios.
 
+**Tarjetas del Instagram en modo "solo comentarios"** (2026-12-10). El `resumen` empieza por
+"Respondió por DM", "Escribió por DM" o "Mientras lo atienden", y trae qué comentó, el
+enlace a la publicación ("Publicación: …") y el catálogo que se le mandó ("Le enviamos: …").
+`RedesView → abrirContacto` las reconoce por ese comienzo. Para ellas, "Abrir IG" copia un
+saludo que sigue la conversación, sin presentarse con nombre y sin el resumen. Ese resumen es
+una nota para el asesor y, pegado al cliente, delataría el paso de la IA a una persona. Si se
+cambia ese comienzo, hay que cambiarlo en los dos lados.
+
 ### `GET /api/agentes/pedidos?telefono=…` (solo WhatsApp)
 
 `AgentePedidosController`. Mismo token (middleware `agente` = `TokenDelAgente`, que ahora
