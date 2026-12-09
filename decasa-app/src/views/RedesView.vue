@@ -185,9 +185,24 @@ function contactoColor(fuente) {
     : 'text-green-600 hover:text-green-700'
 }
 
+// Tarjetas del agente de Instagram en modo "solo comentarios" (2026-12-10). El cliente ya
+// habló por DM con "la marca", sin nombre de persona: presentarse ("soy Ana de…") delata
+// el cambio de la IA a una persona. Y el resumen es una nota para el asesor (qué comentó,
+// el enlace a la publicación, el catálogo enviado): no va en el mensaje al cliente. El
+// agente arma esos resúmenes empezando así (Agente-ig → resumenParaElEquipo,
+// avisarComentarioAlEquipo); ver docs/contrato-agentes.md.
+const DESDE_COMENTARIOS_IG = /^(Respondió por DM|Escribió por DM|Mientras lo atienden)/
+
 async function abrirContacto(conv) {
   const url = contactoUrl(conv)
-  if (conv.fuente === 'instagram') {
+  if (conv.fuente === 'instagram' && DESDE_COMENTARIOS_IG.test(conv.resumen ?? '')) {
+    try {
+      await navigator.clipboard.writeText('¡Claro que sí! 😊 Con mucho gusto te ayudamos.')
+      toast.success('Saludo copiado — pégalo al abrir el chat (sigue la conversación, sin presentarte)')
+    } catch {
+      toast.info('Abriendo Instagram...')
+    }
+  } else if (conv.fuente === 'instagram') {
     let msg = saludoRedes(conv.nombre_cliente)
     if (conv.tipo === 'cita' && conv.datos_cita?.cancelada) {
       msg += `\n\nVi que cancelaste tu cita del ${conv.datos_cita.dia}. ¿Te ayudo a buscar otro día?`
