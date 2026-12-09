@@ -130,7 +130,8 @@ class AjustesSistema
 
     private static function clavesJuntas(): array
     {
-        return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION];
+        return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION,
+                SedesYHorario::CLAVE_HORARIO];
     }
 
     /** @return string[] en el orden en que se guardaron */
@@ -187,6 +188,8 @@ class AjustesSistema
             'avisar_entrega_dias_antes'      => self::diasAvisoEntrega(),
             'tela_por_definir'               => self::pideTela(),
             'trabajos_restauracion'          => self::trabajosRestauracion(),
+            // null si nadie lo ha puesto (los agentes usan su negocio.json).
+            'horario_atencion'               => SedesYHorario::horario(),
         ];
     }
 

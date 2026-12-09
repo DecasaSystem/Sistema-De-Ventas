@@ -176,6 +176,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/herramientas/{id}',  [PersonalizacionController::class, 'actualizarHerramienta'])->whereNumber('id');
         Route::delete('/herramientas/{id}', [PersonalizacionController::class, 'eliminarHerramienta'])->whereNumber('id');
         Route::patch('/ajustes-sistema',    [\App\Http\Controllers\AjustesSistemaController::class, 'update']);
+        // Días que no se abre como siempre (24 y 31 dic, inventario): los leen
+        // Herramientas y los agentes de chat. Ver SedesYHorario.
+        Route::get('/dias-especiales',         [\App\Http\Controllers\DiaEspecialController::class, 'index']);
+        Route::post('/dias-especiales',        [\App\Http\Controllers\DiaEspecialController::class, 'store']);
+        Route::patch('/dias-especiales/{id}',  [\App\Http\Controllers\DiaEspecialController::class, 'update'])->whereNumber('id');
+        Route::delete('/dias-especiales/{id}', [\App\Http\Controllers\DiaEspecialController::class, 'destroy'])->whereNumber('id');
 
         // Textos de documentos (Gestión → Documentos): anexo de garantías y
         // orden de entrega. Cada guardado es una versión nueva.
