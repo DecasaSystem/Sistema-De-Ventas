@@ -381,6 +381,14 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   respuesta lo nombra (`se_quedan`). Sin reemplazo, o al eliminar un tipo, la opción se desactiva
   y los productos que la tienen la siguen usando (como siempre); solo deja de ofrecerse.
   Tests en `VarianteEliminarConReemplazoTest`.
+- **Eliminar la variante de tela/color de un producto** ("Eliminar esta variante" en la tarjeta,
+  mismo día). Ya mostraba el uso; ahora deja **reemplazarla por otra variante del mismo producto**
+  (`DELETE /productos/{id}/variantes/{varianteId}` con `reemplazar_con_id`, solo supervisor):
+  disponible y apartado de cada tienda y de cada combinación tela × medida se suman a la otra;
+  pasan a la otra los productos de órdenes no entregadas ni canceladas (lo apartado es de ellos),
+  `surtido_items`, `traslado_items`, `produccion`, `promociones` y `promocion_productos`. Lo
+  entregado, las órdenes cerradas y `inventario_movimientos` se quedan con la vieja (historial).
+  Pide "estoy seguro". Tests en `VarianteTelaReemplazoTest`.
 - **Total y valor del inventario** (2026-11-06, tarjeta arriba de la lista; `Support/ValorInventario`,
   `GET /inventario/resumen-categoria`, `GET /reserva/resumen`). Con una categoría da sus
   unidades (en tienda / apartado / disponible) y en "Todas las tiendas" cuánto hay en cada una;

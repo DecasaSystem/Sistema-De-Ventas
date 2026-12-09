@@ -406,8 +406,15 @@ class VarianteController extends Controller
             ->limit(30)
             ->get(['ordenes.id', 'ordenes.numero_orden', 'ordenes.serie', 'ordenes.serie_numero', 'ordenes.estado']);
 
+        // Con qué se puede reemplazar: las otras variantes activas del mismo producto.
+        $otras = ProductoVariante::where('producto_id', $productoId)
+            ->where('activo', true)->where('id', '!=', $variante->id)
+            ->orderBy('medida')->orderBy('marca')->orderBy('marca_tela')->orderBy('nombre_color')
+            ->get(['id', 'marca', 'marca_tela', 'nombre_color', 'medida']);
+
         return response()->json([
             'variante'      => $variante,
+            'otras'         => $otras,
             'stock_total'   => $stockTotal,
             'stock'         => $stock,
             'combos'        => $combos,
@@ -422,13 +429,109 @@ class VarianteController extends Controller
      * Desactiva la variante (soft-delete): la oculta del inventario y del selector
      * de órdenes, pero la conserva para no romper el historial de órdenes que la
      * usan. Se puede recrear con el mismo tela+color para reactivarla.
+     *
+     * Body: { reemplazar_con_id?: int|null } — otra variante activa del mismo
+     * producto (usuario, 2026-12-07: "que me pregunte si lo voy a reemplazar por
+     * otro que ya existe", como los materiales de Costos). Con reemplazo:
+     *   - El stock se junta: lo disponible y lo apartado de cada tienda (y de
+     *     cada combinación tela × medida) pasa a la otra.
+     *   - Lo que sigue vivo pasa a la otra: productos de órdenes sin entregar ni
+     *     cancelar (lo apartado es de ellos, así la entrega baja la buena),
+     *     surtidos, traslados, producción y promociones.
+     *   - Lo ya entregado, las órdenes cerradas y los movimientos de inventario
+     *     se quedan con la vieja: es historial (y la orden guarda el texto).
      */
-    public function destroy(int $productoId, int $varianteId)
+    public function destroy(Request $request, int $productoId, int $varianteId)
     {
         $variante = ProductoVariante::where('producto_id', $productoId)->findOrFail($varianteId);
-        $variante->update(['activo' => false]);
+
+        $data = $request->validate([
+            'reemplazar_con_id' => ['nullable', 'integer', 'not_in:' . $variante->id,
+                \Illuminate\Validation\Rule::exists('producto_variantes', 'id')
+                    ->where('producto_id', $productoId)->where('activo', true)],
+        ], [
+            'reemplazar_con_id.not_in' => 'Escoge una variante distinta a la que se elimina.',
+            'reemplazar_con_id.exists' => 'La variante para reemplazar tiene que ser del mismo producto y estar en uso.',
+        ]);
+
+        // Reemplazar mueve stock de todas las tiendas: solo un supervisor.
+        if (! empty($data['reemplazar_con_id']) && $request->user()->rol !== 'supervisor') {
+            abort(403, 'Solo un supervisor reemplaza una variante.');
+        }
+
+        $tiendas = DB::transaction(function () use ($variante, $data) {
+            $tiendas = [];
+            if (! empty($data['reemplazar_con_id'])) {
+                $tiendas = $this->pasarA($variante, (int) $data['reemplazar_con_id']);
+            }
+            $variante->update(['activo' => false]);
+            return $tiendas;
+        });
+
+        foreach ($tiendas as $tiendaId) {
+            event(new InventarioActualizado((int) $tiendaId, (int) $productoId, 'ajuste'));
+        }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Junta el stock de la variante en la otra y le pasa lo que sigue vivo. Devuelve las tiendas tocadas. */
+    private function pasarA(ProductoVariante $vieja, int $nuevaId): array
+    {
+        $tiendas = [];
+
+        // Stock por tienda
+        $filas = InventarioVariante::where('variante_id', $vieja->id)->lockForUpdate()->get();
+        foreach ($filas as $fila) {
+            if (! $fila->cantidad_disponible && ! $fila->cantidad_reservada) continue;
+            $destino = InventarioVariante::where('variante_id', $nuevaId)->where('tienda_id', $fila->tienda_id)->lockForUpdate()->first()
+                ?? InventarioVariante::create(['variante_id' => $nuevaId, 'tienda_id' => $fila->tienda_id,
+                    'cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]);
+            $destino->increment('cantidad_disponible', (int) $fila->cantidad_disponible);
+            $destino->increment('cantidad_reservada', (int) $fila->cantidad_reservada);
+            $fila->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0]);
+            $tiendas[] = (int) $fila->tienda_id;
+        }
+
+        // Combinaciones tela × medida
+        if (\App\Support\Esquema::tabla('inventario_variante_combinaciones')) {
+            $combos = DB::table('inventario_variante_combinaciones')->where('variante_id', $vieja->id)->lockForUpdate()->get();
+            foreach ($combos as $c) {
+                if (! $c->cantidad_disponible && ! $c->cantidad_reservada) continue;
+                $donde = ['variante_id' => $nuevaId, 'config_id' => $c->config_id, 'tienda_id' => $c->tienda_id];
+                $existe = DB::table('inventario_variante_combinaciones')->where($donde)->lockForUpdate()->first();
+                if ($existe) {
+                    DB::table('inventario_variante_combinaciones')->where('id', $existe->id)->update([
+                        'cantidad_disponible' => $existe->cantidad_disponible + $c->cantidad_disponible,
+                        'cantidad_reservada'  => $existe->cantidad_reservada + $c->cantidad_reservada,
+                        'updated_at'          => now(),
+                    ]);
+                } else {
+                    DB::table('inventario_variante_combinaciones')->insert($donde + [
+                        'cantidad_disponible' => $c->cantidad_disponible,
+                        'cantidad_reservada'  => $c->cantidad_reservada,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
+                DB::table('inventario_variante_combinaciones')->where('id', $c->id)
+                    ->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'updated_at' => now()]);
+                $tiendas[] = (int) $c->tienda_id;
+            }
+        }
+
+        // Productos de órdenes que siguen abiertas (lo apartado es de ellos).
+        DB::table('orden_items')->where('variante_id', $vieja->id)
+            ->whereIn('orden_id', DB::table('ordenes')->whereNotIn('estado', ['entregado', 'cancelado'])->select('id'))
+            ->update(['variante_id' => $nuevaId]);
+
+        // Lo demás que apunta a la variante y no es historial de una venta.
+        foreach (['surtido_items', 'traslado_items', 'produccion', 'promociones', 'promocion_productos'] as $tabla) {
+            if (\App\Support\Esquema::columna($tabla, 'variante_id')) {
+                DB::table($tabla)->where('variante_id', $vieja->id)->update(['variante_id' => $nuevaId]);
+            }
+        }
+
+        return array_values(array_unique($tiendas));
     }
 
     /**

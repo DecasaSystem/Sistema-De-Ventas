@@ -1946,6 +1946,17 @@ const mostrarEliminarVariante = ref(false)
 const eliminarVarianteUso     = ref(null)   // { stock_total, stock, combos, ordenes_count, ordenes }
 const eliminarVarianteCargando = ref(false) // cargando el resumen de uso
 const eliminarVarianteLoading  = ref(false) // ejecutando el borrado
+// Reemplazar por otra variante del mismo producto, como los materiales de Costos
+// (usuario, 2026-12-07). El stock se junta en la otra y lo vivo pasa a ella.
+const eliminarVarianteModo      = ref('dejar')   // 'reemplazar' | 'dejar'
+const eliminarVarianteReemplazo = ref('')
+const eliminarVarianteSeguro    = ref(false)
+const nombreVariante = v => [v?.medida, v?.marca, v?.marca_tela, v?.nombre_color].filter(Boolean).join(' · ') || 'Sin nombre'
+const eliminarVarianteDestino = computed(() => eliminarVarianteModo.value === 'reemplazar'
+  ? (eliminarVarianteUso.value?.otras ?? []).find(o => o.id === Number(eliminarVarianteReemplazo.value)) ?? null
+  : null)
+const puedeEliminarVariante = computed(() => !eliminarVarianteLoading.value && eliminarVarianteSeguro.value
+  && (eliminarVarianteModo.value !== 'reemplazar' || !!eliminarVarianteDestino.value))
 
 async function abrirEliminarVariante() {
   const v   = varianteStockItem.value?.variante
@@ -1953,10 +1964,14 @@ async function abrirEliminarVariante() {
   if (!v || !pid) return
   mostrarEliminarVariante.value  = true
   eliminarVarianteUso.value      = null
+  eliminarVarianteModo.value      = 'dejar'
+  eliminarVarianteReemplazo.value = ''
+  eliminarVarianteSeguro.value    = false
   eliminarVarianteCargando.value = true
   try {
     const { data } = await getVarianteUso(pid, v.id)
     eliminarVarianteUso.value = data
+    if (data.otras?.length) eliminarVarianteModo.value = 'reemplazar'
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo cargar el uso de la variante.')
     mostrarEliminarVariante.value = false
@@ -1968,17 +1983,18 @@ async function abrirEliminarVariante() {
 async function confirmarEliminarVariante() {
   const v   = varianteStockItem.value?.variante
   const pid = varianteStockItem.value?.item?.producto_id
-  if (!v || !pid) return
+  if (!v || !pid || !puedeEliminarVariante.value) return
   eliminarVarianteLoading.value = true
   try {
-    await eliminarVariante(pid, v.id)
-    toast.success('Variante eliminada.')
+    const destino = eliminarVarianteDestino.value
+    await eliminarVariante(pid, v.id, destino?.id ?? null)
+    toast.success(destino ? `Variante eliminada: lo suyo pasó a "${nombreVariante(destino)}".` : 'Variante eliminada.')
     mostrarEliminarVariante.value = false
     mostrarStockVariante.value    = false
     const { data } = await getVariantes(pid, esVistaGlobal.value ? null : tiendaId.value)
     variantesData.value[pid] = data
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'Error al eliminar la variante.')
+    toast.error(e.response?.data?.errors?.reemplazar_con_id?.[0] ?? e.response?.data?.message ?? 'Error al eliminar la variante.')
   } finally {
     eliminarVarianteLoading.value = false
   }
@@ -4851,18 +4867,45 @@ onMounted(async () => {
               </div>
             </div>
 
-            <p class="text-xs text-gray-500">
-              La variante se <strong>ocultará</strong> del inventario y del selector de órdenes, pero se conserva para no afectar el historial. Podrás recrearla con el mismo tela+color para recuperarla.
-            </p>
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Qué pasa con lo que tiene?</legend>
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5', eliminarVarianteUso.otras?.length ? 'cursor-pointer' : 'opacity-50', eliminarVarianteModo === 'reemplazar' ? 'border-blue-500' : 'border-gray-200']">
+                <input v-model="eliminarVarianteModo" type="radio" value="reemplazar" :disabled="!eliminarVarianteUso.otras?.length" class="mt-0.5 accent-blue-600" />
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm font-medium text-gray-800">Reemplazarla por otra variante</span>
+                  <span class="block text-xs text-gray-500">
+                    <template v-if="eliminarVarianteUso.otras?.length">Su stock (y lo apartado) se suma a la otra en cada tienda, y las órdenes sin entregar, surtidos, traslados y promociones pasan a la otra. Lo ya entregado no cambia.</template>
+                    <template v-else>Este producto no tiene otra variante. Créala primero si la quieres usar.</template>
+                  </span>
+                  <select v-if="eliminarVarianteModo === 'reemplazar' && eliminarVarianteUso.otras?.length" v-model="eliminarVarianteReemplazo"
+                    class="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="" disabled>Escoge la variante…</option>
+                    <option v-for="o in eliminarVarianteUso.otras" :key="o.id" :value="o.id">{{ nombreVariante(o) }}</option>
+                  </select>
+                </span>
+              </label>
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', eliminarVarianteModo === 'dejar' ? 'border-blue-500' : 'border-gray-200']">
+                <input v-model="eliminarVarianteModo" type="radio" value="dejar" class="mt-0.5 accent-blue-600" />
+                <span>
+                  <span class="block text-sm font-medium text-gray-800">Solo eliminarla</span>
+                  <span class="block text-xs text-gray-500">Se oculta del inventario y del selector de órdenes, pero se conserva para el historial. Su stock deja de verse. Se recupera creándola otra vez con la misma tela y color.</span>
+                </span>
+              </label>
+            </fieldset>
+
+            <label class="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer select-none">
+              <input v-model="eliminarVarianteSeguro" type="checkbox" class="mt-0.5 accent-red-600" />
+              <span>Sí, estoy seguro de eliminar esta variante.</span>
+            </label>
 
             <div class="flex gap-2">
               <button @click="mostrarEliminarVariante = false"
                 class="flex-1 rounded-lg border border-gray-300 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50">
                 Cancelar
               </button>
-              <button @click="confirmarEliminarVariante" :disabled="eliminarVarianteLoading"
+              <button @click="confirmarEliminarVariante" :disabled="!puedeEliminarVariante"
                 class="flex-1 rounded-lg bg-red-600 text-white py-2.5 text-sm font-semibold hover:bg-red-700 disabled:opacity-50">
-                {{ eliminarVarianteLoading ? 'Eliminando...' : 'Eliminar de todos modos' }}
+                {{ eliminarVarianteLoading ? 'Eliminando...' : (eliminarVarianteDestino ? 'Reemplazar y eliminar' : 'Eliminar') }}
               </button>
             </div>
           </template>

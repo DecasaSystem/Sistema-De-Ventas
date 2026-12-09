@@ -788,6 +788,11 @@ escribiendo precios (Fase 1b).
   opción nueva no se junta (dos versiones con stock): se queda con las dos y se avisa; el tipo no
   tiene reemplazo. Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-07.
   Trampa: `useToast` no tiene `warning` (solo success/error/info); llamarlo revienta y cae al `catch`.
+  **Segunda vuelta (mismo día, subida a `main` el 2026-12-09, sin migración):** el usuario buscaba el reemplazo en
+  "Eliminar esta variante" de la tarjeta (tela/color del producto), no en Configuración de variantes.
+  Ahí ahora se reemplaza por otra variante del mismo producto: el stock se junta y lo vivo pasa
+  (ver §6.5). Por defecto mío (**falta confirmar**): solo supervisor; lo entregado y las órdenes
+  cerradas siguen con la vieja. Esa hoja no se vio en el navegador.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

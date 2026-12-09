@@ -50,8 +50,8 @@ export const crearVariante  = (productoId, data) =>
 export const getVarianteUso = (productoId, varianteId) =>
   api.get(`/productos/${productoId}/variantes/${varianteId}/uso`)
 
-export const eliminarVariante = (productoId, varianteId) =>
-  api.delete(`/productos/${productoId}/variantes/${varianteId}`)
+export const eliminarVariante = (productoId, varianteId, reemplazarConId = null) =>
+  api.delete(`/productos/${productoId}/variantes/${varianteId}`, { data: { reemplazar_con_id: reemplazarConId } })
 
 export const addStockVariante = (data) => api.post('/inventario/variantes/entrada', data)
 
