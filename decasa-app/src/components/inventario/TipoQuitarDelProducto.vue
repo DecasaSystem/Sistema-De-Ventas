@@ -16,6 +16,7 @@ import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import IconoS from '@/components/common/IconoS.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
+import ListaEscoger from '@/components/common/ListaEscoger.vue'
 import { pesos } from '@/utils/pesos'
 
 const props = defineProps({
@@ -50,6 +51,22 @@ onMounted(async () => {
 
 const versiones = computed(() => datos.value?.versiones ?? [])
 const otros     = computed(() => datos.value?.otros_tipos ?? [])
+// Para la lista con buscador: sus opciones, cuántas de las de este producto
+// ya tiene (las demás se le crean) y si cambia el precio.
+const opcionesReemplazo = computed(() => otros.value.map(t => {
+  const suyas = new Set((t.opciones ?? []).map(o => clave(o.nombre)))
+  const iguales = versiones.value.filter(v => suyas.has(clave(v.opcion_nombre))).length
+  const ops = (t.opciones ?? []).map(o => o.nombre)
+  return {
+    id: t.id, nombre: t.nombre,
+    detalle: versiones.value.length
+      ? `${iguales} de ${versiones.value.length} se llaman igual · ${ops.length ? ops.join(', ') : 'sin opciones todavía'}`
+      : (ops.join(', ') || 'Sin opciones todavía'),
+    buscar: ops.join(' '),
+    chip: t.afecta_precio ? 'Cambia el precio' : null, chipTono: 'ambar',
+  }
+}))
+
 const reemplazo = computed(() => otros.value.find(t => t.id === Number(reemplazoId.value)) ?? null)
 const reemplaza = computed(() => modo.value === 'reemplazar' && !!reemplazo.value)
 
@@ -162,7 +179,8 @@ async function confirmar() {
             <fieldset class="space-y-2">
               <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Lo reemplazas por otro tipo?</legend>
 
-              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5', otros.length ? 'cursor-pointer' : 'opacity-50', modo === 'reemplazar' ? 'border-blue-500' : 'border-gray-200']">
+              <div :class="['rounded-xl border-2 transition-colors', modo === 'reemplazar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200', otros.length ? '' : 'opacity-50']">
+              <label :class="['flex gap-3 px-3 py-2.5', otros.length ? 'cursor-pointer' : '']">
                 <input v-model="modo" type="radio" value="reemplazar" :disabled="!otros.length" class="mt-0.5 accent-blue-600" />
                 <span class="flex-1 min-w-0">
                   <span class="block text-sm font-medium text-gray-800">Reemplazarlo por otro tipo</span>
@@ -170,22 +188,22 @@ async function confirmar() {
                     <template v-if="!otros.length">No hay otro tipo de variante. Créalo primero en Variantes si lo quieres usar.</template>
                     <template v-else>Solo en este producto. Cada opción pasa a la del otro tipo que se llama igual y conserva su stock, lo apartado, sus recetas y sus órdenes.</template>
                   </span>
-                  <select v-if="modo === 'reemplazar' && otros.length" v-model="reemplazoId"
-                    class="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="" disabled>Escoge el tipo…</option>
-                    <option v-for="t in otros" :key="t.id" :value="t.id">{{ t.nombre }}{{ t.afecta_precio ? ' · cambia el precio' : '' }}</option>
-                  </select>
-                  <span v-if="reemplaza && nuevas.length" class="mt-2 block text-xs text-gray-500">
+                </span>
+              </label>
+              <div v-if="modo === 'reemplazar' && otros.length" class="px-3 pb-3 space-y-2">
+                <ListaEscoger v-model="reemplazoId" :opciones="opcionesReemplazo"
+                  placeholder="Buscar tipo u opción…" etiqueta="Tipo que lo reemplaza" />
+                  <span v-if="reemplaza && nuevas.length" class="block text-xs text-gray-500">
                     "{{ reemplazo.nombre }}" no tiene {{ nuevas.map(v => v.opcion_nombre).join(', ') }}: {{ nuevas.length === 1 ? 'se le crea' : 'se le crean' }}.
                   </span>
-                  <span v-if="reemplaza && seQuedan.length" class="mt-2 flex gap-1.5 text-xs text-amber-700">
+                  <span v-if="reemplaza && seQuedan.length" class="flex gap-1.5 text-xs text-amber-700">
                     <ExclamationTriangleIcon class="w-4 h-4 shrink-0" />
                     <span>El producto ya tiene {{ seQuedan.map(v => v.opcion_nombre).join(', ') }} en "{{ reemplazo.nombre }}": no se juntan, {{ seQuedan.length === 1 ? 'esa se queda' : 'esas se quedan' }} en "{{ datos.tipo.nombre }}".</span>
                   </span>
-                </span>
-              </label>
+              </div>
+              </div>
 
-              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', modo === 'quitar' ? 'border-blue-500' : 'border-gray-200']">
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer transition-colors', modo === 'quitar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200']">
                 <input v-model="modo" type="radio" value="quitar" class="mt-0.5 accent-blue-600" />
                 <span class="flex-1 min-w-0">
                   <span class="block text-sm font-medium text-gray-800">Quitarlo sin reemplazar</span>

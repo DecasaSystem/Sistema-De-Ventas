@@ -410,7 +410,15 @@ class VarianteController extends Controller
         $otras = ProductoVariante::where('producto_id', $productoId)
             ->where('activo', true)->where('id', '!=', $variante->id)
             ->orderBy('medida')->orderBy('marca')->orderBy('marca_tela')->orderBy('nombre_color')
-            ->get(['id', 'marca', 'marca_tela', 'nombre_color', 'medida']);
+            ->get(['id', 'marca', 'marca_tela', 'nombre_color', 'medida', 'foto_url']);
+
+        // Cuántas tiene cada una, para que la lista de reemplazo lo muestre
+        // (escoger a ciegas entre "Gris" y "Gris oscuro" no ayuda).
+        $stockDeOtras = InventarioVariante::whereIn('variante_id', $otras->pluck('id'))
+            ->groupBy('variante_id')
+            ->selectRaw('variante_id, SUM(cantidad_disponible) as total')
+            ->pluck('total', 'variante_id');
+        $otras->each(fn ($o) => $o->setAttribute('stock', (int) ($stockDeOtras[$o->id] ?? 0)));
 
         return response()->json([
             'variante'      => $variante,

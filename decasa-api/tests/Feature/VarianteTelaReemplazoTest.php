@@ -83,6 +83,9 @@ class VarianteTelaReemplazoTest extends TestCase
 
         $usos = $this->actingAs($this->jefa)->getJson("/api/productos/{$this->prod}/variantes/{$this->vieja}/uso")->assertOk();
         $this->assertSame([$this->nueva], array_column($usos->json('otras'), 'id'));
+        // La lista de reemplazo muestra cuántas tiene cada una.
+        $stockNueva = (int) \DB::table('inventario_variantes')->where('variante_id', $this->nueva)->sum('cantidad_disponible');
+        $this->assertSame($stockNueva, $usos->json('otras.0.stock'));
 
         $this->actingAs($this->jefa)
             ->deleteJson("/api/productos/{$this->prod}/variantes/{$this->vieja}", ['reemplazar_con_id' => $this->nueva])

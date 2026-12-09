@@ -1709,6 +1709,15 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
+  que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones
+  `{ id, nombre, detalle?, foto?, chip?, chipTono?, buscar? }`; el buscador sale con más de 5; sin tildes; Enter
+  escoge la primera). Puesta en los tres "reemplazar por…" de variantes (tarjeta de Inventario, Configuración de
+  variantes, quitar tipo en Gestionar); ahí la tarjeta marcada queda resaltada (`bg-blue-50`) y la lista va debajo,
+  fuera del `<label>`. El uso de una variante (`/variantes/{id}/uso`) ahora manda `foto_url` y `stock` de las otras.
+  Para una decisión con cuidado entre varias cosas, usar esta lista, no un `<select>`. Vista en el navegador con
+  servidor falso (390 px, claro y oscuro) salvo la hoja de la tarjeta de Inventario.
+
 - **Ningún `confirm()` del navegador** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración, solo front: "cámbiala
   por una propia dependiendo de lo que se haga"). Los 72 que había (borrar, descartar cambios, pagar nómina,
   cerrar mes, cambiar número de orden…) pasaron a `confirmar(texto, { boton, tono, titulo? })` de

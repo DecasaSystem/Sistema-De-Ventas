@@ -47,6 +47,7 @@ import { getTiendas } from '@/api/ordenes'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
+import ListaEscoger from '@/components/common/ListaEscoger.vue'
 import api from '@/api'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { pesos } from '@/utils/pesos'
@@ -1961,6 +1962,13 @@ const nombreVariante = v => [v?.medida, v?.marca, v?.marca_tela, v?.nombre_color
 const eliminarVarianteDestino = computed(() => eliminarVarianteModo.value === 'reemplazar'
   ? (eliminarVarianteUso.value?.otras ?? []).find(o => o.id === Number(eliminarVarianteReemplazo.value)) ?? null
   : null)
+// Las otras variantes para la lista con buscador: nombre, foto y cuántas tiene.
+const opcionesReemplazoVariante = computed(() => (eliminarVarianteUso.value?.otras ?? []).map(o => ({
+  id: o.id,
+  nombre: nombreVariante(o),
+  foto: o.foto_url,
+  detalle: o.stock ? `${o.stock} en inventario` : 'Sin stock',
+})))
 const puedeEliminarVariante = computed(() => !eliminarVarianteLoading.value && eliminarVarianteSeguro.value
   && (eliminarVarianteModo.value !== 'reemplazar' || !!eliminarVarianteDestino.value))
 
@@ -4877,22 +4885,23 @@ onMounted(async () => {
 
             <fieldset class="space-y-2">
               <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Qué pasa con lo que tiene?</legend>
-              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5', eliminarVarianteUso.otras?.length ? 'cursor-pointer' : 'opacity-50', eliminarVarianteModo === 'reemplazar' ? 'border-blue-500' : 'border-gray-200']">
-                <input v-model="eliminarVarianteModo" type="radio" value="reemplazar" :disabled="!eliminarVarianteUso.otras?.length" class="mt-0.5 accent-blue-600" />
-                <span class="flex-1 min-w-0">
-                  <span class="block text-sm font-medium text-gray-800">Reemplazarla por otra variante</span>
-                  <span class="block text-xs text-gray-500">
-                    <template v-if="eliminarVarianteUso.otras?.length">Su stock (y lo apartado) se suma a la otra en cada tienda, y las órdenes sin entregar, surtidos, traslados y promociones pasan a la otra. Lo ya entregado no cambia.</template>
-                    <template v-else>Este producto no tiene otra variante. Créala primero si la quieres usar.</template>
+              <div :class="['rounded-xl border-2 transition-colors', eliminarVarianteModo === 'reemplazar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200', eliminarVarianteUso.otras?.length ? '' : 'opacity-50']">
+                <label :class="['flex gap-3 px-3 py-2.5', eliminarVarianteUso.otras?.length ? 'cursor-pointer' : '']">
+                  <input v-model="eliminarVarianteModo" type="radio" value="reemplazar" :disabled="!eliminarVarianteUso.otras?.length" class="mt-0.5 accent-blue-600" />
+                  <span class="flex-1 min-w-0">
+                    <span class="block text-sm font-medium text-gray-800">Reemplazarla por otra variante</span>
+                    <span class="block text-xs text-gray-500">
+                      <template v-if="eliminarVarianteUso.otras?.length">Su stock (y lo apartado) se suma a la otra en cada tienda, y las órdenes sin entregar, surtidos, traslados y promociones pasan a la otra. Lo ya entregado no cambia.</template>
+                      <template v-else>Este producto no tiene otra variante. Créala primero si la quieres usar.</template>
+                    </span>
                   </span>
-                  <select v-if="eliminarVarianteModo === 'reemplazar' && eliminarVarianteUso.otras?.length" v-model="eliminarVarianteReemplazo"
-                    class="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="" disabled>Escoge la variante…</option>
-                    <option v-for="o in eliminarVarianteUso.otras" :key="o.id" :value="o.id">{{ nombreVariante(o) }}</option>
-                  </select>
-                </span>
-              </label>
-              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer', eliminarVarianteModo === 'dejar' ? 'border-blue-500' : 'border-gray-200']">
+                </label>
+                <div v-if="eliminarVarianteModo === 'reemplazar' && eliminarVarianteUso.otras?.length" class="px-3 pb-3">
+                  <ListaEscoger v-model="eliminarVarianteReemplazo" :opciones="opcionesReemplazoVariante"
+                    placeholder="Buscar tela, color o medida…" etiqueta="Variante que la reemplaza" />
+                </div>
+              </div>
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer transition-colors', eliminarVarianteModo === 'dejar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200']">
                 <input v-model="eliminarVarianteModo" type="radio" value="dejar" class="mt-0.5 accent-blue-600" />
                 <span>
                   <span class="block text-sm font-medium text-gray-800">Solo eliminarla</span>
