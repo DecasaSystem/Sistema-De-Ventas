@@ -4,6 +4,7 @@ import { ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon, DocumentTextIcon } from 
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
+import FleteDelViaje from '@/components/despacho/FleteDelViaje.vue'
 
 const props = defineProps({
   orden: { type: Object, required: true },
@@ -14,9 +15,11 @@ const props = defineProps({
   lineas: { type: Object, default: null },
   /** ¿Se ofrece devolver una pieza al taller? Solo en la cola, antes del camión. */
   permiteRetorno: { type: Boolean, default: false },
+  /** El flete de este viaje si la orden ya tuvo uno (ver FleteDelViaje). null = no se pide. */
+  flete: { type: [Number, String], default: null },
 })
 
-const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'devolver-al-taller', 'orden-entrega'])
+const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'update:flete', 'devolver-al-taller', 'orden-entrega'])
 
 /**
  * Lo que se puede mandar de vuelta al taller: lo que el taller ya dio por
@@ -83,6 +86,7 @@ function formatFecha(iso) {
         <div v-if="lineas && seleccionado && orden.items?.length" class="mt-2">
           <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">Va en el camión</p>
           <ProductosParaRuta :items="orden.items" :lineas="lineas" @update:lineas="v => emit('update:lineas', v)" />
+          <FleteDelViaje v-if="flete !== null" class="mt-1" :model-value="flete" @update:model-value="v => emit('update:flete', v)" />
         </div>
         <p v-else-if="orden.items?.length && orden.items.some(i => !i.entregable && (i.pendiente_entregar ?? 0) > 0)" class="mt-1.5 text-[11px] text-purple-700">
           Solo va lo que está listo; lo del taller queda para otra ruta.

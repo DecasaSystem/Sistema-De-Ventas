@@ -913,6 +913,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('/rutas/{id}',                        [DespachoController::class, 'eliminarRuta'])->whereNumber('id');
             Route::post('/rutas/{id}/ordenes',                  [DespachoController::class, 'agregarOrdenARuta'])->whereNumber('id');
             Route::delete('/rutas/{id}/ordenes/{itemId}',       [DespachoController::class, 'quitarOrdenDeRuta'])->whereNumber('id')->whereNumber('itemId');
+            // El flete de un viaje extra ya programado (entrega por partes).
+            Route::patch('/entregas/{despachoItemId}/flete',    [DespachoController::class, 'fijarFlete'])->whereNumber('despachoItemId');
             Route::patch('/rutas/{id}/reordenar',               [DespachoController::class, 'reordenarRuta'])->whereNumber('id');
             Route::patch('/rutas/{id}/enviar',                  [DespachoController::class, 'enviarRuta'])->whereNumber('id');
             Route::get('/{id}',          [DespachoController::class, 'show'])->whereNumber('id');

@@ -1429,4 +1429,139 @@ class EntregaPorProductoTest extends TestCase
         ]);
         $this->actingAs($ajena)->patchJson("/api/ordenes/{$orden->id}/recoge-en-tienda", ['recoge' => true])->assertStatus(403);
     }
+
+    // ── Flete por viaje (usuario, 2026-12-10) ────────────────────────────────
+    // El flete de Nueva orden cubre el primer viaje; desde el segundo, cada
+    // viaje en camión cobra el suyo. Lo escribe Despacho, se suma al entregar
+    // y no es venta.
+
+    /** Vende reloj + comedor con flete de $100.000. Total: $3.300.000. */
+    private function venderConFlete(Usuario $v, bool $relojSeLoLleva): Orden
+    {
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png',
+            'costo_envio' => 100000,
+            'items' => [
+                ['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000, 'llevar_ahora' => $relojSeLoLleva],
+                ['nombre_custom' => 'Comedor a la medida', 'cantidad' => 1, 'precio_unitario' => 3000000],
+            ],
+        ])->assertCreated();
+
+        return Orden::latest('id')->first();
+    }
+
+    /** Una ruta con la orden, ya en camino con su conductor. Devuelve la parada. */
+    private function rutaConLaOrden(Usuario $jefa, Usuario $conductor, Orden $orden, array $extra = []): array
+    {
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+        ])->assertStatus(201)->json();
+
+        $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", ['orden_id' => $orden->id] + $extra)
+            ->assertStatus(201)->json();
+
+        DB::table('despachos')->where('id', $ruta['id'])->update(['estado' => 'en_ruta', 'conductor_id' => $conductor->id]);
+
+        return $parada;
+    }
+
+    private function conductor(): Usuario
+    {
+        return Usuario::create(['nombre' => 'Conduce', 'email' => 'c' . rand() . '@d.com', 'password' => 'x',
+                                'rol' => 'conductor', 'created_at' => now()]);
+    }
+
+    public function test_el_segundo_viaje_cobra_su_flete_y_deshacerlo_lo_quita(): void
+    {
+        $orden     = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa      = $this->despachadora();
+        $conductor = $this->conductor();
+        $this->assertEquals(3300000, (float) $orden->valor_total);
+
+        // Primer viaje: el reloj. Lo cubre el flete de Nueva orden, aunque
+        // Despacho escriba otro.
+        $primera = $this->rutaConLaOrden($jefa, $conductor, $orden, [
+            'lineas' => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+            'flete'  => 50000,
+        ]);
+        $this->assertEquals(0, (float) DespachoItem::find($primera['id'])->flete);
+        $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$primera['id']}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$primera['id']}/entregar")->assertOk();
+        $this->assertEquals(100000, (float) $orden->fresh()->costo_envio);
+
+        // El taller termina el comedor: la cola sugiere el flete de la orden.
+        Produccion::query()->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+        $cola = $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->json();
+        $this->assertEquals(100000, $cola[0]['flete_sugerido']);
+
+        // Segundo viaje: sin escribir nada arranca con el de la orden, y
+        // Despacho lo cambia a $70.000.
+        $segunda = $this->rutaConLaOrden($jefa, $conductor, $orden);
+        $this->assertEquals(100000, (float) DespachoItem::find($segunda['id'])->flete);
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$segunda['id']}/flete", ['flete' => 70000])->assertOk();
+
+        // El conductor ve el saldo con el flete del viaje; la orden todavía no lo tiene.
+        $vista = $this->actingAs($conductor)->getJson("/api/despacho/mis-entregas/{$segunda['id']}")->assertOk()->json();
+        $this->assertEquals(70000, $vista['flete_sin_cobrar']);
+        $this->assertEquals(3370000, $vista['orden']['saldo_pendiente']);
+        $this->assertEquals(3300000, (float) $orden->fresh()->valor_total);
+
+        // Es la última: sin el flete del viaje, no alcanza.
+        $cobrar = fn ($monto) => $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$segunda['id']}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => $monto, 'metodo' => 'efectivo',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'), 'foto_pago' => UploadedFile::fake()->image('c.jpg'),
+        ], ['Accept' => 'application/json']);
+        $this->assertGreaterThanOrEqual(400, $cobrar(3400000)->status(), 'no se cobra más del saldo');
+        $cobrar(3370000)->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$segunda['id']}/entregar")->assertOk();
+
+        // Quedó en la orden como flete: se cobra, pero no es venta.
+        $orden->refresh();
+        $this->assertEquals(170000, (float) $orden->costo_envio);
+        $this->assertEquals(3370000, (float) $orden->valor_total);
+        $this->assertEquals(3200000, $orden->valorSinEnvio());
+        $this->assertEqualsWithDelta(0, $orden->saldoPendiente(), 0.01);
+        $this->assertSame('entregado', $orden->estado);
+
+        // Ya entregada, su flete no se cambia.
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$segunda['id']}/flete", ['flete' => 0])->assertStatus(422);
+
+        // Deshacer el viaje le quita a la orden su flete.
+        $this->actingAs($this->supervisora())->postJson("/api/despacho/entregas/{$segunda['id']}/deshacer", ['motivo' => 'Se marcó la orden que no era'])->assertOk();
+        $orden->refresh();
+        $this->assertEquals(100000, (float) $orden->costo_envio);
+        $this->assertEquals(3300000, (float) $orden->valor_total);
+    }
+
+    public function test_lo_que_se_llevo_de_la_tienda_no_cuenta_como_viaje(): void
+    {
+        // El reloj salió del mostrador al vender: el comedor es el primer
+        // viaje en camión, y ese lo cubre el flete de Nueva orden.
+        $orden = $this->venderConFlete($this->vendedora(), relojSeLoLleva: true);
+        Produccion::query()->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+
+        $jefa = $this->despachadora();
+        $cola = $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->json();
+        $this->assertEquals(0, $cola[0]['flete_sugerido']);
+
+        $parada = $this->rutaConLaOrden($jefa, $this->conductor(), $orden);
+        $this->assertEquals(0, (float) DespachoItem::find($parada['id'])->flete);
+    }
+
+    public function test_el_primer_viaje_no_acepta_flete_aparte(): void
+    {
+        $orden  = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa   = $this->despachadora();
+        $parada = $this->rutaConLaOrden($jefa, $this->conductor(), $orden, [
+            'lineas' => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+        ]);
+
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$parada['id']}/flete", ['flete' => 50000])->assertStatus(422);
+    }
 }

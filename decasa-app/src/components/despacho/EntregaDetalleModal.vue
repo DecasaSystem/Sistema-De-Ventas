@@ -724,13 +724,18 @@ async function guardarPagoYEntregar() {
 
             <div class="flex items-center gap-4 mt-2 text-sm">
               <span class="text-gray-600">
-                Total: <MoneyDisplay :amount="item.orden?.valor_total" :bold="true" />
+                Total: <MoneyDisplay :amount="Number(item.orden?.valor_total || 0) + Number(item.flete_sin_cobrar || 0)" :bold="true" />
               </span>
               <span v-if="!esEntregado && tieneSaldo" class="text-orange-600 font-semibold">
                 Cobra: <MoneyDisplay :amount="montoACobrar" />
               </span>
               <span v-else-if="!esEntregado" class="text-green-600 text-xs font-semibold">✓ Ya pagado</span>
             </div>
+            <!-- Flete de un viaje extra (entrega por partes): el servidor ya lo
+                 suma al saldo y se le carga a la orden al entregar. -->
+            <p v-if="!esEntregado && Number(item.flete_sin_cobrar) > 0" class="text-xs text-gray-500 mt-1">
+              Incluye <MoneyDisplay :amount="item.flete_sin_cobrar" /> de flete de este viaje (la orden ya tuvo otra entrega).
+            </p>
 
             <div v-if="esEntregado && item.entregado_at" class="flex items-center gap-1.5 text-sm text-green-600 pt-1 border-t border-gray-200 mt-1">
               <ClockIcon class="w-4 h-4" />

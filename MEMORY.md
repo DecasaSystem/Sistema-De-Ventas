@@ -1252,6 +1252,19 @@ escribiendo precios (Fase 1b).
     - Facturación lo deja fuera de la factura, con un aviso;
     - un vendedor que lo cambia en Editar orden genera una solicitud (es plata).
   - Detalle en `docs/PROYECTO.md` §6.1. Tests al final de `CotizacionCrearYConvertirTest`.
+  - **Confirmado 2026-12-10:** el flete no suma a la meta ("no es venta, es gasolina y cosas así").
+- **Flete por viaje en entregas por partes** (usuario, 2026-12-10, **sin subir**, rama
+  `claude/analizar-costo-envios-8e48a9`, trae **migración** `2026_12_10_000003_flete_por_viaje_en_despacho_items`,
+  solo agrega `despacho_items.flete` y `flete_cobrado`).
+  - **Decidido por el usuario:** el flete de Nueva orden cubre el primer viaje; desde el segundo, cada viaje cobra
+    el suyo. Lo escribe **Despacho al programar** (agregar a ruta / asignar camión), prellenado con el flete de la
+    orden; $0 si el viaje extra fue por la fábrica.
+  - **Por defecto mío (falta confirmar):** lo que el cliente se llevó del mostrador o una entrega directa no cuenta
+    como viaje (el prellenado arranca en $0, pero Despacho puede escribirlo); el flete se cobra aunque el cliente
+    devuelva todo en el camión (el viaje sí se hizo).
+  - Se suma a `costo_envio` y `valor_total` **solo al registrar la entrega** (`FleteDeViaje::cobrar`); deshacer la
+    entrega lo quita (`devolver`). Quitar la parada o borrar la ruta no cobra nada.
+  - Tests al final de `EntregaPorProductoTest`.
 - **Copiar la receta a otra medida con un %** (usuario, 2026-12-04, **subido a `main`** ese día; misma rama, trae
   **migración** `2026_12_06_000001_copia_ajustada_de_recetas`, solo agrega
   `fichas_tecnicas.copia_de_id` y `copia_pct`).

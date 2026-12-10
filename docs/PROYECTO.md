@@ -281,6 +281,15 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   de firma del cliente (entra en la huella del anexo como un descuento al revés). Facturación
   no lo reparte en el precio de los muebles: queda fuera de la factura con un aviso
   (`flete_fuera`). Finanzas y el asistente de IA lo siguen contando dentro de lo vendido.
+- **Flete por viaje** (usuario, 2026-12-10): el flete de Nueva orden cubre el primer viaje.
+  Si la orden sale por partes, desde el segundo viaje en camión Despacho escribe el flete de
+  ese viaje al meterlo en la ruta o al asignar el camión (`despacho_items.flete`, prellenado
+  con el de la orden: `flete_sugerido` en la cola; se corrige con
+  `PATCH /despacho/entregas/{id}/flete` mientras no se entregue). Se le suma a la orden
+  (`costo_envio` y `valor_total`) solo al registrar la entrega, y `flete_cobrado` dice cuánto
+  quedó: deshacer la entrega lo quita exacto. Mientras tanto el conductor, la hoja de entrega
+  y la hoja de ruta ya lo cobran en el saldo. Lo del mostrador o una entrega directa no
+  cuenta como viaje. Todo en `AppServicesFleteDeViaje`.
 
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean

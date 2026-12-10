@@ -18,6 +18,7 @@ use App\Models\Produccion;
 use App\Models\Usuario;
 use App\Services\DescuentoCondicionadoService;
 use App\Services\EntregaService;
+use App\Services\FleteDeViaje;
 use App\Services\NotificacionService;
 use App\Support\ConvierteImagenesPdf;
 use App\Support\PlantillasDocumento;
@@ -60,6 +61,10 @@ class DespachoController extends Controller
             $o->saldo_pendiente = (float) $o->valor_total - $o->total_pagado;
             unset($o->pagos_sum_monto);
             self::anotarEntregables($o);
+            // Con lo que arranca el flete del viaje: 0 en el primero (ya va
+            // en la orden), el de la orden desde el segundo. Solo consulta
+            // en las que ya tuvieron un viaje.
+            $o->flete_sugerido = FleteDeViaje::sugerido($o);
             return $o;
         });
 
@@ -313,6 +318,9 @@ class DespachoController extends Controller
             // Qué productos van en el camión: [{orden_item_id, cantidad}].
             // Sin lista, todo lo que se pueda entregar hoy.
             'lineas'   => 'nullable',
+            // El flete de este viaje si es el segundo o uno posterior (ver
+            // FleteDeViaje). Sin él, el de la orden.
+            'flete'    => 'nullable|numeric|min:0|max:100000000',
         ]);
         $ruta  = Despacho::where('estado', 'borrador')->findOrFail($id);
         $orden = Orden::with('items.produccion')->findOrFail($data['orden_id']);
@@ -339,6 +347,7 @@ class DespachoController extends Controller
             'orden_id'    => $data['orden_id'],
             'posicion'    => $posicion,
             'estado'      => 'pendiente',
+            ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($data['flete'] ?? null, $orden)] : []),
         ]);
         EntregaService::fijarLineas($item, $lineas);
 
@@ -373,6 +382,34 @@ class DespachoController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * PATCH /api/despacho/entregas/{despachoItemId}/flete  { flete }
+     *
+     * Cambia el flete de un viaje extra ya programado (ver FleteDeViaje):
+     * Despacho lo escribe; $0 si el viaje extra fue culpa de la fábrica. Solo
+     * mientras la entrega no se ha hecho, y nunca en el primer viaje, que ya
+     * lo cubre el flete de Nueva orden.
+     */
+    public function fijarFlete(Request $request, int $despachoItemId)
+    {
+        $data = $request->validate(['flete' => 'required|numeric|min:0|max:100000000']);
+        $item = DespachoItem::with('orden.items')->findOrFail($despachoItemId);
+
+        if (! FleteDeViaje::hayColumnas()) {
+            return response()->json(['message' => 'El servidor todavía no tiene el flete por viaje.'], 422);
+        }
+        if ($item->estado !== 'pendiente' || (float) $item->flete_cobrado > 0) {
+            return response()->json(['message' => 'Esa entrega ya se hizo: su flete ya quedó en la orden.'], 422);
+        }
+        if (! FleteDeViaje::esViajeExtra($item->orden)) {
+            return response()->json(['message' => 'Es el primer viaje de la orden: ya lo cubre el flete de Nueva orden.'], 422);
+        }
+
+        $item->update(['flete' => round((float) $data['flete'], 2)]);
+
+        return response()->json(['id' => $item->id, 'flete' => (float) $item->flete]);
     }
 
     /**
@@ -516,6 +553,8 @@ class DespachoController extends Controller
             'ordenes.*.posicion' => 'required|integer|min:1',
             // Qué va de cada orden; sin lista, todo lo que se pueda entregar.
             'ordenes.*.lineas'   => 'nullable|array',
+            // El flete del viaje si es el segundo o uno posterior (FleteDeViaje).
+            'ordenes.*.flete'    => 'nullable|numeric|min:0|max:100000000',
             'nombre_ruta'        => 'nullable|string|max:120',
             'instrucciones'      => 'nullable|string|max:2000',
             'notas'              => 'nullable|string|max:1000',
@@ -575,6 +614,7 @@ class DespachoController extends Controller
                     'orden_id'    => $item['orden_id'],
                     'posicion'    => $item['posicion'],
                     'estado'      => 'pendiente',
+                    ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($item['flete'] ?? null, $orden)] : []),
                 ]);
                 EntregaService::fijarLineas($entrega, $lineas);
 
@@ -807,6 +847,9 @@ class DespachoController extends Controller
             : 0.0;
 
         DB::transaction(function () use ($entrega, $usuario, $data, $orden, $antes, $resumen, $evidencia) {
+            // El viaje no cuenta: su flete sale de la orden (antes de que
+            // revertir borre la entrega, que es la que dice cuánto fue).
+            FleteDeViaje::devolver($entrega, $usuario);
             EntregaService::revertir($entrega, $usuario, $data['motivo']);
 
             // El estado que le toca con lo que de verdad lleva entregado.
@@ -1135,7 +1178,9 @@ class DespachoController extends Controller
         }
 
         $item->orden->total_pagado    = $item->orden->totalPagado();
-        $item->orden->saldo_pendiente = $item->orden->saldoPendiente();
+        // Con el flete de este viaje extra, que se suma al entregar.
+        $item->flete_sin_cobrar       = FleteDeViaje::sinCobrar($item);
+        $item->orden->saldo_pendiente = $item->orden->saldoPendiente() + $item->flete_sin_cobrar;
 
         // Qué se puede entregar hoy y cuánto falta de cada cosa: el
         // formulario deja escoger qué va en ESTA entrega. Lo que ya se
@@ -1215,7 +1260,10 @@ class DespachoController extends Controller
             return response()->json(['message' => 'Esta entrega ya fue completada.'], 422);
         }
 
-        $saldoPendiente = $item->orden->saldoPendiente();
+        // Con el flete de este viaje si es uno extra: se le suma a la orden al
+        // guardar la entrega, pero el saldo que se cobra hoy ya lo incluye.
+        $fleteViaje     = FleteDeViaje::sinCobrar($item);
+        $saldoPendiente = $item->orden->saldoPendiente() + $fleteViaje;
 
         // ── Qué va en esta entrega ───────────────────────────────────────────
         // Por producto: el reloj hoy, el mueble cuando salga. Sin lista, va
@@ -1457,7 +1505,7 @@ class DespachoController extends Controller
             && $metodoQueLoPierde !== null;
 
         if ($pierdeDescuento) {
-            $saldoExigido = round($orden->valorSinDescuentoCondicionado() - $orden->totalPagado(), 2);
+            $saldoExigido = round($orden->valorSinDescuentoCondicionado() - $orden->totalPagado() + $fleteViaje, 2);
 
             // Con tarjeta no se puede cobrar menos: el descuento ya no aplica.
             // Solo en la última entrega: en una parcial es un abono y el
@@ -1479,7 +1527,7 @@ class DespachoController extends Controller
             DescuentoCondicionadoService::quitar($orden, $usuario, $metodoQueLoPierde);
             $orden->refresh();
             $item->setRelation('orden', $orden);
-            $saldoPendiente = $orden->saldoPendiente();
+            $saldoPendiente = $orden->saldoPendiente() + $fleteViaje;
         }
 
         if ($traePago && $montoCobrado > $saldoPendiente + 0.01) {
@@ -1535,6 +1583,9 @@ class DespachoController extends Controller
         $fotoProducto = $fotosProducto[0]['url'] ?? $fotoDevolucion;
 
         DB::transaction(function () use ($item, $data, $usuario, $fotoProducto, $fotosProducto, $fotoPago, $fotosPago, $fotoAnexo, $traePago, $pagosLista, $fotosDePago, $esLaUltima, $firmaRecibido, $fotoNovedad, $conforme, $devoluciones, $fotoDevolucion, $lineas, $devueltoPorItem) {
+            // El flete del viaje extra entra a la orden con la entrega.
+            FleteDeViaje::cobrar($item, $usuario);
+
             $item->update([
                 'foto_producto'  => $fotoProducto,
                 'fotos_producto' => $fotosProducto ?: null,
@@ -1948,6 +1999,9 @@ class DespachoController extends Controller
         $pendientes = $this->pendientesTras($orden, $lineas);
         $parcial    = $lineas->isNotEmpty() && $pendientes->isNotEmpty();
         $abonos     = $orden->totalPagado();
+        // El flete de este viaje extra todavía no está en la orden (se suma
+        // al entregar), pero la hoja ya tiene que cobrarlo.
+        $fleteViaje = $entrega ? FleteDeViaje::sinCobrar($entrega) : 0.0;
 
         // La fecha de la hoja es la del viaje si ya tiene ruta con fecha (se
         // imprime la víspera para salir temprano); si no, hoy. En hora de
@@ -1973,10 +2027,10 @@ class DespachoController extends Controller
             // Lo que explica por qué la suma de los renglones no da el total
             // del pedido: el descuento de la orden y el flete.
             'descuentoPedido' => round((float) $orden->descuento_total + (float) $orden->descuento_condicionado, 2),
-            'flete'        => $orden->costoEnvio(),
-            'totalPedido'  => (float) $orden->valor_total,
+            'flete'        => $orden->costoEnvio() + $fleteViaje,
+            'totalPedido'  => (float) $orden->valor_total + $fleteViaje,
             'abonos'       => $abonos,
-            'saldo'        => max(0, (float) $orden->valor_total - $abonos),
+            'saldo'        => max(0, (float) $orden->valor_total + $fleteViaje - $abonos),
             'entregador'   => $entrega?->despacho?->quienEntrega(),
             'fechaHoja'    => $fecha->locale('es')->isoFormat('D [de] MMMM [de] YYYY'),
             'generado'     => now('America/Bogota')->format('d/m/Y H:i'),
@@ -2194,6 +2248,8 @@ class DespachoController extends Controller
             $pendientes = $this->pendientesTras($orden, $lineas);
             $parcial    = $pendientes->isNotEmpty();
             $abonado = $orden->totalPagado();
+            // El flete de este viaje extra se suma al entregar; la hoja ya lo cobra.
+            $total   = (float) $orden->valor_total + FleteDeViaje::sinCobrar($item);
 
             return [
                 'posicion'   => $item->posicion,
@@ -2207,9 +2263,9 @@ class DespachoController extends Controller
                 'lineas'     => $lineas->all(),
                 'parcial'    => $parcial,
                 'pendientes' => $pendientes->all(),
-                'total'      => (float) $orden->valor_total,
+                'total'      => $total,
                 'abonado'    => $abonado,
-                'saldo'      => max(0, (float) $orden->valor_total - $abonado),
+                'saldo'      => max(0, $total - $abonado),
                 'notas'      => $orden->notas,
             ];
         })->values();
@@ -2368,6 +2424,7 @@ class DespachoController extends Controller
         $quienEntrega   = $item->despacho->quienEntrega() ?? $usuario->nombre;
         $etiquetaCanal  = $esDirecta ? 'entrega directa' : 'conductor';
 
+        FleteDeViaje::cobrar($item, $usuario);
         $resultado = EntregaService::entregar($item, (int) $quienEntregaId, $etiquetaCanal);
 
         $item->refresh()->load('orden.cliente:id,nombre', 'orden.items', 'lineas');

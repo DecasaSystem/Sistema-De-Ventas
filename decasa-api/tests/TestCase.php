@@ -68,6 +68,9 @@ abstract class TestCase extends BaseTestCase
         $agregar('devoluciones',   'preferencia_cliente', fn ($t) => $t->string('preferencia_cliente')->nullable());
         $agregar('despacho_items', 'firma_omitida_motivo', fn ($t) => $t->string('firma_omitida_motivo')->nullable());
         $agregar('despacho_items', 'fotos_producto',     fn ($t) => $t->json('fotos_producto')->nullable());
+        // Flete de cada viaje extra (2026_12_10_000003).
+        $agregar('despacho_items', 'flete',              fn ($t) => $t->decimal('flete', 15, 2)->default(0));
+        $agregar('despacho_items', 'flete_cobrado',      fn ($t) => $t->decimal('flete_cobrado', 15, 2)->default(0));
         $agregar('orden_items',    'retapizar',          fn ($t) => $t->boolean('retapizar')->default(false));
         // Declaración de diseños especiales (2026_10_25_000001).
         $agregar('orden_items',    'ficha_especial',     fn ($t) => $t->json('ficha_especial')->nullable());
@@ -104,6 +107,7 @@ abstract class TestCase extends BaseTestCase
                 $t->string('recibido_por_cedula')->nullable(); $t->boolean('conforme')->nullable();
                 $t->string('observaciones_entrega')->nullable(); $t->string('foto_novedad_url')->nullable();
                 $t->string('firma_omitida_motivo')->nullable(); $t->timestamp('entregado_at')->nullable();
+                $t->decimal('flete', 15, 2)->default(0); $t->decimal('flete_cobrado', 15, 2)->default(0);
             });
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('inventario_movimientos')) {

@@ -8,7 +8,7 @@ import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import { useDespachoStore } from '@/stores/despacho'
 import { useDespachoSocket } from '@/composables/useDespachoSocket'
-import { asignar, asignados, historialDespacho, detalleDespacho, camiones as getCamiones, crearCamion, actualizarCamion, listarRutas, crearRuta, actualizarRuta, eliminarRuta as apiEliminarRuta, agregarOrdenARuta, quitarOrdenDeRuta, reordenarRuta, enviarRuta, reprogramarRuta as apiReprogramarRuta } from '@/api/despacho'
+import { asignar, asignados, historialDespacho, detalleDespacho, camiones as getCamiones, crearCamion, actualizarCamion, listarRutas, crearRuta, actualizarRuta, eliminarRuta as apiEliminarRuta, agregarOrdenARuta, quitarOrdenDeRuta, fijarFleteViaje, reordenarRuta, enviarRuta, reprogramarRuta as apiReprogramarRuta } from '@/api/despacho'
 import { useToast } from '@/composables/useToast'
 import { ChevronDownIcon, XMarkIcon, ArrowTopRightOnSquareIcon, TruckIcon, PencilSquareIcon, CheckIcon, TrashIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
 import DespachoCard from '@/components/despacho/DespachoCard.vue'
@@ -16,6 +16,8 @@ import { descargarHojaRuta, descargarOrdenesEntregaRuta } from '@/api/despacho'
 import OrdenEntregaVistaPrevia from '@/components/despacho/OrdenEntregaVistaPrevia.vue'
 import { DocumentTextIcon } from '@heroicons/vue/24/outline'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
+import FleteDelViaje from '@/components/despacho/FleteDelViaje.vue'
+import InputPesos from '@/components/common/InputPesos.vue'
 import ColaCamionesModal from '@/components/despacho/ColaCamionesModal.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
@@ -64,6 +66,24 @@ watch(() => despacho.cola, (cola) => {
   }
   lineasPorOrden.value = vigentes
 })
+// ── Flete de los viajes extra ────────────────────────────────────────────────
+// Usuario, 2026-12-10: el flete de Nueva orden cubre el primer viaje; desde el
+// segundo, cada viaje cobra el suyo. Arranca con el de la orden
+// (flete_sugerido, lo calcula el servidor) y Despacho lo cambia o lo deja en
+// $0. Ver FleteDeViaje en el servidor.
+const fletePorOrden = ref({})
+/** ¿La orden ya tuvo una entrega? Entonces este viaje es uno extra. */
+function esViajeExtra(orden) {
+  return (orden.entrega?.entregados ?? 0) > 0
+}
+function fleteDe(orden) {
+  return fletePorOrden.value[orden.id] ?? Number(orden.flete_sugerido ?? 0)
+}
+/** Lo que va en la petición: solo en los viajes extra. */
+function fleteParaEnviar(orden) {
+  return esViajeExtra(orden) ? Math.round(Number(fleteDe(orden)) || 0) : undefined
+}
+
 function tieneEntregables(orden) {
   return Object.keys(lineasPorDefecto(orden)).length > 0
 }
@@ -150,6 +170,7 @@ async function confirmarAsignacion({ camion, fecha, nombre_ruta, instrucciones }
       // viejos de la cola), se manda sin líneas: el servidor mira la base y
       // sube todo lo que se pueda entregar, o dice qué orden no tiene nada.
       lineas:   o.items && tieneEntregables(o) ? comoLista(lineasDe(o)) : undefined,
+      flete:    fleteParaEnviar(o),
     }))
     const vacia = ordenesSeleccionadas.value.find((o, i) => ordenes[i].lineas && !ordenes[i].lineas.length)
     if (vacia) {
@@ -455,7 +476,7 @@ async function agregarOrden(ruta, orden) {
   if (lineas && !lineas.length) { toast.error('Marca al menos un producto para el camión.'); return }
   agregandoOrdenId.value = orden.id
   try {
-    const { data } = await agregarOrdenARuta(ruta.id, { orden_id: orden.id, lineas })
+    const { data } = await agregarOrdenARuta(ruta.id, { orden_id: orden.id, lineas, flete: fleteParaEnviar(orden) })
     ruta.items = [...(ruta.items ?? []), data]
     // quitar de la cola local
     despacho.quitarDeCola(orden.id)
@@ -467,6 +488,38 @@ async function agregarOrden(ruta, orden) {
     toast.error(e.response?.data?.message || 'Error al agregar orden')
   } finally {
     agregandoOrdenId.value = null
+  }
+}
+
+/** El flete del viaje que todavía no está en el saldo de la orden (se suma al entregar). */
+function fleteSinCobrar(item) {
+  return Math.max(0, (Number(item.flete) || 0) - (Number(item.flete_cobrado) || 0))
+}
+/** Lo que se cobra en esa parada: el saldo más el flete del viaje extra. */
+function saldoConFlete(item) {
+  return (parseFloat(item.orden?.saldo_pendiente) || 0) + fleteSinCobrar(item)
+}
+// Cambiar el flete de una parada ya en la ruta (se equivocaron, o el viaje
+// extra resultó ser por la fábrica y va en $0).
+const editandoFleteId = ref(null)
+const fleteEditado    = ref(0)
+const guardandoFlete  = ref(false)
+function editarFlete(item) {
+  editandoFleteId.value = item.id
+  fleteEditado.value    = Number(item.flete) || 0
+}
+async function guardarFlete(item) {
+  if (guardandoFlete.value) return
+  guardandoFlete.value = true
+  try {
+    const { data } = await fijarFleteViaje(item.id, Math.round(Number(fleteEditado.value) || 0))
+    item.flete = data.flete
+    editandoFleteId.value = null
+    toast.success('Flete del viaje guardado')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar el flete')
+  } finally {
+    guardandoFlete.value = false
   }
 }
 
@@ -762,8 +815,10 @@ onBeforeUnmount(() => {
           :seleccionado="seleccionadas.has(o.id)"
           :posicion="seleccionadas.get(o.id)"
           :lineas="lineasDe(o)"
+          :flete="esViajeExtra(o) ? fleteDe(o) : null"
           permite-retorno
           @update:lineas="v => { lineasPorOrden[o.id] = v }"
+          @update:flete="v => { fletePorOrden[o.id] = v }"
           @toggle="toggleSeleccion"
           @ver-detalle="verDetalle"
           @devolver-al-taller="abrirRetorno"
@@ -912,7 +967,7 @@ onBeforeUnmount(() => {
         <div v-if="ruta.items?.length" class="px-4 py-2 bg-green-50 border-b border-green-100 flex items-center justify-between">
           <span class="text-xs text-green-600 font-medium">Total a cobrar en esta ruta</span>
           <span class="text-sm font-bold text-green-700">
-            ${{ fmtDinero(ruta.items.reduce((s, i) => s + (parseFloat(i.orden?.saldo_pendiente) || 0), 0)) }}
+            ${{ fmtDinero(ruta.items.reduce((s, i) => s + saldoConFlete(i), 0)) }}
           </span>
         </div>
 
@@ -934,10 +989,26 @@ onBeforeUnmount(() => {
               <p v-if="resumenLineas(item)" class="text-[11px] truncate" :class="resumenLineas(item).parcial ? 'text-teal-700 font-medium' : 'text-gray-500'">
                 {{ resumenLineas(item).parcial ? `Va ${resumenLineas(item).n} de ${resumenLineas(item).total}: ` : '' }}{{ resumenLineas(item).nombres.join(', ') }}
               </p>
-              <p v-if="item.orden?.saldo_pendiente > 0" class="text-xs text-orange-600 font-medium">
-                {{ resumenLineas(item)?.parcial ? 'Debe' : 'Cobra' }}: ${{ fmtDinero(item.orden.saldo_pendiente) }}
+              <p v-if="saldoConFlete(item) > 0" class="text-xs text-orange-600 font-medium">
+                {{ resumenLineas(item)?.parcial ? 'Debe' : 'Cobra' }}: ${{ fmtDinero(saldoConFlete(item)) }}
                 <span v-if="resumenLineas(item)?.parcial" class="text-gray-400 font-normal">· el saldo se cobra en la última entrega</span>
               </p>
+              <!-- Flete del viaje extra: solo en órdenes que ya tuvieron una entrega -->
+              <div v-if="editandoFleteId === item.id" class="flex items-center gap-1.5 mt-1">
+                <span class="text-[11px] text-gray-500">Flete del viaje +$</span>
+                <InputPesos v-model="fleteEditado" placeholder="0" class="w-20 border border-gray-300 rounded px-1.5 py-0.5 text-xs text-right focus:ring-1 focus:ring-blue-500 outline-none" />
+                <button @click="guardarFlete(item)" :disabled="guardandoFlete" class="bg-blue-600 text-white rounded-lg px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50">Guardar</button>
+                <button @click="editandoFleteId = null" class="text-[11px] text-gray-400 hover:text-gray-600">Cancelar</button>
+              </div>
+              <button
+                v-else-if="item.estado === 'pendiente' && (Number(item.flete) > 0 || item.orden?.items?.some(i => Number(i.cantidad_entregada) > 0))"
+                @click="editarFlete(item)"
+                class="mt-0.5 text-[11px] text-gray-500 hover:text-blue-600 flex items-center gap-1"
+              >
+                <TruckIcon class="w-3 h-3" />
+                Flete del viaje: ${{ fmtDinero(item.flete || 0) }}
+                <PencilSquareIcon class="w-3 h-3" />
+              </button>
             </div>
             <!-- Botones subir/bajar/quitar -->
             <div class="flex items-center gap-1 flex-shrink-0">
@@ -995,6 +1066,7 @@ onBeforeUnmount(() => {
             </button>
             <div v-if="ordenAbriendo === orden.id" class="px-3 pb-2 space-y-2">
               <ProductosParaRuta :items="orden.items ?? []" :lineas="lineasDe(orden)" @update:lineas="v => { lineasPorOrden[orden.id] = v }" />
+              <FleteDelViaje v-if="esViajeExtra(orden)" :model-value="fleteDe(orden)" @update:model-value="v => { fletePorOrden[orden.id] = v }" />
               <button
                 @click="agregarOrden(ruta, orden)"
                 :disabled="agregandoOrdenId !== null"

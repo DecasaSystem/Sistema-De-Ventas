@@ -38,6 +38,10 @@ class DespachoItem extends Model
         'observaciones_entrega',
         'foto_novedad_url',
         'firma_omitida_motivo',
+        // Flete del viaje extra: lo que escribió Despacho y lo que ya quedó
+        // sumado a la orden (ver FleteDeViaje).
+        'flete',
+        'flete_cobrado',
     ];
 
     protected function casts(): array
@@ -47,6 +51,8 @@ class DespachoItem extends Model
             'conforme'     => 'boolean',
             'fotos_pago'   => 'array',
             'fotos_producto' => 'array',
+            'flete'          => 'decimal:2',
+            'flete_cobrado'  => 'decimal:2',
         ];
     }
 
