@@ -8,8 +8,9 @@
  *
  * Es lo único del sistema que ve un cliente, así que tiene su propio aire —de
  * showroom, no de programa—: fondo marfil, letra serif en los títulos y el
- * mueble como protagonista. Al tocar un producto se abre su ficha con las dos
- * fotos, medidas, material y descripción, que antes no se veían.
+ * mueble como protagonista. Solo se ve el nombre y la foto de cada mueble: el
+ * precio y los detalles los da el asesor en el chat (la API ya no los manda).
+ * Al tocar un producto se abre su ficha con sus fotos en grande.
  */
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -52,8 +53,6 @@ onMounted(async () => {
   }
 })
 
-const precio = (v) => '$' + Number(v || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 })
-
 // Lo que tiene foto va primero: una tarjeta sin foto no vende nada. El primero
 // con foto va destacado, a todo lo ancho.
 const ordenados  = computed(() => [
@@ -63,7 +62,6 @@ const ordenados  = computed(() => [
 const destacado  = computed(() => (ordenados.value[0]?.foto_url ? ordenados.value[0] : null))
 const resto      = computed(() => (destacado.value ? ordenados.value.slice(1) : ordenados.value))
 const fotosDe    = (p) => [p?.foto_url, p?.foto_url_2].filter(Boolean)
-const detalleDe  = (p) => [p.medidas, p.material].filter(Boolean).join(' · ')
 
 // ── Ficha del producto ───────────────────────────────────────────────────────
 // Vive en la dirección (?p=<id>): el botón "atrás" del celular la cierra en
@@ -169,33 +167,10 @@ const fotoAmpliada = ref(null)
         <div class="px-5 sm:px-0 pt-6 sm:pt-2 flex flex-col">
           <span class="text-[11px] font-bold tracking-[0.22em] uppercase text-[#9A5A30]">{{ seccion }}</span>
           <h1 class="titulo mt-2 text-[32px] sm:text-[40px] font-medium leading-[1.1]">{{ abierto.nombre }}</h1>
-          <p class="mt-3 text-2xl font-bold">{{ precio(abierto.precio) }}</p>
-
-          <dl v-if="abierto.medidas || abierto.material" class="mt-6">
-            <div v-if="abierto.medidas" class="flex justify-between gap-4 py-3.5 border-t border-[#E4DACB]">
-              <dt class="text-[13px] text-[#6E6158]">Medidas</dt>
-              <dd class="text-sm font-semibold text-right">{{ abierto.medidas }}</dd>
-            </div>
-            <div v-if="abierto.material" class="flex justify-between gap-4 py-3.5 border-t border-[#E4DACB]">
-              <dt class="text-[13px] text-[#6E6158]">Material</dt>
-              <dd class="text-sm font-semibold text-right">{{ abierto.material }}</dd>
-            </div>
-            <div class="border-t border-[#E4DACB]" />
-          </dl>
-
-          <section v-if="abierto.descripcion" class="mt-6 flex flex-col gap-2">
-            <span class="text-[11px] font-bold tracking-[0.22em] uppercase text-[#6E6158]">Descripción</span>
-            <p class="text-[15px] leading-relaxed whitespace-pre-line">{{ abierto.descripcion }}</p>
-          </section>
-
           <div class="mt-7 p-4 rounded-2xl bg-[#EDE4D6] flex gap-3 items-start">
             <svg class="w-[22px] h-[22px] flex-shrink-0 mt-px text-[#9A5A30]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
-            <p class="text-sm leading-relaxed">¿Te gustó? Cuéntaselo a tu asesor en el mismo chat donde te envió este enlace.</p>
+            <p class="text-sm leading-relaxed">¿Te gustó? Pregúntale a tu asesor por el precio y la disponibilidad en el mismo chat donde te envió este enlace.</p>
           </div>
-
-          <p class="mt-8 text-xs leading-relaxed text-[#6E6158] text-center sm:text-left">
-            Los precios pueden cambiar sin previo aviso. Consulta la disponibilidad con tu asesor antes de comprar.
-          </p>
         </div>
       </div>
     </main>
@@ -208,7 +183,7 @@ const fotoAmpliada = ref(null)
           <h1 class="titulo text-5xl sm:text-[88px] font-medium leading-none tracking-tight">{{ seccion }}</h1>
         </div>
         <p class="mt-2.5 sm:mt-0 text-sm sm:text-base leading-relaxed text-[#6E6158] sm:text-right sm:max-w-xs">
-          {{ productos.length }} pieza{{ productos.length === 1 ? '' : 's' }} · Toca una para ver sus fotos, medidas y material.
+          {{ productos.length }} pieza{{ productos.length === 1 ? '' : 's' }} · Toca una para verla en grande.
         </p>
       </section>
 
@@ -223,13 +198,7 @@ const fotoAmpliada = ref(null)
           <span class="absolute top-3.5 left-3.5 text-[11px] font-bold tracking-[0.08em] uppercase text-white bg-[#9A5A30] rounded-full px-3 py-1.5">Destacado</span>
           <span v-if="destacado.foto_url_2" class="absolute top-3.5 right-3.5 text-[11px] font-semibold bg-[#F6F1E9] rounded-full px-2.5 py-1.5">2 fotos</span>
         </div>
-        <div class="w-full flex justify-between items-end gap-3">
-          <div class="min-w-0 flex flex-col gap-1">
-            <span class="titulo text-[22px] font-medium leading-tight">{{ destacado.nombre }}</span>
-            <span v-if="detalleDe(destacado)" class="text-[13px] text-[#6E6158]">{{ detalleDe(destacado) }}</span>
-          </div>
-          <span class="text-[17px] font-bold whitespace-nowrap">{{ precio(destacado.precio) }}</span>
-        </div>
+        <span class="titulo text-[22px] font-medium leading-tight">{{ destacado.nombre }}</span>
       </button>
 
       <div v-if="destacado && resto.length" class="sm:hidden mx-5 mt-10 mb-4.5 flex items-center gap-3">
@@ -249,20 +218,14 @@ const fotoAmpliada = ref(null)
             <span v-if="destacado && i === 0"
               class="absolute top-4 left-4 text-[11px] font-bold tracking-[0.08em] uppercase text-white bg-[#9A5A30] rounded-full px-3 py-1.5">Destacado</span>
           </div>
-          <div class="w-full flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:items-start sm:gap-4">
-            <div class="min-w-0 flex flex-col gap-0.5 sm:gap-1">
-              <span class="text-[15px] font-semibold leading-snug sm:titulo sm:text-[22px] sm:font-medium sm:leading-tight">{{ p.nombre }}</span>
-              <span v-if="detalleDe(p)" class="text-xs sm:text-sm text-[#6E6158]">{{ detalleDe(p) }}</span>
-            </div>
-            <span class="text-[15px] sm:text-lg font-bold whitespace-nowrap mt-0.5 sm:mt-0">{{ precio(p.precio) }}</span>
-          </div>
+          <span class="text-[15px] font-semibold leading-snug sm:titulo sm:text-[22px] sm:font-medium sm:leading-tight">{{ p.nombre }}</span>
         </button>
       </div>
 
       <footer class="mt-12 mx-5 sm:mx-10 pt-9 border-t border-[#E4DACB] flex flex-col sm:flex-row items-center sm:justify-between gap-3.5 text-center sm:text-right">
         <span class="titulo text-lg sm:text-xl font-semibold">Decasa · Muebles</span>
         <p class="text-xs sm:text-[13px] leading-relaxed text-[#6E6158] max-w-xs sm:max-w-md">
-          Los precios pueden cambiar sin previo aviso. Consulta la disponibilidad con tu asesor antes de comprar.
+          Pregúntale a tu asesor por precios y disponibilidad.
         </p>
       </footer>
     </main>
