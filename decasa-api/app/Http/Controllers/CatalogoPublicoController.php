@@ -13,9 +13,10 @@ use Illuminate\Support\Str;
  * El catálogo que se le manda a un cliente por WhatsApp.
  *
  * Es PÚBLICO: no pide contraseña, porque el cliente no tiene cuenta. Por eso
- * sale de aquí solo lo que uno le mostraría a un cliente parado en la tienda
- * —foto, nombre, precio, medidas— y nada de lo que hay detrás: ni existencias,
- * ni de qué tienda sale, ni costos, ni quién lo vende.
+ * sale de aquí solo el nombre y la foto de cada mueble. Ni precio, ni medidas,
+ * ni nada de lo que hay detrás (existencias, tienda, costos, vendedor): el
+ * precio lo da el asesor en el chat. No basta con ocultarlo en la página,
+ * porque cualquiera puede leer la respuesta de la API desde el navegador.
  *
  * Cada link es de UNA sección. El que pregunta por relojes ve relojes, y no
  * tiene por dónde pasearse al resto del inventario.
@@ -46,8 +47,7 @@ class CatalogoPublicoController extends Controller
             ->whereNotNull('categoria')
             ->where('categoria', '<>', '')
             ->orderBy('nombre')
-            ->get(['id', 'nombre', 'categoria', 'precio_base', 'foto_url', 'foto_url_2',
-                   'medidas', 'material', 'descripcion']);
+            ->get(['id', 'nombre', 'categoria', 'foto_url', 'foto_url_2']);
 
         $deLaSeccion = $productos->filter(
             fn (Producto $p) => self::normalizar($p->categoria) === $buscada
@@ -70,14 +70,10 @@ class CatalogoPublicoController extends Controller
             // El nombre bonito sale del propio dato, no de una lista aparte.
             'seccion'   => self::titulo($deLaSeccion->first()->categoria),
             'productos' => $deLaSeccion->map(fn (Producto $p) => [
-                'id'          => $p->id,
-                'nombre'      => $p->nombre,
-                'precio'      => (float) $p->precio_base,
-                'foto_url'    => $p->foto_url,
-                'foto_url_2'  => $p->foto_url_2,
-                'medidas'     => $p->medidas,
-                'material'    => $p->material,
-                'descripcion' => $p->descripcion,
+                'id'         => $p->id,
+                'nombre'     => $p->nombre,
+                'foto_url'   => $p->foto_url,
+                'foto_url_2' => $p->foto_url_2,
             ])->values(),
         ]);
     }
