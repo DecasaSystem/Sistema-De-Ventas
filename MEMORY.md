@@ -91,6 +91,18 @@ escribiendo precios (Fase 1b).
   `NuevaOrdenView` / `EditarOrdenModal`, y comisiones en
   `ComisionIndependientes` + `ComisionController::sincronizarAbonoAlmacen`.
   El plan quedó como histórico; la regla vigente es la de §2 "independientes".
+- **Revisión de seguridad del backend** (2026-12-10): informe en
+  `docs/seguridad/revision-backend-2026-12-10.md` (19 hallazgos). Arreglados **sin subir**:
+  H5 (cerrar sesiones al desactivar/cambiar clave), H3 (solo supervisor cambia estados),
+  H4 (fichas de costo del chat de IA con `acceso_costos`), H1 (canales de Reverb privados,
+  back **y** front: subirlos juntos o el tiempo real queda caído hasta que estén los dos).
+  H2 también arreglado. **Decisión del dueño (2026-12-10):** conductores, taller, despacho y
+  roles creados en Gestión van **como un vendedor** con las órdenes (lo suyo y lo de su
+  tienda; "ve todas las órdenes" abre todo) y con la plata (todo cambio de plata de quien no
+  es supervisor va por `SolicitudCambio`, con el plazo de 5 días). Taller y despacho solo
+  LEEN la orden desde sus pantallas. Regla para código nuevo: para "ve todo" usar
+  `Usuario::veTodasLasOrdenes()`, nunca `rol === 'vendedor'` (falla abierta para los demás
+  roles; los roles de Gestión tienen claves propias).
 - Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
   `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
   usuario si siguen vivas antes de basarse en ellas.
@@ -131,6 +143,10 @@ escribiendo precios (Fase 1b).
 - **Recontado 2026-10-07: 713 tests, 10 fallos preexistentes** (las mismas 6 clases).
 - **Recontado 2026-10-08: 734 tests, 10 fallos preexistentes** (las mismas 6 clases).
 - Herramientas instaladas el 2026-10-08 (skills, graphify, claude-security): ver `AGENT.md` §9.
+- 2026-12-10: el usuario pidió skills de seguridad "para hacer pruebas y reforzar el
+  sistema"; se instalaron 11 (Sentry, OpenAI, Trail of Bits, OWASP), lista en `AGENT.md` §9.
+  `npx skills add` las copia a `.claude/skills/` (ignorado por git): hay que copiarlas
+  también a `.agents/skills/` para que queden versionadas.
   Los agentes de chat tienen su propio `AGENT.md` en `Desktop/Agentes/`.
 - **Trampa en worktrees:** no enlazar (junction) el `vendor` del repo principal.
   Laravel deduce la ruta base de la ubicación del `vendor` y el classmap apunta

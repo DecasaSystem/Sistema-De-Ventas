@@ -3221,11 +3221,18 @@ class OrdenController extends Controller
         $orden = Orden::with('items.produccion')->findOrFail($id);
         $correrNumeracion = $data['estado'] === 'cancelado' && $request->boolean('correr_numeracion');
 
-        // El vendedor no cambia estados, con una excepción: si tiene permiso
-        // de entregar, puede dar por LISTA una orden suya de su tienda cuando
-        // la mercancía ya le llegó del almacén. Es el paso previo a entregarla
-        // él mismo, y sin esto dependía de que un supervisor lo hiciera.
-        if ($usuario->rol === 'vendedor') {
+        // Solo el supervisor cambia estados, con una excepción: quien tiene
+        // permiso de entregar puede dar por LISTA una orden suya de su tienda
+        // cuando la mercancía ya le llegó del almacén. Es el paso previo a
+        // entregarla él mismo, y sin esto dependía de que un supervisor lo
+        // hiciera.
+        //
+        // Antes la guarda era `rol === 'vendedor'` y todo lo demás pasaba: un
+        // conductor, un ebanista o un rol creado en Gestión (su clave no es
+        // 'vendedor') podía cancelar cualquier orden corriendo la numeración,
+        // o darla por entregada y descontar inventario. La pantalla ya solo
+        // le mostraba esto al supervisor. Revisión de seguridad 2026-12-10, H3.
+        if ($usuario->rol !== 'supervisor') {
             $esSuya = (int) $orden->vendedor_id === (int) $usuario->id
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'

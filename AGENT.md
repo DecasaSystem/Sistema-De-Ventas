@@ -246,6 +246,19 @@ Instaladas el 2026-10-08. Se cargan al **abrir una sesión nueva**.
 - **Revisión de seguridad:** plugin `claude-security` (Anthropic, a nivel de usuario).
   Hace escaneo de vulnerabilidades con hallazgos verificados y parches que **el usuario**
   decide aplicar.
+- **Skills de seguridad** (instaladas el 2026-12-10, revisadas antes de instalar):
+  `security-review` (Sentry, revisión con hallazgos confirmados, pocos falsos positivos),
+  `security-best-practices` y `security-threat-model` (OpenAI; trae guía de Vue),
+  `differential-review`, `variant-analysis` y `sharp-edges` (Trail of Bits; esta última
+  tiene referencia de PHP), y de OWASP `web-security-review`, `api-security-review`,
+  `secrets-scan`, `prompt-injection-test` y `llm-risk-assess` (estas dos para el cotizador
+  IA y los agentes de chat). Las de OWASP citan `plays/*.md` que no vienen con la skill:
+  sirven como lista de chequeo. **Pruebas activas (inyección, prompt injection, escáneres)
+  solo contra local o un entorno de prueba, nunca contra Render/Vercel/Aiven de producción
+  ni contra los bots en vivo** sin que el usuario lo pida en ese momento.
+  Descartadas: las que traen scripts de Python (`supply-chain-risk-auditor`,
+  `security-model`; aquí no hay Python) y las de pentest "gestionado" que mandan el código
+  a un servicio externo (`usestrix/*`), por la misma razón que OmniRoute.
 - **Buscar más skills:** `npx skills find <tema>`. Antes de instalar, revisar
   instalaciones, estrellas del repo y el contenido (ver lo que se hizo en `MEMORY.md`).
   **No instalar OmniRoute** ni gateways que reenvíen el código a proveedores de

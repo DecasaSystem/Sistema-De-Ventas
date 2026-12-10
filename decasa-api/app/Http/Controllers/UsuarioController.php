@@ -473,6 +473,13 @@ class UsuarioController extends Controller
 
         $usuario->update($data);
 
+        // Contraseña nueva puesta por el supervisor: las sesiones abiertas con
+        // la vieja se cierran (si se cambió porque alguien más la sabía, que
+        // ese alguien no siga adentro).
+        if (! empty($data['password'])) {
+            $usuario->cerrarSesiones();
+        }
+
         // Cambió de tienda: si estaba en el equipo de comisiones de la que
         // deja, se traslada solo (ver ComisionController::trasladarPorCambioDeSede).
         // Antes había que acordarse de hacerlo a mano en Comisiones.
@@ -511,6 +518,12 @@ class UsuarioController extends Controller
         $usuario->activo = !$usuario->activo;
         $usuario->save();
 
+        // Desactivar es sacarlo del programa: también de los aparatos donde
+        // ya tenía la sesión abierta (ver Usuario::cerrarSesiones).
+        if (! $usuario->activo) {
+            $usuario->cerrarSesiones();
+        }
+
         return response()->json([
             'id'     => $usuario->id,
             'activo' => $usuario->activo,
@@ -531,6 +544,7 @@ class UsuarioController extends Controller
         $usuario->update([
             'password' => Hash::make($data['password']),
         ]);
+        $usuario->cerrarSesiones();
 
         return response()->json(['message' => 'Contraseña actualizada.']);
     }

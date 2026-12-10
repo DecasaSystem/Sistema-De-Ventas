@@ -42,6 +42,48 @@ class AgentService
 
     // ─── Definición de tools para OpenAI ─────────────────────────────────────
 
+    /**
+     * Las herramientas que lee la ficha técnica (costos reales de materiales y
+     * de mano de obra). Por HTTP esas mismas fichas piden acceso_costos (o ser
+     * ebanista); por el chat salían para cualquiera con sesión. El prompt no
+     * es una puerta: a quien no tiene el permiso ni se le ofrecen ni se le
+     * ejecutan. Revisión de seguridad 2026-12-10, H4.
+     */
+    private const TOOLS_DE_COSTOS = ['obtener_ficha_tecnica', 'buscar_fichas_por_categoria'];
+
+    /** La misma regla que la ruta: permiso:acceso_costos,ebanista. */
+    private function puedeVerCostos(Usuario $usuario): bool
+    {
+        return (bool) $usuario->acceso_costos || $usuario->rol === 'ebanista';
+    }
+
+    /**
+     * ¿Las herramientas le muestran solo lo suyo y lo de su tienda?
+     *
+     * A todos menos al supervisor. Antes los filtros preguntaban
+     * `rol === 'vendedor'` y un conductor, alguien del taller o un rol creado
+     * en Gestión le sacaba al chat las cajas, órdenes y ventas de toda la
+     * empresa. El dueño decidió (2026-12-10) que van como un vendedor.
+     * Revisión de seguridad, H2.
+     */
+    private function restringido(Usuario $usuario): bool
+    {
+        return $usuario->rol !== 'supervisor';
+    }
+
+    /** Las herramientas que se le ofrecen al modelo para esta persona. */
+    private function toolsPara(Usuario $usuario): array
+    {
+        if ($this->puedeVerCostos($usuario)) {
+            return $this->toolsDefinition();
+        }
+
+        return array_values(array_filter(
+            $this->toolsDefinition(),
+            fn (array $t) => ! in_array($t['function']['name'] ?? null, self::TOOLS_DE_COSTOS, true)
+        ));
+    }
+
     private function toolsDefinition(): array
     {
         return [
@@ -999,7 +1041,7 @@ class AgentService
             ->orderByDesc($criterio === 'cantidad' ? 'cantidad' : 'valor_total')
             ->limit($topN);
 
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $query->where('o.tienda_id', $usuario->tienda_default_id);
         } elseif (!empty($args['tienda_id'])) {
             $query->where('o.tienda_id', $args['tienda_id']);
@@ -1031,7 +1073,7 @@ class AgentService
             ->groupBy(DB::raw('COALESCE(p.categoria, oi.categoria_custom, "personalizado")'))
             ->orderByDesc('valor_total');
 
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $query->where('o.tienda_id', $usuario->tienda_default_id);
         } elseif (!empty($args['tienda_id'])) {
             $query->where('o.tienda_id', $args['tienda_id']);
@@ -1131,7 +1173,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -1242,7 +1284,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -1282,7 +1324,7 @@ class AgentService
 
     private function handleReporteVendedores(array $args, Usuario $usuario): array
     {
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             return ['error' => 'No tienes acceso al rendimiento comparativo de vendedores.'];
         }
 
@@ -1323,7 +1365,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -1381,7 +1423,7 @@ class AgentService
                 pr.estado, pr.motivo_retraso,
                 u.nombre AS vendedor, t.nombre AS tienda
             ')
-            ->when($usuario->rol === 'vendedor' && $usuario->tienda_default_id,
+            ->when($this->restringido($usuario) && $usuario->tienda_default_id,
                    fn($q) => $q->where('o.tienda_id', $usuario->tienda_default_id))
             ->orderBy('pr.fecha_compromiso')
             ->get();
@@ -1409,7 +1451,7 @@ class AgentService
             ->orderByDesc($criterio === 'ordenes' ? 'num_ordenes' : 'total_pagado')
             ->limit($topN);
 
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $query->where('o.tienda_id', $usuario->tienda_default_id);
         } elseif (!empty($args['tienda_id'])) {
             $query->where('o.tienda_id', $args['tienda_id']);
@@ -1452,7 +1494,7 @@ class AgentService
                   ->orWhereRaw('pr.fecha_compromiso < CURDATE() AND pr.estado NOT IN (\'listo\', \'completado\', \'entregado\')');
         }
 
-        if ($usuario->rol === 'vendedor' && $usuario->tienda_default_id) {
+        if ($this->restringido($usuario) && $usuario->tienda_default_id) {
             $query->where('o.tienda_id', $usuario->tienda_default_id);
         }
 
@@ -1483,7 +1525,7 @@ class AgentService
         }
 
         // Resumen de conteos (excluye solo los ya entregados)
-        if ($usuario->rol === 'vendedor' && $usuario->tienda_default_id) {
+        if ($this->restringido($usuario) && $usuario->tienda_default_id) {
             $resumen = DB::table('produccion as pr')
                 ->join('orden_items as oi2', 'oi2.id', '=', 'pr.orden_item_id')
                 ->join('ordenes as o2',      'o2.id',  '=', 'oi2.orden_id')
@@ -1521,7 +1563,7 @@ class AgentService
                 ->value('id');
         }
 
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $resumenQ->where('o.vendedor_id', $usuario->id);
         } elseif ($tiendaIdResuelto) {
             $resumenQ->where('o.tienda_id', $tiendaIdResuelto);
@@ -1534,7 +1576,7 @@ class AgentService
 
         // Conteo rápido de órdenes en_camino
         $enCaminoQ = DB::table('ordenes')->where('estado', 'en_camino');
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $enCaminoQ->where('vendedor_id', $usuario->id);
         } elseif ($tiendaIdResuelto) {
             $enCaminoQ->where('tienda_id', $tiendaIdResuelto);
@@ -1581,7 +1623,7 @@ class AgentService
             SQL)
             ->orderByDesc('o.created_at');
 
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $query->where('o.vendedor_id', $usuario->id);
         } elseif ($tiendaIdResuelto) {
             $query->where('o.tienda_id', $tiendaIdResuelto);
@@ -1666,7 +1708,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -1723,7 +1765,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -1837,7 +1879,7 @@ class AgentService
                 ->whereRaw('LOWER(nombre) LIKE ?', [$this->likeI($args['nombre_tienda'])])
                 ->value('id');
         }
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId = $usuario->tienda_default_id;
         }
 
@@ -2189,7 +2231,7 @@ class AgentService
         }
 
         // Vendedor solo puede ver su tienda
-        if ($usuario->rol === 'vendedor') {
+        if ($this->restringido($usuario)) {
             $tiendaId     = $usuario->tienda_default_id;
             $mostrarTodas = false;
         }
@@ -2332,6 +2374,15 @@ class AgentService
 
     private function ejecutarTool(string $toolName, array $args, Usuario $usuario): array
     {
+        // Aunque no se le ofrezca, el modelo puede inventarse la llamada (o
+        // pedírsela un mensaje con instrucciones): se vuelve a mirar aquí.
+        if (in_array($toolName, self::TOOLS_DE_COSTOS, true) && ! $this->puedeVerCostos($usuario)) {
+            return [
+                'error'   => 'sin_permiso',
+                'mensaje' => 'Esta persona no tiene acceso a costos de fabricación. Dile que la ficha técnica con costos solo la ve quien tiene ese permiso; puedes ofrecerle cotizar el mueble.',
+            ];
+        }
+
         return match ($toolName) {
             'obtener_ficha_tecnica'        => $this->handleObtenerFichaTecnica($args),
             'buscar_fichas_por_categoria'  => $this->handleBuscarFichasPorCategoria($args),
@@ -2968,7 +3019,7 @@ NOVEDADES QUE PUEDEN PREGUNTAR:
 - Los descuentos se escriben en pesos o en porcentaje. El descuento especial usa la serie FV2. Un descuento por medio de pago se pierde si el cliente paga con tarjeta.
 
 RESTRICCIONES POR ROL — aplican automáticamente en el backend:
-- Vendedor: puede consultar inventario y variantes de CUALQUIER tienda (para verificar si otra tienda tiene el producto que busca el cliente). Solo ve sus propias órdenes, producción de su tienda y retrasos de su tienda. NO tiene acceso a reporte de vendedores ni ventas globales de toda la empresa.
+- Vendedor (y cualquier rol que no sea supervisor): puede consultar inventario y variantes de CUALQUIER tienda (para verificar si otra tienda tiene el producto que busca el cliente). Solo ve sus propias órdenes, producción de su tienda y retrasos de su tienda. NO tiene acceso a reporte de vendedores ni ventas globales de toda la empresa.
 - Si un vendedor pregunta por rankings de vendedores o ventas totales de la empresa, responde: "Esa información no está disponible para tu perfil. Puedo mostrarte tus estadísticas o las de tu tienda."
 - Comisiones: quien no tenga acceso a comisiones solo ve las suyas. Si pregunta por lo que gana otra persona, el tool le devuelve lo suyo con solo_ve_lo_suyo=true — dile que la comisión de un compañero no la puedes mostrar, y ofrécele la suya. Las reglas generales (cómo se calcula, cuándo se paga) sí se le pueden explicar a cualquiera.
 
@@ -3004,7 +3055,7 @@ EOT;
             $response = OpenAI::chat()->create([
                 'model'       => config('openai.model', 'gpt-4o-mini'),
                 'messages'    => $apiMessages,
-                'tools'       => $this->toolsDefinition(),
+                'tools'       => $this->toolsPara($usuario),
                 'tool_choice' => 'auto',
             ]);
 

@@ -309,6 +309,15 @@ class AuthController extends Controller
 
         $usuario->update($updates);
 
+        // Cambió su contraseña: se cierran sus OTRAS sesiones, no la de este
+        // aparato, que es desde donde la acaba de cambiar.
+        if (isset($updates['password'])) {
+            $actual = $usuario->currentAccessToken();
+            $usuario->cerrarSesiones(
+                menos: $actual instanceof \Laravel\Sanctum\PersonalAccessToken ? $actual->id : null
+            );
+        }
+
         return response()->json([
             'message' => 'Cuenta actualizada correctamente.',
             'email'   => $usuario->email,

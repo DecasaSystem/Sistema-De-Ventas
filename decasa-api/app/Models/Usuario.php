@@ -291,6 +291,43 @@ class Usuario extends Authenticatable
     }
 
     /**
+     * ¿Ve, edita y cobra TODAS las órdenes? El supervisor, y a quien se le
+     * prende "puede ver todas las órdenes". Nadie más.
+     *
+     * Las reglas de las órdenes (Orden::visiblesPara / laPuede*) preguntaban
+     * `! soloVeSusOrdenes()`, que solo es cierto para el rol que se llama
+     * exactamente 'vendedor': un conductor, un ebanista, un costurero o un rol
+     * creado en Gestión (su clave no es 'vendedor') veía, editaba y cobraba
+     * todas las órdenes de todas las tiendas. El dueño decidió (2026-12-10)
+     * que todos ellos van como un vendedor: lo suyo y lo de su tienda.
+     * Revisión de seguridad, H2.
+     *
+     * soloVeSusOrdenes() se queda como estaba para el tablero del taller
+     * (ProduccionController), donde la gente del taller entra por su permiso
+     * (veProduccion) y no por las órdenes que vendió.
+     */
+    public function veTodasLasOrdenes(): bool
+    {
+        return $this->rol === 'supervisor' || (bool) $this->ve_todas_ordenes;
+    }
+
+    /**
+     * Cierra sus sesiones abiertas en todos los aparatos.
+     *
+     * Se llama al desactivarlo y al cambiarle la contraseña. Antes ninguna de
+     * las dos cosas tocaba los tokens: a quien se iba de la empresa se le
+     * desactivaba y su celular seguía entrando a órdenes, clientes y caja
+     * hasta que el token venciera (60 días). Con `$menos` se deja viva la
+     * sesión desde la que la persona misma cambió su contraseña.
+     */
+    public function cerrarSesiones(?int $menos = null): void
+    {
+        $this->tokens()
+            ->when($menos, fn ($q) => $q->where('id', '!=', $menos))
+            ->delete();
+    }
+
+    /**
      * Qué arquetipos pueden vender por su cuenta.
      *
      * Vendedor, obvio. Y supervisor: Henry lleva el taller —y para eso

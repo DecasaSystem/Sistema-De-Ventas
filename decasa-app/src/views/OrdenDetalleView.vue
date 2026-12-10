@@ -591,9 +591,10 @@ async function guardarMedio() {
     referencia: referenciaNueva.value || null,
   }
   try {
-    // Un vendedor no cambia el medio de un pago solo: va a aprobación. La
-    // referencia sola sí la corrige directo (el servidor no la cuenta).
-    if (auth.usuario?.rol === 'vendedor' && orden.value?.estado !== 'borrador') {
+    // Nadie más que el supervisor cambia el medio de un pago solo: va a
+    // aprobación (antes solo el rol 'vendedor'; ver CambiosDePlata en la API).
+    // La referencia sola sí la corrige directo (el servidor no la cuenta).
+    if (!auth.isSupervisor && orden.value?.estado !== 'borrador') {
       const pedido = { pago: { id: pagoCorrigiendo.value.id, ...datos } }
       const { data: rev } = await revisarCambiosDePlata(orden.value.id, pedido)
       if (rev.cambios?.length) {

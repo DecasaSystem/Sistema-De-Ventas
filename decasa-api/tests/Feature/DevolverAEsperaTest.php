@@ -300,6 +300,32 @@ class DevolverAEsperaTest extends TestCase
         $this->assertSame('listo_entrega', $orden->fresh()->estado);
     }
 
+    /**
+     * Un conductor, un ebanista o un rol creado en Gestión tampoco cambian
+     * estados. Antes solo se frenaba al rol 'vendedor' y los demás podían
+     * cancelar cualquier orden corriendo la numeración (revisión de seguridad
+     * 2026-12-10, H3).
+     */
+    public function test_ningun_rol_distinto_del_supervisor_cancela_ni_entrega(): void
+    {
+        $orden = $this->ordenLista();
+        $orden->update(['estado' => 'pendiente_anticipo']);
+
+        foreach (['conductor', 'ebanista', 'asesora_comercial'] as $i => $rol) {
+            $quien = Usuario::create(['nombre' => $rol, 'email' => "r{$i}@d.com", 'password' => 'x',
+                                      'rol' => $rol, 'tienda_default_id' => 1, 'created_at' => now()]);
+
+            foreach (['cancelado', 'entregado', 'en_produccion'] as $estado) {
+                $this->actingAs($quien)
+                    ->patchJson("/api/ordenes/{$orden->id}/estado", ['estado' => $estado, 'correr_numeracion' => true])
+                    ->assertForbidden();
+            }
+        }
+
+        $this->assertSame('pendiente_anticipo', $orden->fresh()->estado);
+        $this->assertSame(4300, (int) $orden->fresh()->numero_orden);
+    }
+
     public function test_en_camino_sigue_bloqueada(): void
     {
         $orden = $this->ordenLista();

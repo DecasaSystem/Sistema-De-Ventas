@@ -69,8 +69,9 @@ const esSupervisor  = computed(() => auth.usuario?.rol === 'supervisor')
 // descuentos y abonos van como solicitud a un supervisor (con motivo y foto).
 // Lo demás lo guarda directo. El borrador no: todavía no es una venta.
 // La misma regla que el servidor (App\Services\CambiosDePlata).
+// Todo el que no es supervisor (antes solo el rol 'vendedor').
 const necesitaAprobacion = computed(() =>
-  auth.usuario?.rol === 'vendedor' && props.orden?.estado !== 'borrador')
+  !auth.isSupervisor && props.orden?.estado !== 'borrador')
 const solicitud = ref(null)   // { cambios, pedido } cuando hay que pedir aprobación
 
 /**

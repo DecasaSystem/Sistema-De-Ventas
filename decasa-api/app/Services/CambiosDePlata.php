@@ -28,9 +28,15 @@ use App\Models\Usuario;
  */
 class CambiosDePlata
 {
+    /**
+     * Todo el que no es supervisor pide los cambios de plata. Antes era solo
+     * `rol === 'vendedor'`, y un conductor, un ebanista o un rol creado en
+     * Gestión cambiaba montos y medios de pago directo. El dueño decidió
+     * (2026-12-10) que van igual que el vendedor. Revisión de seguridad, H2.
+     */
     public static function requiereAprobacion(Usuario $usuario, Orden $orden): bool
     {
-        return $usuario->rol === 'vendedor' && $orden->estado !== 'borrador';
+        return $usuario->rol !== 'supervisor' && $orden->estado !== 'borrador';
     }
 
     /**
@@ -62,7 +68,9 @@ class CambiosDePlata
      */
     public static function edicionVencida(Usuario $usuario, Orden $orden): bool
     {
-        if ($usuario->rol !== 'vendedor' || $orden->estado === 'borrador') return false;
+        // Igual que requiereAprobacion: el plazo es para todos menos el
+        // supervisor (antes solo para el rol 'vendedor', H2).
+        if ($usuario->rol === 'supervisor' || $orden->estado === 'borrador') return false;
 
         $hasta = self::editableHasta($orden);
         return $hasta !== null && now()->greaterThan($hasta);

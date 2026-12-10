@@ -465,7 +465,7 @@ class Orden extends Model
      */
     public function scopeVisiblesPara($query, Usuario $usuario)
     {
-        if (! $usuario->soloVeSusOrdenes()) {
+        if ($usuario->veTodasLasOrdenes()) {
             return $query;
         }
 
@@ -568,7 +568,7 @@ class Orden extends Model
      */
     public function laPuedeCobrar(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes())                    return true;
+        if ($usuario->veTodasLasOrdenes())                     return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // El cliente vuelve a la tienda a abonar: quien esté ahí le recibe.
@@ -606,7 +606,7 @@ class Orden extends Model
      */
     public function laPuedeEditar(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes())                    return true;
+        if ($usuario->veTodasLasOrdenes())                     return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // Una venta de la tienda: si el cliente vuelve a cambiar algo o a
@@ -630,8 +630,18 @@ class Orden extends Model
      */
     public function laPuedeVer(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes()) return true;
+        if ($usuario->veTodasLasOrdenes()) return true;
         if ((bool) $usuario->facturacion)   return true;
+
+        // El taller y Despacho abren la orden desde sus pantallas (Mis pasos,
+        // el tablero, la cola de despacho) para saber qué hacer: leerla es
+        // parte de su trabajo. Solo LEER, y solo para quienes no son
+        // vendedores —a un vendedor se le aplica su regla de siempre—. Lo
+        // que pueden tocar sigue siendo lo suyo y lo de su tienda (H2).
+        if ($usuario->rol !== 'vendedor'
+            && ((bool) $usuario->acceso_despacho || $usuario->veProduccion())) {
+            return true;
+        }
 
         return $this->laPuedeCobrar($usuario);
     }
