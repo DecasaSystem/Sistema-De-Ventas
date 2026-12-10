@@ -4883,7 +4883,7 @@ onMounted(async () => {
               </div>
             </div>
 
-            <fieldset class="space-y-2">
+            <fieldset class="space-y-2 min-w-0">
               <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Qué pasa con lo que tiene?</legend>
               <div :class="['rounded-xl border-2 transition-colors', eliminarVarianteModo === 'reemplazar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200', eliminarVarianteUso.otras?.length ? '' : 'opacity-50']">
                 <label :class="['flex gap-3 px-3 py-2.5', eliminarVarianteUso.otras?.length ? 'cursor-pointer' : '']">

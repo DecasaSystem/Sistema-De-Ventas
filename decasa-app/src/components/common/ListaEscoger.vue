@@ -79,7 +79,9 @@ const TONOS = {
 </script>
 
 <template>
-  <div data-lista-escoger class="rounded-xl border border-gray-200 bg-white overflow-hidden">
+  <!-- min-w-0 + w-full: dentro de un <fieldset> o un flex, un nombre largo no puede
+       ensanchar la lista más que la hoja (pasó: la hoja se salía por la derecha en el celular). -->
+  <div data-lista-escoger class="w-full min-w-0 rounded-xl border border-gray-200 bg-white overflow-hidden">
     <div v-if="conBuscador" class="relative border-b border-gray-100">
       <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
       <input v-model="texto" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" :placeholder="placeholder" :aria-label="placeholder" @keydown="alTeclear"
@@ -94,7 +96,7 @@ const TONOS = {
       class="max-h-64 overflow-y-auto divide-y divide-gray-100">
       <button v-for="o in filtradas" :key="o.id" type="button" role="option" :aria-selected="elegida(o)"
         @click="escoger(o)"
-        :class="['w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:bg-gray-50',
+        :class="['w-full min-w-0 flex items-center gap-3 px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:bg-gray-50',
           elegida(o) ? 'bg-blue-50' : 'hover:bg-gray-50']">
         <template v-if="conFotos">
           <img v-if="o.foto" :src="cloudinaryOpt(o.foto, 80)" alt="" data-sin-visor
@@ -103,11 +105,11 @@ const TONOS = {
         </template>
 
         <span class="min-w-0 flex-1">
-          <span :class="['block text-sm truncate', elegida(o) ? 'font-semibold text-blue-700' : 'font-medium text-gray-800']">{{ o.nombre }}</span>
-          <span v-if="o.detalle" class="block text-xs text-gray-500 truncate">{{ o.detalle }}</span>
+          <span :class="['block text-sm break-words line-clamp-2', elegida(o) ? 'font-semibold text-blue-700' : 'font-medium text-gray-800']">{{ o.nombre }}</span>
+          <span v-if="o.detalle" class="block text-xs text-gray-500 break-words line-clamp-2">{{ o.detalle }}</span>
         </span>
 
-        <span v-if="o.chip" :class="['text-xs font-semibold rounded-full px-2 py-0.5 shrink-0', TONOS[o.chipTono] ?? TONOS.gris]">{{ o.chip }}</span>
+        <span v-if="o.chip" :class="['text-xs font-semibold rounded-full px-2 py-0.5 shrink-0 whitespace-nowrap', TONOS[o.chipTono] ?? TONOS.gris]">{{ o.chip }}</span>
         <CheckCircleIcon v-if="elegida(o)" class="w-5 h-5 text-blue-600 shrink-0" />
         <span v-else class="w-5 h-5 rounded-full border-2 border-gray-300 shrink-0" aria-hidden="true"></span>
       </button>

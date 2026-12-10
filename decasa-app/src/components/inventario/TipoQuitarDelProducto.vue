@@ -176,7 +176,7 @@ async function confirmar() {
               </ul>
             </div>
 
-            <fieldset class="space-y-2">
+            <fieldset class="space-y-2 min-w-0">
               <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Lo reemplazas por otro tipo?</legend>
 
               <div :class="['rounded-xl border-2 transition-colors', modo === 'reemplazar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200', otros.length ? '' : 'opacity-50']">

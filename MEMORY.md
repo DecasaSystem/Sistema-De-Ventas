@@ -1717,6 +1717,11 @@ Decisiones del dueño del 2026-10-08:
   fuera del `<label>`. El uso de una variante (`/variantes/{id}/uso`) ahora manda `foto_url` y `stock` de las otras.
   Para una decisión con cuidado entre varias cosas, usar esta lista, no un `<select>`. Vista en el navegador con
   servidor falso (390 px, claro y oscuro) salvo la hoja de la tarjeta de Inventario.
+  **Se desbordaba** (usuario, 2026-12-10, **subido a `main`** ese día, solo front): la hoja se salía por la derecha en el celular.
+  Causa: un `<fieldset>` toma de ancho mínimo su texto más largo (`min-width: min-content`), así que un
+  `truncate` adentro no corta y empuja todo (medido: 479 px en una pantalla de 375). Arreglo: `min-w-0` en los
+  tres `<fieldset>` y en la lista; los nombres y detalles largos bajan a dos renglones (`line-clamp-2`) en vez
+  de cortarse. **Todo `<fieldset>` con texto largo adentro lleva `min-w-0`.**
 
 - **Ningún `confirm()` del navegador** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración, solo front: "cámbiala
   por una propia dependiendo de lo que se haga"). Los 72 que había (borrar, descartar cambios, pagar nómina,
