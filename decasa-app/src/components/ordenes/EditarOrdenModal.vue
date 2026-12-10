@@ -573,10 +573,13 @@ function lineaDePromo(n) {
     _piezas_por_juego: n._piezas_por_juego,
     _por_juego:        n._por_juego,
     precio_unitario:   Number(n.precio_unitario) || 0,
+    cantidad:          Number(n.cantidad) || 1,
+    // De qué tienda sale: la pieza puntual solo aplica si sale de la suya.
+    tienda_origen_id:  nuevoTiendaOrigen.value ?? props.orden.tienda_id,
   }
 }
 function promoNuevo(n = nuevoItem.value) {
-  return promoParaItem(promocionesVigentes.value, lineaDePromo(n))
+  return promoParaItem(promocionesVigentes.value, lineaDePromo(n), props.orden.tienda_id)
 }
 function precioConPromoNuevo(n = nuevoItem.value) {
   return Math.max(0, (Number(n.precio_unitario) || 0) - rebajaDePromo(promoNuevo(n), lineaDePromo(n)))

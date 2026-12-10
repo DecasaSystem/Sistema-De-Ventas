@@ -145,6 +145,7 @@ class PromocionesPorTiendaTest extends TestCase
 
         (require database_path('migrations/2026_10_23_000001_promociones_por_tienda.php'))->up();
         (require database_path('migrations/2026_11_03_000001_promociones_varios_productos.php'))->up();
+        (require database_path('migrations/2026_12_10_000002_promociones_a_que_aplican.php'))->up();
 
         DB::table('tiendas')->insert([
             ['id' => 1, 'nombre' => 'Decasa Unicentro'],
@@ -194,6 +195,8 @@ class PromocionesPorTiendaTest extends TestCase
             'fecha_inicio' => '2026-10-01',
             'fecha_fin'    => '2026-10-31',
             'tiendas'      => [1, 2],
+            // Estas pruebas venden lo que se manda a fabricar: las de antes aplicaban a todo.
+            'aplica_a'     => 'todo',
         ], $datos));
     }
 
@@ -353,6 +356,7 @@ class PromocionesPorTiendaTest extends TestCase
             'fecha_inicio' => '2026-10-01',
             'fecha_fin'    => '2026-10-31',
             'tiendas'      => [1, 2],
+            'aplica_a'     => 'todo',
         ], $datos));
     }
 
@@ -483,5 +487,130 @@ class PromocionesPorTiendaTest extends TestCase
 
         $this->assertSame(1, Promocion::count());
         $this->assertSame([10], DB::table('promocion_productos')->pluck('producto_id')->map(fn ($v) => (int) $v)->all());
+    }
+
+    // ── ¿A qué aplica? (dueño, 2026-12-10) ───────────────────────────────────
+    // Solo existencia, una pieza puntual con cupo, todo, o solo para fabricar.
+
+    /** El comedor (producto 20), con la promoción $alcance en la tienda 1. */
+    private function promoDelComedor(string $alcance, array $extra = [])
+    {
+        return $this->actingAs($this->supervisora)->postJson('/api/promociones', array_merge([
+            'nombre'   => 'Comedor ' . $alcance,
+            'productos' => [['producto_id' => 20]],
+            'tipo' => 'porcentaje', 'valor' => 20,
+            'fecha_inicio' => '2026-10-01', 'fecha_fin' => '2026-10-31',
+            'tiendas' => [1], 'aplica_a' => $alcance,
+        ], $extra));
+    }
+
+    /** Una venta del comedor en la tienda 1: de stock (de $origen) o para fabricar. */
+    private function venderComedor(int $promo, bool $fabricar, ?int $origen = null)
+    {
+        return $this->actingAs($this->vendedora())->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'anticipo_monto' => 0,
+            'firma_url'  => 'https://ejemplo/firma.png',
+            'items' => [array_filter([
+                'producto_id' => 20, 'cantidad' => 1, 'precio_unitario' => 1600000,
+                'es_personalizado' => $fabricar, 'fabricar_pedido' => $fabricar,
+                'tienda_origen_id' => $origen, 'promocion_id' => $promo,
+            ], fn ($v) => $v !== null)],
+        ]);
+    }
+
+    private function stockDelComedor(int $tienda, int $cantidad): void
+    {
+        DB::table('inventario')->insert(['producto_id' => 20, 'tienda_id' => $tienda, 'cantidad_disponible' => $cantidad]);
+    }
+
+    public function test_sin_decir_a_que_aplica_es_solo_para_lo_que_esta_en_existencia(): void
+    {
+        $id = $this->crearVarios([['producto_id' => 20]], ['aplica_a' => null, 'tiendas' => [1]])
+            ->assertCreated()->assertJsonPath('aplica_a', 'existencia')->json('id');
+        $this->stockDelComedor(1, 2);
+
+        // Mandarlo a fabricar con ella: no, y dice por qué.
+        $this->venderComedor($id, true)->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'solo para muebles en existencia'));
+        // El de stock sí.
+        $this->venderComedor($id, false)->assertCreated();
+        $this->assertSame($id, (int) OrdenItem::first()->promocion_id);
+    }
+
+    public function test_solo_para_fabricar_no_le_sirve_a_lo_de_stock(): void
+    {
+        $id = $this->promoDelComedor('fabricar')->assertCreated()->json('id');
+        $this->stockDelComedor(1, 2);
+        $this->venderComedor($id, false)->assertStatus(422);
+        $this->venderComedor($id, true)->assertCreated();
+    }
+
+    public function test_todo_le_sirve_a_las_dos(): void
+    {
+        $id = $this->promoDelComedor('todo')->assertCreated()->json('id');
+        $this->stockDelComedor(1, 2);
+        $this->venderComedor($id, false)->assertCreated();
+        $this->venderComedor($id, true)->assertCreated();
+        $this->assertSame(2, OrdenItem::where('promocion_id', $id)->count());
+    }
+
+    public function test_la_pieza_puntual_sale_de_su_tienda_y_se_acaba_con_el_cupo(): void
+    {
+        // Sin el comedor libre en El Edén no se puede programar.
+        $this->promoDelComedor('pieza', ['tienda_origen_id' => 2, 'cupo' => 1])->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'El Edén'));
+
+        // Dos iguales en El Edén, pero solo una (la de exhibición) va en promoción.
+        $this->stockDelComedor(2, 2);
+        $this->stockDelComedor(1, 3);
+        $id = $this->promoDelComedor('pieza', ['tienda_origen_id' => 2, 'cupo' => 1, 'nota' => 'Exhibición'])
+            ->assertCreated()
+            ->assertJsonPath('aplica_a', 'pieza')->assertJsonPath('tienda_origen', 'Decasa El Edén')
+            ->assertJsonPath('cupo_restante', 1)->assertJsonPath('nota', 'Exhibición')
+            ->json('id');
+        $this->actingAs($this->vendedora())->getJson('/api/promociones/vigentes?tienda_id=1')
+            ->assertJsonCount(1)->assertJsonPath('0.aplica_a', 'pieza')->assertJsonPath('0.tienda_origen_id', 2);
+
+        // Saliendo de Unicentro no es esa pieza; mandándolo a fabricar, tampoco.
+        $this->venderComedor($id, false, 1)->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'El Edén'));
+        $this->venderComedor($id, true)->assertStatus(422);
+
+        // La de El Edén sí; y con eso se acabó.
+        $this->venderComedor($id, false, 2)->assertCreated();
+        $this->venderComedor($id, false, 2)->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'se agotó'));
+        $this->actingAs($this->vendedora())->getJson('/api/promociones/vigentes?tienda_id=1')->assertJsonCount(0);
+        $this->actingAs($this->supervisora)->getJson('/api/promociones')->assertJsonPath('0.cupo_restante', 0);
+
+        // Si esa venta se cancela, la pieza vuelve a estar en promoción.
+        DB::table('ordenes')->update(['estado' => 'cancelado']);
+        $this->actingAs($this->vendedora())->getJson('/api/promociones/vigentes?tienda_id=1')
+            ->assertJsonCount(1)->assertJsonPath('0.cupo_restante', 1);
+    }
+
+    public function test_la_pieza_es_de_un_solo_producto(): void
+    {
+        $this->stockDelComedor(2, 1);
+        $this->crearVarios([['producto_id' => 20], ['producto_id' => 10]], [
+            'aplica_a' => 'pieza', 'tienda_origen_id' => 2, 'cupo' => 1, 'tiendas' => [1],
+        ])->assertStatus(422);
+        // Y sin tienda o sin cupo tampoco.
+        $this->promoDelComedor('pieza', ['cupo' => 1])->assertStatus(422);
+        $this->promoDelComedor('pieza', ['tienda_origen_id' => 2])->assertStatus(422);
+    }
+
+    public function test_solo_chocan_las_que_le_tocarian_a_la_misma_linea(): void
+    {
+        $this->stockDelComedor(2, 1);
+        $this->promoDelComedor('existencia')->assertCreated();
+        // Fabricar no se cruza con existencia.
+        $this->promoDelComedor('fabricar')->assertCreated();
+        // "Todo" se cruza con las dos.
+        $this->promoDelComedor('todo')->assertStatus(422);
+        // La pieza va encima de las demás (gana ella)…
+        $this->promoDelComedor('pieza', ['tienda_origen_id' => 2, 'cupo' => 1])->assertCreated();
+        // …pero no dos piezas de la misma tienda.
+        $this->promoDelComedor('pieza', ['tienda_origen_id' => 2, 'cupo' => 1, 'valor' => 30])->assertStatus(422);
     }
 }

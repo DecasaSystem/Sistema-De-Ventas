@@ -1114,6 +1114,8 @@ class OrdenController extends Controller
             // Promociones). El precio ya viene rebajado de la pantalla, como
             // el descuento por producto: esto solo lo deja escrito.
             $promosDeLaVenta = $this->promocionesDeLaVenta($data['items'], (int) $tiendaId);
+            // Y que cada una le toque a su línea (existencia, pieza, fabricar) y le quede cupo.
+            self::validarPromocionesDeLaVenta($promosDeLaVenta, $data['items'], (int) $tiendaId, ! $guardarBorrador, $orden->id);
 
             // --- 3. Crear items, reservar stock y crear producción ---
             foreach ($data['items'] as $itemData) {
@@ -2964,6 +2966,9 @@ class OrdenController extends Controller
                 // Las mismas reglas que al crear la orden (store): promoción de
                 // la tienda de la venta, "tela por definir" según Ajustes.
                 $promosNuevos = $this->promocionesDeLaVenta($data['items_nuevos'], (int) $orden->tienda_id);
+                // Sus líneas de antes ya cuentan en el cupo: estas se suman.
+                self::validarPromocionesDeLaVenta($promosNuevos, $data['items_nuevos'], (int) $orden->tienda_id,
+                    ! in_array($orden->estado, \App\Models\Promocion::ESTADOS_SIN_CUPO, true));
                 $pideTelaNuevos = \App\Support\AjustesSistema::pideTela();
 
                 foreach ($data['items_nuevos'] as $nuevoData) {
@@ -3485,7 +3490,8 @@ class OrdenController extends Controller
         if (! Esquema::columna('orden_items', 'promocion_id')) return null;
         $ids = collect($items)->pluck('promocion_id')->filter()->map(fn ($id) => (int) $id)->unique();
         if ($ids->isEmpty()) return collect();
-        return \App\Models\Promocion::whereIn('id', $ids)->enTienda($tiendaId)->with('objetivos')->get()->keyBy('id');
+        $con = Esquema::columna('promociones', 'tienda_origen_id') ? ['objetivos', 'tiendaOrigen:id,nombre'] : ['objetivos'];
+        return \App\Models\Promocion::whereIn('id', $ids)->enTienda($tiendaId)->with($con)->get()->keyBy('id');
     }
 
     /**
@@ -3500,6 +3506,52 @@ class OrdenController extends Controller
         $vale = $promo && ! empty($itemData['producto_id'])
             && $promo->leAplicaA((int) $itemData['producto_id'], $comboConfigId ? (int) $comboConfigId : null, $varianteId ? (int) $varianteId : null);
         return ['promocion_id' => $vale ? $promo->id : null];
+    }
+
+    /**
+     * ¿A qué aplica cada promoción de la venta? (migración
+     * promociones_a_que_aplican). La pantalla ya lo respeta al calcular, pero el
+     * precio que manda viene rebajado: si una línea trae una promoción que no le
+     * toca —"solo existencia" en algo que se manda a fabricar, la pieza de
+     * Unicentro saliendo de El Edén, o ya no queda cupo— no se guarda en
+     * silencio sin ella, se frena con un 422 que dice por qué.
+     *
+     * $cuentaCupo: la venta aparta (no es borrador ni cotización). Las de cupo
+     * se bloquean mientras se cuenta: si dos venden la última pieza a la vez,
+     * solo una pasa. $ordenId: la orden que se está guardando, que no se cuenta
+     * dos veces (un borrador que se confirma ya tiene sus líneas).
+     */
+    public static function validarPromocionesDeLaVenta($promos, array $items, int $tiendaVentaId, bool $cuentaCupo, ?int $ordenId = null): void
+    {
+        if (! $promos || $promos->isEmpty() || ! Esquema::columna('promociones', 'aplica_a')) return;
+
+        $pedido = [];   // promocion_id => unidades que lleva esta venta
+        foreach ($items as $it) {
+            $promo = $promos->get((int) ($it['promocion_id'] ?? 0));
+            if (! $promo || empty($it['producto_id'])) continue;
+            $config   = $it['combo_config_id'] ?? null;
+            $variante = $it['variante_id'] ?? null;
+            if (! $promo->leAplicaA((int) $it['producto_id'], $config ? (int) $config : null, $variante ? (int) $variante : null)) continue;
+
+            // Lo personalizado (y lo que se manda a fabricar) no sale de stock.
+            $esFabricar = (bool) ($it['es_personalizado'] ?? false);
+            $origen     = (int) ($it['tienda_origen_id'] ?? $tiendaVentaId);
+            if ($error = $promo->porQueNoAplica($esFabricar, $origen)) abort(422, $error);
+
+            $pedido[$promo->id] = ($pedido[$promo->id] ?? 0) + max(1, (int) ($it['cantidad'] ?? 1));
+        }
+
+        if (! $cuentaCupo || ! $pedido) return;
+        $conCupo = \App\Models\Promocion::whereIn('id', array_keys($pedido))->whereNotNull('cupo')->lockForUpdate()->get();
+        foreach ($conCupo as $promo) {
+            $queda = $promo->cupoRestante($ordenId);
+            if ($pedido[$promo->id] > $queda) {
+                $nombre = $promo->nombre ? "\"{$promo->nombre}\"" : 'de esta pieza';
+                abort(422, $queda > 0
+                    ? "La promoción {$nombre} ya solo alcanza para {$queda} unidad(es) y la venta lleva {$pedido[$promo->id]}."
+                    : "La promoción {$nombre} ya se agotó: la pieza se vendió. Quítala de la línea.");
+            }
+        }
     }
 
     /** Cuánto hay libre hoy de un ítem de catálogo en la tienda de donde sale. */

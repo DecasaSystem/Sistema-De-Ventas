@@ -225,6 +225,8 @@ class CotizacionController extends Controller
         $valorTotal = $base - $descuentoCondicionado + $costoEnvio;
 
         $promos = OrdenController::promocionesDeLaVenta($data['items'], (int) $tiendaId);
+        // A qué aplica sí se mira; el cupo no, porque una cotización no aparta (se mira al convertirla).
+        OrdenController::validarPromocionesDeLaVenta($promos, $data['items'], (int) $tiendaId, false);
 
         try {
         $cotizacion = DB::transaction(function () use ($data, $tiendaId, $valorTotal, $descuentoTotal, $request, $esRestauracion, $descuentoCondicionado, $pctCondicionado, $promos, $costoEnvio) {
@@ -570,6 +572,22 @@ class CotizacionController extends Controller
                     'email'    => $data['cliente_nuevo']['email']  ?? null,
                 ])->id;
             }
+
+            // 1b. Promociones: la cotización pudo hacerse cuando quedaba cupo
+            //     (la pieza puntual) y ya no. Se vuelve a mirar, con bloqueo.
+            $lineas = $cotizacion->items->map(fn ($i) => [
+                'promocion_id'     => $i->promocion_id,
+                'producto_id'      => $i->producto_id,
+                'combo_config_id'  => $i->combo_config_id,
+                'variante_id'      => $i->variante_id,
+                'es_personalizado' => $i->es_personalizado,
+                'tienda_origen_id' => $i->tienda_origen_id,
+                'cantidad'         => $i->cantidad,
+            ])->all();
+            OrdenController::validarPromocionesDeLaVenta(
+                OrdenController::promocionesDeLaVenta($lineas, (int) $cotizacion->tienda_id),
+                $lineas, (int) $cotizacion->tienda_id, true, $cotizacion->id
+            );
 
             // 2. Stock: es la primera vez que esta cotización toca inventario.
             //    Se verifica y reserva con bloqueo, igual que una orden nueva.

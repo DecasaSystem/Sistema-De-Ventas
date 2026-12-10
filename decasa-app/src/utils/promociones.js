@@ -52,11 +52,35 @@ export function rebajaDePromo(promo, item) {
  * sale varias veces con el mismo `id`). La de una medida o tela, o la "sin
  * opciones" cuando la línea no lleva ninguna, gana sobre la del producto
  * entero; entre dos del mismo nivel, la que más rebaja.
+ *
+ * Y solo las que le sirven a esa clase de línea (`aplica_a`, como
+ * Promocion::porQueNoAplica en el servidor): de stock, la pieza puntual de su
+ * tienda mientras le quede cupo, todo, o solo lo que se manda a fabricar. La
+ * pieza va por encima de las demás. `tiendaVentaId`: de dónde sale la línea
+ * cuando no dice otra tienda.
  */
-export function promoParaItem(promos, item) {
+export function aplicaALaLinea(promo, item, tiendaVentaId = null) {
+  const fabricar = Boolean(item._fabricar_pedido)
+  switch (promo.aplica_a ?? 'todo') {
+    case 'existencia': return !fabricar
+    case 'fabricar':   return fabricar
+    case 'pieza': {
+      if (fabricar) return false
+      const origen = item.tienda_origen_id ?? tiendaVentaId
+      const queda = promo.cupo_restante ?? Infinity
+      return Number(origen) === Number(promo.tienda_origen_id) && queda >= (Number(item.cantidad) || 1)
+    }
+    default: return true
+  }
+}
+
+export function promoParaItem(promos, item, tiendaVentaId = null) {
   if (!promos?.length || !puedeLlevarPromo(item)) return null
-  const delProducto = promos.filter(p => Number(p.producto_id) === Number(item.producto_id))
+  let delProducto = promos.filter(p =>
+    Number(p.producto_id) === Number(item.producto_id) && aplicaALaLinea(p, item, tiendaVentaId))
   if (!delProducto.length) return null
+  const piezas = delProducto.filter(p => p.aplica_a === 'pieza')
+  if (piezas.length) delProducto = piezas
 
   const opciones = opcionesDe(item)
   const sinVersion = !opciones.size && !item.variante_id
@@ -83,6 +107,24 @@ export function textoRebaja(promo) {
   if (promo.tipo === 'porcentaje') return `−${Number.isInteger(v) ? v : v.toFixed(1)} %`
   if (promo.tipo === 'monto') return `−$${formatearPesos(v)}`
   return `a $${formatearPesos(v)}`
+}
+
+/** A qué aplica, en el orden en que se ofrece ("solo fabricar" de última). */
+export const ALCANCES_PROMO = [
+  { valor: 'existencia', titulo: 'Solo existencia',       ayuda: 'Lo que ya está fabricado y libre en cualquier tienda o en la fábrica.' },
+  { valor: 'pieza',      titulo: 'Una pieza específica',  ayuda: 'Un mueble puntual de una tienda, por ejemplo el de exhibición. Al venderlo deja de aplicar sola.' },
+  { valor: 'todo',       titulo: 'Existencia y para fabricar', ayuda: 'Lo de stock y lo que se manda a fabricar.' },
+  { valor: 'fabricar',   titulo: 'Solo para fabricar',    ayuda: 'Solo lo que se manda a fabricar.' },
+]
+
+/** "Solo existencia", "Pieza de El Edén (1 de 1)"… para la lista y Nueva orden. */
+export function textoAlcance(promo) {
+  if (!promo) return ''
+  if (promo.aplica_a === 'pieza') {
+    const cupo = promo.cupo ? ` · quedan ${promo.cupo_restante ?? promo.cupo} de ${promo.cupo}` : ''
+    return `Pieza de ${promo.tienda_origen || 'una tienda'}${cupo}`
+  }
+  return ALCANCES_PROMO.find(a => a.valor === (promo.aplica_a ?? 'todo'))?.titulo ?? ''
 }
 
 /** "31 oct": hasta cuándo va, corto. */

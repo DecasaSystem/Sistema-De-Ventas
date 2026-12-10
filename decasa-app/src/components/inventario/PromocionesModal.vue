@@ -6,6 +6,10 @@
  * como la cama Bali de 1.40), en qué tiendas, cuánto y de qué fecha a qué
  * fecha. El precio de lista no se toca: Nueva orden pone el de promoción
  * solo mientras corre, y al terminar vuelve el normal sin que nadie haga nada.
+ *
+ * Y a qué aplica (2026-12-10): solo lo que está en existencia (lo de siempre),
+ * una pieza puntual de una tienda con cupo, existencia y para fabricar, o solo
+ * para fabricar. Ver la migración promociones_a_que_aplican.
  */
 import { ref, computed, watch } from 'vue'
 import api from '@/api'
@@ -13,7 +17,7 @@ import { getPromociones, crearPromocion, actualizarPromocion, eliminarPromocion 
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { formatearPesos } from '@/utils/pesos'
-import { textoRebaja } from '@/utils/promociones'
+import { textoRebaja, textoAlcance, ALCANCES_PROMO } from '@/utils/promociones'
 import InputPesos from '@/components/common/InputPesos.vue'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import { confirmar } from '@/composables/useConfirmar'
@@ -142,6 +146,7 @@ function nueva() {
     tipo: 'porcentaje', valor: null,
     fecha_inicio: hoy(), fecha_fin: '',
     tiendas: [], nombre: '',
+    aplica_a: 'existencia', tienda_origen_id: null, cupo: 1, nota: '',
   }
 }
 
@@ -164,6 +169,8 @@ async function editar(p) {
     tipo: p.tipo, valor: p.valor,
     fecha_inicio: p.fecha_inicio, fecha_fin: p.fecha_fin,
     tiendas: p.tiendas.map(t => t.id), nombre: p.nombre ?? '',
+    aplica_a: p.aplica_a ?? 'existencia', tienda_origen_id: p.tienda_origen_id ?? null,
+    cupo: p.cupo ?? 1, nota: p.nota ?? '',
   }
   await Promise.all(formulario.value.entradas.map(cargarVersiones))
 }
@@ -316,10 +323,14 @@ function filasDePrecio(entrada) {
 }
 
 const entradaIncompleta = (e) => e.cargando || (e.alcance === 'algunas' && !e.marcadas.length)
+// La pieza puntual: un solo producto, de qué tienda sale y cuántas.
+const esPieza = computed(() => formulario.value?.aplica_a === 'pieza')
+const piezaIncompleta = computed(() => esPieza.value && (
+  formulario.value.entradas.length !== 1 || !formulario.value.tienda_origen_id || !(Number(formulario.value.cupo) >= 1)))
 const puedeGuardar = computed(() => {
   const f = formulario.value
   return f && f.entradas.length && !f.entradas.some(entradaIncompleta)
-    && Number(f.valor) > 0 && f.fecha_inicio && f.fecha_fin && f.tiendas.length
+    && Number(f.valor) > 0 && f.fecha_inicio && f.fecha_fin && f.tiendas.length && !piezaIncompleta.value
 })
 
 async function guardar() {
@@ -344,6 +355,10 @@ async function guardar() {
       fecha_inicio: f.fecha_inicio,
       fecha_fin:    f.fecha_fin,
       tiendas:      f.tiendas,
+      aplica_a:     f.aplica_a,
+      tienda_origen_id: f.aplica_a === 'pieza' ? f.tienda_origen_id : null,
+      cupo:         f.aplica_a === 'pieza' ? Number(f.cupo) : null,
+      nota:         f.nota.trim() || null,
     }
     if (f.id) await actualizarPromocion(f.id, payload)
     else await crearPromocion(payload)
@@ -437,10 +452,15 @@ async function guardar() {
               </div>
 
               <div class="flex flex-wrap gap-1">
+                <span :class="['rounded-full text-xs font-semibold px-2 py-0.5',
+                  p.aplica_a === 'pieza' ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700']">
+                  {{ textoAlcance(p) }}
+                </span>
                 <span v-for="t in p.tiendas" :key="t.id" class="bg-gray-100 text-gray-600 rounded-full text-xs font-medium px-2 py-0.5">
                   {{ nombreCorto(t.nombre) }}
                 </span>
               </div>
+              <p v-if="p.nota" class="text-xs text-gray-500">{{ p.nota }}</p>
 
               <div class="flex items-center gap-3 pt-0.5 text-xs font-semibold">
                 <span v-if="p.usos" class="text-gray-400 font-normal">{{ p.usos }} {{ p.usos === 1 ? 'venta' : 'ventas' }} con ella</span>
@@ -566,17 +586,64 @@ async function guardar() {
                 >Cancelar</button>
               </div>
               <button
-                v-else-if="formulario.entradas.length" type="button" @click="formulario.buscandoOtro = true"
+                v-else-if="formulario.entradas.length && !esPieza" type="button" @click="formulario.buscandoOtro = true"
                 class="mt-2 flex items-center gap-1 text-xs font-semibold text-blue-600"
               >
                 <PlusIcon class="w-4 h-4" /> Agregar otro producto con esta misma promoción
               </button>
             </div>
 
-            <!-- 2. Tiendas -->
+            <!-- 2. ¿A qué aplica? -->
+            <div v-if="formulario.entradas.length">
+              <label class="block text-xs font-medium text-gray-500 mb-1">¿A qué aplica?</label>
+              <div class="space-y-1.5">
+                <button
+                  v-for="a in ALCANCES_PROMO" :key="a.valor" type="button" @click="formulario.aplica_a = a.valor"
+                  :class="['w-full text-left rounded-xl border px-3 py-2 transition-colors',
+                    formulario.aplica_a === a.valor ? 'border-blue-600 bg-blue-50' : 'border-gray-200 bg-white']"
+                >
+                  <span :class="['block text-sm font-semibold', formulario.aplica_a === a.valor ? 'text-blue-700' : 'text-gray-800']">{{ a.titulo }}</span>
+                  <span class="block text-xs text-gray-500">{{ a.ayuda }}</span>
+                </button>
+              </div>
+
+              <!-- La pieza puntual: de qué tienda sale y cuántas entran. -->
+              <div v-if="esPieza" class="mt-2 rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+                <p v-if="formulario.entradas.length > 1" class="text-xs text-amber-700">
+                  Una pieza específica es de un solo producto: quita los demás.
+                </p>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">¿En qué tienda está la pieza?</label>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="t in tiendas" :key="t.id" type="button" @click="formulario.tienda_origen_id = t.id"
+                      :class="['rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                        formulario.tienda_origen_id === t.id ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-gray-700 border-gray-300']"
+                    >{{ nombreCorto(t.nombre) }}</button>
+                  </div>
+                  <p class="text-xs text-gray-500 mt-1">Tiene que estar ahí libre (sin apartar). La venta tiene que sacarla de esa tienda.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="text-xs font-medium text-gray-600">¿Cuántas piezas?</label>
+                  <input v-model.number="formulario.cupo" type="number" min="1" max="999" step="1"
+                    class="w-20 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <span class="text-xs text-gray-500">Al venderlas, deja de aplicar sola.</span>
+                </div>
+                <p class="text-xs text-gray-500">Si es de una tela o medida en particular, márcala arriba en “Solo algunas”.</p>
+              </div>
+
+              <div class="mt-2">
+                <label class="block text-xs font-medium text-gray-500 mb-1">Nota para el vendedor (opcional)</label>
+                <input v-model="formulario.nota" maxlength="200"
+                  :placeholder="esPieza ? 'Ej.: Exhibición, tiene un detalle en el brazo' : 'Ej.: Solo pago de contado'"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+
+            <!-- 3. Tiendas -->
             <div v-if="formulario.entradas.length">
               <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-medium text-gray-500">¿En qué tiendas?</label>
+                <label class="text-xs font-medium text-gray-500">{{ esPieza ? '¿En qué tiendas se puede vender con la promoción?' : '¿En qué tiendas?' }}</label>
                 <button type="button" @click="marcarTodas" class="text-xs font-semibold text-blue-600">
                   {{ todasMarcadas ? 'Quitar todas' : 'Todas' }}
                 </button>

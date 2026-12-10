@@ -56,10 +56,13 @@ class PromocionController extends Controller
     {
         $request->validate(['tienda_id' => 'required|integer']);
         $promos = Promocion::vigentes()->enTienda((int) $request->query('tienda_id'))
-            ->with(['objetivos.config.opcion', 'objetivos.variante'])
-            ->get();
+            ->with(['objetivos.config.opcion', 'objetivos.variante', 'tiendaOrigen:id,nombre'])
+            ->get()
+            // La pieza que ya se vendió no se ofrece más.
+            ->reject(fn (Promocion $p) => $p->cupoRestante() === 0)
+            ->values();
 
-        return response()->json($promos->flatMap(fn (Promocion $p) => $p->objetivos->map(fn (PromocionProducto $o) => [
+        return response()->json($promos->flatMap(fn (Promocion $p) => $p->objetivos->map(fn (PromocionProducto $o) => $this->alcanceJson($p) + [
             'id'            => $p->id,
             'clave'         => $p->id . '-' . $o->id,
             'nombre'        => $p->nombre,
@@ -84,6 +87,8 @@ class PromocionController extends Controller
         $objetivos = $this->objetivosDe($data['productos']);
         if (is_string($objetivos)) return response()->json(['message' => $objetivos], 422);
         if ($error = $this->problema($data, $objetivos)) return response()->json(['message' => $error], 422);
+        // Al programar la pieza tiene que estar ahí (después puede venderse y apagarse sola).
+        if ($error = $this->piezaSinStock($data)) return response()->json(['message' => $error], 422);
 
         $promo = DB::transaction(function () use ($data, $objetivos, $request) {
             $p = Promocion::create($this->columnas($data, $objetivos) + [
@@ -125,6 +130,12 @@ class PromocionController extends Controller
         $objetivos = $this->objetivosDe($data['productos']);
         if (is_string($objetivos)) return response()->json(['message' => $objetivos], 422);
         if ($error = $this->problema($data + ['activa' => $promo->activa], $objetivos, $promo->id)) {
+            return response()->json(['message' => $error], 422);
+        }
+        // Si pasa a ser pieza (o cambia de tienda), tiene que estar ahí; si ya
+        // lo era, no: puede que ya se vendiera y solo se le corran las fechas.
+        $eraLaMisma = $promo->aplicaA() === 'pieza' && (int) $promo->tienda_origen_id === (int) ($data['tienda_origen_id'] ?? 0);
+        if (! $eraLaMisma && ($error = $this->piezaSinStock($data))) {
             return response()->json(['message' => $error], 422);
         }
 
@@ -180,7 +191,16 @@ class PromocionController extends Controller
             'fecha_fin'                => 'required|date_format:Y-m-d|after_or_equal:fecha_inicio',
             'tiendas'                  => 'required|array|min:1',
             'tiendas.*'                => 'integer|distinct|exists:tiendas,id',
+            // A qué aplica (sin mandarlo: solo existencia). La pieza dice de qué
+            // tienda sale y cuántas hay.
+            'aplica_a'                 => ['nullable', Rule::in(Promocion::APLICA_A)],
+            'tienda_origen_id'         => 'nullable|required_if:aplica_a,pieza|integer|exists:tiendas,id',
+            'cupo'                     => 'nullable|required_if:aplica_a,pieza|integer|min:1|max:999',
+            'nota'                     => 'nullable|string|max:200',
         ], [
+            'tienda_origen_id.required_if'    => 'Escoge en qué tienda está la pieza.',
+            'cupo.required_if'                => 'Escribe cuántas piezas entran en la promoción.',
+            'cupo.min'                        => 'Al menos una pieza.',
             'fecha_fin.after_or_equal'        => 'La fecha final no puede ser antes de la inicial.',
             'tiendas.required'                => 'Escoge al menos una tienda.',
             'tiendas.min'                     => 'Escoge al menos una tienda.',
@@ -190,6 +210,13 @@ class PromocionController extends Controller
             'productos.*.producto_id.distinct' => 'Un producto está dos veces en la lista.',
         ]);
         $data['nombre'] = trim((string) ($data['nombre'] ?? '')) ?: null;
+        $data['aplica_a'] = $data['aplica_a'] ?? 'existencia';
+        $data['nota'] = trim((string) ($data['nota'] ?? '')) ?: null;
+        // Tienda de origen y cupo son solo de la pieza.
+        if ($data['aplica_a'] !== 'pieza') {
+            $data['tienda_origen_id'] = null;
+            $data['cupo'] = null;
+        }
 
         if (empty($data['productos'])) {
             $config   = $data['config_id'] ?? null;
@@ -269,6 +296,9 @@ class PromocionController extends Controller
         }
 
         $varios = collect($objetivos)->pluck('producto_id')->unique()->count() > 1;
+        if (($d['aplica_a'] ?? null) === 'pieza' && $varios) {
+            return 'Una pieza puntual es de un solo producto: escoge uno (y su versión si hace falta).';
+        }
         foreach ($objetivos as $o) {
             $fila     = new PromocionProducto($o);
             $nombre   = $fila->producto?->nombre ?? 'el producto';
@@ -315,6 +345,8 @@ class PromocionController extends Controller
             ->get();
 
         foreach ($otras as $otra) {
+            if (! self::alcancesSeCruzan($d['aplica_a'] ?? 'existencia', $d['tienda_origen_id'] ?? null,
+                $otra->aplicaA(), $otra->tienda_origen_id)) continue;
             $repetida = $otra->objetivos->first(fn (PromocionProducto $o) => $llaves->has($o->llave()));
             if (! $repetida) continue;
 
@@ -327,6 +359,46 @@ class PromocionController extends Controller
         return null;
     }
 
+    /**
+     * ¿Dos promociones a lo mismo pueden tocarle a la misma línea? "Solo
+     * existencia" y "solo fabricar" nunca; "todo" con cualquiera de las dos sí.
+     * La pieza puntual va encima de las demás (gana ella, como la versión le
+     * gana al producto entero), así que solo choca con otra pieza de la misma
+     * tienda.
+     */
+    public static function alcancesSeCruzan(string $a, $origenA, string $b, $origenB): bool
+    {
+        if ($a === 'pieza' || $b === 'pieza') {
+            return $a === $b && (int) $origenA === (int) $origenB;
+        }
+        $lineas = fn (string $x) => match ($x) {
+            'existencia' => ['stock'],
+            'fabricar'   => ['fabricar'],
+            default      => ['stock', 'fabricar'],
+        };
+        return (bool) array_intersect($lineas($a), $lineas($b));
+    }
+
+    /** La pieza tiene que estar libre (no apartada) en su tienda al programarla. */
+    private function piezaSinStock(array $d): ?string
+    {
+        if (($d['aplica_a'] ?? null) !== 'pieza') return null;
+        $p = $d['productos'][0];
+        $productoId = (int) $p['producto_id'];
+        $varianteId = ($p['alcance'] ?? null) === 'algunas' && count($p['variante_ids'] ?? []) === 1
+            ? (int) $p['variante_ids'][0] : null;
+
+        $fila = $varianteId
+            ? DB::table('inventario_variantes')->where('variante_id', $varianteId)->where('tienda_id', $d['tienda_origen_id'])->first()
+            : DB::table('inventario')->where('producto_id', $productoId)->where('tienda_id', $d['tienda_origen_id'])->first();
+        $libre = $fila ? (int) $fila->cantidad_disponible - (int) $fila->cantidad_reservada : 0;
+        if ($libre > 0) return null;
+
+        $tienda = DB::table('tiendas')->where('id', $d['tienda_origen_id'])->value('nombre') ?? 'esa tienda';
+        $nombre = Producto::whereKey($productoId)->value('nombre') ?? 'el producto';
+        return "En {$tienda} no hay {$nombre}" . ($varianteId ? ' en esa tela' : '') . ' libre (sin apartar): la pieza tiene que estar ahí.';
+    }
+
     private function tieneVersionesConPrecio(int $productoId): bool
     {
         return ProductoVarianteConfig::where('producto_id', $productoId)->where('precio_adicional', '>', 0)->exists()
@@ -337,10 +409,27 @@ class PromocionController extends Controller
     private function columnas(array $data, array $objetivos): array
     {
         $primero = $objetivos[0];
-        return collect($data)->only(['nombre', 'tipo', 'valor', 'fecha_inicio', 'fecha_fin'])->all() + [
+        $alcance = Esquema::columna('promociones', 'aplica_a')
+            ? collect($data)->only(['aplica_a', 'tienda_origen_id', 'cupo', 'nota'])->all()
+            : [];
+        return collect($data)->only(['nombre', 'tipo', 'valor', 'fecha_inicio', 'fecha_fin'])->all() + $alcance + [
             'producto_id' => $primero['producto_id'],
             'config_id'   => $primero['config_id'],
             'variante_id' => $primero['variante_id'],
+        ];
+    }
+
+    /** Lo de a qué aplica, igual en la lista y en las vigentes. */
+    private function alcanceJson(Promocion $p): array
+    {
+        $restante = $p->cupoRestante();
+        return [
+            'aplica_a'         => $p->aplicaA(),
+            'tienda_origen_id' => $p->tienda_origen_id ? (int) $p->tienda_origen_id : null,
+            'tienda_origen'    => $p->tiendaOrigen?->nombre,
+            'cupo'             => $p->cupo,
+            'cupo_restante'    => $restante,
+            'nota'             => $p->nota,
         ];
     }
 
@@ -357,6 +446,8 @@ class PromocionController extends Controller
             'fecha_inicio' => $p->fecha_inicio->toDateString(),
             'fecha_fin'    => $p->fecha_fin->toDateString(),
             'tiendas'      => $p->tiendas->pluck('id')->all(),
+            'aplica_a'         => $p->aplicaA(),
+            'tienda_origen_id' => $p->tienda_origen_id,
         ];
     }
 
@@ -398,7 +489,7 @@ class PromocionController extends Controller
         }
         $lista = $unaFila?->precioDeLista();
 
-        return [
+        return $this->alcanceJson($p) + [
             'id'            => $p->id,
             'nombre'        => $p->nombre,
             'productos'     => $productos,

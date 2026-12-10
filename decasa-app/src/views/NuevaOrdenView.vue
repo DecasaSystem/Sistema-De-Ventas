@@ -30,7 +30,7 @@ import { useBorradorLocal } from '@/composables/useBorradorLocal'
 import { piezasPorJuego, piezasDeOpcion, enJuegos, precioPieza } from '@/utils/juegos'
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { getPromocionesVigentes } from '@/api/promociones'
-import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta } from '@/utils/promociones'
+import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta, textoAlcance } from '@/utils/promociones'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
 import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, TruckIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
@@ -384,7 +384,8 @@ watch(tiendaId, async (id) => {
 
 /** La promoción que le toca a esa línea, o null. */
 function promoDe(item) {
-  return promoParaItem(promocionesVigentes.value, item)
+  // La tienda de la venta: de ahí sale la línea si no dice otra (la pieza puntual lo mira).
+  return promoParaItem(promocionesVigentes.value, item, tiendaId.value)
 }
 
 const canalesopts = [
@@ -5478,6 +5479,8 @@ onBeforeUnmount(() => {
             <span class="text-gray-400">→</span>
             <span class="font-bold text-gray-800">${{ pesos(item.precio_unitario - rebajaDePromo(promoDe(item), item)) }}</span>
             <span class="text-gray-400">· hasta el {{ textoHasta(promoDe(item).fecha_fin) }}</span>
+            <span class="text-gray-500">· {{ textoAlcance(promoDe(item)) }}</span>
+            <span v-if="promoDe(item).nota" class="w-full text-gray-500">{{ promoDe(item).nota }}</span>
           </div>
 
           <!-- Regalo / cortesía — cualquier ítem se puede obsequiar -->
