@@ -1494,6 +1494,24 @@ sesión, `PATCH` solo supervisor. Interruptores:
 Para agregar otro: entrada en `AjustesSistema::DEFINICION` y en `todos()`, validación en
 el controlador, y que el backend lo respete.
 
+**Sedes y horario de atención, una sola fuente (2026-12-10)** — `Support/SedesYHorario`,
+migración `2026_12_10_000001_sedes_y_horario_fuente_unica`. Antes estaban escritos tres
+veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no coincidían.
+- **Tiendas**: `visible_publico` (el cliente la puede visitar), `nombre_publico`, `maps_url`
+  (https) y `horario` propio opcional. Se editan en Gestión → Tiendas. El teléfono es interno.
+- **Horario general**: Gestión → Ajustes (`HorarioAtencionPanel`, `EditorHorario`), clave
+  `configuracion.horario_atencion` (JSON). Un solo horario (usuario, 2026-12-09).
+  `SedesYHorario::normalizarHorario` valida: las tres llaves de días, `cierra > abre`,
+  última cita entre la apertura y el cierre; la usan también `TiendaController` (horario
+  propio). `utils/horario.js` repite la regla en la pantalla.
+- **Días especiales**: tabla `dias_especiales` (`DiaEspecialController`, `/dias-especiales`,
+  solo supervisor). Uno por fecha y sede, o uno por fecha para todas (null).
+- **Herramientas**: `GET /herramientas` (sin `todas`) le suma al asesor una tarjeta por sede
+  pública y el texto del horario, con los días especiales de los próximos 15 días
+  (`herramientasAutomaticas`, `automatica: true`, id de texto `sede-N` / `horario`).
+  Gestión → Herramientas (`?todas=1`) sigue viendo solo las filas editables.
+- Lo que leen los agentes y la forma exacta del JSON: `docs/contrato-agentes.md`.
+
 **Documentos (2026-10-15)** — pestaña *Docs.* (`components/gestion/DocumentosPanel.vue`,
 `EditorAnexoGarantia.vue`, `EditorOrdenEntrega.vue`; `PlantillaDocumentoController`,
 `Support/PlantillasDocumento`, tabla `plantillas_documento`, solo supervisores):

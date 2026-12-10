@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Tienda;
+use App\Support\Esquema;
+use App\Support\SedesYHorario;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -109,7 +111,7 @@ class TiendaController extends Controller
         // does not exist") y no dejaba editar ninguna tienda.
         $nombre = $sometimes ? ['sometimes', 'required'] : ['required'];
 
-        return $request->validate([
+        $data = $request->validate([
             'nombre'            => [...$nombre, 'string', 'max:100'],
             'ciudad'            => 'nullable|string|max:80',
             'direccion'         => 'nullable|string|max:200',
@@ -117,9 +119,30 @@ class TiendaController extends Controller
             'es_fabrica'        => 'boolean',
             'es_independientes' => 'boolean',
             'activa'            => 'boolean',
+            // Lo que se le dice al cliente: Herramientas y los agentes de chat
+            // lo leen de aquí (SedesYHorario, docs/contrato-agentes.md).
+            'visible_publico'   => 'boolean',
+            'nombre_publico'    => 'nullable|string|max:80',
+            'maps_url'          => 'nullable|url:https|max:500',
+            'horario'           => 'nullable|array',
         ], [
             'nombre.required' => 'El nombre es obligatorio.',
+            'maps_url.url'    => 'El enlace del mapa tiene que empezar por https://',
         ]);
+
+        // Solo si esta sede abre distinto del general; misma forma y mismas reglas.
+        if (! empty($data['horario'])) {
+            $data['horario'] = SedesYHorario::normalizarHorario($data['horario'], 'horario');
+        } elseif (array_key_exists('horario', $data)) {
+            $data['horario'] = null;
+        }
+
+        // Las pruebas montan `tiendas` a mano: sin la columna, se ignora.
+        foreach (['visible_publico', 'nombre_publico', 'maps_url', 'horario'] as $col) {
+            if (array_key_exists($col, $data) && ! Esquema::columna('tiendas', $col)) unset($data[$col]);
+        }
+
+        return $data;
     }
 
     /**

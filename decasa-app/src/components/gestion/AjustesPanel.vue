@@ -10,6 +10,7 @@ import { ref, onMounted } from 'vue'
 import { useToast } from '@/composables/useToast'
 import { getAjustesSistema, guardarAjustesSistema } from '@/api/ajustes'
 import AppSpinner from '@/components/common/AppSpinner.vue'
+import HorarioAtencionPanel from './HorarioAtencionPanel.vue'
 import { WrenchScrewdriverIcon, DocumentCheckIcon, BellAlertIcon, SwatchIcon } from '@heroicons/vue/24/outline'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 
@@ -129,6 +130,10 @@ onMounted(cargar)
     <div v-if="cargando" class="flex justify-center py-10"><AppSpinner /></div>
 
     <template v-else-if="ajustes">
+      <!-- La única fuente del horario y los días especiales: lo leen
+           Herramientas y los agentes de chat (usuario, 2026-12-09). -->
+      <HorarioAtencionPanel :horario="ajustes.horario_atencion" @guardado="ajustes = $event" />
+
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
           <WrenchScrewdriverIcon class="w-4 h-4 text-blue-600" />

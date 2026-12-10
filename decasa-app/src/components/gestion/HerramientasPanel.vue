@@ -142,6 +142,14 @@ onMounted(cargar)
       </button>
     </div>
 
+    <!-- Usuario, 2026-12-09: sedes y horario tienen una sola fuente, la misma
+         que leen los agentes de chat. Las filas viejas quedaron apagadas. -->
+    <p class="text-xs text-gray-500 bg-white rounded-xl shadow-sm p-3">
+      <span class="font-semibold text-gray-700">Las sedes y el horario de atención se arman solos</span>:
+      las sedes salen de la pestaña Tiendas y el horario y los días especiales de Ajustes. Así lo que copia
+      el asesor y lo que dicen los agentes de chat siempre coincide. Aquí no hace falta escribirlos.
+    </p>
+
     <AppSpinner v-if="cargando" />
 
     <template v-else>

@@ -74,6 +74,8 @@ function mapsUrl(direccion) {
 
 /** A dónde lleva el botón de abrir, según lo que sea. */
 function enlaceDe(h) {
+  // Las sedes vienen de Gestión → Tiendas con su enlace del mapa ya armado.
+  if (h.enlace) return h.enlace
   if (h.tipo === 'direccion') return mapsUrl(h.contenido)
   if (h.tipo === 'enlace')    return h.contenido
   return null
@@ -113,7 +115,7 @@ function iconoDe(h) {
                 <component :is="iconoDe(h)" class="w-4 h-4 text-gray-400 shrink-0" />
                 {{ h.titulo }}
               </p>
-              <p v-if="h.subtitulo" class="text-xs text-gray-400 mt-0.5">{{ h.subtitulo }}</p>
+              <p v-if="h.subtitulo" class="text-xs text-gray-400 mt-0.5 whitespace-pre-line">{{ h.subtitulo }}</p>
               <!-- Un enlace largo de Drive ocuparía tres líneas y no dice nada:
                    se recorta. Lo que se copia es la dirección entera igual. -->
               <p

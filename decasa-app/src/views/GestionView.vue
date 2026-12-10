@@ -24,6 +24,8 @@ import HerramientasPanel from '@/components/gestion/HerramientasPanel.vue'
 import CatalogosPanel from '@/components/gestion/CatalogosPanel.vue'
 import DocumentosPanel from '@/components/gestion/DocumentosPanel.vue'
 import AjustesPanel from '@/components/gestion/AjustesPanel.vue'
+import EditorHorario from '@/components/gestion/EditorHorario.vue'
+import { copiaHorario, horarioParaGuardar, horarioValido } from '@/utils/horario'
 import { confirmar } from '@/composables/useConfirmar'
 
 const router = useRouter()
@@ -151,7 +153,13 @@ const rolesInactivos = computed(() => roles.value.filter(r => !r.activo))
 const tiendas   = ref([])
 const cargando  = ref(true)
 
-const vacio = () => ({ nombre: '', ciudad: '', direccion: '', telefono: '', es_fabrica: false, es_independientes: false })
+// Lo público (visible_publico, nombre_publico, maps_url, horario) es lo que
+// copian los asesores en Herramientas y lo que dice Elena (usuario,
+// 2026-12-09). Una tienda nueva arranca visible: casi siempre es una sede.
+const vacio = () => ({
+  nombre: '', ciudad: '', direccion: '', telefono: '', es_fabrica: false, es_independientes: false,
+  visible_publico: true, nombre_publico: '', maps_url: '', horario: null,
+})
 const mostrarForm = ref(false)
 const editando     = ref(null)
 const form          = ref(vacio())
@@ -181,6 +189,8 @@ function abrirEditar(t) {
   form.value = {
     nombre: t.nombre, ciudad: t.ciudad ?? '', direccion: t.direccion ?? '', telefono: t.telefono ?? '',
     es_fabrica: !!t.es_fabrica, es_independientes: !!t.es_independientes,
+    visible_publico: !!t.visible_publico, nombre_publico: t.nombre_publico ?? '', maps_url: t.maps_url ?? '',
+    horario: t.horario ? copiaHorario(t.horario) : null,
   }
   mostrarForm.value = true
 }
@@ -194,6 +204,10 @@ async function guardar() {
     toast.error('El nombre es obligatorio')
     return
   }
+  if (form.value.horario && !horarioValido(form.value.horario)) {
+    toast.error('Revisa el horario propio de la sede.')
+    return
+  }
   guardando.value = true
   try {
     const payload = {
@@ -203,6 +217,10 @@ async function guardar() {
       telefono: form.value.telefono.trim() || null,
       es_fabrica: form.value.es_fabrica,
       es_independientes: form.value.es_independientes,
+      visible_publico: form.value.visible_publico,
+      nombre_publico: form.value.nombre_publico.trim() || null,
+      maps_url: form.value.maps_url.trim() || null,
+      horario: form.value.horario ? horarioParaGuardar(form.value.horario) : null,
     }
     if (editando.value) {
       await actualizarTienda(editando.value, payload)
@@ -426,6 +444,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                 <span v-if="t.es_fabrica" class="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">FÁBRICA</span>
                 <span v-if="t.es_independientes" class="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-full">INDEPENDIENTES</span>
               </p>
+              <p v-if="t.visible_publico && !t.es_fabrica && !t.es_independientes" class="text-xs text-blue-600 mt-0.5">
+                Al cliente: {{ t.nombre_publico || t.nombre }}<template v-if="t.horario"> · horario propio</template>
+              </p>
               <p v-if="t.ciudad" class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
                 <MapPinIcon class="w-3.5 h-3.5 text-gray-300" /> {{ t.ciudad }}
               </p>
@@ -491,6 +512,39 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Dirección</label>
                   <input v-model="form.direccion" placeholder="Opcional" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                </div>
+
+                <!-- Lo que se le dice al cliente: Herramientas y los agentes de
+                     chat lo leen de aquí. El teléfono es interno: no sale. -->
+                <div class="rounded-xl border border-gray-200 p-3 space-y-3">
+                  <div class="flex items-start gap-3">
+                    <input id="visible_publico" type="checkbox" v-model="form.visible_publico" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                    <div>
+                      <label for="visible_publico" class="text-sm font-medium text-gray-800 cursor-pointer">El cliente la puede visitar</label>
+                      <p class="text-xs text-gray-500 mt-0.5">Sale en Herramientas → Sedes y los agentes de chat la ofrecen. Apágalo en la fábrica, la tienda virtual, ferias e independientes. El teléfono no se le da al cliente.</p>
+                    </div>
+                  </div>
+
+                  <template v-if="form.visible_publico">
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1.5">Cómo se le dice al cliente</label>
+                      <input v-model="form.nombre_publico" maxlength="80" :placeholder="form.nombre || 'Av. Bolívar'" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1.5">Enlace de Google Maps</label>
+                      <input v-model="form.maps_url" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/… (opcional)" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                      <p class="text-xs text-gray-400 mt-1">Sin enlace, se busca la dirección en el mapa.</p>
+                    </div>
+
+                    <div class="space-y-2">
+                      <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                        <input type="checkbox" :checked="!!form.horario" @change="form.horario = $event.target.checked ? copiaHorario(null) : null" class="rounded border-gray-300 text-blue-600" />
+                        Abre con un horario distinto del general
+                      </label>
+                      <p v-if="!form.horario" class="text-xs text-gray-400">Usa el horario de Gestión → Ajustes.</p>
+                      <EditorHorario v-else v-model="form.horario" />
+                    </div>
+                  </template>
                 </div>
 
                 <div class="flex items-start gap-3 py-1 px-3 bg-amber-50 border border-amber-200 rounded-xl">

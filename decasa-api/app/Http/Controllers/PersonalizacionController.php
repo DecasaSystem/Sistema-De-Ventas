@@ -202,11 +202,21 @@ class PersonalizacionController extends Controller
     {
         $query = Herramienta::orderBy('seccion')->orderBy('orden')->orderBy('id');
 
-        if (! $request->boolean('todas')) {
-            $query->where('activo', true);
+        if ($request->boolean('todas')) {
+            return response()->json($query->get());
         }
 
-        return response()->json($query->get());
+        // Para el asesor, las sedes y el horario no salen de filas escritas a
+        // mano sino de Gestión → Tiendas y Ajustes, que es lo mismo que leen los
+        // agentes de chat: así lo que copia el asesor y lo que dice Elena no se
+        // pueden separar (usuario, 2026-12-09). Van primero en su sección.
+        $filas = $query->where('activo', true)->get()->map(fn ($h) => [...$h->toArray(), 'automatica' => false]);
+        $todas = collect(\App\Support\SedesYHorario::herramientasAutomaticas())
+            ->concat($filas)
+            ->sortBy([['seccion', 'asc'], ['orden', 'asc']])
+            ->values();
+
+        return response()->json($todas);
     }
 
     /** POST /api/herramientas */

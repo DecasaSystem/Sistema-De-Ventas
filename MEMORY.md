@@ -1406,6 +1406,20 @@ escribiendo precios (Fase 1b).
   solo es obligatoria al no realizarla; cancela quien la asignó o un supervisor; quien la hace también
   puede reasignarla o cambiarle la fecha; el supervisor ve todas con "Ver las de todos"; recordatorio
   a las 8:00 del día de la visita; una cerrada no se reabre (no hay "deshacer").
+- **Sedes y horario de atención con una sola fuente** (usuario, 2026-12-09, **sin subir**, rama
+  `claude/sedes-horarios-fuente-unica-e318cd`, trae **migración** `2026_12_10_000001_sedes_y_horario_fuente_unica`:
+  agrega 4 columnas opcionales a `tiendas`, crea `dias_especiales`, inserta `configuracion.horario_atencion`
+  y apaga —no borra— las filas de Herramientas "Sedes" y "Horario de atención"). Estaban repetidos en
+  `tiendas`, Herramientas y el `negocio.json` de los agentes, y ya no coincidían. Decisiones del usuario:
+  **un solo horario**, el del sistema (no uno de tiendas y otro de redes); la dirección es la de `tiendas`
+  (Unicentro se queda "CC Unicentro, Cra. 14 #11-93"; Circunvalar ya no existe); **los teléfonos son
+  internos** (no salen en Herramientas ni al cliente); desactivar las filas repetidas. Se sembró L-V
+  8:00–17:00 (lo que decía Herramientas; los agentes usaban 16:35), sábado 8:00–12:00, última cita 16:00 /
+  11:00 (las de los agentes). Al conectar los agentes, Elena pasa a decir que se atiende hasta las 5 pm entre
+  semana: si no es así, se cambia en Gestión → Ajustes. Los agentes lo van a leer de la base cada 30 min
+  (repo `Desktop/Agentes`, todavía sin conectar). Detalle en `docs/PROYECTO.md` §6.19 y `docs/contrato-agentes.md`.
+  Por defecto mío (**falta confirmar**): una tienda nueva arranca "visible al cliente"; el margen de cierre
+  de las transferencias sigue en `negocio.json`. No visto en el navegador.
 - **Orden de entrega desde Despacho, con vista previa** (usuario, 2026-12-07, **subido a `main`** ese día, sin migración,
   rama `claude/delivery-order-print-dispatch-8cb974`). Pedido: imprimir la orden de entrega de cada orden
   desde Despacho antes de mandarla al camión, solo con lo que va (3 cosas, 2 listas y 1 en producción = 2).
