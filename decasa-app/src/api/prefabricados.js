@@ -15,3 +15,8 @@ export const getMovimientosPrefabricado = (id)       => api.get(`/prefabricados/
 function limpiar(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false))
 }
+
+// Fase 2: los que tienen unidades y sirven para ese producto, con los pasos
+// que ya traen (salta_sugeridos) para marcarlos y que la persona los cambie.
+export const getPrefabricadosParaProducto = (productoId, medida = null) =>
+  api.get('/prefabricados/para-producto', { params: limpiar({ producto_id: productoId, medida }), silencioso: true })

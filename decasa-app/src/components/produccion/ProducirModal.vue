@@ -11,6 +11,8 @@ import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
+import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
+import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
 
 const props = defineProps({ show: Boolean })
 const emit  = defineEmits(['close', 'creada'])
@@ -63,6 +65,7 @@ const specsNotas = ref('')
 
 // Pasos
 const pasosSel = ref([])              // [{ tipo_proceso, orden }]
+const prefab   = ref(null)            // prefabricado que se usa (fase 2)
 
 // ── Derivados ────────────────────────────────────────────────────────────────
 const esTapizado = computed(() =>
@@ -237,6 +240,7 @@ async function enviar() {
     pasos: pasosSel.value,
     specs: Object.keys(specsLimpias).length ? specsLimpias : null,
     variante_detalle: detalleVariante(),
+    ...(modo.value === 'catalogo' ? datosPrefabricado(prefab.value, pasosSel.value) : {}),
   }
 
   if (modo.value === 'catalogo') {
@@ -298,6 +302,7 @@ function resetear() {
   specs.value = {}
   specsNotas.value = ''
   pasosSel.value = []
+  prefab.value = null
   error.value = ''
 }
 
@@ -495,6 +500,16 @@ watch(() => props.show, (v) => { if (v) resetear() })
           <textarea v-model="specsNotas" rows="2" placeholder="Notas adicionales (opcional)"
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
+
+        <!-- ¿Usar un prefabricado? (esqueleto ya hecho) -->
+        <UsarPrefabricado
+          v-if="modo === 'catalogo' && productoSel"
+          v-model="prefab"
+          :producto-id="productoSel.producto_id"
+          :cantidad-max="Number(cantidad) || 1"
+          @elegido="e => pasosSel = quitarPasos(pasosSel, e.sugeridos)"
+          @quitado="e => pasosSel = devolverPasos(pasosSel, e.sugeridos)"
+        />
 
         <!-- Pasos -->
         <div class="space-y-2 border-t border-gray-100 pt-3">

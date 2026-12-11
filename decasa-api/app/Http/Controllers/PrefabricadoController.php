@@ -83,6 +83,57 @@ class PrefabricadoController extends Controller
         ]);
     }
 
+    /**
+     * GET /prefabricados/para-producto?producto_id=&medida=
+     *
+     * Fase 2 (usuario, 2026-12-11): al arrancar una pieza, los prefabricados
+     * con unidades que sirven para ese producto, para preguntar "¿usar uno?".
+     * Con medida, primero los de esa medida (y los que no tienen medida);
+     * los de otra medida salen al final, no se esconden: la medida es texto
+     * libre y quien conoce la pieza decide.
+     *
+     * Cada uno trae `salta_sugeridos`: los pasos del taller hasta su etapa,
+     * que la pantalla marca para saltar y la persona puede cambiar ("puede
+     * que ya esté lijado").
+     */
+    public function paraProducto(Request $request)
+    {
+        $this->autorizar($request);
+        $productoId = $request->integer('producto_id');
+        if (! $productoId) return response()->json(['data' => [], 'etapas' => $this->etapas()]);
+
+        $medida = $this->normalizarMedida($request->query('medida'));
+        $etapas = collect($this->etapas());
+
+        $lista = Prefabricado::where('activo', true)
+            ->where('cantidad', '>', 0)
+            ->whereHas('productos', fn ($p) => $p->where('productos.id', $productoId))
+            ->with('productos:id,nombre,foto_url,categoria')
+            ->get()
+            ->map(function (Prefabricado $p) use ($medida, $etapas) {
+                $fila = $this->fila($p);
+                $pm   = $this->normalizarMedida($p->medida);
+                $fila['misma_medida'] = $pm === null || $medida === null ? null : $pm === $medida;
+                $hasta = $p->etapa ? $etapas->search(fn ($e) => $e['clave'] === $p->etapa) : false;
+                $fila['salta_sugeridos'] = $hasta === false ? [] : $etapas->take($hasta + 1)->pluck('clave')->values()->all();
+                return $fila;
+            })
+            // Misma medida primero, sin medida después, otra medida al final.
+            ->sortBy(fn ($f) => [$f['misma_medida'] === true ? 0 : ($f['misma_medida'] === null ? 1 : 2), -$f['cantidad']])
+            ->values();
+
+        return response()->json(['data' => $lista, 'etapas' => $etapas->values()]);
+    }
+
+    /** "1,40 m" y "1.40" son la misma medida. */
+    private function normalizarMedida(?string $m): ?string
+    {
+        $m = mb_strtolower(trim((string) $m));
+        if ($m === '') return null;
+        $m = str_replace(',', '.', $m);
+        return preg_replace('/\s+|m(ts?)?\.?$/u', '', $m) ?: null;
+    }
+
     /** POST /prefabricados — crear la pieza (con cuántas hay hoy, opcional). */
     public function store(Request $request)
     {

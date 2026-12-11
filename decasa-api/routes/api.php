@@ -420,6 +420,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // sin tapizar). No se venden; los ven quienes ven Reserva o Producción
     // (lo revisa el controlador con Usuario::vePrefabricados). 2026-12-11.
     Route::get('/prefabricados',                          [\App\Http\Controllers\PrefabricadoController::class, 'index']);
+    Route::get('/prefabricados/para-producto',            [\App\Http\Controllers\PrefabricadoController::class, 'paraProducto']);
     Route::post('/prefabricados',                         [\App\Http\Controllers\PrefabricadoController::class, 'store']);
     Route::patch('/prefabricados/{id}',                   [\App\Http\Controllers\PrefabricadoController::class, 'update'])->whereNumber('id');
     Route::patch('/prefabricados/{id}/activo',            [\App\Http\Controllers\PrefabricadoController::class, 'activo'])->whereNumber('id');

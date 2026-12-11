@@ -762,6 +762,28 @@ class ProduccionController extends Controller
         event(new ProduccionActualizada($produccion->id, null, 'en_reserva'));
     }
 
+    /** Lo que se manda para usar un prefabricado al arrancar (update y producir). */
+    private const REGLAS_PREFABRICADO = [
+        'prefabricado_id'       => 'nullable|integer',
+        'prefabricado_cantidad' => 'required_with:prefabricado_id|nullable|integer|min:1|max:9999',
+        'prefabricado_salta'    => 'nullable|array|max:30',
+        'prefabricado_salta.*'  => 'string|max:40',
+    ];
+
+    /**
+     * Descuenta el prefabricado que se usa para esta pieza y deja anotados
+     * los pasos que se saltaron (MovimientoPrefabricado::usarEn).
+     */
+    private function usarPrefabricado(Produccion $produccion, array $data, Usuario $usuario): void
+    {
+        $claves   = $data['prefabricado_salta'] ?? [];
+        $nombres  = $claves ? TipoProceso::whereIn('clave', $claves)->orderBy('orden')->pluck('nombre')->all() : [];
+
+        MovimientoPrefabricado::usarEn(
+            $produccion, (int) $data['prefabricado_id'], (int) $data['prefabricado_cantidad'], $nombres, $usuario->id,
+        );
+    }
+
     /**
      * Una fabricación interna que se dejó a medio hacer (hasta el esqueleto,
      * por ejemplo) entra a Prefabricados: suma sus unidades a la pieza escogida
@@ -994,6 +1016,9 @@ class ProduccionController extends Controller
             // fabricación (el producto sigue en la orden). Sin el dato, lo de
             // siempre: solo la fabricación.
             'que_pasa'       => 'nullable|in:sale_de_la_orden,solo_fabricacion',
+            // Prefabricados, fase 2 (2026-12-11): al arrancar se puede usar un
+            // prefabricado ya hecho; los pasos que ya trae no vienen en `pasos`.
+            ...self::REGLAS_PREFABRICADO,
         ]);
 
         $saleDeLaOrden = $data['estado'] === 'cancelado'
@@ -1035,6 +1060,12 @@ class ProduccionController extends Controller
 
         if (! empty($data['motivo_retraso'])) {
             $updates['motivo_retraso'] = $data['motivo_retraso'];
+        }
+
+        // Antes de tocar la pieza: si el prefabricado no alcanza o no existe,
+        // el 422 la deja como estaba.
+        if ($data['estado'] === 'en_proceso' && ! empty($data['prefabricado_id'])) {
+            $this->usarPrefabricado($produccion, $data, $usuario);
         }
 
         if (in_array($data['estado'], ['listo', 'entregado'])) {
@@ -1249,6 +1280,9 @@ class ProduccionController extends Controller
             'pasos'               => 'nullable|array',
             'pasos.*.tipo_proceso' => 'required|exists:tipos_proceso,clave',
             'pasos.*.orden'        => 'required|integer|min:1',
+            // "Mandar a producción" un prefabricado (2026-12-11): tapizar los
+            // esqueletos que ya están hechos. Los pasos que traen no vienen.
+            ...self::REGLAS_PREFABRICADO,
         ]);
 
         $conPasos = ! empty($data['pasos']);
@@ -1317,6 +1351,12 @@ class ProduccionController extends Controller
                 'fecha_compromiso' => $data['fecha_compromiso'] ?? null,
                 'estado'           => $conPasos ? 'en_proceso' : 'pendiente',
             ]);
+
+            // 4b. El prefabricado que se usa (el esqueleto ya hecho). Dentro
+            //     de la transacción: si no alcanza, no se crea nada.
+            if (! empty($data['prefabricado_id'])) {
+                $this->usarPrefabricado($produccion, $data, $usuario);
+            }
 
             // 5. Pasos (sin despacho) + activar el primero.
             $primerPaso = $conPasos

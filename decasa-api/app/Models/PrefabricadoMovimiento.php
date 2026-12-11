@@ -11,8 +11,11 @@ class PrefabricadoMovimiento extends Model
 
     const UPDATED_AT = null;
 
-    /** entrada = a mano · taller = salió de una fabricación · salida · ajuste = conteo */
-    public const TIPOS = ['entrada', 'taller', 'salida', 'ajuste'];
+    /**
+     * entrada = a mano · taller = salió de una fabricación · salida · ajuste = conteo
+     * produccion = se usó al arrancar una pieza · devuelto = esa pieza se canceló
+     */
+    public const TIPOS = ['entrada', 'taller', 'salida', 'ajuste', 'produccion', 'devuelto'];
 
     protected $fillable = [
         'prefabricado_id',

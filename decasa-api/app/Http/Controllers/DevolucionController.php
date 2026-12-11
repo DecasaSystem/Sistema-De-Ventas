@@ -779,6 +779,7 @@ class DevolucionController extends Controller
             $ids = Produccion::where('orden_item_id', $item->id)
                 ->whereNotIn('estado', ['cancelado', 'entregado'])->pluck('id');
             Produccion::whereIn('id', $ids)->update(['estado' => 'cancelado']);
+            \App\Services\MovimientoPrefabricado::devolverDe($ids, $usuario?->id);
             \App\Models\ProduccionPaso::whereIn('produccion_id', $ids)
                 ->whereIn('estado', ['pendiente', 'en_proceso'])->update(['estado' => 'cancelado']);
         }

@@ -524,11 +524,18 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   Reserva" y "A despacho" está "A Prefabricados" (`destino_final=prefabricado` +
   `prefabricado_id`): suma sus unidades, la producción queda `en_reserva` con
   `produccion.prefabricado_id` (el tablero dice "En prefabricados") y la tela
-  apartada se suelta. **Falta (fase 2, decidido por el usuario):** al arrancar una pieza
-  que tiene prefabricados que le sirven, preguntar si usar uno; los pasos que el
-  prefabricado ya tiene vienen marcados para saltar y la persona los cambia
-  (puede estar más adelantado, "ya lijado"). Tests en `PrefabricadosTest` y al final
-  de `ProducirParaReservaTest`.
+  apartada se suelta. **Usarlos al arrancar (fase 2):** en "Cambiar estado → En proceso"
+  (pieza sin empezar, que no es restauración) y en "Producir" (catálogo) sale "¿Usar un
+  prefabricado?" con los que tienen unidades y sirven para ese producto
+  (`GET /prefabricados/para-producto`; misma medida primero, los de otra medida al final con
+  aviso). Al escoger uno se quitan de la lista los pasos hasta su etapa
+  (`salta_sugeridos`); la persona los vuelve a poner si hace falta. El servidor descuenta
+  (movimiento `produccion`, con la fabricación y los pasos saltados en el motivo) antes de
+  arrancar: si no alcanza, 422 y no se crea ni arranca nada. Una pieza usa un solo
+  prefabricado. **Si la pieza se cancela o se borra, vuelve** (movimiento `devuelto`,
+  `MovimientoPrefabricado::devolverDe`, llamado desde el modelo y desde cada cancelación por
+  consulta directa: Devoluciones, cancelar lo que falta, `CancelacionDeOrden`). Tests en
+  `PrefabricadosTest` y al final de `ProducirParaReservaTest`.
 
 ### 6.7 Telas y módulos clonados
 - `CatalogoTelaController` (marca → tipo → color), `InventarioTelaController`

@@ -29,6 +29,12 @@ class Produccion extends Model
             $cancelo = $p->estado === 'cancelado';
             if (! $termino && ! $cancelo) return;
 
+            // El prefabricado que usaba (el esqueleto) vuelve a la fábrica.
+            // Las cancelaciones por consulta directa lo llaman por su cuenta.
+            if ($cancelo) {
+                \App\Services\MovimientoPrefabricado::devolverDe([$p->id], auth()->id());
+            }
+
             // La reserva cuelga del ítem de la orden, o de la producción
             // misma cuando se fabrica para la Reserva sin orden.
             if ($p->orden_item_id) {
@@ -196,6 +202,9 @@ class Produccion extends Model
     {
         $ids = collect($ids)->filter()->values();
         if ($ids->isEmpty()) return;
+
+        // Si alguna usaba un prefabricado que no se había devuelto, vuelve.
+        \App\Services\MovimientoPrefabricado::devolverDe($ids, auth()->id(), 'se borró');
 
         if (\Illuminate\Support\Facades\Schema::hasTable('produccion_retornos')) {
             \Illuminate\Support\Facades\DB::table('produccion_retornos')->whereIn('produccion_id', $ids)->delete();

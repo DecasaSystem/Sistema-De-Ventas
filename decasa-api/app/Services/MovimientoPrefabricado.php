@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Prefabricado;
 use App\Models\PrefabricadoMovimiento;
+use App\Models\Produccion;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,5 +56,72 @@ class MovimientoPrefabricado
 
             return $pre;
         });
+    }
+
+    /**
+     * Cuántas unidades de prefabricados tiene puestas una fabricación hoy: lo
+     * que salió hacia ella menos lo que ya volvió.
+     *
+     * @return array<int, int> [prefabricado_id => unidades]
+     */
+    public static function enUso(int $produccionId): array
+    {
+        if (! \App\Support\Esquema::tabla('prefabricado_movimientos')) return [];
+
+        return PrefabricadoMovimiento::where('produccion_id', $produccionId)
+            ->whereIn('tipo', ['produccion', 'devuelto'])
+            ->selectRaw('prefabricado_id, SUM(cantidad) as neto')
+            ->groupBy('prefabricado_id')
+            ->get()
+            ->mapWithKeys(fn ($r) => [(int) $r->prefabricado_id => -(int) $r->neto])
+            ->filter(fn ($n) => $n > 0)
+            ->all();
+    }
+
+    /**
+     * Fase 2 (usuario, 2026-12-11): al arrancar una pieza se escoge usar un
+     * prefabricado ya hecho (el esqueleto) y se saltan los pasos que ya trae.
+     * Descuenta las unidades y deja escrito a qué fabricación fueron y qué
+     * pasos se saltaron. Una pieza usa un solo prefabricado a la vez.
+     *
+     * @param  string[]  $saltados  nombres de los pasos que no se hacen
+     */
+    public static function usarEn(Produccion $produccion, int $prefabricadoId, int $cantidad, array $saltados, ?int $usuarioId): Prefabricado
+    {
+        if (self::enUso($produccion->id)) {
+            abort(422, 'Esta pieza ya usa un prefabricado.');
+        }
+        $pre = Prefabricado::find($prefabricadoId);
+        if (! $pre || ! $pre->activo) {
+            abort(422, 'Ese prefabricado no existe o está archivado.');
+        }
+        $max = max(1, (int) $produccion->cantidad);
+        if ($cantidad < 1 || $cantidad > $max) {
+            abort(422, "La pieza es de {$max} unidad(es): se pueden usar entre 1 y {$max} prefabricados.");
+        }
+
+        $motivo = "Fabricación #{$produccion->id}";
+        $orden  = $produccion->ordenItem?->orden;
+        if ($orden) $motivo .= " · orden {$orden->referencia}";
+        if ($saltados) $motivo .= ' · se saltó: ' . implode(', ', $saltados);
+
+        return self::mover($pre->id, 'produccion', -$cantidad, $motivo, $usuarioId, $produccion->id);
+    }
+
+    /**
+     * Una fabricación que se cancela devuelve los prefabricados que usaba: la
+     * pieza sigue en la fábrica tal como estaba. Si se dañó, se saca después
+     * con una salida. Vale para cualquier camino de cancelar (el modelo y las
+     * consultas directas lo llaman).
+     */
+    public static function devolverDe(iterable $produccionIds, ?int $usuarioId, string $porque = 'se canceló'): void
+    {
+        if (! \App\Support\Esquema::tabla('prefabricado_movimientos')) return;
+
+        foreach (collect($produccionIds)->filter()->unique() as $id) {
+            foreach (self::enUso((int) $id) as $preId => $n) {
+                self::mover($preId, 'devuelto', $n, "Fabricación #{$id} {$porque}: vuelve a Prefabricados", $usuarioId, (int) $id);
+            }
+        }
     }
 }

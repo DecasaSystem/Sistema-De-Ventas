@@ -271,6 +271,8 @@ const ETIQUETA_MOV = {
   taller:  { label: 'Del taller', cls: 'bg-blue-100 text-blue-700' },
   salida:  { label: 'Salida', cls: 'bg-red-100 text-red-700' },
   ajuste:  { label: 'Conteo', cls: 'bg-amber-100 text-amber-700' },
+  produccion: { label: 'A producción', cls: 'bg-purple-100 text-purple-700' },
+  devuelto:   { label: 'Volvió', cls: 'bg-blue-100 text-blue-700' },
 }
 const fechaCorta = (iso) => iso
   ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })

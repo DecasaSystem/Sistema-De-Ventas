@@ -63,6 +63,8 @@ class CancelacionDeOrden
         self::anotarLoQueQuedaHecho($orden, $usuario, $piezas);
 
         Produccion::whereIn('id', $produccionIds)->update(['estado' => 'cancelado']);
+        // El prefabricado que usaba alguna (el esqueleto) vuelve a la fábrica.
+        \App\Services\MovimientoPrefabricado::devolverDe($produccionIds, $usuario?->id);
 
         // La tela que tenían apartada esas piezas vuelve a estar libre. Aquí
         // a mano: la cancelación de arriba va por consulta directa y no pasa

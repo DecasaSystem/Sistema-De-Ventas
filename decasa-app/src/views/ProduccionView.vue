@@ -28,6 +28,8 @@ import { useRealtime } from '@/composables/useRealtime'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ProcesosModal from '@/components/produccion/ProcesosModal.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
+import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
+import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
 import DevolucionesPendientes from '@/components/produccion/DevolucionesPendientes.vue'
 import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
@@ -166,6 +168,15 @@ const PROCESOS_DISPONIBLES = computed(() =>
 const showProcesos = ref(false)
 const showProducir = ref(false)
 const pasosSeleccionados = ref([]) // [{tipo_proceso, orden}] en orden de selección
+const prefabElegido = ref(null) // prefabricado que se usa al arrancar (fase 2)
+// Solo al arrancar una pieza que no ha empezado, de catálogo y que no es una
+// restauración (el mueble del cliente no sale de un esqueleto).
+const prefabProductoId = computed(() => {
+  const p = produccionSeleccionada.value
+  if (!p || p.prefabricado_id || (p.pasos ?? []).some(x => x.estado === 'completado')) return null
+  if (!['pendiente', 'retrasado'].includes(p.estado) || p.orden_item?.es_restauracion) return null
+  return p.orden_item?.producto_id ?? p.producto_id ?? null
+})
 const pasoSelectorRef   = ref(null)
 
 watch(nuevoEstado, (val) => {
@@ -487,6 +498,7 @@ function openModal(p) {
   motivoRetraso.value = ''
   quePasaAlCancelar.value = ''
   pasosSeleccionados.value = []
+  prefabElegido.value = null
   // Si ya tiene pasos, pre-cargarlos
   if (p.pasos && p.pasos.length > 0) {
     pasosSeleccionados.value = p.pasos
@@ -521,6 +533,7 @@ async function guardarEstado() {
     }
     if (nuevoEstado.value === 'en_proceso') {
       data.pasos = pasosSeleccionados.value
+      if (prefabProductoId.value) Object.assign(data, datosPrefabricado(prefabElegido.value, pasosSeleccionados.value))
     }
     const { data: actualizada } = await updateProduccion(produccionSeleccionada.value.id, data)
     mostrarModal.value = false
@@ -1273,6 +1286,14 @@ onUnmounted(() => {
 
           <!-- Selector de pasos (solo cuando se elige "en_proceso") -->
           <div v-if="nuevoEstado === 'en_proceso'" ref="pasoSelectorRef" class="space-y-3">
+            <UsarPrefabricado
+              v-if="prefabProductoId"
+              v-model="prefabElegido"
+              :producto-id="prefabProductoId"
+              :cantidad-max="Number(produccionSeleccionada?.cantidad) || 1"
+              @elegido="e => pasosSeleccionados = quitarPasos(pasosSeleccionados, e.sugeridos)"
+              @quitado="e => pasosSeleccionados = devolverPasos(pasosSeleccionados, e.sugeridos)"
+            />
             <div>
               <p class="text-sm font-semibold text-gray-800 mb-1">
                 Selecciona los pasos de producción

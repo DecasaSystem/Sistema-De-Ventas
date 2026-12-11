@@ -356,6 +356,9 @@ class ProducirParaReservaTest extends TestCase
     {
         Schema::table('produccion', fn (Blueprint $t) => $t->unsignedBigInteger('prefabricado_id')->nullable());
         PrefabricadosTest::crearTablasPrefabricados();
+        if (! Schema::hasColumn('productos', 'foto_url')) {
+            Schema::table('productos', fn (Blueprint $t) => $t->string('foto_url')->nullable());
+        }
 
         return DB::table('prefabricados')->insertGetId(['nombre' => 'Esqueleto consola', 'etapa' => 'ebanisteria', 'cantidad' => 2]);
     }
@@ -409,5 +412,87 @@ class ProducirParaReservaTest extends TestCase
 
         $this->assertSame('en_proceso', $paso->fresh()->estado);
         $this->assertSame('en_proceso', Produccion::find($prodId)->estado);
+    }
+
+    // ── Prefabricados, fase 2: usarlos al arrancar ───────────────────────
+
+    public function test_mandar_a_produccion_un_prefabricado_lo_descuenta_y_anota_los_pasos_saltados(): void
+    {
+        $preId    = $this->prepararPrefabricados();
+        $producto = Producto::create(['nombre' => 'Consola', 'categoria' => 'consolas', 'precio_base' => 1]);
+        DB::table('prefabricado_producto')->insert(['prefabricado_id' => $preId, 'producto_id' => $producto->id]);
+
+        // Qué se ofrece al arrancar: el que sirve, con los pasos hasta su etapa.
+        $ofrecidos = $this->actingAs($this->jefe())->getJson("/api/prefabricados/para-producto?producto_id={$producto->id}")
+            ->assertOk()->json('data');
+        $this->assertSame([$preId], array_column($ofrecidos, 'id'));
+        $this->assertSame(['ebanisteria'], $ofrecidos[0]['salta_sugeridos']);
+
+        $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 2,
+            'pasos' => [['tipo_proceso' => 'tapizado', 'orden' => 1]],
+            'prefabricado_id' => $preId, 'prefabricado_cantidad' => 2, 'prefabricado_salta' => ['ebanisteria'],
+        ])->assertCreated()->json('id');
+
+        $this->assertSame(0, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+        $mov = DB::table('prefabricado_movimientos')->where('produccion_id', $prodId)->first();
+        $this->assertSame('produccion', $mov->tipo);
+        $this->assertSame(-2, (int) $mov->cantidad);
+        $this->assertStringContainsString('se saltó: Ebanistería', $mov->motivo);
+        // Solo el paso que falta.
+        $this->assertSame(['tapizado'], ProduccionPaso::where('produccion_id', $prodId)->pluck('tipo_proceso')->all());
+
+        // Con 0 ya no se ofrece.
+        $this->assertSame([], $this->actingAs($this->jefe())
+            ->getJson("/api/prefabricados/para-producto?producto_id={$producto->id}")->json('data'));
+    }
+
+    public function test_si_no_alcanzan_los_prefabricados_no_se_crea_la_fabricacion(): void
+    {
+        $preId    = $this->prepararPrefabricados(); // hay 2
+        $producto = Producto::create(['nombre' => 'Consola', 'categoria' => 'consolas', 'precio_base' => 1]);
+
+        $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 5,
+            'pasos' => [['tipo_proceso' => 'tapizado', 'orden' => 1]],
+            'prefabricado_id' => $preId, 'prefabricado_cantidad' => 3,
+        ])->assertStatus(422);
+
+        $this->assertSame(0, Produccion::count());
+        $this->assertSame(2, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+    }
+
+    public function test_al_arrancar_una_pieza_pendiente_se_usa_y_si_se_cancela_vuelve(): void
+    {
+        $preId    = $this->prepararPrefabricados(); // hay 2
+        $producto = Producto::create(['nombre' => 'Consola', 'categoria' => 'consolas', 'precio_base' => 1]);
+
+        // Creada sin pasos: queda pendiente y se arranca después.
+        $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 1,
+        ])->assertCreated()->json('id');
+
+        $this->actingAs($this->jefe())->patchJson("/api/produccion/{$prodId}", [
+            'estado' => 'en_proceso', 'pasos' => [['tipo_proceso' => 'tapizado', 'orden' => 1]],
+            'prefabricado_id' => $preId, 'prefabricado_cantidad' => 1, 'prefabricado_salta' => ['ebanisteria'],
+        ])->assertOk();
+        $this->assertSame(1, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+
+        // No se usa otro encima.
+        $this->actingAs($this->jefe())->patchJson("/api/produccion/{$prodId}", [
+            'estado' => 'en_proceso', 'pasos' => [['tipo_proceso' => 'tapizado', 'orden' => 1]],
+            'prefabricado_id' => $preId, 'prefabricado_cantidad' => 1,
+        ])->assertStatus(422);
+
+        $this->actingAs($this->jefe())->patchJson("/api/produccion/{$prodId}", ['estado' => 'cancelado'])->assertOk();
+
+        $this->assertSame(2, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+        $devuelto = DB::table('prefabricado_movimientos')->where('tipo', 'devuelto')->first();
+        $this->assertSame(1, (int) $devuelto->cantidad);
+        $this->assertSame($prodId, (int) $devuelto->produccion_id);
+
+        // Cancelarla otra vez no devuelve dos veces.
+        \App\Services\MovimientoPrefabricado::devolverDe([$prodId], null);
+        $this->assertSame(2, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
     }
 }
