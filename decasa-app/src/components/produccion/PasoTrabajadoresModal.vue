@@ -18,6 +18,7 @@ import { XMarkIcon, StarIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outl
 import { StarIcon as StarSolid } from '@heroicons/vue/24/solid'
 import { getTrabajadoresTaller } from '@/api/produccion'
 import { getAjustesSistema } from '@/api/ajustes'
+import { getPrefabricados } from '@/api/prefabricados'
 import { aHoras, enUnidad, unidadSugerida } from '@/utils/duracion'
 
 const props = defineProps({
@@ -35,8 +36,43 @@ const props = defineProps({
 })
 const emit = defineEmits(['cerrar', 'guardar'])
 
-/** 'reserva' | 'despacho' — solo cuando pedirDestino. */
+/** 'reserva' | 'despacho' | 'prefabricado' — solo cuando pedirDestino. */
 const destinoFinal = ref('')
+
+/**
+ * "A Prefabricados" (2026-12-11): la pieza se hizo hasta un punto (el
+ * esqueleto) y se guarda a medio hacer. Se escoge a cuál prefabricado entra;
+ * primero los que sirven para el producto que se está fabricando.
+ */
+const prefabricados     = ref([])
+const prefabricadoId    = ref(null)
+const cargandoPrefab    = ref(false)
+const buscaPrefab       = ref('')
+const prefabCargados    = ref(false)
+
+async function cargarPrefabricados() {
+  if (prefabCargados.value) return
+  cargandoPrefab.value = true
+  try {
+    const { data } = await getPrefabricados({}, { silencioso: true })
+    const productoId = props.paso?.produccion?.producto_id
+    const sirve = (p) => productoId && p.productos?.some(x => x.id === productoId)
+    prefabricados.value = [...(data?.data ?? [])].sort((a, b) => Number(sirve(b)) - Number(sirve(a)))
+    prefabCargados.value = true
+  } catch {
+    prefabricados.value = []
+  } finally {
+    cargandoPrefab.value = false
+  }
+}
+function elegirDestino(d) {
+  destinoFinal.value = d
+  if (d === 'prefabricado') cargarPrefabricados()
+}
+const prefabFiltrados = computed(() => {
+  const t = buscaPrefab.value.trim().toLowerCase()
+  return t ? prefabricados.value.filter(p => p.nombre.toLowerCase().includes(t)) : prefabricados.value
+})
 
 const catalogo  = ref([])
 const cargando  = ref(false)
@@ -89,6 +125,9 @@ watch(() => props.abierto, async (abierto) => {
   busqueda.value = ''
   verTodos.value = false
   destinoFinal.value = ''
+  prefabricadoId.value = null
+  buscaPrefab.value = ''
+  prefabCargados.value = false
   elegidos.value = (props.paso?.participantes ?? []).map(p => {
     // Lo guardado son horas; si son días redondos se vuelve a mostrar en días.
     const unidad = p.horas != null ? unidadSugerida(p.horas) : 'hora'
@@ -145,7 +184,8 @@ function quitar(usuarioId) {
   elegidos.value = elegidos.value.filter(e => e.usuario_id !== usuarioId)
 }
 
-const faltaDestino = computed(() => esTerminar.value && props.pedirDestino && !destinoFinal.value)
+const faltaDestino = computed(() => esTerminar.value && props.pedirDestino
+  && (!destinoFinal.value || (destinoFinal.value === 'prefabricado' && !prefabricadoId.value)))
 
 /**
  * Al terminar, decir quién lo hizo es opcional por ahora (usuario, 2026-11-27):
@@ -166,7 +206,10 @@ function guardar() {
     unidad:     califica.value ? e.unidad : null,
     calidad:    califica.value ? e.calidad : null,
     comentario: califica.value ? (e.comentario || null) : null,
-  })), { destino_final: props.pedirDestino ? destinoFinal.value : null })
+  })), {
+    destino_final: props.pedirDestino ? destinoFinal.value : null,
+    prefabricado_id: props.pedirDestino && destinoFinal.value === 'prefabricado' ? prefabricadoId.value : null,
+  })
 }
 
 /** Estrellas ya puestas, para mostrar el ranking de cada quien en la lista. */
@@ -325,7 +368,7 @@ function estrellasDe(promedio) {
             </p>
             <div class="grid grid-cols-2 gap-2">
               <button
-                type="button" @click="destinoFinal = 'reserva'"
+                type="button" @click="elegirDestino('reserva')"
                 :class="['rounded-xl border-2 px-3 py-3 text-left transition-colors',
                   destinoFinal === 'reserva' ? 'border-purple-500 bg-purple-50' : 'border-gray-200 hover:border-gray-300']"
               >
@@ -333,14 +376,47 @@ function estrellasDe(promedio) {
                 <p class="text-[11px] text-gray-500 leading-snug">Entra al stock de la Reserva de Fábrica.</p>
               </button>
               <button
-                type="button" @click="destinoFinal = 'despacho'"
+                type="button" @click="elegirDestino('despacho')"
                 :class="['rounded-xl border-2 px-3 py-3 text-left transition-colors',
                   destinoFinal === 'despacho' ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300']"
               >
                 <p class="text-sm font-bold text-gray-800">🚚 A despacho</p>
                 <p class="text-[11px] text-gray-500 leading-snug">Sale del taller para entregarse; no entra al stock.</p>
               </button>
+              <button
+                type="button" @click="elegirDestino('prefabricado')"
+                :class="['col-span-2 rounded-xl border-2 px-3 py-3 text-left transition-colors',
+                  destinoFinal === 'prefabricado' ? 'border-amber-500 bg-amber-50' : 'border-gray-200 hover:border-gray-300']"
+              >
+                <p class="text-sm font-bold text-gray-800">🪵 A Prefabricados</p>
+                <p class="text-xs text-gray-500 leading-snug">Queda a medio hacer (esqueleto, asiento sin tapizar…). No se vende: se guarda para seguirlo después.</p>
+              </button>
             </div>
+
+            <fieldset v-if="destinoFinal === 'prefabricado'" class="min-w-0 space-y-2">
+              <legend class="text-sm font-semibold text-gray-800 mb-1">¿A cuál prefabricado entra? <span class="text-red-500">*</span></legend>
+              <div v-if="cargandoPrefab" class="flex justify-center py-3"><IconoS class="w-5 h-5 text-gray-400" /></div>
+              <p v-else-if="!prefabricados.length" class="text-xs text-amber-700">
+                No hay prefabricados creados. Créalo primero en Reserva → Prefabricados.
+              </p>
+              <template v-else>
+                <input v-if="prefabricados.length > 5" v-model="buscaPrefab" type="text" placeholder="Buscar…"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                <ul class="max-h-48 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  <li v-for="p in prefabFiltrados" :key="p.id">
+                    <button type="button" @click="prefabricadoId = p.id"
+                      :class="['w-full text-left px-3 py-2 flex items-center gap-2', prefabricadoId === p.id ? 'bg-amber-50' : 'hover:bg-gray-50']">
+                      <span :class="['w-4 h-4 rounded-full border-2 flex-shrink-0', prefabricadoId === p.id ? 'border-amber-500 bg-amber-500' : 'border-gray-300']" />
+                      <span class="flex-1 min-w-0">
+                        <span class="block text-sm text-gray-800 line-clamp-2">{{ p.nombre }}<span v-if="p.medida" class="text-gray-500"> · {{ p.medida }}</span></span>
+                        <span v-if="p.productos?.length" class="block text-xs text-gray-400 truncate">Sirve para: {{ p.productos.map(x => x.nombre).join(', ') }}</span>
+                      </span>
+                      <span class="text-xs text-gray-500 flex-shrink-0">hay {{ p.cantidad }}</span>
+                    </button>
+                  </li>
+                </ul>
+              </template>
+            </fieldset>
           </div>
         </div>
 

@@ -9,12 +9,14 @@ use App\Models\InventarioVariante;
 use App\Models\OrdenItem;
 use App\Models\OrdenMensaje;
 use App\Models\PasoTrabajador;
+use App\Models\Prefabricado;
 use App\Models\Produccion;
 use App\Models\ProduccionPaso;
 use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Models\TipoProceso;
 use App\Models\Usuario;
+use App\Services\MovimientoPrefabricado;
 use App\Services\NotificacionService;
 use App\Services\ReservaDeposito;
 use App\Services\RetornoAlTaller;
@@ -257,9 +259,25 @@ class ProduccionController extends Controller
         // cerrar el último paso del taller, quien lo cierra decide si entra a
         // la Reserva o sale por despacho. Sin decir nada, va a la Reserva, que
         // es lo que siempre hizo (y lo que manda una app sin actualizar).
-        $destinoFinal = $request->validate([
-            'destino_final' => 'nullable|in:reserva,despacho',
-        ])['destino_final'] ?? 'reserva';
+        // Desde 2026-12-11 también puede entrar a Prefabricados (el esqueleto
+        // de una silla, un asiento sin tapizar…): se dice a cuál.
+        $destino = $request->validate([
+            'destino_final'   => 'nullable|in:reserva,despacho,prefabricado',
+            'prefabricado_id' => 'required_if:destino_final,prefabricado|nullable|integer',
+        ]);
+        $destinoFinal = $destino['destino_final'] ?? 'reserva';
+        $prefabricado = null;
+        if ($destinoFinal === 'prefabricado') {
+            // Se revisa ANTES de cerrar el paso: con un prefabricado que no
+            // existe o archivado, el paso tiene que quedar como estaba.
+            $prefabricado = Prefabricado::where('activo', true)->find($destino['prefabricado_id']);
+            if (! $prefabricado) {
+                return response()->json(['message' => 'Ese prefabricado no existe o está archivado. Escoge otro.'], 422);
+            }
+            if (! $paso->produccion?->esReserva()) {
+                return response()->json(['message' => 'Solo una fabricación interna (sin orden) puede entrar a Prefabricados.'], 422);
+            }
+        }
 
         // Quién lo hizo es OPCIONAL por ahora (usuario, 2026-11-27): "que deje
         // hacerlo sin eso, como ahora se está haciendo", mientras se decide cómo
@@ -342,6 +360,10 @@ class ProduccionController extends Controller
                 // Se terminó el taller y la quieren afuera: se le engancha el
                 // paso de despacho igual que a una pieza de orden.
                 $this->mandarADespacho($produccion, $paso, $productoNombre);
+            } elseif ($prefabricado) {
+                // Se hizo hasta un punto (el esqueleto) y se guarda a medio
+                // hacer: entra a Prefabricados, no al stock que se vende.
+                $this->depositarEnPrefabricados($produccion, $prefabricado, $usuario, $productoNombre);
             } else {
                 // No quedan pasos y la pieza es para stock: entra a la Reserva.
                 $this->depositarEnReserva($produccion, $usuario, $productoNombre);
@@ -734,6 +756,52 @@ class ProduccionController extends Controller
             'paso_produccion',
             'Producción para reserva completada',
             "\"{$productoNombre}\"{$detalle} x{$produccion->cantidad} quedó en la Reserva de Fábrica",
+            ['produccion_id' => $produccion->id],
+        );
+
+        event(new ProduccionActualizada($produccion->id, null, 'en_reserva'));
+    }
+
+    /**
+     * Una fabricación interna que se dejó a medio hacer (hasta el esqueleto,
+     * por ejemplo) entra a Prefabricados: suma sus unidades a la pieza escogida
+     * y queda en el historial de esa pieza con el número de la fabricación.
+     *
+     * El estado es 'en_reserva' (ya salió del taller y está guardada en la
+     * fábrica; el enum no se toca) y `prefabricado_id` dice que no fue a la
+     * Reserva de lo que se vende. No se suma nada a `inventario`.
+     *
+     * La tela que se había apartado al pedir la fabricación se suelta: lo que
+     * se guarda está sin tapizar y, si no, esos metros quedarían apartados
+     * para siempre.
+     */
+    private function depositarEnPrefabricados(Produccion $produccion, Prefabricado $prefabricado, Usuario $usuario, string $productoNombre): void
+    {
+        DB::transaction(function () use ($produccion, $prefabricado, $usuario) {
+            MovimientoPrefabricado::mover(
+                $prefabricado->id, 'taller', (int) $produccion->cantidad,
+                "Fabricación #{$produccion->id}", $usuario->id, $produccion->id,
+            );
+            $produccion->update([
+                'estado'          => 'en_reserva',
+                'prefabricado_id' => $prefabricado->id,
+                'fecha_real'      => \App\Services\RangoFechas::hoyTexto(),
+                'depositado_at'   => now(),
+            ]);
+        });
+
+        \App\Services\ConsumoTelas::liberarProduccion((int) $produccion->id);
+
+        $texto = "\"{$productoNombre}\" x{$produccion->cantidad} entró a Prefabricados como \"{$prefabricado->nombre}\"";
+
+        if ($produccion->creado_por) {
+            NotificacionService::crear(
+                'entregado', 'Fabricación lista en Prefabricados', $texto,
+                ['produccion_id' => $produccion->id], $produccion->creado_por,
+            );
+        }
+        NotificacionService::crear(
+            'paso_produccion', 'Fabricación guardada en Prefabricados', $texto,
             ['produccion_id' => $produccion->id],
         );
 

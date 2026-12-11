@@ -416,6 +416,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/garantias/{id}/recibir-devolucion', [GarantiaController::class, 'recibirDevolucion'])->whereNumber('id');
 
     // Reserva / Fábrica
+    // Prefabricados: piezas a medio hacer de la fábrica (esqueletos, asientos
+    // sin tapizar). No se venden; los ven quienes ven Reserva o Producción
+    // (lo revisa el controlador con Usuario::vePrefabricados). 2026-12-11.
+    Route::get('/prefabricados',                          [\App\Http\Controllers\PrefabricadoController::class, 'index']);
+    Route::post('/prefabricados',                         [\App\Http\Controllers\PrefabricadoController::class, 'store']);
+    Route::patch('/prefabricados/{id}',                   [\App\Http\Controllers\PrefabricadoController::class, 'update'])->whereNumber('id');
+    Route::patch('/prefabricados/{id}/activo',            [\App\Http\Controllers\PrefabricadoController::class, 'activo'])->whereNumber('id');
+    Route::post('/prefabricados/{id}/movimiento',         [\App\Http\Controllers\PrefabricadoController::class, 'movimiento'])->whereNumber('id');
+    Route::get('/prefabricados/{id}/movimientos',         [\App\Http\Controllers\PrefabricadoController::class, 'movimientos'])->whereNumber('id');
+
     Route::get('/reserva/info',                          [ReservaController::class, 'info']);
     Route::get('/reserva/stock-lote',                    [ReservaController::class, 'stockLote']);
     Route::get('/reserva/resumen',                       [ReservaController::class, 'resumen']);

@@ -349,4 +349,65 @@ class ProducirParaReservaTest extends TestCase
         $this->assertNull($prod->depositado_at);
         $this->assertNull(Inventario::where('producto_id', $producto->id)->where('tienda_id', 1)->first());
     }
+
+    // ── Prefabricados (2026-12-11) ───────────────────────────────────────
+
+    private function prepararPrefabricados(): int
+    {
+        Schema::table('produccion', fn (Blueprint $t) => $t->unsignedBigInteger('prefabricado_id')->nullable());
+        PrefabricadosTest::crearTablasPrefabricados();
+
+        return DB::table('prefabricados')->insertGetId(['nombre' => 'Esqueleto consola', 'etapa' => 'ebanisteria', 'cantidad' => 2]);
+    }
+
+    public function test_al_terminar_el_taller_puede_entrar_a_prefabricados_sin_tocar_el_inventario(): void
+    {
+        $preId    = $this->prepararPrefabricados();
+        $producto = Producto::create(['nombre' => 'Consola alistonada', 'categoria' => 'consolas', 'precio_base' => 500000]);
+        $ebanista = $this->trabajador([1]);
+
+        $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 3,
+            'pasos' => [['tipo_proceso' => 'ebanisteria', 'orden' => 1]],
+        ])->json('id');
+        $paso = ProduccionPaso::where('produccion_id', $prodId)->first();
+
+        $this->actingAs($ebanista)->patchJson("/api/produccion/pasos/{$paso->id}/completar", [
+            'trabajadores' => [], 'destino_final' => 'prefabricado', 'prefabricado_id' => $preId,
+        ])->assertOk();
+
+        $prod = Produccion::find($prodId);
+        $this->assertSame('en_reserva', $prod->estado);
+        $this->assertSame($preId, (int) $prod->prefabricado_id);
+        $this->assertSame(5, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+
+        $mov = DB::table('prefabricado_movimientos')->where('prefabricado_id', $preId)->first();
+        $this->assertSame('taller', $mov->tipo);
+        $this->assertSame(3, (int) $mov->cantidad);
+        $this->assertSame($prodId, (int) $mov->produccion_id);
+
+        // No es stock para vender: la Reserva no recibe nada.
+        $this->assertNull(Inventario::where('producto_id', $producto->id)->where('tienda_id', 1)->first());
+        $this->assertSame(0, DB::table('inventario_movimientos')->count());
+    }
+
+    public function test_con_un_prefabricado_archivado_el_paso_no_se_cierra(): void
+    {
+        $preId = $this->prepararPrefabricados();
+        DB::table('prefabricados')->where('id', $preId)->update(['activo' => false]);
+        $producto = Producto::create(['nombre' => 'Consola', 'categoria' => 'consolas', 'precio_base' => 1]);
+
+        $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 1,
+            'pasos' => [['tipo_proceso' => 'ebanisteria', 'orden' => 1]],
+        ])->json('id');
+        $paso = ProduccionPaso::where('produccion_id', $prodId)->first();
+
+        $this->actingAs($this->trabajador([1]))->patchJson("/api/produccion/pasos/{$paso->id}/completar", [
+            'trabajadores' => [], 'destino_final' => 'prefabricado', 'prefabricado_id' => $preId,
+        ])->assertStatus(422);
+
+        $this->assertSame('en_proceso', $paso->fresh()->estado);
+        $this->assertSame('en_proceso', Produccion::find($prodId)->estado);
+    }
 }

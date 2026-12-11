@@ -149,10 +149,15 @@ async function guardarTrabajadores(trabajadores, extra = {}) {
     if (modoModal.value === 'terminar') {
       completandoId.value = paso.id
       const destino = extra?.destino_final || null
-      await completarPaso(paso.id, { trabajadores, ...(destino ? { destino_final: destino } : {}) })
+      await completarPaso(paso.id, {
+        trabajadores,
+        ...(destino ? { destino_final: destino } : {}),
+        ...(destino === 'prefabricado' ? { prefabricado_id: extra.prefabricado_id } : {}),
+      })
       toast.success(
         destino === 'despacho' ? '¡Paso completado! La pieza pasó a despacho.'
         : destino === 'reserva' ? '¡Paso completado! La pieza entró a la Reserva.'
+        : destino === 'prefabricado' ? '¡Paso completado! La pieza entró a Prefabricados.'
         : '¡Paso completado!'
       )
     } else {

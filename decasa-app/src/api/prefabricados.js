@@ -1,0 +1,17 @@
+import api from './index'
+
+// Prefabricados: piezas a medio hacer de la fábrica (esqueletos, asientos sin
+// tapizar). No se venden: solo se cuentan. Ver PrefabricadoController.
+// filtros: { search, producto_id, etapa, existencia: con|sin|bajo_minimo, archivados }
+export const getPrefabricados         = (filtros = {}, opciones = {}) =>
+  api.get('/prefabricados', { params: limpiar(filtros), ...opciones })
+export const crearPrefabricado        = (data)       => api.post('/prefabricados', data)
+export const editarPrefabricado       = (id, data)   => api.patch(`/prefabricados/${id}`, data)
+export const activarPrefabricado      = (id, activo) => api.patch(`/prefabricados/${id}/activo`, { activo })
+// tipo: entrada | salida | ajuste (cantidad = lo que se contó)
+export const moverPrefabricado        = (id, data)   => api.post(`/prefabricados/${id}/movimiento`, data)
+export const getMovimientosPrefabricado = (id)       => api.get(`/prefabricados/${id}/movimientos`)
+
+function limpiar(obj) {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== '' && v !== null && v !== undefined && v !== false))
+}

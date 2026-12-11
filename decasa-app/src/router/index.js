@@ -195,7 +195,8 @@ export function puedeAbrir(to, auth) {
   if (to.meta.requiresEstadisticas && !auth.puedeEstadisticas) return false
   // Consultar costo: quien pide (el módulo) o quien responde (Costos).
   if (to.meta.requiresConsultas && !auth.puedeConsultarCosto && !auth.puedeCostos) return false
-  if (to.meta.requiresReserva && !auth.puedeReserva) return false
+  // Prefabricados (pestaña de Reserva) lo ve también quien tiene Producción (2026-12-11).
+  if (to.meta.requiresReserva && !(auth.puedeReserva || auth.isSupervisor || auth.puedeProduccion)) return false
   if (to.meta.requiresTelas && !auth.puedeUsarTelas && !auth.puedeRecargarTelas) return false
   // Si la lista de módulos todavía no llegó (se abrió el enlace directo), se
   // deja pasar: la pantalla la pide y decide ella si existe y si se puede.

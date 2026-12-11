@@ -305,10 +305,12 @@ function tipoProduccion(p) {
  * taller, así que hasta entonces está por definir.
  */
 function destinoFabricacion(p) {
+  // Guardada a medio hacer (2026-12-11): mismo estado que la Reserva, pero no es stock para vender.
+  if (p.prefabricado_id) return 'Prefabricados'
   if (p.estado === 'en_reserva' || p.depositado_at) return 'Reserva de Fábrica'
   if (p.estado === 'pendiente_despachador' || p.pasos?.some(x => x.tipo_proceso === 'despacho')) return 'Despacho'
   if (p.estado === 'listo' || p.estado === 'entregado') return 'Despacho'
-  return 'Se elige al terminar (Reserva o Despacho)'
+  return 'Se elige al terminar (Reserva, Despacho o Prefabricados)'
 }
 
 function badgeInfo(p) {
@@ -317,6 +319,9 @@ function badgeInfo(p) {
   }
   if (p.estado === 'pendiente') {
     return { label: 'Pendiente', cls: 'bg-yellow-100 text-yellow-700' }
+  }
+  if (p.estado === 'en_reserva' && p.prefabricado_id) {
+    return { label: 'En prefabricados', cls: 'bg-amber-100 text-amber-700' }
   }
   if (p.estado === 'pendiente_despachador') {
     return { label: 'En despacho prod.', cls: 'bg-purple-100 text-purple-700' }
@@ -805,6 +810,15 @@ onUnmounted(() => {
       >
         <QueueListIcon class="w-4 h-4" />
         Carga
+      </button>
+      <!-- Piezas a medio hacer guardadas en la fábrica (2026-12-11) -->
+      <button
+        v-if="auth.isSupervisor || auth.puedeProduccion || auth.puedeReserva"
+        @click="router.push({ name: 'reserva', query: { vista: 'prefabricados' } })"
+        class="text-sm text-gray-600 font-medium px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
+        title="Esqueletos y piezas a medio hacer guardadas en la fábrica"
+      >
+        Prefabricados
       </button>
       <button
         @click="alternarPorEntregar"

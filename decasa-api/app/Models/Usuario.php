@@ -497,6 +497,17 @@ class Usuario extends Authenticatable
             || count($this->procesosQuePuedeTrabajar()) > 0;
     }
 
+    /**
+     * ¿Ve y mueve los Prefabricados (esqueletos, asientos sin tapizar…)?
+     * Quien ve la Reserva o la Producción (usuario, 2026-12-11).
+     */
+    public function vePrefabricados(): bool
+    {
+        return $this->rol === 'supervisor'
+            || (bool) $this->acceso_reserva
+            || $this->veProduccion();
+    }
+
     /** ¿Puede además arrancar procesos y mover producciones? */
     public function gestionaProduccion(): bool
     {

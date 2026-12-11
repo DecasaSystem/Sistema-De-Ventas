@@ -85,6 +85,8 @@ class Produccion extends Model
         'estado',
         'motivo_retraso',
         'despachado_por',
+        // La fabricación que terminó en Prefabricados (2026-12-11).
+        'prefabricado_id',
     ];
 
     protected function casts(): array
@@ -134,6 +136,12 @@ class Produccion extends Model
     public function comboConfig()
     {
         return $this->belongsTo(ProductoVarianteConfig::class, 'combo_config_id');
+    }
+
+    /** El prefabricado al que entró la pieza, si terminó en Prefabricados. */
+    public function prefabricado()
+    {
+        return $this->belongsTo(Prefabricado::class, 'prefabricado_id');
     }
 
     public function creador()

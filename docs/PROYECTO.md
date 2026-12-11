@@ -506,6 +506,29 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   Inventario (`App\Support\OrdenExistencias`: de más a menos stock por defecto,
   menú de orden, Con stock / Agotados; sin "bajo mínimo"), y las variantes de la
   tarjeta van por stock, colapsadas a 6 con "+N más" y agrupadas por tela al abrir.
+- **Prefabricados** (2026-12-11, pestaña de Reserva: Terminados · Prefabricados): el
+  inventario interno de la fábrica, piezas a medio hacer (esqueleto de una silla,
+  asiento sin tapizar). **No se venden ni se ven como plata**: viven en sus propias
+  tablas (`prefabricados`, `prefabricado_producto`, `prefabricado_movimientos`), nunca
+  en `productos` / `inventario`, para que Elena, el catálogo, Nueva orden, Surtir, el
+  valor del inventario y Alegra no se enteren. Cada pieza: nombre, foto (sin foto se
+  ve la del primer producto), "hasta qué paso llega" (`etapa` = clave de
+  `tipos_proceso`), medida opcional, **varios productos para los que sirve** (o
+  ninguno), mínimo para avisar "pocas". La cantidad solo cambia por
+  `Services/MovimientoPrefabricado` (entrada, salida con motivo, conteo, y `taller`),
+  que deja renglón con el saldo; nunca queda en negativo. Con unidades no se archiva;
+  nunca se borra. La ven y la mueven quienes ven la Reserva o la Producción
+  (`Usuario::vePrefabricados`; a quien solo tiene Producción la Reserva le abre solo
+  esta pestaña, y Producción tiene el botón "Prefabricados"). **Entrada desde el
+  taller:** al cerrar el último paso de una fabricación interna, además de "A la
+  Reserva" y "A despacho" está "A Prefabricados" (`destino_final=prefabricado` +
+  `prefabricado_id`): suma sus unidades, la producción queda `en_reserva` con
+  `produccion.prefabricado_id` (el tablero dice "En prefabricados") y la tela
+  apartada se suelta. **Falta (fase 2, decidido por el usuario):** al arrancar una pieza
+  que tiene prefabricados que le sirven, preguntar si usar uno; los pasos que el
+  prefabricado ya tiene vienen marcados para saltar y la persona los cambia
+  (puede estar más adelantado, "ya lijado"). Tests en `PrefabricadosTest` y al final
+  de `ProducirParaReservaTest`.
 
 ### 6.7 Telas y módulos clonados
 - `CatalogoTelaController` (marca → tipo → color), `InventarioTelaController`

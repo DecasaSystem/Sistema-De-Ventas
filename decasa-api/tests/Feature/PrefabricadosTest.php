@@ -1,0 +1,200 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Prefabricado;
+use App\Models\Usuario;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Prefabricados (usuario, 2026-12-11): el inventario interno de la fábrica.
+ * Esqueletos y asientos sin tapizar que no se venden: solo se cuentan.
+ *
+ * El esquema se monta a mano: el historial de migraciones no corre en SQLite.
+ */
+class PrefabricadosTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('usuarios', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('email')->nullable(); $t->string('password')->nullable();
+            $t->string('rol')->nullable(); $t->boolean('activo')->default(true);
+            $t->boolean('acceso_reserva')->default(false); $t->boolean('acceso_produccion')->default(false);
+            $t->boolean('gestiona_produccion')->default(false);
+            $t->unsignedBigInteger('tienda_default_id')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('productos', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('categoria')->nullable();
+            $t->string('foto_url')->nullable(); $t->boolean('activo')->default(true);
+        });
+        Schema::create('tipos_proceso', function (Blueprint $t) {
+            $t->id(); $t->string('clave'); $t->string('nombre'); $t->boolean('activo')->default(true);
+            $t->unsignedTinyInteger('orden')->default(1);
+        });
+        Schema::create('proceso_trabajadores', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id'); $t->unsignedBigInteger('tipo_proceso_id');
+            $t->string('linea')->default('ambas');
+        });
+        self::crearTablasPrefabricados();
+
+        DB::table('productos')->insert([
+            ['id' => 1, 'nombre' => 'Silla Bali'],
+            ['id' => 2, 'nombre' => 'Silla Milán'],
+        ]);
+        DB::table('tipos_proceso')->insert([
+            ['clave' => 'ebanisteria',  'nombre' => 'Ebanistería',  'orden' => 1],
+            ['clave' => 'esqueleteria', 'nombre' => 'Esqueletería', 'orden' => 2],
+            ['clave' => 'tapizado',     'nombre' => 'Tapizado',     'orden' => 3],
+            ['clave' => 'despacho',     'nombre' => 'Despacho',     'orden' => 4],
+        ]);
+    }
+
+    /** Las mismas tablas de la migración 2026_12_11_000001 (sin llaves). */
+    public static function crearTablasPrefabricados(): void
+    {
+        Schema::create('prefabricados', function (Blueprint $t) {
+            $t->id(); $t->string('nombre', 150); $t->string('etapa', 40)->nullable(); $t->string('medida', 50)->nullable();
+            $t->string('foto_url', 500)->nullable(); $t->text('notas')->nullable();
+            $t->unsignedInteger('cantidad')->default(0); $t->unsignedInteger('stock_minimo')->default(0);
+            $t->boolean('activo')->default(true); $t->unsignedBigInteger('creado_por')->nullable(); $t->timestamps();
+        });
+        Schema::create('prefabricado_producto', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('prefabricado_id'); $t->unsignedBigInteger('producto_id');
+        });
+        Schema::create('prefabricado_movimientos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('prefabricado_id'); $t->string('tipo', 20); $t->integer('cantidad');
+            $t->unsignedInteger('saldo'); $t->string('motivo', 200)->nullable();
+            $t->unsignedBigInteger('produccion_id')->nullable(); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->timestamp('created_at')->nullable();
+        });
+    }
+
+    private function usuario(array $extra = []): Usuario
+    {
+        return Usuario::create(array_merge([
+            'nombre' => 'Persona', 'email' => uniqid() . '@d.com', 'password' => 'x', 'rol' => 'vendedor', 'created_at' => now(),
+        ], $extra));
+    }
+
+    private function crear(Usuario $u, array $datos = [])
+    {
+        return $this->actingAs($u)->postJson('/api/prefabricados', array_merge([
+            'nombre' => 'Esqueleto silla', 'etapa' => 'esqueleteria', 'producto_ids' => [1, 2], 'cantidad_inicial' => 5,
+        ], $datos));
+    }
+
+    public function test_lo_ven_quienes_tienen_reserva_o_produccion_y_nadie_mas(): void
+    {
+        $this->actingAs($this->usuario())->getJson('/api/prefabricados')->assertStatus(403);
+
+        $this->actingAs($this->usuario(['acceso_reserva' => true]))->getJson('/api/prefabricados')->assertOk();
+        $this->actingAs($this->usuario(['acceso_produccion' => true]))->getJson('/api/prefabricados')->assertOk();
+        $this->actingAs($this->usuario(['rol' => 'supervisor']))->getJson('/api/prefabricados')->assertOk();
+
+        // Quien solo trabaja un paso del taller también ve Producción.
+        $tapicero = $this->usuario(['rol' => 'trabajador']);
+        DB::table('proceso_trabajadores')->insert(['usuario_id' => $tapicero->id, 'tipo_proceso_id' => 3]);
+        $this->actingAs($tapicero)->getJson('/api/prefabricados')->assertOk();
+    }
+
+    public function test_crear_con_varios_productos_medida_opcional_y_conteo_inicial(): void
+    {
+        $u = $this->usuario(['acceso_reserva' => true]);
+
+        $resp = $this->crear($u)->assertCreated()->json();
+
+        $this->assertSame(5, $resp['cantidad']);
+        $this->assertNull($resp['medida']);
+        $this->assertCount(2, $resp['productos']);
+
+        $mov = DB::table('prefabricado_movimientos')->where('prefabricado_id', $resp['id'])->first();
+        $this->assertSame('entrada', $mov->tipo);
+        $this->assertSame(5, (int) $mov->cantidad);
+        $this->assertSame(5, (int) $mov->saldo);
+        $this->assertSame('Conteo inicial', $mov->motivo);
+        $this->assertSame($u->id, (int) $mov->usuario_id);
+
+        // Con medida y sin productos también se puede.
+        $otro = $this->crear($u, ['nombre' => 'Base cama', 'medida' => '1.40', 'producto_ids' => [], 'cantidad_inicial' => 0])
+            ->assertCreated()->json();
+        $this->assertSame('1.40', $otro['medida']);
+        $this->assertSame(0, DB::table('prefabricado_movimientos')->where('prefabricado_id', $otro['id'])->count());
+    }
+
+    public function test_un_paso_que_no_existe_no_se_deja_como_etapa(): void
+    {
+        $this->crear($this->usuario(['acceso_reserva' => true]), ['etapa' => 'volar'])->assertStatus(422);
+    }
+
+    public function test_entradas_salidas_y_conteo_dejan_su_renglon_y_nunca_queda_en_negativo(): void
+    {
+        $u  = $this->usuario(['acceso_produccion' => true]);
+        $id = $this->crear($u)->json('id');
+
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'entrada', 'cantidad' => 3])
+            ->assertOk()->assertJsonPath('cantidad', 8);
+
+        // La salida pide motivo.
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'salida', 'cantidad' => 2])
+            ->assertStatus(422);
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'salida', 'cantidad' => 2, 'motivo' => 'Se dañaron'])
+            ->assertOk()->assertJsonPath('cantidad', 6);
+
+        // No se saca más de lo que hay.
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'salida', 'cantidad' => 7, 'motivo' => 'x'])
+            ->assertStatus(422);
+        $this->assertSame(6, Prefabricado::find($id)->cantidad);
+
+        // Conteo físico: queda lo que se contó y dice cuánto había.
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'ajuste', 'cantidad' => 4, 'motivo' => 'Conteo del sábado'])
+            ->assertOk()->assertJsonPath('cantidad', 4);
+
+        $movs = $this->actingAs($u)->getJson("/api/prefabricados/{$id}/movimientos")->assertOk()->json();
+        $this->assertSame(['ajuste', 'salida', 'entrada', 'entrada'], array_column($movs, 'tipo'));
+        $this->assertSame(-2, $movs[0]['cantidad']);
+        $this->assertSame(4, $movs[0]['saldo']);
+        $this->assertStringContainsString('había 6, hay 4', $movs[0]['motivo']);
+    }
+
+    public function test_con_unidades_no_se_archiva_y_archivado_no_sale_en_la_lista(): void
+    {
+        $u  = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->crear($u)->json('id');
+
+        $this->actingAs($u)->patchJson("/api/prefabricados/{$id}/activo", ['activo' => false])->assertStatus(422);
+
+        $this->actingAs($u)->postJson("/api/prefabricados/{$id}/movimiento", ['tipo' => 'ajuste', 'cantidad' => 0, 'motivo' => 'Ya no hay'])->assertOk();
+        $this->actingAs($u)->patchJson("/api/prefabricados/{$id}/activo", ['activo' => false])->assertOk();
+
+        $this->assertCount(0, $this->actingAs($u)->getJson('/api/prefabricados')->json('data'));
+        $this->assertCount(1, $this->actingAs($u)->getJson('/api/prefabricados?archivados=1')->json('data'));
+        // Nunca se borra: el historial sigue.
+        $this->assertSame(2, DB::table('prefabricado_movimientos')->where('prefabricado_id', $id)->count());
+    }
+
+    public function test_filtra_por_producto_y_por_poco_y_resume_lo_activo(): void
+    {
+        $u = $this->usuario(['acceso_reserva' => true]);
+        $this->crear($u, ['nombre' => 'Esqueleto Bali', 'producto_ids' => [1], 'cantidad_inicial' => 2, 'stock_minimo' => 4]);
+        $this->crear($u, ['nombre' => 'Asiento Milán', 'producto_ids' => [2], 'cantidad_inicial' => 6]);
+
+        $r = $this->actingAs($u)->getJson('/api/prefabricados?producto_id=1')->assertOk()->json();
+        $this->assertSame(['Esqueleto Bali'], array_column($r['data'], 'nombre'));
+        $this->assertTrue($r['data'][0]['bajo_minimo']);
+        $this->assertSame(['piezas' => 2, 'unidades' => 8, 'bajo_minimo' => 1], $r['resumen']);
+        // Los pasos para escoger la etapa, sin despacho.
+        $this->assertNotContains('despacho', array_column($r['etapas'], 'clave'));
+
+        $poco = $this->actingAs($u)->getJson('/api/prefabricados?existencia=bajo_minimo')->json('data');
+        $this->assertSame(['Esqueleto Bali'], array_column($poco, 'nombre'));
+
+        // Se busca también por el producto para el que sirve.
+        $this->assertSame(['Asiento Milán'], array_column(
+            $this->actingAs($u)->getJson('/api/prefabricados?search=milán')->json('data'), 'nombre'));
+    }
+}

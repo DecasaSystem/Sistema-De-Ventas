@@ -19,6 +19,8 @@ import { useTelaFotos } from '@/composables/useTelaFotos'
 import api from '@/api'
 import { pesos } from '@/utils/pesos'
 import InputPesos from '@/components/common/InputPesos.vue'
+import PrefabricadosPanel from '@/components/reserva/PrefabricadosPanel.vue'
+import { useRoute, useRouter } from 'vue-router'
 
 const toast      = useToast()
 const auth       = useAuthStore()
@@ -680,10 +682,35 @@ async function openHistorial(item) {
   }
 }
 
-onMounted(async () => {
+// ── Pestañas: Terminados · Prefabricados (2026-12-11) ──────────────────
+// Prefabricados lo ven también quienes solo tienen Producción (usuario:
+// "quien ve reserva y producción"); a ellos no se les abre lo de vender.
+const VISTAS = [
+  { valor: 'terminados',    label: 'Terminados' },
+  { valor: 'prefabricados', label: 'Prefabricados' },
+]
+const route  = useRoute()
+const router = useRouter()
+const veTerminados = computed(() => auth.isSupervisor || auth.puedeReserva)
+const vista = ref(!veTerminados.value || route.query.vista === 'prefabricados' ? 'prefabricados' : 'terminados')
+let terminadosCargados = false
+
+function cambiarVista(v) {
+  vista.value = v
+  router.replace({ query: { ...route.query, vista: v === 'prefabricados' ? 'prefabricados' : undefined } })
+  if (v === 'terminados') cargarTerminados()
+}
+
+async function cargarTerminados() {
+  if (terminadosCargados || !veTerminados.value) return
+  terminadosCargados = true
   try { const { data } = await getReservaInfo(); fabricaId.value = data.id } catch {}
   cargarCategorias()
   cargarInventario(true)
+}
+
+onMounted(() => {
+  if (vista.value === 'terminados') cargarTerminados()
 })
 </script>
 
@@ -692,10 +719,20 @@ onMounted(async () => {
     <!-- Header -->
     <div class="flex items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">
-        Reserva de Fábrica<span v-if="soloLectura" class="ml-2 text-xs font-normal text-gray-400">(solo lectura)</span>
+        Reserva de Fábrica<span v-if="soloLectura && vista === 'terminados'" class="ml-2 text-xs font-normal text-gray-400">(solo lectura)</span>
       </h2>
     </div>
 
+    <!-- Terminados (lo que se vende) · Prefabricados (piezas a medio hacer) -->
+    <div v-if="veTerminados" class="flex bg-gray-100 rounded-xl p-1">
+      <button v-for="t in VISTAS" :key="t.valor" type="button" @click="cambiarVista(t.valor)"
+        :class="['flex-1 rounded-lg py-2 text-sm font-semibold transition-colors',
+          vista === t.valor ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+        {{ t.label }}
+      </button>
+    </div>
+
+    <template v-if="vista === 'terminados'">
     <div class="flex items-center gap-2 bg-purple-50 rounded-lg px-3 py-2">
       <ArchiveBoxIcon class="w-4 h-4 text-purple-500 flex-shrink-0" />
       <p class="text-xs text-purple-700 font-medium">Productos terminados en fábrica — disponibles para venta directa al cliente</p>
@@ -1048,6 +1085,9 @@ onMounted(async () => {
         <div v-else-if="!tieneMas && inventario.length > 0" class="text-xs text-gray-300">{{ inventario.length }} productos</div>
       </div>
     </template>
+    </template>
+
+    <PrefabricadosPanel v-else />
 
 
     <!-- Modal Agregar stock -->

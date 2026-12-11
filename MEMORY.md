@@ -812,6 +812,16 @@ escribiendo precios (Fase 1b).
   producto (con precios si cambian) o quitarlo (ver §6.5). Por defecto mío (**falta confirmar**): si el
   otro tipo no tiene la opción, se le crea; quitar sin reemplazar no se deja con órdenes por entregar.
   Visto en el navegador con servidor falso (390 px, claro y oscuro) el 2026-12-09.
+- **Prefabricados en la Reserva** (usuario, 2026-12-11, fase 1 hecha, **sin subir**, trae **migración**
+  `2026_12_11_000001_crear_prefabricados`, solo crea 3 tablas y agrega `produccion.prefabricado_id`).
+  Esqueletos y piezas a medio hacer de la fábrica: "no se vería para vender, solo cuántos y cuáles hay
+  para mandarlos a producción". Decisiones del usuario: **aparte de `productos`** (Elena y el catálogo no
+  los ven), una pieza **sirve para varios productos**, **la medida importa pero es opcional**, la ven y
+  mueven **quienes ven Reserva o Producción**. Detalle en `docs/PROYECTO.md` §6.6. **Fase 2 pendiente**
+  (usuario: "es mejor preguntar"): al arrancar una pieza con prefabricados que le sirven, preguntar si usar
+  uno; los pasos que ya tiene vienen marcados para saltar y la persona los cambia ("puede que ya esté
+  lijado"). Por defecto mío (**falta confirmar**): con unidades no se archiva; la salida y el conteo piden
+  motivo; al entrar desde el taller se suelta la tela apartada.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la
