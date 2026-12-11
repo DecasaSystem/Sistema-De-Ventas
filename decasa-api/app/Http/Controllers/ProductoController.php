@@ -232,6 +232,11 @@ class ProductoController extends Controller
 
         $data = $request->validate($rules);
 
+        // Ver update(): las fotos solo de Cloudinary/S3 (H6/H7).
+        if (! empty($data['foto_url']) && ! self::esFotoNuestra($data['foto_url'])) {
+            return response()->json(['message' => 'La foto tiene que subirse desde el programa.'], 422);
+        }
+
         $producto = Producto::create([
             'nombre'         => $data['nombre'],
             'categoria'      => $data['categoria'] ?? null,
@@ -245,8 +250,11 @@ class ProductoController extends Controller
             'activo'         => true,
         ]);
 
-        $tiendaIds = $user->rol === 'vendedor'
-            ? [$user->tienda_default_id]
+        // Quien no es supervisor lo crea en su tienda, como el vendedor (antes
+        // solo el rol 'vendedor': otro rol caía en $data['tiendas'], que no
+        // se le pide, y fallaba con 500). H2/H7.
+        $tiendaIds = $user->rol !== 'supervisor'
+            ? array_filter([$user->tienda_default_id])
             : $data['tiendas'];
 
         foreach ($tiendaIds as $tiendaId) {
@@ -304,6 +312,23 @@ class ProductoController extends Controller
 
         if (empty($data)) {
             return response()->json(['message' => 'Nada que actualizar.'], 422);
+        }
+
+        // El precio base lo cambia solo el supervisor (decisión del dueño,
+        // 2026-12-11): es lo que cobra Nueva orden y lo que Elena les dice a
+        // los clientes. Antes cualquiera con sesión lo cambiaba. H7.
+        if (array_key_exists('precio_base', $data)
+            && (float) $data['precio_base'] !== (float) $producto->precio_base
+            && $request->user()->rol !== 'supervisor') {
+            return response()->json(['message' => 'Solo un supervisor cambia el precio de un producto.'], 403);
+        }
+
+        // Las fotos van a Cloudinary (UploadController): un link de otra parte
+        // terminaría en los PDF y en el catálogo. H6/H7.
+        foreach (['foto_url', 'foto_url_2'] as $campo) {
+            if (! empty($data[$campo]) && ! self::esFotoNuestra($data[$campo])) {
+                return response()->json(['message' => 'La foto tiene que subirse desde el programa.'], 422);
+            }
         }
 
         $producto->update($data);
@@ -559,5 +584,23 @@ class ProductoController extends Controller
         $producto = Producto::findOrFail($id);
         $producto->update(['activo' => false]);
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * ¿Es un link de donde guardamos las fotos? Cloudinary (lo que devuelve
+     * POST /upload/foto) o S3 (fotos viejas), por https. La misma regla que
+     * ConvierteImagenesPdf usa al meterlas en los PDF.
+     */
+    private static function esFotoNuestra(string $url): bool
+    {
+        $partes = parse_url($url);
+        if (strtolower($partes['scheme'] ?? '') !== 'https') return false;
+
+        $host = strtolower(rtrim($partes['host'] ?? '', '.'));
+        foreach (['cloudinary.com', 'amazonaws.com'] as $dominio) {
+            if ($host === $dominio || str_ends_with($host, '.' . $dominio)) return true;
+        }
+
+        return false;
     }
 }

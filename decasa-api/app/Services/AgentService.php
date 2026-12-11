@@ -3117,6 +3117,20 @@ EOT;
 
     // ─── Cotizador de precio para restauración de muebles ───────────────────────
 
+    /**
+     * Factor del precio de venta sugerido de una restauración: el mismo ×1,8
+     * que usaba el cotizador viejo ("margen estándar de servicio"), ahora
+     * aplicado por el código y no por la IA. Cambiarlo es una regla de plata:
+     * se pregunta al dueño.
+     */
+    public const FACTOR_VENTA_RESTAURACION = 1.8;
+
+    /**
+     * Cotizador de restauración. La IA arma la receta del trabajo (materiales
+     * del catálogo por id y horas por oficio); CostoCalculator pone los
+     * precios de la base. Antes el modelo devolvía las cifras y se pasaban
+     * tal cual (Fase 1b del cotizador; revisión de seguridad H14).
+     */
     private function calcularPrecioRestauracion(array $params): array
     {
         $nombre   = trim($params['nombre']  ?? 'Mueble');
@@ -3124,93 +3138,30 @@ EOT;
         $cantidad = max(1, (int) ($params['cantidad'] ?? 1));
         $boceto   = $params['boceto_url'] ?? null;
 
-        $tarifasTexto = DB::table('tarifas_proceso')
-            ->orderBy('proceso')
-            ->get(['proceso', 'descripcion', 'unidad', 'tarifa', 'cargo'])
-            ->map(fn($t) =>
-                "- {$t->proceso} ({$t->descripcion}): \${$t->tarifa} por {$t->unidad}" .
-                ($t->cargo ? " [operario: {$t->cargo}]" : '')
-            )->implode("\n");
+        $contexto = "Mueble del cliente a restaurar: \"{$nombre}\"."
+            . ($trabajo ? " Trabajo solicitado: {$trabajo}." : ' Trabajo solicitado: sin detalle (estímalo y decláralo en supuestos).');
 
-        $salariosTexto = DB::table('salarios_cargo')
-            ->orderBy('cargo')
-            ->get(['cargo', 'descripcion', 'tarifa_hora'])
-            ->map(fn($s) => "- {$s->cargo} ({$s->descripcion}): \${$s->tarifa_hora}/hora")
-            ->implode("\n");
+        // Mismos candidatos que la fabricación, por las palabras del mueble y
+        // del trabajo (tela, espuma, laca…). Sin fichas de referencia: una
+        // restauración no se parece a fabricar el mueble.
+        $candidatos = $this->materialesCandidatos("{$nombre} {$trabajo} tela espuma laca", []);
 
-        // Fallback si las tablas aún no tienen datos
-        if (empty($tarifasTexto)) {
-            $tarifasTexto = "- tapizado: $18.000 por hora [tapicero]\n- carpinteria: $15.000 por hora [carpintero]\n- lacado: $12.000 por hora [pintor]\n- lijado: $10.000 por hora [lijador]";
-        }
-        if (empty($salariosTexto)) {
-            $salariosTexto = "- tapicero: $18.000/hora\n- carpintero: $15.000/hora\n- pintor: $12.000/hora\n- lijador: $10.000/hora";
-        }
+        $bom = $this->bomBuilder->construirRestauracion($contexto, $candidatos, $boceto);
 
-        $system = <<<SYSTEM
-Eres el cotizador de DECASA Muebles para servicios de RESTAURACIÓN de muebles del cliente.
-Calcula el costo del servicio y el precio de venta.
-DEVUELVE SOLO JSON VÁLIDO sin markdown ni texto adicional.
-
-Estructura del JSON (exactamente estos campos):
-{
-  "precio_fabricacion": number,
-  "precio_sugerido_venta": number,
-  "desglose_materiales": [{"descripcion": string, "subtotal": number}],
-  "desglose_mano_obra": [{"descripcion": string, "subtotal": number}],
-  "notas": string
-}
-
-TARIFAS DE PROCESO DISPONIBLES:
-{$tarifasTexto}
-
-TARIFAS DE PERSONAL POR HORA:
-{$salariosTexto}
-
-REGLAS:
-- precio_sugerido_venta = precio_fabricacion × 1.8 (margen estándar de servicio)
-- precio_fabricacion = total materiales + total mano de obra
-- Cantidad de piezas a restaurar: {$cantidad} (multiplica costos proporcionales si aplica)
-- Mano de obra: usa las tarifas disponibles. Si el trabajo combina varias operaciones (ej: tapizado + laca), suma cada proceso por separado
-- Materiales: solo los que el trabajo realmente requiere (tela, espuma, laca, barniz, puntillas, etc.). Si no se especifica el material, usa un estimado razonable para el mueble
-- Si hay imagen del mueble: analiza su estado, tamaño estimado y componentes para refinar el estimado
-- Si algo es incierto (material exacto, dimensiones, estado), indícalo en notas con ⚠️
-- desglose_materiales puede estar vacío [] si el trabajo es solo mano de obra (ej: solo laca)
-SYSTEM;
-
-        $userText = "Mueble: {$nombre}\n";
-        if ($trabajo) $userText .= "Trabajo solicitado: {$trabajo}\n";
-        $userText .= "Cantidad: {$cantidad} pieza(s)";
-
-        $messages = [['role' => 'system', 'content' => $system]];
-        $messages[] = $boceto
-            ? [
-                'role'    => 'user',
-                'content' => [
-                    ['type' => 'text',      'text'      => $userText],
-                    ['type' => 'image_url', 'image_url' => ['url' => $boceto, 'detail' => 'high']],
-                ],
-            ]
-            : ['role' => 'user', 'content' => $userText];
-
-        try {
-            $response = OpenAI::chat()->create([
-                'model'           => config('openai.model', 'gpt-4o-mini'),
-                'messages'        => $messages,
-                'max_tokens'      => 1200,
-                'response_format' => ['type' => 'json_object'],
-            ]);
-
-            $raw     = trim($response->choices[0]->message->content ?? '');
-            $decoded = json_decode($raw, true);
-
-            if (!$decoded || !isset($decoded['precio_fabricacion'])) {
-                return ['ok' => false, 'error' => 'No se pudo calcular. Agrega más detalles del trabajo a realizar.'];
-            }
-
-            return array_merge(['ok' => true, 'tool_usado' => 'restauracion'], $decoded);
-        } catch (\Throwable $e) {
-            \Log::error('calcularPrecioRestauracion', ['err' => $e->getMessage()]);
+        if (empty($bom['componentes']) && ! empty($bom['error'])) {
             return ['ok' => false, 'error' => 'Error al consultar la IA. Intenta de nuevo.'];
         }
+
+        $resultado = $this->calculator->calcular($bom, [
+            'multiplicador' => self::FACTOR_VENTA_RESTAURACION,
+            'regla_venta'   => 'multiplicador',
+            'cantidad'      => $cantidad,
+        ]);
+
+        return array_merge([
+            'ok'         => true,
+            'tool_usado' => 'restauracion',
+            'bom'        => $bom,
+        ], $resultado);
     }
 }

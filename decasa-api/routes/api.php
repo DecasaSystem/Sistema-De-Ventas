@@ -398,7 +398,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Restauraciones
     Route::get('/restauraciones',  [RestauracionController::class, 'index']);
-    Route::post('/restauraciones', [RestauracionController::class, 'store']);
+    // POST /restauraciones se quitó (2026-12-11, H16): creaba la orden sin
+    // permisos, sin consecutivo y sin anticipo. Las restauraciones se crean en
+    // Nueva orden (serie R); el dueño confirmó que el camino viejo no se usa.
 
     // Pagos
     Route::get('/ordenes/{id}/pagos',  [PagoController::class, 'index']);

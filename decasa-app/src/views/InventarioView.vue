@@ -3241,8 +3241,15 @@ onMounted(async () => {
           <!-- Cuerpo scrollable -->
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-4">
 
-            <!-- Cambiar precio -->
-            <div>
+            <!-- Cambiar precio: solo el supervisor (decisión del dueño 2026-12-11).
+                 El precio base es lo que cobra Nueva orden y lo que Elena les dice
+                 a los clientes; el servidor también lo exige. -->
+            <div v-if="!auth.isSupervisor">
+              <p class="block text-sm font-medium text-gray-700 mb-1">Precio base</p>
+              <MoneyDisplay :amount="parseFloat(itemGestionar?.producto?.precio_base ?? 0)" bold />
+              <p class="text-xs text-gray-500 mt-1">Solo un supervisor cambia el precio.</p>
+            </div>
+            <div v-else>
               <label class="block text-sm font-medium text-gray-700 mb-1">Precio base</label>
               <InputPesos
                 v-model="nuevoPrecio"

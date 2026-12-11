@@ -71,8 +71,10 @@ puede ser por el mismo o por otro de distinto valor (se recalcula el saldo).
 fabricación real**; la ganancia la pone el supervisor. Precio de venta sugerido =
 costo × `factor_venta_sugerido` (default 2.0, editable en Costos → Tarifas).
 Duplicados de `materiales` se marcan (`activo`, `equivalente_a_id`), nunca se
-borran. Pendiente: la ruta de **restauración** del cotizador sigue con la IA
-escribiendo precios (Fase 1b).
+borran. **Fase 1b hecha el 2026-12-11 (sin subir):** la restauración también va por receta
+(`BomBuilder::construirRestauracion` + `CostoCalculator`), venta sugerida = costo × 1,8
+(`FACTOR_VENTA_RESTAURACION`, el factor de siempre; cambiarlo es regla de plata). Las telas de
+`catalogo_telas` aún no son candidatas: la IA las manda a "consultar".
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,
@@ -108,11 +110,15 @@ escribiendo precios (Fase 1b).
   decisión del dueño; H15 y H19 se revisan en el panel de producción; H6, H13, H14 y H18 son
   técnicos.
   Luego, también sin subir: H6 (fotos de PDF solo de Cloudinary/S3), H18 (sin datos de Aiven
-  en el código) y freno de login por cuenta (10 fallos = 15 min, H19). Quedan H13 y H14.
+  en el código) y freno de login por cuenta (10 fallos = 15 min, H19).
+  Cuarto grupo, sin subir: H7 (**decisión del dueño 2026-12-11: el precio base lo cambia solo
+  el supervisor**), H16 (**decisión: solo se usa lo nuevo**; se quitó `POST /restauraciones`),
+  H13 (Laravel 13.46 y demás; queda 1 aviso bajo de `openai-php/client`) y H14. Solo faltan
+  H15 y `FRONTEND_URL` (revisar en producción).
 - Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
   `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
   usuario si siguen vivas antes de basarse en ellas.
-- Cotizador: Fase 1b (restauración) pendiente; constantes `ESCALA` y `× 0.70`
+- Cotizador: constantes `ESCALA` y `× 0.70`
   en `AgentService` quedaron sin efecto y se pueden limpiar.
 
 - **Rendimiento** (`docs/plan-rendimiento.md`): la causa n.º 1 de la lentitud

@@ -418,8 +418,18 @@ Suite completa: 756 pruebas, los mismos 10 fallos preexistentes. `npx vite build
 | H19 (login) | Arreglado | `AuthController::login`: 10 claves malas seguidas para un correo lo frenan 15 min (429), venga de la IP que venga; entrar bien lo limpia. Ojo: alguien que conozca el correo puede frenarle la entrada a esa persona 15 min (el supervisor le puede cambiar la clave, o entra con Google). | `TercerGrupoSeguridadTest` |
 
 Suite completa: 759 pruebas, los mismos 10 fallos preexistentes.
-Quedan: H7 y H16 (decisión del dueño), H15 y `FRONTEND_URL` de H19 (revisar en producción),
-H13 (dependencias) y H14 (Fase 1b del cotizador).
+
+**Cuarto grupo (2026-12-11, sin subir):**
+
+| Hallazgo | Estado | Qué se hizo | Prueba |
+|---|---|---|---|
+| H7 | Arreglado (back + front) | Decisión del dueño: **el precio base lo cambia solo el supervisor** (`ProductoController::update`, 403 si otro rol lo cambia; mandar el mismo precio no cuenta). En Inventario, quien no es supervisor ve el precio sin poder editarlo. `foto_url`/`foto_url_2` solo https de Cloudinary/S3 al crear y al editar. Crear productos sigue abierto: los roles que venden crean personalizados desde Nueva orden (y quien no es supervisor los crea en su tienda; antes otro rol caía en un 500). | `CuartoGrupoSeguridadTest` |
+| H16 | Arreglado | Decisión del dueño: solo se usa lo nuevo. Se quitó `POST /restauraciones` (la pantalla vieja `RestauracionView` no está en el router). `GET /restauraciones` queda (usa `visiblesPara`). | `CuartoGrupoSeguridadTest` |
+| H13 | Arreglado | `composer update` dentro de los rangos de `composer.json`: Laravel 13.7 → 13.46, Guzzle 7.10 → 7.18, psr7 2.13, DomPDF 3.1.6, PhpSpreadsheet 1.30.9, maatwebsite/excel 3.1.70, Symfony 8.2, commonmark 2.10, Carbon 3.15, web-push 10.1 y dependencias. `composer audit`: de 171 avisos en 20 paquetes a **1 bajo** (`openai-php/client`: el arreglo pide subir `openai-php/laravel` a otra versión menor, que cambia `composer.json`; queda pendiente). Plataforma: PHP 8.4, igual que la imagen de Docker. | Suite completa |
+| H14 | Arreglado | Fase 1b del cotizador: `BomBuilder::construirRestauracion` pide la receta (material por id, horas por oficio) y `CostoCalculator` pone los precios de la base; el saneo descarta cualquier cifra del modelo. Venta sugerida = costo × 1,8 (`AgentService::FACTOR_VENTA_RESTAURACION`, el mismo factor de antes). Si no hay receta: $0 y `requiere_revision`. Las telas de `catalogo_telas` no están entre los candidatos: la IA las pone en "consultar". | `CotizadorRestauracionTest` |
+
+Suite completa: 765 pruebas, los mismos 10 fallos preexistentes. `npx vite build` sin errores.
+Quedan: H15 y `FRONTEND_URL` de H19 (revisar en producción) y el aviso bajo de `openai-php/client`.
 
 ## 6. Orden sugerido para arreglar
 
