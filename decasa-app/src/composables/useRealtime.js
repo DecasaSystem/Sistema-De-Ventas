@@ -4,10 +4,6 @@ import { onBeforeUnmount } from 'vue'
  * Composable para suscribirse a canales de Reverb.
  * Limpia las suscripciones automáticamente al desmontar el componente.
  *
- * Los canales son privados: Reverb pide permiso a /api/broadcasting/auth con
- * la sesión (ver plugins/echo.js y routes/channels.php en la API). Antes eran
- * públicos y los escuchaba cualquiera con la llave de Reverb, sin cuenta.
- *
  * Uso:
  *   const { listen } = useRealtime()
  *   listen('ordenes', 'orden.actualizada', (data) => { ... })

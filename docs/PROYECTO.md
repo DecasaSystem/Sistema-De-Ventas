@@ -70,6 +70,19 @@ cotización ─convertir─▶ borrador ─completar─▶ pendiente_anticipo �
   Login con contraseña o Google (`GOOGLE_CLIENT_ID`). Varias personas pueden
   turnarse una misma sesión ("perfiles alternos", hasta 4).
 - **Archivos:** fotos a Cloudinary (`/upload/foto`), PDFs generados al vuelo con DomPDF.
+- **Videos cortos** (2026-12-02): en bocetos (Nueva orden, Editar orden) y garantías (reportar y
+  visita) se puede adjuntar un video de máx. 30 s. `components/common/AgregarVideo.vue` lo recorta
+  como en WhatsApp, el celular lo comprime a 720p (`utils/subirVideo.js`, librería Mediabunny, se
+  baja solo al usarla) y lo sube **directo a Cloudinary** con la firma de `POST /upload/firma-video`
+  (no pasa por Render). La firma lleva el tramo y una transformación de entrada (720p, MP4/H.264,
+  `VideosCloudinary::transformacion`): si el celular no puede comprimir, sube el original y recorta
+  Cloudinary. El enlace va en las mismas listas de fotos; `<img>` muestra un cuadro del video
+  (`miniatura`, `cloudinaryOpt`), el visor lo reproduce, y el PDF y la IA reciben ese cuadro
+  (`VideosCloudinary::comoFoto`). Carpetas con video: `VideosCloudinary::CARPETAS`.
+  Desde el 2026-12-03 también en entregas (foto de cada producto y comprobante de cada pago),
+  comprobantes (anticipo, Registrar pago, egreso de Caja) y el producto fuera de catálogo de
+  Nueva orden. La entrega recibe el video como enlace (`videos_producto[id][]`, `videos_pago[]`,
+  `videos_pago_por_pago[i][]`) y solo acepta los de nuestra cuenta (`VideosCloudinary::esVideoSubido`).
 - **Tiempo real:** Laravel Reverb (protocolo Pusher) + `laravel-echo` en la app;
   si no hay Reverb, la app hace polling.
 - **Push:** `minishlink/web-push` + service worker `public/sw.js`.
@@ -131,14 +144,14 @@ Laravel 13 / PHP 8.4. Dependencias clave: `laravel/sanctum`, `laravel/reverb`,
 
 | Servicio | Responsabilidad |
 |---|---|
-| `AgentService` | Chat de IA con ~25 tools (ventas, inventario, producción, comisiones, fichas…) y `calcularPrecioItem()` (cotizador determinístico) |
+| `AgentService` | Chat de IA con ~26 tools (ventas, qué fabricar, inventario, producción, garantías, promociones, comisiones, fichas…) y `calcularPrecioItem()` (cotizador determinístico). Permisos en `Asistente/PermisosAsistente`, análisis de fabricación en `Asistente/QueFabricar` |
 | `EntregaService` | **Única puerta para entregar**: cierra una entrega (`DespachoItem` + `EntregaLinea`), baja stock por línea, cierra producción, deja la orden en su estado |
 | `NumeracionOrdenes` | Corregir números: convertir a/de FV2 o R y correr consecutivos sin dejar huecos |
 | `ComisionIndependientes` | Comisión de independientes (5 % fijo, bolsón de restauraciones, abono a almacén) |
 | `AnticiposComision` | Libro de anticipos de comisión y su descuento al pagar |
 | `CambiosDePlata` | Detecta qué cambios de una orden mueven plata (requieren aprobación) |
 | `DescuentoCondicionadoService` | Descuento que se pierde si se paga con tarjeta/Addi/otro |
-| `Cartera` | Órdenes que deben plata (misma regla para pantalla y Excel) |
+| `Cartera` | Órdenes que deben plata (misma regla para pantalla y Excel). Cada fila trae su `tipo` (venta, restauración, FV2, con `Orden::sqlTipo`); la pantalla filtra por tipo con gráficas (dona por tipo, antigüedad, por tienda/vendedor) y el Excel recibe `tipo_orden` para sacar lo mismo |
 | `ConsumoTelas` | Apartar / descontar / soltar metros de tela según las ventas |
 | `MovimientoTraslado` | Mover stock entre tiendas (con tela y apartados) |
 | `ReservaDeposito` | Dejar piezas terminadas en la Reserva de Fábrica |
@@ -166,7 +179,8 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 | `src/stores/` | `auth` (sesión, perfiles alternos, todos los `puedeX`), `notificaciones`, `modulos` (nombres personalizados), `pasos`, `despacho`, `surtidos`, `consultas`, `appearance` (modo oscuro, tamaño de letra) |
 | `src/composables/` | `useRealtime` (Echo), `useToast`, `usePushNotifications`, `usePwaInstall`, `useBorradorLocal` (borradores en el aparato), `useFiltrosRecordados`, `useTelas`, `useTiposProceso`, sockets de despacho/surtidos |
 | `src/components/` | Por dominio: `ordenes/`, `despacho/`, `produccion/`, `inventario/`, `costos/`, `comisiones/`, `reportes/`, `gestion/`, `encargos/`, `anexo/`, `common/` (BadgeEstado, InputPesos, MoneyDisplay, ComboInput, IconoPicker…) + `AgentChat`, `BocetoCanvas`, `FirmaCanvas`, `DireccionColombia` |
-| `src/utils/` | `pesos`, `descuentos`, `juegos` (venta por juego/pieza), `colaPeticiones`, `comprimirImagen`, `cloudinary`, `exportarExcel`, `excelComisiones`, `whatsapp`, `navegacion` |
+| `src/utils/` | `pesos`, `descuentos`, `juegos` (venta por juego/pieza), `colaPeticiones`, `comprimirImagen`, `cloudinary`, `exportarExcel`, `excelComisiones`, `excelListas`, `excelComoVa`, `whatsapp`, `navegacion` |
+| `src/utils/registroErrores.js` | Registro de errores (2026-11-30): errores de JS/Vue, pantallas que no cargan y peticiones fallidas (red, timeout, 5xx, 401/403/429; no 422/404/409) con versión, si está instalada, red y tiempo abierta. Cola en localStorage, se manda en tanda a `POST /api/errores-front` (pública, `ErrorFrontController`), que solo escribe al log: en Render, buscar `[front]` |
 | `src/constants/` | `iconos.js`, `specsConfig.js` (especificaciones por categoría de mueble) |
 | `src/data/` | `colombia.js` (departamentos/ciudades), `telasCatalogo.js` |
 | `src/assets/main.css` | Tailwind + overrides de modo oscuro |
@@ -187,7 +201,9 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 | `/despacho`, `/mis-entregas` | `DespachoView`, `MisEntregasView` | Rutas, conductores, entregas |
 | `/caja` | `CajaView` | Caja de tienda / propia |
 | `/comisiones` | `ComisionesView` | Metas, pools, pagos, anticipos, reemplazos |
+| `/comisiones/reglas` | `ReglasComisionView` | Reglas del cálculo con fecha y simulador (cambiarlas pide `acceso_reglas_comision`) |
 | `/nomina` | `NominaView` | Sueldos, pagos, ausencias, préstamos, bonos |
+| `/finanzas` | `FinanzasView` | Estado de resultados, gastos fijos y variables, flujo de caja, proyecciones, rentabilidad por tienda |
 | `/costos`, `/consultas-costo` | `CostosView`, `ConsultasView`, `ConsultaDetalleView` | Fichas, materiales, tarifas, precisión IA; consultas al ebanista |
 | `/reportes`, `/mis-stats`, `/stats/vendedor/:id`, `/mis-stats-conductor` | `ReportesView`, `StatsVendedor*`, `StatsConductorView` | Reportes y estadísticas |
 | `/facturacion` | `FacturacionView` | Para vendedores con `facturacion` |
@@ -212,8 +228,8 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   (de catálogo con variante/opción, personalizados, restauraciones, por juego o
   pieza), anticipo en uno o varios pagos (`efectivo, transferencia, tarjeta, addi, otro`),
   comprobantes (varias fotos), firma, anexo de garantía, descuento comercial y
-  condicionado, venta compartida (`covendedor_id`), FV2, abono a tienda
-  (`tienda_abonada_id`), entrega inmediata por ítem. Reserva stock, crea
+  condicionado, venta compartida (`covendedor_id`), FV2, venta compartida con otra tienda
+  (`tienda_abonada_id`, 50/50 en meta y bonificación desde 2026-11-12, la hace cualquiera; ver MEMORY.md), restauraciones con trabajos separados (lista en Gestión → Ajustes), entrega inmediata por ítem. Reserva stock, crea
   producción para lo que se fabrica, crea comisiones, aparta tela.
   Protegida contra doble envío (`clave_envio`).
 - **Numeración:** consecutivo por grupo (`armenia` / `pereira`, tabla
@@ -229,8 +245,51 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,
   **chat** de la orden, **fijar** órdenes, búsqueda con "¿quisiste decir?".
+- **Orden en imagen** (2026-10-15, botón *Imagen* junto a *PDF* en `OrdenDetalleView`):
+  para los grupos de comprobantes de WhatsApp, que reciben fotos y no PDFs. Es el mismo
+  PDF dibujado en el celular con pdf.js (`utils/pdfAImagen.js`, build *legacy*, se carga
+  solo al usarlo), JPEG de 1600 px con el blanco de abajo recortado. Se muestra la vista
+  previa con *Compartir* (menú del celular → WhatsApp) y *Descargar*: compartir va en su
+  propio botón porque el navegador solo lo abre justo después de un toque. Sin backend.
+- **Chat de la orden** (`OrdenMensajeController`, `ChatOrden.vue`): dudas entre vendedores,
+  supervisores y Producción; varias fotos por mensaje (`orden_mensajes.imagenes`), cada
+  una se sube al elegirla con reintento. Solo se cierra si la orden se cancela (desde
+  2026-11-25; antes también al quedar lista para entrega y al entregarse). El autor edita o
+  elimina su mensaje (`PATCH`/`DELETE /ordenes/{id}/mensajes/{mensajeId}`): queda marcado con
+  fecha y hora y lo de antes en `ediciones`. `clave` por envío evita repetidos al reintentar.
+  La lista de Órdenes marca los mensajes sin leer (`GET /mensajes-de-ordenes/sin-leer`).
+  A quién se arroba (`destinatarios`): supervisores, quien gestiona Producción, vendedor y
+  covendedor, y los vendedores de la tienda de la orden y de la tienda compartida
+  (`tienda_abonada_id`), en grupos con "Toda la tienda"; siempre filtrado con
+  `puedeParticipar` (también los avisos). La pantalla vuelve a pedir el hilo cada minuto y al
+  volver a la app (respaldo del WebSocket); el aviso `orden_mensaje` abre la orden con
+  `?chat=<mensaje>` y baja hasta el chat. Las notas automáticas (cancelar, garantías,
+  devoluciones, firma…) entran solo por `OrdenMensaje::delSistema` (`es_sistema`): salen en
+  vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
 - **Visibilidad:** `Orden::scopeVisiblesPara` / `laPuedeVer` / `laPuedeCobrar` /
   `laPuedeEditar` (ver `MEMORY.md` §2).
+- **Flete (costo de envío)** (usuario, 2026-12-04): `ordenes.costo_envio`. Se pone en Nueva
+  orden (también al cotizar y en borradores; va en el respaldo del aparato y en la cuenta) y
+  se corrige en Editar orden (el vendedor lo pide como solicitud; el supervisor lo cambia
+  directo, también en una orden entregada). Va **dentro** de `valor_total` (es lo que paga el
+  cliente: saldo, cartera, pagos, entregas y el 50 % lo cuentan solos), al final y **sin
+  descuentos** (`Orden::recalcularTotal`, `store`, `update`, `CotizacionController::store`).
+  **No es venta:** la bonificación (`valorComisionable`, `ComisionIndependientes`), la meta y
+  "lo vendido" de Estadísticas y Reportes usan `Orden::valorSinEnvio()` /
+  `Orden::sqlValorSinEnvio()`; nunca `valor_total` a secas para eso. Sale en el detalle, el
+  resumen, el PDF de orden y de cotización, el mensaje de WhatsApp de la cotización y la página
+  de firma del cliente (entra en la huella del anexo como un descuento al revés). Facturación
+  no lo reparte en el precio de los muebles: queda fuera de la factura con un aviso
+  (`flete_fuera`). Finanzas y el asistente de IA lo siguen contando dentro de lo vendido.
+- **Flete por viaje** (usuario, 2026-12-10): el flete de Nueva orden cubre el primer viaje.
+  Si la orden sale por partes, desde el segundo viaje en camión Despacho escribe el flete de
+  ese viaje al meterlo en la ruta o al asignar el camión (`despacho_items.flete`, prellenado
+  con el de la orden: `flete_sugerido` en la cola; se corrige con
+  `PATCH /despacho/entregas/{id}/flete` mientras no se entregue). Se le suma a la orden
+  (`costo_envio` y `valor_total`) solo al registrar la entrega, y `flete_cobrado` dice cuánto
+  quedó: deshacer la entrega lo quita exacto. Mientras tanto el conductor, la hoja de entrega
+  y la hoja de ruta ya lo cobran en el saldo. Lo del mostrador o una entrega directa no
+  cuenta como viaje. Todo en `AppServicesFleteDeViaje`.
 
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean
@@ -243,16 +302,68 @@ Job diario avisa las que van a vencer.
 `ClienteController`: CRUD, verificación de duplicados, exportar a Excel,
 órdenes del cliente. Borrar solo supervisor.
 
+**Clientes de redes** (2026-10-08, pestaña *Redes* en `ClientesView`,
+`components/clientes/ClientesRedesPanel.vue` + `ClienteRedModal.vue`): las personas
+que escribieron por WhatsApp o Instagram, con el nombre y el celular que le dieron a
+Elena antes de pasar con un asesor. Tabla `clientes_redes` (una fila por `canal` +
+`identificador`), la arma el webhook de Redes con `ClientesRedes::registrarDesdeAviso`
+(nunca tumba la tarjeta) y, apenas el cliente da nombre o celular aunque no pida asesor,
+`POST /api/agentes/clientes-redes` → `ClientesRedes::registrarDesdeAgente` (sin tarjeta).
+Elena mantiene `interes` (lo que busca, en una frase) y `categorias_interes`. `ClienteRedController`: listado con filtros y conteos por
+estado (`nuevo`, `contactado`, `compro`, `perdido`), ficha con sus tarjetas de Redes,
+estado/notas/contacto y **Pasar a clientes** (crea un `Cliente` "interesado" o lo enlaza
+con el que ya tiene ese celular). Permiso `acceso_redes` o supervisor; un vendedor con
+tienda ve las de su tienda y las sin tienda. Prueba: `ClientesRedesTest`.
+
+**Registro a mano** (2026-10-13, botón *Agregar*, `ClienteRedForm.vue` →
+`POST /api/clientes-redes`): el apartado es la base de datos de interesados, no solo lo
+de Elena. `canal` admite además `llamada`, `visita` (vino a la tienda), `referido` y
+`otro` (`ClienteRed::CANALES`; filtro `canal=otros` = los que no son de los agentes).
+Si es de WhatsApp, el identificador es el celular `+57…`, igual que el del agente: cuando
+esa persona escribe, Elena actualiza esa misma ficha. Los demás llevan `manual_<ulid>`. No
+se repite un celular (422 con `existente_id` para abrir la ficha). Un vendedor la registra
+en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto).
+
 ### 6.4 Pagos, caja y facturación
 - `PagoController`: abonos, anticipo de órdenes que quedaron en $0,
   `verificar-pago` (avisa si se pierde el descuento condicionado), editar pago
   (con solicitud si es vendedor), facturación de pagos (`tomar-facturacion`, `marcar-facturada`).
   Varias fotos de comprobante.
+- Corregir un pago (anticipo **o abono**) desde el detalle de la orden → "corregir" en
+  el historial de pagos (`PATCH /pagos/{id}`). El medio, en cualquier estado; el monto,
+  hasta `en_camino` (no en `entregado`) y sin pasarse del total
+  (`PagoController::problemaConElMonto`, la misma regla al pedir la solicitud y al
+  aprobarla). Supervisor: directo. Vendedor: solicitud con motivo, foto y supervisor.
+  El reembolso de una garantía no se corrige así. Pasar el pago a tarjeta/Addi/otro
+  quita el descuento condicionado (aviso antes, como al cobrar); corregirlo de vuelta a
+  efectivo/transferencia lo devuelve si no queda otro pago con tarjeta y no queda
+  pagado de más. Queda en `orden_ediciones` y el pago
+  muestra el sello "Monto corregido de… a… por…".
 - `CajaController`: balance y movimientos por tienda; los independientes (y el
   ebanista) llevan **caja propia**. `pagos.tienda_id` = dónde entró el dinero
   (independiente de a quién se abona la venta). Pagos cobrados en una entrega se
   marcan aparte (`caja:cobros-de-entrega`).
+  **El saldo no se guarda: se suma cada vez** con los pagos en efectivo de ese momento.
+  Por eso, desde el 2026-11-23 (usuario: "se restó y no se sabe por qué"):
+  - Las devoluciones de plata (pago negativo `tipo=reembolso`) salen como **"Devolución"**
+    (antes "Venta efectivo" con "+$-200.000") y el saldo trae `devoluciones` aparte.
+    Quedan a nombre de **quien entregó la plata** y en la caja que escoge
+    (`caja_tienda_id`, de fábrica la de la orden): `Pago::salidaDeCaja`, en Devoluciones,
+    Garantías y "Devolver plata". Pantalla: `components/common/CajaDeSalida.vue`.
+  - Corregir un pago (monto, medio, tienda, quién) o borrarlo con su orden/borrador deja un
+    renglón en `caja_bitacora` (`CajaBitacora`, lo anota `Pago` solo en `updated`/`deleted`).
+    **No suma**: el saldo ya trae el cambio; explica cuánto subió o bajó, quién y por qué.
+    Borrar pagos siempre con `Pago::borrarDeLaOrden` (un `->pagos()->delete()` de consulta
+    no dispara los eventos y no deja rastro).
+  - Un ingreso o egreso manual ya no se borra: se **anula** (`anulado_at`, `anulado_por_id`,
+    `motivo_anulacion`), deja de sumar y se ve tachado.
 - `FacturacionController`: lista para vendedores con `facturacion = true`.
+- **Facturación electrónica con Alegra** (2026-11-09): `FacturacionElectronicaController`,
+  `Services/Facturacion/*`, `Services/Alegra/ClienteAlegra`, reglas en `Support/ReglasFacturacion`
+  (todo editable en Facturación electrónica → Ajustes, solo supervisor). La orden entregada le sale
+  al facturador, la revisa con sus pruebas y toca Facturar. Tabla `facturas_electronicas` (clave
+  única por orden o pago: nunca dos facturas de lo mismo). Pantallas `FacturacionElectronicaView`,
+  `FacturaOrdenView`. Detalle completo en `docs/plan-facturacion-alegra.md`.
 
 ### 6.5 Inventario y variantes
 `InventarioController`, `VarianteController`, `ProductoVarianteConfigController`,
@@ -267,10 +378,120 @@ Job diario avisa las que van a vencer.
     (`producto_variante_configs` + `inventario_variante_configs`).
   - **Combinaciones** de opciones (`inventario_variante_combinaciones`).
   - El desglose nunca supera el total (`Support/StockVariantes`).
+- **Eliminar una opción o un tipo** (Configuración de variantes, usuario 2026-12-07, copia de
+  "Archivar material" de Costos; `components/inventario/VarianteEliminar.vue`). Antes se borraba
+  de una. Ahora abre una hoja que dice en qué productos está (`GET /tipos-variante/opciones/{id}/usos`
+  y `GET /tipos-variante/{id}/usos`: precio, stock de todas las tiendas, órdenes, receta) y pide
+  marcar "Sí, estoy seguro". Una opción se puede **reemplazar por otra del mismo tipo**
+  (`DELETE /tipos-variante/opciones/{id}` con `reemplazar_con_id`): a la misma fila de
+  `producto_variante_configs` se le cambia `opcion_id`, así precio, stock, telas, apartado,
+  recetas, promociones y órdenes siguen con ella sin mover nada (las órdenes hechas guardan su
+  texto). El producto que ya tenía la opción nueva **no se junta**: se queda con las dos y la
+  respuesta lo nombra (`se_quedan`). Un **tipo** también se reemplaza por otro tipo activo
+  (`DELETE /tipos-variante/{id}` con `reemplazar_con_id`; la hoja ofrece `otros_tipos`): sus
+  productos pasan al otro tipo en la misma fila; cada opción se junta con la del otro que se llama
+  igual (sin importar mayúsculas ni espacios a los lados) y, si no existe, la opción
+  se pasa con su nombre. Un producto que ya tenía esa opción en el tipo nuevo se queda como estaba
+  (`se_quedan`). **Si lo que queda cambia el precio** (la misma Medida, o el tipo escogido con
+  `afecta_precio`), la hoja pide el precio nuevo de cada producto, porque cada uno vale distinto en
+  esa medida: se escribe, se toma el de antes ("Usar los de antes") o se deja **pendiente**
+  (`precios: {config_id: precio|null}`; null = 0 = se vende al precio general del producto, como
+  cualquier versión sin precio). Sin `precios` (app vieja) o con un tipo que no cambia el precio,
+  el precio sigue como estaba. Sin reemplazo, la opción o el tipo se desactiva y los productos que lo tienen lo
+  siguen usando (como siempre); solo deja de ofrecerse.
+  Tests en `VarianteEliminarConReemplazoTest`.
+- **Quitar un tipo de UN producto** (papelera del tipo en Gestionar, usuario 2026-12-09). Antes era el
+  `confirm()` del navegador y se borraban las versiones con su stock por medida, sus promociones y el
+  enlace de las recetas. Ahora abre `TipoQuitarDelProducto` (`GET /productos/{id}/variante-configs/tipo/{tipoId}/usos`):
+  dice cada opción con precio, stock, órdenes por entregar y recetas, y deja **reemplazarlo por otro
+  tipo solo en ese producto** (`DELETE` con `reemplazar_con_id`): cada versión pasa a la opción del otro
+  tipo que se llama igual; si no la tiene, se le **crea** (la vieja sigue en su tipo, la usan otros
+  productos). Misma fila: stock, apartado, recetas, promociones y órdenes siguen. Si el producto ya
+  tenía esa opción en el otro tipo, esa versión se queda (`se_quedan`). Si el otro tipo cambia el
+  precio, pide el de cada versión o lo deja pendiente (igual que arriba). **Quitar sin reemplazar**
+  borra como antes, pero **no se deja con órdenes por entregar** de esas versiones (422: lo apartado
+  quedaría sin medida); las órdenes guardan el texto (`variante_detalle`). Tests en `QuitarTipoDeUnProductoTest`.
+- **Eliminar la variante de tela/color de un producto** ("Eliminar esta variante" en la tarjeta,
+  mismo día). Ya mostraba el uso; ahora deja **reemplazarla por otra variante del mismo producto**
+  (`DELETE /productos/{id}/variantes/{varianteId}` con `reemplazar_con_id`, solo supervisor):
+  disponible y apartado de cada tienda y de cada combinación tela × medida se suman a la otra;
+  pasan a la otra los productos de órdenes no entregadas ni canceladas (lo apartado es de ellos),
+  `surtido_items`, `traslado_items`, `produccion`, `promociones` y `promocion_productos`. Lo
+  entregado, las órdenes cerradas y `inventario_movimientos` se quedan con la vieja (historial).
+  Pide "estoy seguro". Tests en `VarianteTelaReemplazoTest`.
+- **Total y valor del inventario** (2026-11-06, tarjeta arriba de la lista; `Support/ValorInventario`,
+  `GET /inventario/resumen-categoria`, `GET /reserva/resumen`). Con una categoría da sus
+  unidades (en tienda / apartado / disponible) y en "Todas las tiendas" cuánto hay en cada una;
+  en "Todas" las categorías da el total de todo y el reparto por categoría (tocar una la abre).
+  **Solo al supervisor** (dueño, 2026-11-06; también en Reserva y en el Excel) le dice además
+  **cuánta plata es a precio de venta**: cada producto y tienda por su cuenta, cada unidad al precio de su variante
+  (medida = `precio_adicional` como precio completo, 0 = el del producto; tela con
+  `precio_variante` lo reemplaza). Los ejes (tela, cada tipo de opción) no se suman: se usa el que
+  cambia el precio, con más unidades marcadas, y las opciones antes que la tela si empatan; lo sin
+  marcar va al precio del producto (la tarjeta avisa cuántas). Un reparto que se pasa del stock se
+  recorta. La cifra grande es lo **disponible para vender**; debajo, lo apartado (comprado, sin
+  entregar) y el total. Las pastillas por tienda y la lista por categoría muestran lo disponible y
+  van de más a menos disponible (dueño, 2026-11-06). Sin promociones (precio de lista), solo
+  tiendas activas y productos activos. El Excel pide `con_valor=1` (la API lo ignora si no es
+  supervisor) y su "Valor en tienda" sale de la misma cuenta (antes era precio base × unidades);
+  a los demás les sale sin esa columna. Prueba: `ValorInventarioTest`.
 - **Venta por juego** (comedor de 6 sillas = juego o piezas sueltas).
 - **Productos únicos** (piezas irrepetibles ya vendidas).
 - **Auditoría de descuadres** (supervisor): reservas fantasma y entregas que no
   descontaron, con corrección.
+- **Categorías: renombrar y juntar** (2026-10-29, botón *Categorías* en Inventario,
+  supervisor; `Services/CategoriasProducto`, `components/inventario/CategoriasModal.vue`,
+  `GET /productos/categorias/gestion`, `POST /productos/categorias/renombrar`). No hay tabla
+  de categorías: es el texto `productos.categoria`, y se "crea" escribiendo un nombre nuevo
+  en un producto (vendedores también). Renombrar cambia el texto en todos sus productos
+  (activos y apagados) en una transacción. Si el nombre nuevo ya existe (sin mirar tildes,
+  mayúsculas ni separadores) responde 409 con `existe` y, confirmado con `juntar: true`, las
+  dos quedan en una con el nombre escrito. Cada cambio queda en `categorias_renombradas`
+  (migración `2026_11_06_000001`): `/catalogo/<nombre viejo>` sigue abriendo (sigue la
+  cadena), el asistente interno busca también el nombre de hoy y los agentes de chat le
+  enseñan a su `mapaCategoriasBD` que el nombre nuevo es la categoría de antes
+  (`aplicarRenombres` en `core/contrato-bd.js`, al arrancar y cada hora). No se tocan
+  `orden_items.categoria_custom` (historia de la orden) ni `fichas_tecnicas.categoria`
+  (lista fija del cotizador). La pantalla muestra el nombre real: `CATEGORY_LABELS` de
+  Inventario pone nombres bonitos a algunas ("Bases comedor" es `comedores`).
+- **Copiar el producto** (2026-11-03, botón *Copiar* junto al precio de cada tarjeta, todos):
+  deja en el portapapeles el texto para mandarle al cliente por WhatsApp
+  (`utils/textoProducto.js`): nombre, precio o "desde", medidas, material, descripción,
+  cada opción/talla con su precio completo (`precio_adicional` / `precio_variante`, 0 = el del
+  producto), telas con stock y la promoción vigente de la tienda que se mira (`promoParaItem`)
+  con su fecha final. En "Todas las tiendas" no lleva promoción. Nunca costos ni cantidades.
+- **Promociones por tienda** (2026-10-15, botón *Promociones* en Inventario, supervisor;
+  `PromocionController`, `Promocion`, `components/inventario/PromocionesModal.vue`,
+  `utils/promociones.js`). Se programa una vez: qué se rebaja (el producto entero, una
+  opción de `producto_variante_configs` como la medida 1.40, o una tela/medida de
+  `producto_variantes`), en qué tiendas (`promocion_tienda`), cuánto (`porcentaje`,
+  `monto` o `precio` final) y de qué fecha a qué fecha (días de Bogotá, los dos
+  incluidos). **El precio de lista no se toca.** Nueva orden lee
+  `GET /promociones/vigentes?tienda_id=` (la tienda de la venta, no de dónde sale el
+  mueble) y rebaja la línea sola, antes del descuento manual del vendedor; el precio que
+  se guarda ya va rebajado y `orden_items.promocion_id` dice con cuál (el servidor lo
+  acepta solo si la promoción es de esa tienda y ese producto). Si al mismo producto le
+  aplican dos, gana la de la versión sobre la del producto entero. No se cruzan dos para
+  lo mismo en la misma tienda y fechas; precio final a "todo el producto" no se deja si
+  sus versiones tienen precios distintos. Usada en una venta no se borra: se apaga.
+  Lo personalizado, los regalos, lo que espera precio y lo que viene de un borrador o
+  cotización guardados (`_sin_promo`) no la llevan. Editar una orden (agregar productos)
+  y cotizaciones no la guardan aparte. Prueba: `PromocionesPorTiendaTest`.
+  **Varios productos en una promoción** (2026-10-28, migración
+  `2026_11_03_000001_promociones_varios_productos`): lo que se rebaja vive en
+  `promocion_productos` (modelo `PromocionProducto`), una fila por producto o versión; la
+  promoción guarda solo las reglas (cuánto, fechas, tiendas, encendida). Es opcional: se
+  escoge un producto como siempre y "Agregar otro producto con esta misma promoción" suma
+  más. Por cada producto con versiones se pregunta **a cuáles**: *Todas* (fila sin
+  versión), *Solo algunas* (una fila por opción o tela marcada) o *Ninguna*
+  (`sin_versiones`: solo cuando la línea se vende sin medida, tela ni opción). `vigentes`
+  devuelve una fila por cada una, con el mismo `id` de promoción y una `clave` única, así
+  Nueva orden escoge igual que antes ("sin opciones" cuenta como versión concreta). El
+  cruce se revisa fila por fila y el mensaje dice qué producto choca. La API acepta
+  todavía la forma de antes (`producto_id` + `config_id`/`variante_id`). Las columnas
+  viejas `promociones.producto_id/config_id/variante_id` se quedan con el primer producto
+  (solo por compatibilidad; nadie las lee) y ya no borran la promoción en cascada: borrar
+  un producto quita solo sus filas.
 
 ### 6.6 Surtidos, traslados y Reserva de Fábrica
 - **Surtido** (`SurtidoController`): fábrica → tiendas. Lo crea quien tenga
@@ -281,7 +502,10 @@ Job diario avisa las que van a vencer.
   pueden programarse (job `EjecutarTrasladoProgramado`).
 - **Reserva de Fábrica** (`ReservaController`, `ReservaDeposito`): stock
   terminado en la Bodega Fábrica. Producción con `destino = 'reserva'` deposita
-  ahí al terminar ("producir contra stock").
+  ahí al terminar ("producir contra stock"). La lista ordena y filtra igual que
+  Inventario (`App\Support\OrdenExistencias`: de más a menos stock por defecto,
+  menú de orden, Con stock / Agotados; sin "bajo mínimo"), y las variantes de la
+  tarjeta van por stock, colapsadas a 6 con "+N más" y agrupadas por tela al abrir.
 
 ### 6.7 Telas y módulos clonados
 - `CatalogoTelaController` (marca → tipo → color), `InventarioTelaController`
@@ -306,10 +530,42 @@ Job diario avisa las que van a vencer.
   **línea** (restauración vs mueble nuevo).
 - "**Mis pasos**" (`EbanistaView`): cada trabajador ve y completa sus pasos,
   apunta participantes con horas y calificación (hoja de vida del taller).
+  La calificación (tiempo, estrellas, opinión) se puede apagar en Gestión → Ajustes
+  (§6.19): apagada, al terminar solo se dice quién lo hizo.
   Devolver un paso; **regresar al taller** desde despacho (`RetornoAlTaller`).
 - Cuando todas las producciones de una orden quedan `listo` → `listo_entrega`.
 - Permisos: `acceso_produccion` (ver tablero), `gestiona_produccion` (mover),
   o tener pasos asignados. Job diario marca retrasos.
+
+### 6.8b Carga de trabajo (órdenes + taller)
+`CargaTrabajoController` (`GET /api/carga-trabajo?tienda_id=`), `Services/CargaDeTrabajo`,
+`CargaTrabajoView` (`/carga-trabajo`, acceso desde el Home y el botón "Carga" de
+Producción). Lo ven el supervisor y quien ve producción. **Solo lee** y no trae plata.
+Pedido del dueño (2026-10-28): "saber cuánto trabajo tenemos y vamos a tener".
+
+- **Órdenes abiertas** (`pendiente_cotizacion, pendiente_anticipo, en_produccion,
+  listo_entrega, en_camino, devuelto`, filtradas con `visiblesPara`): por estado;
+  cuáles se pueden entregar hoy (algún producto `estaListoParaEntregar`, completas o
+  parciales); cuáles tienen algo que pasa por el taller (`pasaPorElTaller`), por tipo
+  (a fabricar, personalizado, diseño nuevo, cambio de tela, restauración) y cuáles
+  tienen piezas **sin arrancar**; atrasadas (la misma regla que "Retrasadas" de la
+  lista); por tienda; calendario por la fecha más lejana que falta.
+- **Taller** (piezas `pendiente, en_proceso, retrasado, pendiente_despachador` de
+  órdenes abiertas + Reserva): sin arrancar (`pendiente`, con días esperando),
+  empezadas, en despacho; lista de cada pieza con su paso actual, días en el paso,
+  responsables y barra de pasos. Unidades: en una venta manda `orden_items.cantidad`
+  (`produccion.cantidad` solo es real en lo de la Reserva).
+- **Pasos**: por proceso, piezas **en proceso** (paso `en_proceso`) y las que **le
+  llegan** (pasos `pendiente` ya puestos en el flujo), ritmo (cerrados en 28 días),
+  duración normal (mediana de 90 días), personas asignadas, sin responsable y días
+  para ponerse al día. Se marca "el más cargado" si pasa de 7 días.
+- Entradas (`fecha_inicio`) vs salidas (`fecha_real`) del taller por semana (8 semanas).
+- Los números llevan a Órdenes / Producción con el filtro puesto (`?estado=`,
+  `?retrasadas=1`, `?tienda_id=`; las listas lo leen una vez y limpian la dirección).
+- **Ayuda** (`AyudaCargaTrabajoView`, `/carga-trabajo/ayuda?tema=`): qué es cada cifra
+  y de dónde sale, con ejemplos. Se abre con el botón "?" o con el enlace al pie de cada
+  pestaña (abre su tema). Si cambia una regla de `CargaDeTrabajo` (28 días, 90 días,
+  8 semanas, 7 días del "más cargado"), cambiar también la ayuda.
 
 ### 6.9 Despacho y entregas
 `DespachoController`, `EntregaService`, modelos `Despacho`, `DespachoItem`,
@@ -327,12 +583,149 @@ Job diario avisa las que van a vencer.
 - **Devoluciones** (`DevolucionController`): lo que vuelve dañado queda
   `pendiente`; producción decide `a_produccion`, `reembolsada`, `cambio`,
   `cambio_mismo`. La orden queda `devuelto` mientras tanto.
+  **Devolver la plata** (`reembolsada`, desde 2026-11-17) funciona como el reembolso de
+  garantía: lo devuelto deja de cobrarse (`devuelto_en` o baja la cantidad), el total
+  y la comisión se recalculan, la plata queda como pago negativo `tipo=reembolso` con
+  su medio (efectivo baja la caja; transferencia no; antes era un egreso de caja sin
+  tocar la orden), no se devuelve más de lo pagado y se avisa a facturación. Si no le
+  queda nada vivo, la orden se cancela por `Services/CancelacionDeOrden`.
+- **Cancelar una orden** por cualquier camino (botón Cancelar, último reembolso de
+  Devoluciones o de Garantía) pasa por `Services/CancelacionDeOrden`: taller, tela,
+  numeración, comisiones sin pagar y avisos. El inventario lo suelta cada camino. Y
+  `ComisionController::enriquecer` da $0 (sin "lista") a toda comisión sin pagar de una
+  orden cancelada. Si la orden ya entregó algo, Cancelar **cancela lo que falta**
+  (`OrdenController::cancelarLoQueFalta`): sale de la orden y la orden queda entregada.
+  Lo que ya estaba hecho en el taller (pieza lista, sofá en retapizado) queda escrito en la
+  orden y se avisa a los supervisores.
+- **Devoluciones** (`POST /devoluciones`) solo de lo no entregado; lo que el cliente ya
+  tiene va por Garantías o Cambiar producto. "Devolver la plata" pregunta inventario o merma.
+- **Saldo a favor** (`SaldoAFavorController`): `POST /ordenes/{id}/devolver-plata`
+  (supervisor, hasta `Orden::saldoAFavor()`; en una cancelada, todo lo pagado) deja un pago
+  negativo `tipo=reembolso`; `GET /saldos-a-favor` (supervisor o facturación) alimenta la
+  lista de Reportes → Cartera.
 - PDFs: acta de entrega, orden de entrega, hoja de ruta.
+- **Orden de entrega** (`GET /ordenes/{id}/orden-entrega`, `DespachoController::datosHojaEntrega`;
+  cuerpo en `pdf/partials/hoja_entrega`). Lista solo lo que va en ESA entrega: con `?entrega=`
+  lo cargado en ese viaje (si sigue abierta, recortado a lo que todavía se puede entregar,
+  igual que `leerLineas`); con `?lineas=` lo marcado en la cola (revisado con
+  `EntregaService::validarLineas`: lo del taller da 422); sin nada, lo listo
+  (`entregablesDe`). Lo del taller o con la tela por definir sale en "Queda pendiente", con
+  el motivo. Si nada está listo, lista lo que falta con un aviso rojo. `?formato=json` es la
+  vista previa (`OrdenEntregaVistaPrevia.vue`), que se abre desde cada orden en Despacho (cola,
+  rutas, activos) y desde el detalle de la orden, y descarga el PDF. `GET /despacho/{id}/ordenes-entrega`
+  junta las de todas las paradas de una ruta, una por hoja. La fecha es la del viaje (o hoy, en
+  Bogotá); trae el descuento de la orden y el flete para que la suma cuadre con el total.
+
+### 6.9b Garantías (posventa)
+`GarantiaController`, `GarantiaService`, modelo `Garantia`. Detalle y decisiones:
+[`plan-garantias-posventa.md`](plan-garantias-posventa.md).
+
+- Lo que se daña **después de entregado** (las devoluciones son para lo que vuelve
+  en el camión o se daña antes de salir). Se reporta por producto desde la orden
+  (botón "Garantía"); el sistema calcula la vigencia del anexo y el plazo legal
+  (15 días hábiles, con festivos: `Support/FestivosColombia`).
+- Dictamen (gestiona producción o supervisor): **taller** (el producto se
+  reactiva en la orden, su producción se reabre con pasos de arreglo marcados
+  `garantia_id` y se vuelve a entregar con acta, sin descontar stock otra vez:
+  `orden_items.cantidad_en_garantia`), **domicilio** (quién va y la visita),
+  **otro igual** / **otro producto** (renglón nuevo apartado en la tienda que
+  tenga libres o para fabricar; el de otro producto solo supervisor, con precio)
+  o **devolver la plata** (supervisor; sale al recibir el producto como pago
+  negativo `tipo=reembolso`, y lo devuelto deja de ser venta) o **no procede**
+  (causal del anexo).
+- Se cierra sola al entregar el arreglo o el reemplazo (`EntregaService`).
+  Bandeja en Producción; las visitas propias en "Mis pasos".
+
+### 6.9c Cambio de producto (no le sirvió)
+`POST /ordenes/{id}/cambiar-producto` → `Services/CambioDeProducto`; pantalla
+`components/ordenes/CambioProductoModal.vue` (Detalle de la orden → "Después de
+entregada"). Solo supervisor.
+
+- Para lo que el cliente **ya recibió** y no le sirvió (no se dañó: eso es
+  garantía; lo que vuelve en el camión es devolución del conductor). Se devuelve
+  lo que tiene en la casa (`cantidad_entregada`; en una orden `entregado`, todo;
+  menos lo que esté en una garantía sin resolver), puede ser parte del renglón.
+- En el mismo paso entra el reemplazo: **catálogo** apartado en la tienda que
+  tenga libres (`GarantiaService::stockLibre` / `apartar`), **catálogo para
+  fabricar** o **diseño especial** (con su ficha de la declaración y bocetos);
+  los dos últimos nacen con producción y avisan al taller. Sin reemplazo
+  ("lo decide después") se comporta como antes: la orden entregada se reabre a
+  `pendiente_anticipo` y el producto se agrega en Editar.
+- **Qué pasa con lo devuelto** (`devuelto`): va a una tienda o a la fábrica/bodega
+  (`GET /devoluciones/destinos`) o sale como merma; y llega **ya** (entra de una),
+  **programado** (fecha) o **con la entrega del nuevo**. La orden cambia en el
+  momento; lo programado queda en Despacho → *Por recoger*
+  (`GET /devoluciones/por-recoger`, aviso a `acceso_despacho`) y entra al
+  inventario solo al marcar "Ya llegó" (`POST /devoluciones/{id}/recibir`, se
+  puede cambiar el destino ahí), o se reprograma (`PATCH /devoluciones/{id}/recogida`).
+  Un diseño especial o personalizado no entra al inventario: queda anotado dónde
+  está. Columnas en `devoluciones` (migración `2026_10_27_000001_recogida_de_devoluciones`).
+- Lo devuelto deja de cobrarse (entero queda con `devuelto_en`; si es parte, se
+  rebaja el renglón). El total se
+  recalcula y lo pagado se queda: si lo nuevo vale más, la venta sube y debe la
+  diferencia; si vale menos, queda a favor. La comisión sigue al valor
+  (`sincronizarValorOrden`). Queda una `Devolucion` en estado `cambio` y el
+  rastro en el hilo de la orden.
+
+### 6.9d Agregar lo que se olvidó a una orden entregada (super admin)
+`POST /ordenes/{id}/agregar-entregado` → `Services/AgregarProductoEntregado`; pantalla
+`components/ordenes/AgregarEntregadoModal.vue` (Detalle de la orden → "Después de
+entregada"). **Solo super admin** y solo con la orden en `entregado`. Editar orden
+sigue sin dejar agregar productos a una orden que ya salió (para nadie).
+
+- Para lo que el cliente **ya se llevó** y el vendedor no puso en la orden: el
+  renglón nace con `cantidad_entregada = cantidad` y queda como una entrega directa
+  más (`EntregaService::entregarEnMostrador`, motivo en `firma_omitida_motivo`), con
+  el `entregado_at` de la última entrega de la orden (no mueve la fecha que mira
+  Facturación). La orden sigue `entregado`.
+- **Del catálogo, salió de una tienda**: se aparta y se entrega (`GarantiaService::apartar`
+  + la entrega): baja `cantidad_disponible` de esa tienda (y variante/medida), con
+  movimiento `salida`. Exige libres de verdad (`stockLibre`).
+- **No salió del inventario** (del catálogo) u **Otro** (texto libre): `producto_unico`,
+  no toca stock, no va al taller y no pide declaración. En una orden de restauración
+  solo entra "Otro" (como restauración): ventas y restauraciones van separadas.
+- Total con `Orden::recalcularTotal`, bonificación con `sincronizarValorOrden` (ya
+  pagada: la diferencia se paga aparte). Historial (`item_nuevo_*`, `valor_total`),
+  aviso de cambio de dinero a facturación y supervisores (`AvisoFacturacion`) y a
+  quien vendió. Facturación: sin facturar, la factura sale con el renglón nuevo; ya
+  facturada, la orden sale en "Con diferencias". Tests en `AgregarProductoEntregadoTest`.
 
 ### 6.10 Comisiones
 `ComisionController` (el más complejo), `ComisionIndependientes`,
 `AnticiposComision`, modelos `Comision`, `MetaTienda`, `TiendaAsesor`,
-`TiendaReemplazo`. Explicación de negocio: `explicacion_modulo_comisiones.txt`.
+`TiendaReemplazo`, `Support/ReglasComision` (todas las cifras y opciones, con fecha), `ReglaComisionController`.
+Explicación de negocio al día: [`docs/comisiones-como-funciona.md`](comisiones-como-funciona.md) (el
+`explicacion_modulo_comisiones.txt` de la raíz quedó como histórico). Para los usuarios: Comisiones → Ayuda.
+
+**Formato de los jefes en todos los Excel** (2026-11-25): `utils/excelFormatoJefes.js` pone primero una hoja por
+tienda (órdenes + escalera como la plantilla de junio), RESTAURACIONES, FREELANCE y CUADRO; cada libro lo llama antes
+de sus hojas (`hojasDeLosJefes`) con sus tarjetas (persona + tienda + mes). En los Excel no se dice "pool".
+
+**FV2 sin quitar el IVA** (2026-11-25, regla `iva_en_fv2`, migración `2026_11_26_000002` desde 2026-10): `ReglasComision::fv2SinIva`.
+En `enriquecer` la FV2 va entera para todos (`$fv2Entera`); en `libroDelPool` se juntan las FV2 que cuentan
+(`ventas_fv2`) y `poolDe`/`desglosePool` agregan la línea `fv2` (la meta se mide con lo que vale);
+`ComisionIndependientes::ivaDe` y el almacén igual. Listas lo explica con `cuenta.ventas_fv2`.
+
+**Venta cancelada después de pagar** (2026-11-19): `Services/BonificacionCobradaDeMas`, llamado desde
+`CancelacionDeOrden::alCancelar`. Saca la cuenta del mes (`resumenDelMes`) antes y después de cancelar
+y a cada persona le anota lo que cobró de más como un anticipo (clave `demas:` en
+`comision_anticipos`) que se descuenta solo en su próximo pago. En pool, a todo el equipo según sus
+días; en 5 % directo, lo pagado por esa orden; en el bolsón de independientes, su parte. No aplica a
+trimestrales. Finanzas no lo cuenta como salida de caja. Lo mismo cuando la orden **baja** de valor
+después de pagarse: `sincronizarValorOrden` le baja el `valor_orden` también al renglón pagado (la meta
+cuenta lo que vale hoy; `monto_comision` queda) y llama `alBajarElValor`; en 5 % directo se cobra la
+proporción. Si sube, el pagado se queda y se abre un renglón pendiente con la diferencia (en pool, el
+equipo cobra su parte del pool que creció; a un independiente, `ComisionIndependientes` saca la
+`diferencia` por orden y `pagarIndependiente` la paga en un renglón propio). Listas trae
+`cobros_de_mas` (cada descuento con su nota) y la pantalla y los Excel lo explican
+(`cobrosDeMasTexto`).
+
+**Cómo funciona hoy, en corto:** cada orden confirmada crea su comisión; la tienda con meta reparte un
+pool por días entre su equipo, medido solo con ventas que tienen la mitad pagada; las demás cobran un %
+fijo; las restauraciones van aparte; todo se cobra el día de pago si se cumplen las 3 condiciones.
+Listas junta lo listo por persona y explica cada peso (`utils/explicarListas.js`); todo es personalizable
+en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqué y dónde quedó en el código.
+
 
 - Al confirmar una orden se crean filas en `comisiones` (venta compartida = mitad
   para cada uno).
@@ -341,10 +734,233 @@ Job diario avisa las que van a vencer.
   trabajados; reemplazos entre tiendas (`tienda_reemplazos`); periodicidad
   mensual o trimestral por tienda; cada tienda decide si comparte o es individual.
   Disponible el día 20 (o cierre de trimestre).
+- **El avance de la meta es uno solo en toda la app**: lo que tiene el 50 % pagado
+  (`ComisionController::avanceDeMetas()` → `cuenta` y `vendido`). Comisiones, Reportes
+  (tarjeta de tienda), Estadísticas del vendedor y el asistente muestran la misma cifra,
+  y aparte "+ $X vendido sin el 50 % pagado (todavía no cuenta)". No volver a sumar
+  ventas para la meta por otro lado.
 - **Independientes**: 5 % fijo (ver `MEMORY.md`).
 - Pagos por persona (`pagar-listas`), deshacer pago, anticipos mensuales que se
   descuentan, bitácora de cambios, recalcular, y `comisiones:poner-al-dia` diario 06:30.
+- **Meses que se juntan por pagar tarde** (2026-10-15): la pestaña Listas trae todo lo
+  que hay por pagar (`GET /comisiones/por-pagar`, `loQueHayPorPagar`): una tarjeta por
+  persona con un bloque por mes, la fecha en que se debía pagar y la marca "atrasada"
+  si su 20 ya pasó. "Pagar los N meses" (`POST /comisiones/pagar-meses`) paga del mes
+  más viejo al más nuevo y devuelve un recibo por mes. Pagar un mes (o una comisión
+  suelta) con un mes más viejo listo sin pagar se frena con 409 (`frenarSiHayMesesAnteriores`):
+  los anticipos se descuentan "hasta el mes que se paga" y en desorden cambiaba lo que
+  se entregaba. El aviso del 20 dice además lo que quedó sin pagar de meses anteriores.
+- **Listas explica cada pago** (2026-11-04, sin migración): Listas pide
+  `por-pagar?detalle=1` (lo mismo que el Excel) y, al abrir un mes de una persona, muestra
+  "De dónde sale" (pool, su parte por días —"es poco porque estuvo pocos días"—,
+  restauraciones, pendientes, anticipos) y la cuenta de la tienda (`CuentaDeLaTienda.vue`:
+  el trimestre mes por mes o la meta y el reparto por días). Abajo, **Tiendas sin comisión
+  en este pago** (`tiendas_sin_pago`: tiendas con pool del mes que toca o de su trimestre
+  donde nadie cobra) con el porqué: no llegó a la meta y por cuánto, lo vendido sin la mitad,
+  trimestre en curso o con deuda. Los textos salen de `utils/explicarListas.js`, que usa
+  también el Excel de Listas. Si la persona vendió además en una de esas tiendas (Génesis en
+  Circunvalar jul–ago antes de pasarse a Unicentro), su tarjeta lo dice con el porqué
+  (`personas[].en_tiendas_sin_pago`). Cada bloque trae sus traslados y reemplazos del mes
+  (`movimientos`: "estuvo por traslado del 27/08 al 31/08…") y la tienda sin pago, si cerró,
+  `cerrada_en`. Solo entran tiendas sin pool del mes que toca (o del trimestre que toca, en
+  las trimestrales). El Excel de Listas tiene la hoja **Sin comisión** con lo mismo.
+  También dice (2026-11-04, pedido del dueño de no tener que pedir cada caso): por qué cobra
+  individual (`motivo_individual`: la tienda no reparte, no tiene meta o no es del equipo), cada
+  orden pendiente con cuánto le falta para la mitad (`ordenes_pendientes`), las sacadas del pool
+  con su motivo (`ordenes_fuera_del_pool`), "no tiene ventas propias que cuenten" (parte del
+  equipo), "no hubo pool, solo cobra lo de abajo", y quién vendió en cada tienda sin comisión
+  (`tiendas_sin_pago[].vendieron`, también los que no tienen tarjeta). Cada orden marca
+  "Compartida" y "Tarjeta −$X". **Una forma de pago nueva** va en
+  `ComisionController::FORMAS_DE_PAGO` y en `FORMAS_EXPLICADAS` de `explicarListas.js` con su
+  texto; `ExplicarListasCubreTodoTest` falla si no.
+- **Excel de Listas para el día de pago** (2026-11-04, sin migración): hoja **Comprobantes** (una
+  persona por página, vertical: lo que se le paga por mes, de dónde sale, cada anticipo y abono que
+  se le descuenta —`personas[].anticipos_detalle`, `AnticiposComision::pendientesDeDescontar`, del
+  más viejo al más nuevo— y espacio para firmar), hoja **Por cobrar** (las órdenes de todas las
+  personas que no entran porque el cliente no ha pagado lo necesario, con lo que falta) y los tres
+  libros listos para imprimir (`paraImprimir`: ajustados al ancho, títulos repetidos, pie con
+  libro, página y fecha).
+- **Los tres Excel** (2026-10-30, sin migración): el botón Excel abre una hoja para escoger
+  (1) **Lo que se va a pagar** (el libro de Listas, todo o un mes), (2) **Un mes completo**
+  (cualquier mes, entero, sin los filtros de la pantalla; opcional una persona;
+  `utils/excelComisiones.js` con `vista: 'mes'`) o (3) **Cómo va el mes** (el mes en curso,
+  ESTIMADO, `utils/excelComoVa.js`: tiendas contra la meta con lo que falta y cuánto sumar
+  por día, órdenes que no cuentan con cuánto falta cobrar, lo estimado por persona). Antes
+  era un solo botón que bajaba uno u otro según la pestaña. "Cómo va" usa
+  `GET /comisiones/metas?avance=1` (vendido y lo que cuenta: `avanceDeMetas`, solo cuando se
+  pide) y los campos `pagado_orden` / `valor_orden_entera` de cada renglón; no calcula plata.
+- **Pagos pendientes de una tienda, un independiente o una persona** (2026-11-25, sin migración;
+  usuario: "desde ahí la opción de enviarlo por persona o por tienda"): en las opciones "Una tienda o
+  un independiente" y "Una persona" del botón Excel se escoge Bonificación del mes o Pagos
+  pendientes. Es el mismo libro de abajo recortado en el navegador (`soloDe` en
+  `utils/excelPendientes.js`; los totales y los meses atrasados se vuelven a sumar con lo que
+  queda, nada se recalcula aparte): por tienda, solo sus meses (quien cubrió en otra sale con lo de
+  esa tienda; un independiente nunca sale en una tienda); por persona o independiente, todo lo
+  suyo. La lista de a quién mandárselo sale de los mismos datos (`opcionesDePendientes`); se piden
+  una vez por hoja abierta. El archivo lleva el nombre (`..._decasa_el_eden_2026-11-25.xlsx`).
+- **Excel "Pagos pendientes"** (2026-11-23, sin migración; usuario: "¿y si lo tengo con meses
+  atrasados, o con algunos abonos y falta?"): segunda opción del botón Excel
+  (`utils/excelPendientes.js`). Un estado de cuenta por persona: cada mes que toca pagar con la
+  bonificación del mes, lo ya pagado de ese mes, lo que toca, lo que ya se le dio (anticipos y
+  abonos, cada uno con su fecha) y lo que falta entregar, con los días de atraso; abajo lo que
+  todavía no se puede pagar con el porqué (la mitad sin pagar, el día de pago, la meta, el mes en
+  curso) y lo que ya no se va a pagar. Hojas: Resumen, Por persona, Todavía no (con las órdenes
+  que el cliente tiene que terminar de pagar) y Anticipos y abonos. Sale de
+  `GET /comisiones/pagos-pendientes` (`datosPagosPendientes`): `por_pagar` es
+  `loQueHayPorPagar(null, true)` (lo de Listas, ahora con `pagado_mes` y `pendiente_mes` por
+  bloque) y `todavia_no` las tarjetas del mismo `resumenDelMes` de cada mes con algo pendiente
+  (12 meses hacia atrás) y de los que no llegan a su día de pago. Cada mes se calcula una sola vez
+  (`loQueHayPorPagar` acepta el resumen ya calculado). No calcula plata. Tests en
+  `ComisionesAtrasadasTest` (sección pagos pendientes).
+- **Excel de una tienda** (2026-11-05, sin migración): cuarta opción del botón Excel, "Una
+  tienda, para los vendedores" (`utils/excelTienda.js`). Pedido del dueño: escoger tienda y mes
+  y mandárselo al equipo ("agosto de El Edén para Sebastián y Gladys"). Hojas: **La tienda**
+  (lo vendido, tarjeta y franquicia, meta, pool, reparto por días con los reemplazos, tabla por
+  persona: comisión del mes = ya pagado + listo + todavía no + no se paga, anticipos y lo que se
+  entrega), **una hoja por persona** (en qué va y por qué, sus órdenes con tarjeta, base, IVA,
+  comisión y estado de cada una), **Órdenes de la tienda**, **Por cobrar** y **Cómo se
+  calcula**. Sale de `GET /comisiones/libro-tienda?mes=&tienda_id=` (`libroTienda`; sin
+  `tienda_id` lista las tiendas con comisiones ese mes, sin la sede de independientes): las
+  tarjetas de `resumenDelMes($mes, true)` de esa tienda + lo que se descuenta sacado de los
+  bloques de `loQueHayPorPagar(null, true)` (los anticipos van del mes más viejo al más nuevo:
+  mirado solo, el mes descontaría lo de otro). No calcula plata. Los textos están en
+  `utils/explicarListas.js` (`explicacionDelMes`, `partesDelMes`, `estadoDeOrden`), junto a
+  los de Listas y compartiendo `otrosCaminos` / `fueraDelPoolTexto`. "No se paga" = lo que
+  espera solo la meta en un mes ya cerrado que no llegó (o un trimestre cerrado sin pool).
+  Tests en `ComisionesAtrasadasTest` (sección libro de la tienda).
+  **Independientes** (mismo día, pedido del dueño: "no pertenecen a tiendas"): la lista trae
+  también a cada independiente con algo ese mes (`tipo: 'independiente'`) y
+  `?independiente_id=N` devuelve su libro (`libroIndependiente`): su tarjeta del resumen, sus
+  cifras de `ComisionIndependientes::delMes` (de sus ventas, del bolsón, listo, pagado) y el
+  bolsón entero del mes con cada restauración y si ya entra. Hojas: la persona, Bolsón y Cómo se
+  calcula (`explicacionDelIndependiente`). Test en `ReglasDeComisionTest`.
+  **Una persona** (mismo día, pedido del dueño: quien cubrió media mes en otra tienda recibía
+  dos archivos): opción aparte del botón Excel, `?persona_id=N` (`libroPersona`). Junta las
+  tiendas donde tuvo algo ese mes, cada una con `datosLibroTienda` (la misma cuenta del Excel de
+  la tienda, filtrada a esa persona; Listas se calcula una sola vez para todas), más un Resumen
+  con el total. **En el Excel de cada tienda la persona sigue saliendo igual** (dueño: "si se le
+  saca se confunde todo"). Un independiente va a su libro. Test en `ComisionesAtrasadasTest`.
+- **Excel de Listas** (2026-10-28, sin migración): en la pestaña Listas el botón Excel baja
+  "Comisiones por pagar" (`utils/excelListas.js`) en vez del libro del mes. Sale de
+  `GET /comisiones/por-pagar?detalle=1`: la misma cuenta (`loQueHayPorPagar` →
+  `resumenDelMes($mes, conDetalle: true)`), con más campos por orden (valor entero, pagado,
+  medios de pago, tarjeta, franquicia; `ordenParaElExcel`), la cuenta del pool de cada
+  tarjeta (`cuentaDeLaTarjeta`), lo que debía de anticipos al corte (`debe_al_corte`), el
+  bolsón de los independientes y `tiendas` (la cuenta de cada tienda y mes, sin su lista de
+  órdenes). Hojas: Resumen (por persona, por tienda, total general), Por persona (mes por
+  mes, de dónde sale cada peso), Por tienda (meta, pool, reparto, trimestre, bolsón), Todas
+  las órdenes (con filtro) y Cómo se calcula. El libro no calcula plata: los totales son los
+  de la respuesta; la diferencia de redondeo del bolsón va en su propio renglón.
+- **Abonos** (2026-10-19): dar una parte de una comisión ya lista y el resto después.
+  Listas → "Registrar abono" (`POST /comisiones/abonos`, supervisor). Es un renglón
+  `anticipo` de `comision_anticipos` con el mes de esa comisión y clave `abono:…`
+  (`AnticiposComision::PREFIJO_ABONO`), así que la cuenta de anticipos lo descuenta sola
+  al pagar. Tope: lo que falta por entregar de ese mes. Se quita (`DELETE
+  /comisiones/abonos/{id}`) solo si no se ha descontado. En Finanzas cuenta en la caja
+  del día en que se dio (`created_at`), no en el mes de la comisión. Sin migración.
+- **Restauraciones esperan el 50 % pagado** (dueño, 2026-10-23): en tiendas (5 % aparte y
+  reparto del equipo) y en el bolsón de independientes, igual que una venta. Antes se
+  cobraban con solo llegar la fecha. Siguen sin IVA, sin meta y sin pool. `enriquecer`
+  ($req50) y `ComisionIndependientes::delMes` ($estaLista, también las de almacenes).
+- **Restauración de un independiente compartida con otra persona** (usuario, 2026-11-24):
+  regla `restauracion_compartida_persona` (`mitad` = lo de antes, por defecto; `cinco_cada_uno`
+  desde 2026-08: la migración `2026_11_25_000001_restauracion_compartida_con_persona` la puso desde noviembre y `2026_11_25_000002_restauracion_compartida_desde_agosto` la corrió a agosto y puso al día esas órdenes) y
+  `pct_restauracion_compartida_persona` (5 %, por persona). Con `cinco_cada_uno` la orden no se
+  parte: el bolsón la recibe entera (`ComisionIndependientes::mitadDelIndependiente`) y el
+  covendedor tiene un renglón `origen = rest_compartida` con la restauración entera (sin el
+  datáfono), en su tienda o, si no tiene, en la de la orden
+  (`ComisionController::sincronizarRestauracionCompartida`, corre en `crearParaOrden` y al
+  empezar `sincronizarValorOrden`). Ese renglón paga su % sin IVA, espera el 50 % y el día de
+  pago, nunca la meta, y no entra a totales, pool ni repartos (está en `ORIGENES_REPARTIDOS`).
+  Si el covendedor ya cobra del bolsón (otro independiente), no se le abre. Antes un
+  covendedor sin tienda no cobraba nada y el bolsón recibía la mitad. Lo pagado no se toca; si
+  la regla se prende en un mes en que el covendedor ya cobró su mitad, lo que falta sale como
+  diferencia. No cambia: la restauración que sube alguien de tienda y comparte con un
+  independiente (entra entera al bolsón; la tienda cobra sobre su mitad).
+- **Quien ayuda en ventas sin ser de ventas** (usuario, 2026-11-25; migración
+  `2026_11_26_000001_apto_para_compartir_ventas`, solo agrega `usuarios.apto_compartir_ventas`).
+  En Trabajadores → ficha, a quien no es vendedor ni supervisor (conductor, taller): **Apto para
+  ventas** (la columna vieja `apto_comisiones`, que antes no hacía nada; al prenderla la pantalla le
+  abre Nueva orden y Órdenes) lo deja ser el vendedor de una orden, y **Apto para compartir
+  ventas** lo pone en la lista de co-vendedor. `GET /asesores?con_ayudantes=1` (Nueva orden,
+  Editar orden) los trae con `puede_vender` / `puede_compartir` / `ayuda_en_ventas`; sin el
+  parámetro la lista es la de siempre (equipos de Bonificaciones). El servidor ahora revisa a
+  quién se le pone una venta (`Usuario::puedeVender`) y con quién se comparte
+  (`puedeCompartirVentas`, `OrdenController::porQueNoSeComparteCon`); antes aceptaba a cualquiera.
+  En bonificaciones (`ComisionController::esAyudanteDeVentas`: rol que no es vendedor ni
+  supervisor y no independiente, ventas desde `CORTE_AYUDANTES` = 2026-11-26): **no tiene tienda**.
+  Su renglón se abre siempre (antes, sin tienda, no se le abría y su mitad no la cobraba nadie) con
+  la tienda a la que cuenta la venta, solo para que salga ahí en Listas; cobra `sin_meta_5`
+  (÷ 1,19 × 5 %, `pct_individual`, la mitad pagada y el día de pago); una restauración, su 5 % sin
+  esperar la meta. **Lo suyo no suma a la meta ni al pool** (`sinAyudantes` en los totales, el
+  libro del pool y las restauraciones que ayudan), para no pagar dos veces. Se mira el rol de hoy,
+  no la marca: apagarla no cambia lo vendido. Listas lo explica (`motivo_individual =
+  ayuda_en_ventas`). Tests en `AyudanteDeVentasTest`.
+- **Órdenes fuera del pool** (2026-10-23, dueño, por la conciliación de Norte): un
+  supervisor con acceso a comisiones marca una orden con motivo (detalle de la orden →
+  Comisión; `PATCH /comisiones/ordenes/{id}/fuera-del-pool`). No suma a la meta ni al pool
+  y no paga comisión a nadie; sigue siendo venta para lo demás. Columnas
+  `ordenes.fuera_del_pool(_motivo/_por/_at)` (migración `2026_10_31_000001`, solo agrega).
+  Toda consulta que suma ventas para comisiones pasa por `Orden::sinLasFueraDelPool`
+  (totales de `cargarTotales`, `totalesQueCuentan`, `libroDelPool`, independientes);
+  `enriquecer` la deja en $0 con forma `fuera_del_pool`. Con una comisión pagada no se puede.
+  Al marcar se pide un recálculo. Tests en `OrdenFueraDelPoolTest`.
+- **Ayuda** (`/comisiones/ayuda`, `AyudaComisionesView`, 2026-10-15): explica el módulo
+  en todos los casos (pool, individual, compartida, restauraciones, independientes,
+  almacén, tarjeta, FV2, trimestrales, reemplazos, cuándo queda lista, pago, atrasados,
+  anticipos, preguntas). Solo reglas y ejemplos, sin datos: la abre cualquiera con
+  sesión (botón Ayuda en Comisiones y enlace en las estadísticas del vendedor).
+  **Si cambia una regla de comisiones, cambiar también la ayuda.**
 - Datáfono: lo pagado con tarjeta/Addi descuenta la franquicia del comisionable.
+- **Reglas en un solo sitio** (2026-10-27, Fase 0 de `docs/plan-comisiones-personalizables.md`):
+  el cálculo ya no tiene cifras propias (5 %, ÷ 1,19, 5,5 %, 50 %, día 20, la mitad de una
+  compartida, el bolsón…); las pide a `App\Support\ReglasComision::valor($clave, $mes, $tienda,
+  $persona)`, que hoy devuelve el valor de siempre. **Una cifra nueva de comisiones va al
+  catálogo, no suelta en el código**, y se pide con el mes de la venta (no el de hoy). Dentro
+  de SQL, con `ReglasComision::sql()` (literal, nunca `?`). La lista de medios con franquicia
+  de comisiones es la regla `franquicia_metodos`; `Orden::METODOS_CON_FRANQUICIA` sigue siendo
+  la de descuentos y Finanzas.
+- **Reglas con fecha** (2026-10-27, Fase 1, migración `2026_11_02_000001_reglas_de_comision`):
+  `comision_reglas` guarda cambios "desde tal mes" para todos, una tienda o una persona (gana
+  la más específica; nulo en tienda/persona = vuelve a la de arriba). Cada comisión se calcula
+  con lo que regía en su mes de venta; al pagar se guarda `comisiones.reglas_usadas`. Las ve
+  quien tiene Comisiones; las cambia solo quien tiene `usuarios.acceso_reglas_comision`
+  (permiso que solo da quien ya lo tiene). Hacia un mes pasado solo sin pagos y con
+  confirmación. `ReglaComisionController` (`GET/POST /comisiones/reglas`,
+  `DELETE /comisiones/reglas/{id}`, `POST /comisiones/reglas/simular`); cada cambio va a la
+  bitácora y pide un recálculo. Pantalla: Comisiones → Reglas (`ReglasComisionView`), con
+  simulador (corre el resumen del mes en una transacción que se deshace: no guarda nada).
+  El permiso se da en la ficha del trabajador, bajo "Acceso a comisiones".
+- **Repartos escogibles** (2026-10-27, Fase 4, sin migración): además de cifras, hay reglas de
+  tipo opción con lo de siempre por defecto: cómo se cobra el bolsón (cada uno completo / se
+  reparte) y quién entra, el pool por días o en partes iguales, la restauración en partes
+  iguales o "quien la hizo primero" (con su parte), restauraciones que cuentan como ventas en
+  una tienda (suman a meta y pool, ya no se pagan aparte), no arrastrar la deuda trimestral, y
+  la parte de la compartida por tienda o persona. Ver `docs/plan-comisiones-personalizables.md`.
+  Detalle y decisiones del dueño en `docs/plan-comisiones-personalizables.md`.
+- **Cómo cobra quien reemplaza** (2026-10-29, sin migración, apagado por defecto): regla
+  `reparto_reemplazo` (por tienda) con "Entra al pool por días" (lo de siempre) o "Un porcentaje
+  de lo que vendió" (`pct_reemplazo`, por tienda o persona). Con la segunda, decidido por el
+  dueño: solo los reemplazos (no los traslados ni el equipo); lo que vendió entre el desde y el
+  hasta del reemplazo se paga con ese porcentaje (forma `reemplazo_ventas`, con el 50 % pagado y
+  el día de pago de siempre) y **no suma a la meta ni al pool**; quien faltó pierde esos días y su
+  parte se reparte entre los que estaban. Quien cubre tampoco entra ese día al reparto de las
+  restauraciones ni de lo que deja un independiente. Dónde: `TiendaReemplazo::cobraPorSusVentas`
+  (`pesosDelMes`, `equipoElDia`) y `ComisionController::idsDeReemplazoPorVentas` (sale de
+  `cargarTotales`, `totalesQueCuentan` y `libroDelPool`; `enriquecer` la paga). Sin esa regla
+  puesta en ninguna parte no se hace ni una consulta más.
+- **Textos que leen las reglas** (2026-10-27, Fase 3, sin migración): la Ayuda, el desglose,
+  los totales de la tienda, el detalle de cada comisión, el Excel y el asistente dicen el
+  porcentaje, el divisor del IVA, el día de pago y el reparto que rigen, no "5 %" fijo. Salen de
+  `GET /comisiones/reglas/vigentes` (general + excepciones del mes; sin Comisiones, solo la
+  general) y `utils/reglasComision.js` en la app. Un texto nuevo de comisiones con una cifra
+  de regla se escribe con esas funciones, no a mano.
+- **Pool por tramos y bono** (2026-10-27, pieza 8, sin migración, apagado por defecto): en una
+  tienda **mensual** el pool puede ir por tramos que suman (cada tramo paga su % sobre lo que cae
+  en él; el primero empieza en la meta) y llevar un bono fijo para el equipo encima, el mes que
+  llega a la meta. Reglas `formula_pool`, `tramos_pool`, `bono_meta`; cálculo en
+  `ComisionController::poolDe` / `desglosePool`. Las trimestrales no: su deuda se guarda en
+  pesos de pool. Detalle en `docs/plan-comisiones-personalizables.md` §10.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,
@@ -354,7 +970,79 @@ Job diario avisa las que van a vencer.
 - **Fichas técnicas** (~306): receta real de cada mueble por secciones
   (esqueletería, tapicería, corte y costura, carpintería), con materiales y mano
   de obra (horas × tarifa de `salarios_cargo`, `tarifas_proceso`).
+- **Conectado con Inventario** (2026-11-06, `Services/Costos/RecetasDeProductos`,
+  `GET /fichas-tecnicas/productos`): el producto se crea una vez, en Inventario, y sale en
+  Costos → Productos con su foto, categoría y precio. Sin receta queda **"en espera"**
+  (no se crean fichas vacías: el cotizador, Márgenes y Finanzas no deben ver fichas en $0).
+  La ficha que se crea desde el producto nace enlazada (`producto_id`) con su nombre y la
+  categoría del cotizador que corresponda (`categoriaParaFicha`: "Sofás" → SOFAS); la foto
+  no se copia, se muestra la del producto. **Medidas (versiones)**: cada opción de un tipo de
+  variante que cambia el precio (la cama de 1.40, la de 1.60) lleva **su propia receta**
+  (`fichas_tecnicas.variante_config_id`, migración `2026_11_09_000001`), porque no todas
+  cuestan lo mismo (usuario, 2026-11-06). La que no la tiene está en espera: el producto sale
+  `incompleta` ("faltan N") hasta completarlas. Se arma rápido copiando la de otra medida
+  (`duplicar` con `producto_id` + `variante_config_id`). La receta general (sin versión) de un
+  producto con medidas es opcional: plantilla y referencia del cotizador; no es el costo de
+  ninguna medida y no lleva margen (`producto_con_medidas`, `producto_precio` null en la lista). **Una sola receta por producto y versión**
+  (`validarLugar`, 422). Márgenes compara la receta de una versión con el precio de esa
+  versión. Las fichas sin producto (o de un producto apagado) salen en "Fichas sin
+  producto" con sugerencia del producto y la medida a los que se parecen (palabras del
+  nombre + categoría + medida "1,40"). El cotizador, con `producto_id`, usa la receta
+  enlazada antes que buscarla por nombre (`AgentService::recetaDelProducto`). "Ficha
+  suelta" sigue existiendo para muebles de referencia que no son productos.
+  **Cualquier variante se puede enlazar** (2026-11-10, pedido del usuario: "si me sale el producto,
+  que también me salgan sus variantes para elegir"): el buscador "Vincular producto" y el panel del
+  producto muestran todas las opciones de sus tipos de variante, no solo las de tipos marcados
+  "cambia el precio" en Inventario (esa marca casi nunca está puesta). Solo las de tipos que cambian
+  el precio son **medidas requeridas** (cuentan en "faltan N" y dejan el producto en espera); las
+  demás salen "opcional" y no cambian su estado (`versiones[].requerida`).
+  Al guardar una ficha, el precio de lo enlazado lo pone el servidor (`Support/PreciosVigentes`).
+  **Importados y comprados** (2026-11-10, pedido del usuario: "omitir productos importados que no
+  sabemos sus costos"): en el panel del producto, "¿No se fabrica aquí?" → *Es importado* / *Se
+  compra hecho* con nota opcional (`PUT /fichas-tecnicas/productos/{id}/origen`, `origen` null lo
+  devuelve). Se guarda en `productos_no_fabricados` (migración `2026_11_10_000002`, tabla aparte
+  para no tocar `productos`, que leen los agentes). Estado `no_fabricado`: no cuenta en "En
+  espera", no sale en "Todas" sino en su filtro "Importados y comprados", y no se le sugieren
+  fichas sueltas. Sus recetas, si tenía, no se borran.
+  **Al vincular una ficha con un producto** (pedido del usuario, 2026-11-06;
+  `RecetasDeProductos::camposAlVincular`): la ficha toma el nombre del producto en mayúscula
+  (con la medida si es de una versión: "CAMA BALI 1.40"), el nombre que tenía queda en
+  `fichas_tecnicas.descripcion` (migración `2026_11_09_000002`; solo la primera vez, para guardar
+  el del Excel) y se le quita la foto propia para que se vea la del producto (si el producto no
+  tiene foto, se queda con la suya). Al desvincular conserva el nombre y, si no tenía foto, se
+  queda con la del producto. Mientras esté vinculada el nombre no se edita en Costos: renombrar
+  el producto en Inventario renombra sus recetas (`Producto::booted`). El cotizador indexa
+  también la descripción; el buscador de fichas busca en ella.
+- **Mano de obra por trabajo** (2026-11-11, pedido del usuario: "esqueletería… no tienen un costo
+  fijo ni calculable"): en Tarifas → "Mano de obra por trabajo" se crean los tipos (Esqueletería,
+  Carpintería, Tapicería, Corte y costura, Pintura y lacado vienen de arranque; tabla
+  `tipos_mano_obra`, migración `2026_11_11_000002_tipos_de_mano_de_obra`, `TipoManoObraController`,
+  `/costos/tipos-mano-obra`). Al agregar mano de obra a una ficha, el panel muestra arriba "Por
+  trabajo": se escoge uno y se escribe el costo en ese mueble (renglón `es_mano_obra`, `cantidad` 1,
+  unidad "trabajo", `ficha_tecnica_items.tipo_mano_obra_id`). Ese costo es el escrito: ni Tarifas ni
+  `PreciosVigentes` lo cambian (solo tocan lo enlazado a un trabajo de Tarifas o a un material).
+  Renombrar el tipo cambia el nombre de sus renglones, no el costo; uno usado no se borra, se
+  archiva (deja de ofrecerse). Abajo sigue "De Tarifas" (oficio × horas, se recalcula solo).
 - **Materiales** (~314) con unidad normalizada, historial de precios, duplicados marcados.
+  **Reemplazar en fichas** (2026-11-10, pedido del usuario: "creo un material nuevo para
+  reemplazar otro en algunos productos, sin ir producto por producto"): en Materiales, el botón
+  ⇄ de un material en uso (o "Reemplazar por otro material en fichas…" al editarlo) muestra las
+  fichas donde se usa; se marcan las que se quieren, se escoge el nuevo y
+  `POST /materiales/{id}/reemplazar` (`reemplazar_con_id`, `fichas`) les pasa ese material con la
+  misma cantidad (nombre, unidad y precio del nuevo) y recalcula su costo. Las no marcadas y el
+  material viejo quedan como estaban. La cantidad no se convierte: la pantalla avisa si la unidad
+  es otra. Mismo permiso que editar materiales (`acceso_costos` o ebanista).
+  Al abrir un material sale **"Dónde se usa"** (`GET /materiales/{id}/usos`): cada ficha con la
+  cantidad, la sección y lo que cuesta ese material en ella; tocarla abre la ficha. Antes solo
+  se veía entrando a Eliminar (pedido del usuario, 2026-11-10).
+  **Colores** (2026-11-10, pedido del usuario: "un color que represente cosas, por ejemplo falta
+  actualizar el precio"): cada material puede llevar una marca de color (`materiales.color`,
+  migración `2026_11_11_000001_color_en_materiales`; 6 colores fijos en `Support/ColoresMaterial`).
+  Lo que significa cada color se escribe en Materiales → "Editar colores"
+  (`GET/PUT /materiales/colores`, `configuracion.materiales_colores`; de fábrica rojo = "Falta
+  actualizar el precio", ámbar = "Por revisar", verde = "Precio al día"). La lista filtra por color,
+  el Excel trae la columna, y en la ficha cada ítem de un material marcado muestra su color y su
+  significado (`items.material:id,color`).
 - **Cotizador** (`POST /calcular-precio-item` y tool `cotizar_fabricacion` del chat):
   `FichaRetriever` (embeddings) → `BomBuilder` (LLM arma receta con IDs y
   cantidades, ve la foto en `detail:high`) → `CostoCalculator` (precios de la BD)
@@ -364,12 +1052,150 @@ Job diario avisa las que van a vencer.
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
 - Benchmark: `php artisan cotizador:benchmark`. Detalle: `docs/plan-cotizador-ia.md`.
+- **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,
+  solo agrega). Con los valores de fábrica no cambia ninguna cifra.
+  1. **Costo por medida** (`Services/Costos/CostoDeItem`): Finanzas (`CostoProduccion`,
+     `RentabilidadTiendas`) y "Qué fabricar" toman la receta de la medida vendida
+     (`orden_items.combo_config_id` = `fichas_tecnicas.variante_config_id`), si no la general y
+     por último el promedio. Antes, el promedio de todas.
+  2. **Costo congelado por venta**: `OrdenItem` (hook `creating`) guarda `costo_unitario`,
+     `costo_materiales_unitario` y `costo_ficha_id`. Una cotización o un borrador que pasa a venta
+     se vuelve a congelar con el costo de ese día (`Orden::updated`). Una consulta de costo
+     respondida congela lo del ebanista. Son campos `$hidden`: no viajan con la orden. Se ven en
+     Márgenes → **Lo vendido** (`GET /costos/margen-ventas`); lo vendido antes sale "estimado".
+  3. **Historial del costo** de cada receta (`ficha_costo_historial`): todo pasa por
+     `FichaTecnica::recalcularVarias` (motivo y quién). Se ve en la ficha (`GET /fichas-tecnicas/{id}/historial`).
+  4. **Historial de tarifas** (`tarifa_hora_historial`): guardar Tarifas dice cuántas recetas
+     movió y cuánto.
+  5. **Compras → Materiales**: al marcar comprado, quien tiene Costos (o el ebanista) puede
+     enlazar el material y poner su precio = precio ÷ unidades (`PrecioDeMaterial::aplicar`, la
+     misma puerta que editar el material). Sin Costos da 403.
+  6. **Desperdicio e indirectos** (`Support/AjustesCostos`, Tarifas → Ajustes generales):
+     desperdicio % sobre materiales (cada receta puede tener el suyo,
+     `fichas_tecnicas.pct_desperdicio`) e indirectos % sobre todo. De fábrica 0 %. Cambiarlos
+     recalcula todas las recetas (`PUT /configuracion/costos/extras`).
+     costo_total = materiales + desperdicio + mano de obra + indirectos.
+  7. **Unidades distintas**: un renglón cuya unidad no es la del material sale marcado (chip
+     "unidad"). Solo avisa, no cambia el estado.
+  8. El **cotizador conoce la mano de obra por trabajo** (`tipos_mano_obra`). La IA dice qué
+     trabajo y cuántos; el precio es el promedio de ese trabajo en las recetas reales. También
+     suma desperdicio e indirectos.
+  9. **Consulta → receta**: el desglose del ebanista puede usar materiales del catálogo
+     (`consulta_costo_desglose.material_id`). "Guardar como receta en Costos"
+     (`POST /consultas-costo/{id}/items/{itemId}/receta`) crea la ficha, opcionalmente del producto.
+  10. **Restauración, Fase 1b**: la IA arma la receta de UNA pieza y el código la cobra. La venta
+      sugerida es costo × `factor_venta_restauracion` (Tarifas, de fábrica 1,8).
+  11. **Excel** de productos con costo y margen (Productos) y Excel/imprimir de una receta.
+  12. **Simulador** (pestaña): "si la espuma sube 10 %…" (`POST /costos/simular`, solo lee).
+      Dice cuánto sube cada receta y cuáles quedan con margen bajo o a pérdida.
+  13. **Archivar en vez de borrar**, recetas y materiales (`archivada_at` / `archivado_at`; un
+      material archivado queda `activo = false` y sigue en sus recetas). Se devuelven desde
+      "Archivadas" / "Archivados". Toda lectura de costos usa `FichaTecnica::vigentes`.
+- **Copiar la receta a otra medida ajustando cantidades** (usuario, 2026-12-04: "se usan los mismos
+  materiales pero más grande o más pequeño"; migración `2026_12_06_000001_copia_ajustada_de_recetas`,
+  solo agrega `fichas_tecnicas.copia_de_id` y `copia_pct`).
+  - **Dónde:** en el producto (Costos → Productos), "Copiar de…" abre la hoja `CopiarReceta.vue`.
+  - **Origen y %:** se escoge de qué receta copiar (otra medida o la general) y un %. Si los
+    nombres de las medidas traen números, el % se sugiere solo: por el área si las dos traen las
+    mismas medidas, si no por la primera (1.40 → 1.60 = +14,3 %).
+  - **Qué cambia:** cada renglón dice si cambia con la medida. De entrada los materiales sí y la
+    mano de obra no, y se cambia por renglón (las patas no crecen).
+  - **Redondeo:** lo que se cuenta por unidades (und, par, juego, lámina, hoja…) se redondea hacia
+    arriba.
+  - **A mano:** cualquier cantidad se puede escribir a mano.
+  - **Antes de crear:** se ve el costo y el margen contra el precio de esa medida.
+  - **"Hacer también":** crea las demás medidas en espera con los mismos renglones marcados, cada
+    una con su %.
+  - **Servidor:** `POST /fichas-tecnicas/{id}/duplicar` recibe `pct` y `cantidades` (id del renglón
+    de origen ⇒ cantidad). El precio lo pone el servidor desde el catálogo, nunca la pantalla.
+  - **"Volver a copiar de X":** sale en la medida que se copió. Usa `reemplazar` y cambia los
+    renglones de la MISMA receta, así siguen su historial, lo vendido congelado y el enlace. Marca
+    como "no cambia" lo que la vez pasada quedó con la cantidad de la principal. Lo corregido a
+    mano en esa medida se pierde, y la hoja lo advierte.
+- **Pasar a Inventario** (usuario, 2026-12-04: "si yo creo una ficha, que tenga la opción de exportarla
+  para inventario con su precio de venta"; sin migración). Es el camino al revés de vincular.
+  - **Dónde:** botón en una ficha sin producto (detalle de la ficha y lista "Fichas sin producto").
+    Abre la hoja `PasarAInventario.vue`. Lo ve quien tiene Costos **y** `edita_catalogo`; el
+    servidor revisa lo mismo (403 sin el permiso de catálogo).
+  - **Producto:** nombre (el de la ficha sin mayúscula sostenida; con medidas, sin la medida),
+    categoría escogida de las que hay o una nueva (el servidor la escribe como ya existe:
+    "sofas" → "Sofás"), foto (la de la ficha o una nueva), descripción, medidas y material.
+    Nace **activo** (decisión del usuario): Elena ya lo puede ofrecer.
+  - **Precio de venta:** ganancia en % sobre el costo o precio directo; uno sigue al otro y se ve
+    el factor con el color del margen. De entrada, el factor de Tarifas, redondeado a miles hacia
+    arriba. El costo nunca se usa como precio.
+  - **Tiendas:** las escogidas, con stock en 0 (también por cada medida).
+  - **Medidas (opcional):** un tipo que cambie el precio (uno que ya existe o uno nuevo) y sus
+    opciones (las que falten se crean, las apagadas se prenden). Cada una con su precio y su
+    receta: esta ficha (solo una), una copia de esta con % (materiales sí, mano de obra no, con las
+    cuentas de `copiaAjustada.js`, las mismas de "Copiar a otra medida"), otra ficha suelta o
+    ninguna (queda en espera). Si ninguna usa esta ficha, queda de receta general. El precio del
+    producto es el de la medida más barata.
+  - **Servidor:** `POST /fichas-tecnicas/{id}/a-inventario` (`FichaTecnicaController::aInventario`),
+    todo en una transacción; las fichas se enlazan con `camposAlVincular` (toman nombre y foto del
+    producto). Solo productos nuevos: cambiar el precio de uno que ya existe sigue en Inventario.
 
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:
-fichas, comisiones, inventario, ventas por producto/categoría, clientes top,
-producción, órdenes, trabajadores, reportes, telas, caja, interesados, rotación.
+fichas, comisiones, inventario, variantes, telas, promociones, órdenes, producción,
+garantías, ventas (`analisis_ventas`), qué fabricar (`recomendar_fabricacion`),
+clientes, trabajadores, reportes, caja, interesados y finanzas.
 Las cifras de costo salen del motor determinístico, nunca del modelo.
+
+**Permisos (actualizado 2026-10-26)** — una sola regla en
+`Services/Asistente/PermisosAsistente`, con los mismos permisos de las pantallas:
+- El chat es solo de supervisores y vendedores (la API ahora también lo exige).
+- A cada persona solo se le mandan al modelo las herramientas que puede usar, y
+  `ejecutarTool` lo vuelve a revisar. Comisiones: `acceso_comisiones` (sin él, nada:
+  ni lo suyo ni las reglas). Finanzas: supervisor + `acceso_finanzas`. Fichas
+  técnicas: `acceso_costos`. Interesados: supervisor o `acceso_redes`. Reporte de
+  ventas/vendedores de la empresa: supervisor.
+- El prompt se arma por partes: las reglas de un tema solo van si tiene el permiso, y
+  le dice qué módulos no tiene para que no improvise.
+- Las órdenes salen con `Orden::visiblesPara` (antes: solo `vendedor_id`).
+- Negar es solo para los módulos de esa lista. Lo demás (p. ej. "¿dónde están los
+  catálogos?") se responde: el prompt trae el mapa del menú, y `consultar_catalogos`
+  da los enlaces (`/c/{slug}` y `/catalogo/{categoria}`). Antes, sin herramienta, el
+  modelo le decía a un supervisor que no tenía acceso (2026-10-26).
+- El chat (`AgentChat.vue`): temas del inicio según los permisos de la persona,
+  enlaces que se tocan, copiar/compartir, reintentar, y la conversación se guarda en
+  `sessionStorage` por usuario. La IA termina cada respuesta con una línea
+  `>> pregunta | pregunta` que la pantalla quita y muestra como botones (si se cambia
+  ese formato en el prompt, cambiar `separarSugerencias`).
+- **Una herramienta nueva hay que agregarla en `PermisosAsistente`** (falla
+  `AsistenteIaTest::test_cada_herramienta_definida_tiene_su_permiso` si no).
+
+**Guiar en el programa (2026-12-03)** — pedido del usuario: a "necesito subir una venta" el
+asistente daba pasos genéricos ("verifica la conexión a la base de datos"). Ahora:
+- `Services/Asistente/GuiaDeLaApp`: lista cerrada de pantallas (clave = nombre de la ruta de
+  la app, o `perfil-<sección>`), cada una con para qué sirve, sus **pasos reales** y su regla
+  de permiso, la misma de `puedeAbrir` del router (Bonificaciones y su Ayuda van con
+  `acceso_comisiones`, aunque la ruta de la Ayuda la abra cualquiera).
+- Herramienta `guiar_en_la_app` (`pantalla` = enum solo con lo que la persona puede abrir;
+  al ejecutar se vuelve a revisar). Devuelve los pasos y deja una acción `{tipo:'ir',
+  pantalla, titulo, pasos}`. `AgentService::responder()` devuelve `respuesta` + `acciones`
+  (`chat()` sigue dando solo el texto). El prompt ya no trae el menú fijo: trae solo las
+  pantallas de esa persona (`GUIAR EN EL PROGRAMA`) y, si la app manda `pantalla_actual`,
+  dónde está ahora para seguir guiándola ("¿y ahora qué?").
+- `AgentChat.vue`: `PANTALLAS_DEL_ASISTENTE` traduce la clave a la ruta (el modelo nunca da
+  direcciones) y el botón "Ir a …" solo sale si `puedeAbrir` lo deja. Al tocarlo navega,
+  cierra el chat y deja una **guía** abajo (paso N de M, anterior/siguiente, Preguntar,
+  Volver ahí), guardada en `sessionStorage` por persona. Si ya está en esa pantalla: "Ya
+  estás aquí · ver la guía". Cada petición manda la pantalla actual.
+- **Una pantalla nueva** para el asistente: agregarla en `GuiaDeLaApp::PANTALLAS` (con su
+  regla en `puedeAbrir`) **y** en `PANTALLAS_DEL_ASISTENTE`. Si cambian los pasos de una
+  pantalla, cambiar su texto ahí. Tests al final de `AsistenteIaTest`.
+
+**Análisis** — `analisis_ventas` llama a los mismos métodos de `StatsController` /
+`ReporteController::canalVentas` que las pantallas (mismas cifras; un vendedor ve lo
+suyo). `recomendar_fabricacion` usa `Services/Asistente/QueFabricar`: lo vendido sin
+cotizaciones/borradores/canceladas ni restauraciones, en días de Colombia; lo que hay =
+libre en tiendas (físico − apartado) + libre en fábrica + lo que el taller hace para la
+Reserva; fabricar = venta de 4 semanas − lo que hay; tendencia contra el período
+anterior; a qué tiendas mandar; diseños especiales repetidos; demanda de interesados
+(Clientes + Clientes → Redes). Con `acceso_costos` agrega costo de ficha y precio÷costo.
+Reemplazó a `analizar_rotacion_inventario`, `productos_mas_vendidos` y
+`ventas_por_categoria`, que contaban cotizaciones y borradores como venta.
 
 ### 6.13 Nómina
 `Nomina*Controller` (sueldos, empleados, pagos, ausencias, préstamos, ajustes,
@@ -381,6 +1207,85 @@ producciones, bonificaciones), `NominaLiquidador`, `CicloNomina`. Bajo `acceso_n
   se guarda hasta marcar "Pagado" (`nomina_pagos`).
 - Ausencias/incapacidades, préstamos por cuotas, ajustes, bonos con escalera de
   metas según producción. Encargos perdidos pueden descontarse en nómina.
+- **Costo del empleador, por detrás** (2026-10-09, `Services/CostoEmpleador`):
+  aportes (pensión, ARL por clase de riesgo, caja; salud/ICBF/SENA si no está
+  exonerada) y prestaciones (prima, cesantías, intereses, vacaciones). No cambia
+  lo que cobra el trabajador; se congela en `nomina_pagos.costo_empleador` y lo
+  lee Finanzas. Todo configurable porque la ley cambia: conceptos
+  (`nomina_conceptos_empleador`), porcentaje con fecha de vigencia
+  (`nomina_concepto_tarifas`) y excepciones por persona
+  (`nomina_concepto_trabajador`). Se maneja en Sueldos y en la ficha del
+  trabajador (`/nomina/conceptos-empleador`, `NominaConceptoEmpleadorController`).
+- **Prestaciones y liquidaciones** (2026-10-10, pestaña Prestaciones,
+  `NominaPrestacionController`, `Services/Prestaciones`, `Services/LiquidacionContrato`):
+  lo que se debe de prima, cesantías, intereses y vacaciones = lo provisionado en
+  los pagos − lo pagado (`nomina_prestaciones_pagos`), con sus fechas límite. La
+  liquidación al retiro paga los ciclos pendientes hasta el último día, las
+  prestaciones del periodo, las vacaciones pendientes, la indemnización (art. 64,
+  configurable) y descuenta préstamos; queda en `nomina_liquidaciones`, con PDF, y
+  se puede anular (deshace todo). Valores (SMMLV, fechas, días) en
+  `configuracion.nomina_prestaciones_config`. Finanzas lee lo pagado.
+- **Cambio de frecuencia de pago** (2026-11-18): el primer ciclo con la frecuencia
+  nueva arranca el día siguiente al último pago, no en su inicio de calendario
+  (`NominaLiquidador::rangoSinLoPagado`): semanal pagado del 2 al 8 y pasado a
+  quincenal → "9 al 15" con 7 días; quincenal pagado del 1 al 15 y pasado a mensual
+  → "16 al 30" con 15. El tope de días baja en los ya pagados (un mes de 31 sigue
+  sumando 30). `registrar` acepta ese inicio y frena cualquier ciclo que se cruce
+  con un pago ya hecho. Lo usan pendientes, el ciclo en curso, adelantos, la
+  liquidación y la proyección de Finanzas.
+- **Intereses de cesantías** (2026-11-18): lo que se debe y la liquidación usan la fórmula
+  de ley, cesantías × días (máx. 360) × % ÷ 360 (`Prestaciones::interesesDeLey`), no la suma
+  del 12 % de cada pago (que en medio año daba el doble). Finanzas igual: cada mes suma lo que
+  creció esa deuda (`FuenteNomina::sumarInteresesDeLey`); la proyección sigue con la provisión.
+- **Dónde está cada cosa en la pantalla** (2026-11-18): botón **Ajustes** en el encabezado
+  (horas extra y recargos, lo que paga la empresa, acceso a Prestaciones); en Gente, cada
+  trabajador tiene "Faltas y novedades", "Horas extra", "Adelanto" y "Préstamos" con nombre.
+- **Días de quincenas y meses** (2026-11-18): se cuentan con meses de 30
+  (`CicloNomina::diasEntre`): la segunda quincena de febrero paga 15 y febrero 30; el 31
+  no suma (quien entra el 20 de un mes de 31 cobra 11 días de esa quincena). Diario,
+  semanal y cada 20 días van con días corridos.
+- **Cuotas de préstamo** (2026-11-18): se descuenta como máximo lo que el ciclo deja
+  (el pago nunca queda negativo; lo que falta sigue en el saldo) y, con varios ciclos
+  pendientes, cada uno sobre el saldo que deja el anterior (`liquidar(..., &$cuotasPrevias)`,
+  también en la liquidación al retiro). Al pagar se guarda la cuota calculada, no la fija.
+- **Horas extra y recargos** (2026-11-18, migración `2026_11_19_000001_horas_extra_en_nomina`,
+  `NominaHoraExtraController`, rutas `/nomina/horas-extra*`). Se anotan en Novedades →
+  Horas extra (fecha, tipo, horas, nota). El valor = horas × valor hora del sueldo ×
+  factor del tipo el día trabajado: **extra** = 1 + % (hora completa más el recargo),
+  **recargo** = solo el % (la hora ya va en el sueldo). Se calcula al liquidar el ciclo,
+  se suma al total y se congela en `nomina_pagos.horas_extra(_detalle)`; las filas quedan
+  enganchadas al pago (`nomina_horas_extra.nomina_pago_id`), como las faltas. Cuentan
+  como **salario** para el costo del empleador (interruptor en "Lo que paga la empresa",
+  clave `nomina_horas_extra_es_salario`, de fábrica sí) y Finanzas las suma al bruto.
+  Tipos y porcentajes con fecha "desde" en Sueldos → Horas extra y recargos
+  (`nomina_tipos_hora_extra`, `nomina_tipo_hora_extra_tarifas`); vienen los de ley con el
+  dominical subiendo por etapas (Ley 2466). Topes de ley (2 al día, 12 a la semana): se
+  avisan, no frenan. En Ajustes, escribir "hora extra" o "recargo" como bono manda a la
+  pestaña nueva. Tests en `NominaHorasExtraTest`.
+  Desde la misma pestaña (2026-11-18): el panel de tipos y porcentajes está ahí abajo
+  (el mismo de Sueldos) y en cada tipo se cambia también **cómo se calcula** (extra ↔
+  recargo; mueve las horas sin pagar de ese tipo, lo pagado no). Las horas sin pagar se
+  corrigen con el lápiz del historial (`PATCH /nomina/horas-extra/{id}`: tipo, fecha,
+  horas, nota; nunca el valor, que lo saca la liquidación).
+- **Deshacer un pago**: solo el último de la persona (del más nuevo al más viejo) y
+  nunca uno que hizo una liquidación al retiro (se anula la liquidación). Los
+  pendientes arrancan después del último pago: uno del medio quedaba sin pagar y
+  sin aparecer. Análisis completo del módulo: [`analisis-nomina.md`](analisis-nomina.md).
+- **Taller: la hoja de trabajo de cada uno** (2026-11-27, pestaña Taller,
+  `NominaTrabajoTallerController`, `Services/TrabajoDelTaller`, PDF
+  `pdf/trabajo_taller`). Antes cada trabajador llenaba a mano lo que hizo en el mes.
+  Ahora sale de `paso_trabajadores`: cada paso **terminado** en el periodo (hora de
+  Bogotá), completo para cada persona que figura; uno devuelto y rehecho cuenta una
+  vez, para quien lo cerró; garantías y restauraciones también (con su marca);
+  Despacho no; no dice para quién era. Se juntan los iguales (paso + producto +
+  versión) con la cantidad sumada, para que quepa en carta. Periodo: quincena (por
+  defecto), mes, cada 20 días, semana (`periodicidad` + `fecha`, con
+  `CicloNomina::rango`) o personalizado (`desde`/`hasta`, máximo un año). PDF de una
+  persona o de todas (una página por persona), con renglones para escribir a mano y
+  firmas. Solo lee: no toca pagos ni la bonificación por producción. Poner quién hizo
+  el paso al cerrarlo es **opcional** por ahora (usuario, 2026-11-27): un paso cerrado
+  sin nadie no sale en la hoja de nadie. Plan y
+  decisiones: [`plan-hoja-mensual-del-taller.md`](plan-hoja-mensual-del-taller.md).
 
 ### 6.14 Encargos (herramientas a cargo)
 `EncargoController`, `RevisionEncargos`. Qué herramientas/equipos tiene cada
@@ -394,13 +1299,142 @@ Niveles: propio (`/encargos/mios`), `acceso_encargos` (ver), `revisa_encargos` (
   BD: **antes de migrar `productos`, `inventario`, variantes, `tiendas` o
   `herramientas`, lee [`contrato-agentes.md`](contrato-agentes.md)**.
 - `CitaController`: citas presenciales o por mensaje; recordatorios diarios.
+- **Visitas asignadas** (Citas → pestaña Visitas, 2026-11-30): `VisitaController`, modelo
+  `Visita`, tabla `visitas` (migración `2026_11_30_000001_crear_visitas`, solo crea). Una
+  visita o tarea que alguien le asigna a otra persona (caso real: quien va a las casas a
+  cotizar restauraciones). Tabla aparte de `citas` a propósito: esa la llenan los agentes vía
+  Redes y no se tocó. Cualquiera asigna a cualquiera activo que use el programa
+  (`GET /visitas/personas`); fecha y hora opcionales (sin fecha = "cuando pueda", no sale en
+  el calendario); cliente, teléfono, dirección (abre Maps) y orden opcional por número
+  ("R-1098", "4301"; si no existe, 422). La marca **Realizada** o **No realizada** quien la
+  hace o un supervisor (`POST /visitas/{id}/cerrar`, la razón es obligatoria si no se hizo;
+  al marcarla realizada se puede anotar la orden que salió); edita/reasigna quien la asignó,
+  quien la hace o un supervisor (`PATCH`), cancela quien la asignó o un supervisor. Lista:
+  las que me asignaron + las que asigné; el supervisor puede "Ver las de todos" (`?ver=todas`).
+  Avisos (grupo "Visitas asignadas" de `TiposNotificacion`): `visita_asignada` a quien la
+  hace, `visita_cambio` al reasignar o cancelar, `visita_cerrada` a quien la asignó y
+  `visita_recordatorio` el día de la visita (en `RecordatoriosCitas`, 8:00). En el calendario
+  van con punto ámbar (citas en azul); con un día escogido salen las dos. El botón Citas del
+  Inicio lleva el número de visitas pendientes de la persona (`stores/visitas`). El aviso
+  abre `/citas?visita=ID` y la señala. Tests en `VisitasAsignadasTest`.
 - **Catálogo público** (`/catalogo/:seccion`) y **catálogos visuales** tipo
   revista (`/c`, `/c/:slug`, gestionados en Gestión → Catálogos, con QR).
+  Cada hoja tiene **nombre** (interno, 2026-10-30: lo usa Elena para saber qué hoja
+  manda y mandar solo esa) y **nota** (la ve el cliente encima de la hoja); se guardan
+  por separado (`PATCH …/paginas/{pid}` solo toca lo que llega). `/c/:slug?hoja=<id>`
+  abre el visor en esa hoja (por id, no por posición); el botón de enlace de cada hoja
+  en Gestión copia ese enlace. Migración `2026_11_06_000002_nombre_de_hojas_del_catalogo`.
+- **Dos fotos por producto** (Inventario → Gestionar: foto y "foto adicional",
+  `productos.foto_url_2`). Elena manda las dos al pedir la foto y reconoce la foto
+  del cliente con cualquiera de las dos. La adicional se puede quitar.
 
 ### 6.16 Anexo de garantías
-`AnexoGarantiaController`, `Support/AnexoGarantiaTexto` (texto versionado).
+`AnexoGarantiaController`, `Support/AnexoGarantiaTexto` (texto de fábrica versionado;
+desde 2026-10-15 se edita en Gestión → Documentos, ver §6.19).
 Firma presencial (en el aparato del vendedor) o remota (enlace `/firmar/:token`
 por WhatsApp/correo). Se pega a la orden al crearla; PDF y envío por correo.
+
+**Mandarle al cliente la orden, el anexo o los dos (2026-12-04):** en el detalle de la
+orden, tarjeta "Compartir cotización", si la orden tiene el anexo firmado en el sistema
+(`orden.anexo_garantia`) sale "Qué mandar por correo": Orden · Anexo · Los dos (de entrada,
+Los dos). `POST /ordenes/{id}/reenviar-cotizacion` con `documentos` = `orden` | `anexo` |
+`ambos` (sin el campo, solo la orden, como antes: Nueva orden lo llama así al crearla). Un
+solo correo (`CotizacionMail($ordenId, $conOrden, $anexoId)`) con asunto y texto según lo que
+lleva; con el anexo va también la declaración de diseños especiales si se firmó con él. Los
+PDF del anexo y de la declaración salen de `Support/PdfDelAnexo`, la misma puerta que la
+descarga: el del correo es el mismo que se descarga. Si el PDF del anexo no se puede armar,
+el envío falla (502) en vez de mandar un correo sin adjunto. La foto del anexo en papel
+(`anexo_foto_url`) no entra: sin anexo firmado en el sistema, `anexo`/`ambos` dan 422.
+**Por WhatsApp también (mismo día):** la opción vale para el botón de WhatsApp. Un enlace `wa.me`
+no lleva archivos, así que el anexo (y la declaración) van como enlace de descarga en el mensaje:
+`GET /ordenes/{id}` trae `anexo_enlaces` (`AnexoGarantiaController::enlacePdf`, la ruta pública
+`/api/public/anexos/{token}/pdf/{doc}` en la dirección de la app) solo a quien puede editar la
+orden. Con "Anexo" no se abre el PDF de la orden ni van productos y plata en el mensaje.
+
+**Anexo de restauraciones (2026-11-17):** una orden que es solo restauración
+(`Orden::esSoloRestauracion`) firma otro texto, el del papel "Anexo informativo orden de
+pedido — Refacciones" (`Support/AnexoRestauracionTexto`, clave `anexo_restauracion`,
+editable en Gestión → Documentos igual que el de ventas; sin check list de fábrica). La
+espuma va a **6 meses** (el papel decía 1 año; pedido del usuario). Cuál firmó queda en
+`anexos_garantia.plantilla` (null = ventas; migración `2026_11_17_000001_anexo_de_restauraciones`):
+las versiones son fechas y las de los dos textos pueden coincidir. En la tienda lo dice la
+pantalla (`restauracion: true` en `POST /anexos`); con el enlace, los ítems de la orden que
+viaja (o la orden guardada, en `firma-remota`). Si la orden después lleva un producto, ese
+anexo ya no sirve para crearla (422 `anexo_desactualizado`) y completar un borrador de venta
+solo cuenta anexos de ventas (`AnexoGarantia::scopeDeVentas`). El anexo sigue siendo
+opcional en restauración.
+
+**"No se hacen devoluciones de dinero" (2026-11-30):** la orden de papel lo traía junto a
+la firma. Ahora el PDF de la orden (y la imagen, que sale de ese PDF) lo dice en un recuadro
+encima de las firmas, y los dos anexos lo traen como **sección aparte**
+(`Support/NoDevolucionesDeDinero`; en ventas al final, en restauraciones antes de
+"Aceptación"), que el cliente marca como leída antes de firmar. Fábrica pasó a `2026-12` /
+`restauracion-2026-12`; los anexos firmados con `2026-10` / `restauracion-2026-11` se leen
+sin la sección (`PlantillasDocumento::fabricaAnterior`). A las versiones guardadas en Gestión
+→ Documentos se la agrega la migración `2026_12_01_000001_no_se_hacen_devoluciones_en_los_anexos`
+como versión nueva. Se puede editar o quitar en Gestión → Documentos.
+
+**Firma remota de la orden (2026-10-09):** el enlace es "revisa tu pedido y fírmalo":
+el cliente ve la orden completa (sus datos, productos con tela/medida, foto del
+catálogo —la pone el servidor—, especificaciones y bocetos de lo personalizado,
+subtotal/descuentos/total/anticipo/saldo, fecha y dirección de entrega), lee el anexo
+y firma **una vez**: esa firma es la de la orden y la del anexo. Se manda desde Nueva
+orden (antes de crearla; sin firma no se crea) o desde una orden ya creada que quedó
+sin firma (`POST/GET /ordenes/{id}/firma-remota`, `components/ordenes/FirmaRemotaOrden.vue`;
+al firmar queda en `ordenes.firma_url` y "Confirmar" ya no pide firma ni foto del
+anexo). La huella (`AnexoGarantia::huella`/`coincideCon`) cubre productos, tela,
+opción, cantidades, precios y descuentos (redondeados); si la orden cambia, la firma
+no vale (al crear) o el enlace no deja firmar (orden existente, 409). Un enlace vivo
+por cliente/orden: los anteriores se anulan; "Cancelar envío" lo anula
+(`POST /anexos/{id}/anular`). El vendedor ve las respuestas "No" del check list.
+
+**La orden viaja con el enlace (2026-10-28):** al mandar el enlace desde Nueva orden, la
+pantalla valida la orden como al crearla (menos la firma), sube comprobantes y bocetos y
+guarda la orden completa en el anexo (`anexos_garantia.orden_pendiente`, el mismo cuerpo
+de `POST /ordenes`, con su `clave_envio`). El vendedor escoge antes de mandarlo:
+- **Crear la orden sola** (`crear_al_firmar`): al firmar, `firmar` encola
+  `Jobs\CrearOrdenFirmada` → `Services\OrdenDelAnexo` llama a `OrdenController::store`
+  a nombre de quien mandó el enlace, con `anexo_id`. Avisa al vendedor la orden creada o
+  el motivo (`orden_auto_estado` = creada | fallo, `orden_auto_error`). No con precio por
+  consultar (la consulta de costo la pide la pantalla).
+- **Esperar y crearla yo**: "Crear la orden" en Nueva orden (`POST /anexos/{id}/crear-orden`).
+Nueva orden muestra arriba "Pedidos enviados a firmar" (`GET /anexos/sin-orden`: esperando
+o firmados ≤30 días sin orden), aunque el formulario (48 h) ya no esté. Mientras espera se
+puede cambiar la opción (`PATCH /anexos/{id}/crear-al-firmar`). Mandar otra versión al mismo
+cliente descarta la firmada sin orden (`descartada`); "Quitar" también (la firma queda).
+El enlace dura **30 días** (antes 7) y lo firmado se retoma 30 días (antes 3). La huella de la
+orden guardada tiene que cuadrar con el resumen; la misma `clave_envio` evita dos órdenes si
+el vendedor también le da "Crear orden". El cliente tiene que marcar **"Revisé mi pedido,
+todo está bien"** antes de firmar (`orden_revisada`, se guarda en `respuestas`); ve también
+las notas y cómo paga el anticipo. Migración `2026_11_04_000001_crear_orden_al_firmar`
+(solo agrega). Tests en `AnexoGarantiaTest`.
+
+**Declaración de diseños y medidas especiales (2026-10-21):** el papel que el cliente
+firmaba para lo que no está en el catálogo, ahora en el sistema. `Support/DeclaracionEspeciales`
+(reglas), migración `2026_10_26_000001_declaracion_disenos_especiales` (solo agrega:
+`orden_items.ficha_especial`, `ordenes.declaracion_foto_url`, `anexos_garantia.declaracion_version
+/ especiales / especiales_hash / cambio_pedido(_at)`).
+- **Qué productos:** Gestión → Ajustes (`AjustesSistema`): diseños especiales (prendido) y
+  personalizados (apagado; el dueño no estaba seguro).
+- **Ficha** por producto (`FichaEspecialEditor`): tipo de mueble, madera, tela, relleno, pintura,
+  ancho/largo/alto/profundidad y detalles + los bocetos de siempre. Completa = tipo + una
+  descripción + dos medidas. En Nueva orden (también en cotización) y en el detalle de una orden
+  ya creada (`DeclaracionOrden`, `PATCH /orden-items/{id}/ficha-especial`).
+- **Una firma, dos documentos:** va con el anexo (presencial o remoto). El cliente aprueba
+  producto por producto (`DeclaracionAprobar`) y firma una vez. El anexo congela lo que vio
+  (`especiales`) y su huella (`especiales_hash`: producto + ficha; sin cantidad, precio ni bocetos).
+  Si la ficha cambia después, `store` responde `anexo_desactualizado` y el enlace de una orden
+  existente no deja firmar (409). Una orden ya firmada sin declaración se puede mandar solo por eso.
+- **Dónde se exige:** donde se exige el anexo (venta presencial no restauración): `store`,
+  `confirmarCotizacion`, `completarBorrador`, `convertir`. Vale firmada en el sistema o la foto
+  del papel (`declaracion_foto_url`). Con precio por consultar se pide al confirmar.
+- **El cliente puede pedir un cambio** desde el enlace en vez de firmar
+  (`POST /public/anexos/{token}/cambio`): aviso `anexo_cambio` al vendedor, chat de la orden.
+- **Documentos:** PDF `pdf/declaracion_especiales` (`GET /anexos/{id}/declaracion/pdf`); el cliente
+  descarga anexo y declaración desde su enlace ya firmado (`/public/anexos/{token}/pdf/{doc}`), en
+  PDF o imagen (`utils/pdfAImagen`). Texto editable en Gestión → Documentos
+  (`EsquemasPlantillas::DECLARACION`, versionado como el anexo). Producción ve "Aprobado por el
+  cliente" con la ficha. Tests: `DeclaracionEspecialesTest`.
 
 ### 6.17 Proveedores y compras
 `ProveedorController` (libreta; crear/editar con `acceso_proveedores`, borrar
@@ -412,28 +1446,184 @@ costo y factura (`acceso_compras`, sin excepción para supervisor).
 canales, resumen mensual + Excel, retrasos) y `StatsController` (panel, tendencia,
 categorías, cartera, tiendas, vendedores, conductores, "mis estadísticas").
 Desglose por tipo (venta / FV2 / restauración) con `Orden::sqlTipo()`.
-Periodos con `RangoFechas`.
+Periodos con `RangoFechas`. **Lo cancelado no es venta**: filtro
+`Orden::ESTADOS_FUERA_DE_REPORTES` en lo vendido, las órdenes, el ticket y todo
+lo de cada persona; las canceladas solo salen en su conteo. **La plata sí
+cuenta** (desde 2026-11-19): en lo cobrado por fecha de pago de la empresa o la
+tienda (Reportes → Ventas y su Excel, cobranza del panel y su gráfico, cobros de
+Tiendas, cobrado y flujo de caja de Finanzas, asistente) va
+`Orden::ESTADOS_FUERA_DE_LO_COBRADO`: el anticipo de una cancelada cuenta el día
+que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
+
+### 6.18b Finanzas
+`FinanzasController`, `GastoController`, `GastoRecurrenteController`,
+`CategoriaGastoController`, servicios `app/Services/Finanzas/*`. Plan y decisiones:
+[`plan-gestion-financiera.md`](plan-gestion-financiera.md). Solo supervisores con
+`acceso_finanzas`.
+
+- **No recalcula nada por su cuenta:** ventas y cobros con el criterio de Reportes
+  (`FuenteVentas`, prueba "cuadra con Reportes"), nómina de `nomina_pagos` +
+  `NominaLiquidador` + `CostoEmpleador` (`FuenteNomina`), comisiones leyendo
+  `comisiones.monto_comision` sin escribir (`FuenteComisiones`).
+- **Dos lentes:** estado de resultados devengado (`EstadoResultados`: cada peso a su
+  mes; materiales estimados con fichas, con cobertura) y flujo de caja (`FlujoDeCaja`:
+  el mes en que entró o salió; saldo si hay saldo de partida).
+- **Gastos:** sueltos y plantillas recurrentes (`gastos_recurrentes`) cuyas
+  obligaciones se **calculan** del calendario (`ObligacionesRecurrentes`) y solo se
+  guardan al pagar u omitir; prorrateo de licencias anuales; anular con motivo (nunca
+  borrar); bitácora; presupuesto por categoría. La caja de tienda no entra.
+- **Proyección** (`Proyeccion`): lo determinístico (nómina por ciclos, plantillas,
+  comisiones del 20) más ventas por promedio ponderado (<6 meses) o tendencia lineal,
+  con banda de error; flujo de 13 semanas; punto de equilibrio e indicadores con
+  semáforo (`Indicadores`); calendario (`CalendarioPagos`); rentabilidad por tienda.
+- Ajustes del negocio (IVA, franquicia, reparto, umbrales, saldo) en
+  `configuracion.finanzas_config` (`ConfigFinanzas`). Aviso diario 08:15 de gastos por
+  vencer. Prueba: `FinanzasTest`.
 
 ### 6.19 Gestión y personalización
 `GestionView`: tiendas (`TiendaController`), roles configurables
 (`RolController`), módulos renombrables con icono y orden, herramientas del
 asesor (textos para copiar), catálogos visuales. `PersonalizacionController`.
 
+**Ajustes (2026-10-16)** — pestaña *Ajustes* (`components/gestion/AjustesPanel.vue`,
+`AjustesSistemaController`, `Support/AjustesSistema`; filas `'1'`/`'0'` en
+`configuracion`, sin fila = valor de fábrica). `GET /ajustes-sistema` cualquiera con
+sesión, `PATCH` solo supervisor. Interruptores:
+- **Calificar a los trabajadores al terminar un paso** (`produccion_calificar_trabajadores`,
+  de fábrica encendido). Apagado, `PasoTrabajadoresModal` no pide tiempo, estrellas ni
+  opinión (solo quién lo hizo) y `ProduccionController::completarPaso` no los guarda
+  aunque una app vieja los mande. Lo ya calificado se conserva y se sigue viendo
+  (Usuarios, detalle de la orden, Mis pasos). No toca plata: Nómina y bonificaciones
+  (`nomina_producciones`, a mano) no leen las calificaciones.
+- **Aviso de entrega próxima** (2026-11-03, `avisar_entrega_dias_antes`, guarda `'1,2'`;
+  de fábrica solo `1`). Con cuántos días de anticipación `AlertarRetrasoProduccion` manda
+  `por_vencer` por cada pieza `en_proceso` (antes 3, 2 y 1 fijos). Casillas 1/2/3; sin
+  ninguna, solo sale "Entrega hoy". Vale para todos; por persona se apaga el grupo
+  "Próximos a entregar".
+Para agregar otro: entrada en `AjustesSistema::DEFINICION` y en `todos()`, validación en
+el controlador, y que el backend lo respete.
+
+**Sedes y horario de atención, una sola fuente (2026-12-10)** — `Support/SedesYHorario`,
+migración `2026_12_10_000001_sedes_y_horario_fuente_unica`. Antes estaban escritos tres
+veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no coincidían.
+- **Tiendas**: `visible_publico` (el cliente la puede visitar), `nombre_publico`, `maps_url`
+  (https) y `horario` propio opcional. Se editan en Gestión → Tiendas. El teléfono es interno.
+- **Horario general**: Gestión → Ajustes (`HorarioAtencionPanel`, `EditorHorario`), clave
+  `configuracion.horario_atencion` (JSON). Un solo horario (usuario, 2026-12-09).
+  `SedesYHorario::normalizarHorario` valida: las tres llaves de días, `cierra > abre`,
+  última cita entre la apertura y el cierre; la usan también `TiendaController` (horario
+  propio). `utils/horario.js` repite la regla en la pantalla.
+- **Días especiales**: tabla `dias_especiales` (`DiaEspecialController`, `/dias-especiales`,
+  solo supervisor). Uno por fecha y sede, o uno por fecha para todas (null).
+- **Herramientas**: `GET /herramientas` (sin `todas`) le suma al asesor una tarjeta por sede
+  pública y el texto del horario, con los días especiales de los próximos 15 días
+  (`herramientasAutomaticas`, `automatica: true`, id de texto `sede-N` / `horario`).
+  Gestión → Herramientas (`?todas=1`) sigue viendo solo las filas editables.
+- Lo que leen los agentes y la forma exacta del JSON: `docs/contrato-agentes.md`.
+
+**Documentos (2026-10-15)** — pestaña *Docs.* (`components/gestion/DocumentosPanel.vue`,
+`EditorAnexoGarantia.vue`, `EditorOrdenEntrega.vue`; `PlantillaDocumentoController`,
+`Support/PlantillasDocumento`, tabla `plantillas_documento`, solo supervisores):
+- **Anexo de garantías**: título, secciones (cada renglón un párrafo; se ordenan,
+  agregan y quitan) y check list. Vista "Ver como el cliente" con `AnexoFirma`.
+- **Orden de entrega** (la hoja del conductor, `pdf/orden_entrega`): título, rótulo del
+  saldo, condiciones (con `{referencia}`, `{cliente}`, `{tienda}`, `{asesor}`), rótulos
+  de las firmas, pie y renglones en blanco. Los datos del cliente, los productos, el
+  total, los abonos, el saldo y lo pendiente salen de la orden; el rótulo del saldo en
+  una entrega parcial ("se cobra en la última entrega") es fijo porque describe la regla.
+- Guardar **crea una versión** (`Y-m-d`, `Y-m-d.2`…) con autor y nota; nunca se pisa ni
+  se borra. Vigente = la última; sin filas vale el texto de fábrica del código
+  (`AnexoGarantiaTexto`, `PlantillasDocumento::deFabrica`). "Usar este texto" en el
+  historial carga una versión vieja al editor (al guardar queda como versión nueva).
+- Cada anexo guarda su `version`: `publico`, `firmar` (ids de secciones/preguntas), el
+  PDF y `respuestas_no` usan **la versión del anexo**, no la vigente. Un enlace enviado
+  antes de un cambio se firma e imprime con el texto con que se envió.
+- Los plazos de garantía **no** se leen del texto del anexo: tienen su propia plantilla.
+
+**Plantillas de campos (2026-10-15)** — `Support/EsquemasPlantillas` describe cada una
+(campos, tipo `texto|multilinea|parrafos|numero`, fábrica, datos entre llaves) y el
+mismo editor (`EditorCampos.vue`) sirve para todas:
+- **Datos de la empresa** (`empresa`): nombre corto y completo, NIT, dirección,
+  teléfono, correo, web. Salen en los PDF (orden, cotización, acta, orden de entrega,
+  anexo, hoja de ruta, liquidación — `PlantillasDocumento::empresa()` /
+  `renglonEmpresa()`), en los asuntos y cuerpos de los correos y en los mensajes de
+  WhatsApp. Reemplazó los "SODEGE" que salían al cliente (acta, cotización, resumen por
+  WhatsApp). El logo sigue siendo `public/img/logo.avif`.
+- **Plazos de garantía** (`plazos_garantia`): `Garantia::meses()` /
+  `mesesDeGarantia()`; `Garantia::MESES` quedó como fábrica. Vale para lo que se
+  reporte desde el cambio (cada garantía guarda su `vence_el`).
+- **Cotización** (`cotizacion`): condiciones del PDF (`{valida_hasta}`; el renglón que lo
+  lleva no sale si no hay fecha) y días de validez por defecto (backend y selector de
+  Nueva orden, que agrega la opción si no es 8/15/30/60).
+- **Acta de satisfacción** (`acta_entrega`): título, declaración (`{referencia}`),
+  agregados para parcial/conforme/novedad y rótulo de la firma. El PDF usa la versión
+  vigente **el día de la entrega** (`PlantillasDocumento::vigenteEn`); la pantalla de
+  entrega (`EntregaDetalleModal`) muestra la declaración arriba de la firma.
+- **Mensajes de WhatsApp** (`mensajes_whatsapp`): enlace de firma (Nueva orden y orden
+  ya creada; deben llevar `{enlace}`), comienzo y final del resumen del pedido
+  (`OrdenDetalleView`; productos y plata los arma el sistema) y saludo de Redes/Citas.
+  Datos: `{cliente} {asesor} {empresa} {empresa_completo} {referencia} {enlace}`; un dato
+  vacío se lleva el espacio de antes.
+- La app los lee de `GET /textos-del-negocio` (cualquiera con sesión, sin plata) con
+  `utils/textosNegocio.js` (`useTextosNegocio`, `rellenar`; fábrica de respaldo copiada
+  de `EsquemasPlantillas`: si cambia allá, cambiarla aquí).
+
 ---
 
 ## 7. Usuarios, roles y permisos
 
-- `usuarios.rol` (string) — sincronizado con `roles.clave` vía `rol_id`. Los roles
-  los crea cada empresa ("Metalero", "Soldador"…), pero cada uno tiene un
-  **arquetipo** que define el comportamiento: `vendedor`, `supervisor`,
-  `conductor`, `taller`, `despachador`.
+- `usuarios.rol` (string) — sincronizado vía `rol_id` con `Rol::rolEnElCodigo()`: en
+  los roles de fábrica (`Rol::CLAVES_DE_FABRICA`: vendedor, supervisor, conductor,
+  ebanista, despachador, costurero) es su clave; en los que crea la empresa
+  ("Gerente", "Asesor"…) es la palabra de su **arquetipo** (`vendedor`,
+  `supervisor`, `conductor`, `despachador`). Así un rol nuevo se comporta como su base
+  en todo el código que pregunta `rol === 'supervisor'`. Los de **taller** se quedan
+  con su clave (Tapicero, Lijador, Pintor… de fábrica ya funcionan así; `ebanista`
+  les abriría costos en Consultas).
+  El nombre que ve la gente sale de `rol_nombre` (`rol_id`), nunca de `rol`.
+  Antes del 2026-11-19 un rol nuevo guardaba su clave y no era nada (un "Gerente" no
+  aprobaba ni entraba a Gestión); la migración
+  `2026_11_20_000001_roles_nuevos_se_comportan_como_su_base` puso al día a los que ya
+  lo tenían. Diseño de roles y módulos personalizables: `docs/metodologia-de-trabajo-por-rol.md`.
 - **Banderas por usuario** (`usuarios.*`): `facturacion`, `independiente`,
-  `acceso_redes`, `acceso_comisiones`, `recarga_telas`, `acceso_telas`,
+  `acceso_redes`, `acceso_comisiones`, `acceso_reglas_comision`, `recarga_telas`, `acceso_telas`,
   `acceso_surtir`, `acceso_costos`, `acceso_proveedores`, `acceso_despacho`,
   `acceso_entregas`, `acceso_produccion`, `gestiona_produccion`, `acceso_reserva`,
-  `acceso_nomina`, `acceso_compras`, `lleva_encargos`, `acceso_encargos`,
+  `acceso_nomina`, `acceso_finanzas` (además de ser supervisor), `acceso_compras`, `lleva_encargos`, `acceso_encargos`,
   `revisa_encargos`, `ve_todas_ordenes`, `puede_fv2_sin_iva`, `apto_comisiones`,
   `apto_produccion`, `no_usa_programa`, `notif_*`.
+- **Vender como módulos** (2026-11-19, `App\Support\ModulosDeVenta`, front
+  `utils/modulosDeVenta.js`): `acceso_nueva_orden`, `acceso_ordenes`, `acceso_clientes`,
+  `acceso_cotizaciones`, `acceso_caja`, `acceso_consultas_costo`, `acceso_estadisticas`. Se
+  prenden por persona en Trabajadores → ficha → Ventas, sea cual sea su rol (un conductor
+  puede vender). El servidor los frena: lista de órdenes, crear orden / completar borrador /
+  crear desde el anexo, cotizaciones, caja, pedir una consulta de costo, `stats/vendedores/me`
+  y `stats/mis-tiendas`. Buscar, crear y abrir clientes pasa con Clientes **o** Nueva orden
+  **o** Cotizaciones (`permiso:a|b|c`); exportar y el historial del cliente, solo Clientes.
+  Abrir una orden por id sigue con `laPuedeVer` (producción, despacho y facturación la abren).
+  Responder consultas sigue en el controlador (Costos). `Usuario::tienePermiso`: si la fila no
+  trae la columna (esquemas de prueba), vale lo de antes (todos menos conductor/despachador).
+  La migración `2026_11_20_000002_modulos_de_venta_en_usuarios` los prendió a todos los que no
+  son conductor ni despachador. Un trabajador nuevo arranca con los 7 si es vendedor o
+  supervisor (los predeterminados del Vendedor por rol vienen en la fase 3).
+- **Super admin y rangos** (2026-11-19, `App\Support\RangoDeUsuarios`). `usuarios.es_super_admin`
+  es una marca encima del rol (el super admin sigue siendo supervisor y vendiendo). El primero
+  se pone **solo desde la consola**: `php artisan usuarios:super-admin <correo>`. Con al menos
+  uno activo: el super admin le cambia todo a todos y maneja Gestión → Roles; un supervisor le
+  pone y quita permisos solo a quien no es supervisor (le puede dar cualquier módulo), los crea,
+  y nunca da un rol de tipo supervisor; nadie se cambia sus permisos salvo el único super admin;
+  nunca queda la empresa sin super admin. Aplica a `PUT /usuarios/{id}` (solo si de verdad
+  cambia un permiso: la pantalla manda la ficha entera), crear, desactivar, cambiar contraseña y
+  los avisos de la persona. **Sin ningún super admin, todo sigue como antes.** Cada cambio de
+  permisos queda en `permisos_bitacora` (quién, a quién, qué) y si un supervisor da algo delicado
+  (Facturación, Costos, Bonificaciones, Reglas, Nómina, Finanzas, Compras, Despacho) le llega el
+  aviso `permiso_delicado` al super admin.
+- **Módulos de venta por rol**: `roles.modulos_venta` (null = los de su tipo: Vendedor sin Caja,
+  Supervisor todos; `ModulosDeVenta::DEL_ARQUETIPO`) y `usuarios.modulos_ajustados` (solo lo que
+  a esa persona se le agregó o quitó). Las columnas `acceso_*` de venta siguen siendo lo que lee
+  todo el código y se recalculan con `ModulosDeVenta::aplicar` al cambiar el rol o sus módulos.
+  La migración `2026_11_20_000003_super_admin_y_modulos_por_rol` guardó lo de cada uno como ajuste
+  (los vendedores con Caja la conservan como "agregado"): nadie ganó ni perdió nada.
 - Backend: middleware `role:` y `permiso:` + reglas en modelos/controladores.
   Frontend: computeds de `stores/auth.js` + guards del router.
 - Independiente solo puede ser arquetipo vendedor o supervisor.
@@ -450,6 +1640,43 @@ asesor (textos para copiar), catálogos visuales. `PersonalizacionController`.
 **Notificaciones**: `NotificacionService::crear()` → fila en `notificaciones`
 + evento `NuevaNotificacion` + job `EnviarPush` (Web Push a todos los aparatos
 suscritos). Sin `usuarioId` va a todos los supervisores activos.
+
+**Avisos urgentes** (2026-11-17): un aviso `urgente` sale en rojo, fijado arriba
+de la campana hasta que la persona lo abre o lo borra ("Leer todas" no los
+toca), y en el celular se queda en la pantalla (`requireInteraction` en
+`sw.js`). Son urgentes: (1) lo que el código ya manda así (cambios de plata,
+garantías y devoluciones por decidir…), siempre; (2) cuando a alguien lo
+arroban en el chat de una orden (clave `menciones`, de fábrica prendida); y
+(3) los grupos de `TiposNotificacion` que cada uno escoja en Perfil → Avisos
+urgentes, o un supervisor en Trabajadores → Notificaciones. Se guarda en
+`usuarios.notificaciones_urgentes` (null = solo `menciones`). Solo se ofrece lo
+que la persona tiene prendido y le puede llegar por su rol
+(`TiposNotificacion::leLlegaPorRol`, más lo que ya le ha llegado alguna vez).
+Ver el chat de la orden en pantalla (`POST /ordenes/{id}/mensajes/visto`) deja
+leídos sus avisos de ese chat. Tests en `AvisosUrgentesTest`.
+
+**Avisos que se repiten: uno por uno o un resumen al día** (2026-12-03). Las
+tareas de la mañana mandan un aviso por cosa (cada producto atrasado, cada
+entrega de hoy…). Cada persona escoge, por tipo, en Perfil → Avisos que se
+repiten (o un supervisor en Trabajadores → Notificaciones): **Uno por uno** (lo
+de siempre, de fábrica) o **Resumen del día**: UN aviso ("5 órdenes atrasadas")
+que en la campana se despliega en la lista de órdenes; cada orden se abre con
+sus productos, días, fecha prometida, vendedor y tienda, y botón "Ir a la
+orden". Tipos (`TiposNotificacion::RESUMIBLES`): productos atrasados, entregas
+de hoy, entregas próximas, rutas atrasadas (solo supervisores), cotizaciones por
+vencer, citas y visitas del día. Se guarda en `usuarios.notificaciones_resumen`
+(lista; null = todo uno por uno).
+Cómo funciona: las tareas corren dentro de `NotificacionService::agrupando()`;
+lo que iba para alguien con ese tipo en resumen se junta y al final se le manda
+uno con `datos.resumen` + `datos.items` (máx. 200). Con una sola cosa, sale el
+aviso normal. Apagado y urgente siguen igual (el resumen es urgente si algo de
+la lista lo era). En resumen, atrasados y rutas traen **todo lo que sigue
+atrasado**, no solo lo nuevo (`crear(..., soloEnResumen: true)`): uno por uno
+eso se manda una vez (o los lunes) para no volverlo ruido. En vivo y en el push
+el resumen va sin la lista (`datosLivianos`, el push no pasa de ~4 KB); la
+campana la pide con `GET /notificaciones/{id}`. Al tocar el push se abre la
+campana con la lista. Lo que pasa en el momento (marcar una pieza retrasada a
+mano en Producción) sigue llegando suelto. Tests en `NotificacionesEnResumenTest`. En Trabajadores → Notificaciones la opción va **dentro del grupo** que la trae (Productos atrasados, Próximos a entregar, Despacho y entregas para las rutas, Cotizaciones, Redes o Visitas) y solo si está prendido; la respuesta trae `grupo` en cada resumible. **Productos atrasados ≠ rutas atrasadas**: lo primero es el producto de la orden que pasó la fecha prometida (le llega al vendedor de la orden y a todos los supervisores); lo segundo es la ruta de despacho que no salió el día programado (solo supervisores, grupo Despacho y entregas).
 
 **Agenda** (`routes/console.php`, hora Bogotá; corre con el bucle
 `schedule:run` del contenedor):
@@ -481,7 +1708,7 @@ Tablas por dominio:
 |---|---|
 | Personas y acceso | `usuarios`, `roles`, `perfiles_alternos`, `personal_access_tokens`, `push_subscriptions`, `sessions` |
 | Tiendas | `tiendas`, `tienda_trimestres` |
-| Ventas | `ordenes`, `orden_items`, `orden_secuencias`, `orden_ediciones`, `orden_mensajes`, `orden_fijadas`, `ordenes_eliminadas`, `solicitudes_cambio`, `clientes`, `citas`, `anexos_garantia` |
+| Ventas | `ordenes`, `orden_items`, `orden_secuencias`, `orden_ediciones`, `orden_mensajes`, `orden_fijadas`, `ordenes_eliminadas`, `solicitudes_cambio`, `clientes`, `citas`, `anexos_garantia`, `garantias` |
 | Plata | `pagos`, `caja_movimientos`, `comisiones`, `comisiones_bitacora`, `comision_anticipos`, `comision_anticipos_config`, `metas_tienda`, `tienda_asesores_comision`, `tienda_reemplazos` |
 | Catálogo e inventario | `productos`, `producto_variantes`, `tipos_variante`, `tipo_variante_opciones`, `producto_variante_configs`, `inventario`, `inventario_variantes`, `inventario_variante_configs`, `inventario_variante_combinaciones`, `inventario_movimientos` |
 | Telas y módulos | `catalogo_telas`, `inventario_telas`, `tela_reservas`, `producto_consumo_telas`, `modulos`, `modulo_items`, `herramientas` |
@@ -494,6 +1721,7 @@ Tablas por dominio:
 Estados importantes:
 - `ordenes.estado`: `cotizacion, borrador, pendiente_cotizacion, pendiente_anticipo, en_produccion, listo_entrega, en_camino, devuelto, entregado, cancelado`.
 - `devoluciones.estado`: `pendiente, a_produccion, reembolsada, cambio, cambio_mismo`.
+- `garantias.estado`: `pendiente, por_recoger, en_taller, a_domicilio, cambio, resuelta, no_procede`.
 
 ---
 
@@ -533,5 +1761,7 @@ Estados importantes:
 | `docs/flujo-de-ramas-git.md` | Vigente |
 | `docs/plan-cotizador-ia.md` | Fases 1–7 implementadas; pendiente Fase 1b (restauración) |
 | `docs/plan-entregas-parciales.md` | Fases A–D implementadas |
+| `docs/plan-garantias-posventa.md` | Implementado y subido 2026-10-09 |
+| `docs/plan-gestion-financiera.md` | Plan del módulo de Finanzas (2026-10-09). Fase 0 hecha (reportes sin canceladas, costo del empleador en Nómina); el módulo está sin implementar y quedan decisiones del dueño (§12) |
 | `docs/plan-venta-abonada-a-tienda.md` | Implementado (el documento dice lo contrario: es histórico) |
 | `explicacion_modulo_comisiones.txt` | Explicación para negocio del cálculo de comisiones |

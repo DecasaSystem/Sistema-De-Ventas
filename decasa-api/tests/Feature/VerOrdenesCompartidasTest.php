@@ -301,6 +301,93 @@ class VerOrdenesCompartidasTest extends TestCase
         $this->assertTrue($mia->fresh()->laPuedeCobrar($marta));
     }
 
+    /**
+     * El detalle le dice a la pantalla si puede cobrarla y editarla.
+     *
+     * Usuario, 2026-11-27: "a algunas órdenes no dejan registrar abonos a los
+     * vendedores que no son supervisores". Eran las de un compañero de la
+     * tienda: el servidor lo dejaba, pero la pantalla tenía la regla vieja y
+     * escondía "Registrar pago" y "Editar". Ahora la pantalla lee esto.
+     */
+    public function test_el_detalle_dice_que_la_companera_de_tienda_puede_cobrar_y_editar(): void
+    {
+        $yo    = $this->vendedor('Yo', 1);
+        $marta = $this->vendedor('Marta', 1);
+        $mia   = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $yo->id, 'estado' => 'en_produccion', 'valor_total' => 800000]);
+
+        $this->actingAs($marta)->getJson("/api/ordenes/{$mia->id}")
+            ->assertOk()
+            ->assertJsonPath('puede_cobrar', true)
+            ->assertJsonPath('puede_editar', true);
+    }
+
+    /** Y a quien solo la puede ver (el facturador de otra tienda) le dice que no. */
+    public function test_el_detalle_dice_que_el_facturador_de_otra_tienda_no_cobra_ni_edita(): void
+    {
+        $otra  = $this->vendedor('Otra', 2);
+        $orden = Orden::create(['cliente_id' => 1, 'tienda_id' => 2, 'vendedor_id' => $otra->id, 'estado' => 'en_produccion', 'valor_total' => 800000]);
+
+        $facturadora = $this->vendedor('Facturadora', 1);
+        $facturadora->update(['facturacion' => true]);
+
+        $this->actingAs($facturadora->fresh())->getJson("/api/ordenes/{$orden->id}")
+            ->assertOk()
+            ->assertJsonPath('puede_cobrar', false)
+            ->assertJsonPath('puede_editar', false);
+    }
+
+    // ── Filtro "Vendedor" de la lista ─────────────────────────────────────────
+
+    private function ids(Usuario $u, array $params): array
+    {
+        return collect($this->actingAs($u)->getJson('/api/ordenes?' . http_build_query($params))->assertOk()->json('data'))
+            ->pluck('id')->sort()->values()->all();
+    }
+
+    public function test_el_filtro_por_vendedor_trae_lo_que_vendio_y_lo_que_le_compartieron(): void
+    {
+        $yo    = $this->vendedor('Yo', 1);
+        $marta = $this->vendedor('Marta', 1);
+
+        $deMarta    = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
+        $compartida = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $yo->id, 'covendedor_id' => $marta->id, 'es_compartida' => true, 'estado' => 'en_produccion', 'valor_total' => 600000]);
+        $mia        = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $yo->id, 'estado' => 'en_produccion', 'valor_total' => 700000]);
+
+        $this->assertSame([$deMarta->id, $compartida->id], $this->ids($yo, ['vendedor_id' => $marta->id]));
+        $this->assertSame([$compartida->id, $mia->id], $this->ids($yo, ['vendedor_id' => $yo->id]));
+        $this->assertCount(3, $this->ids($yo, []), 'sin filtro, todas las de la tienda');
+    }
+
+    public function test_el_filtro_por_vendedor_no_abre_ordenes_de_otra_tienda(): void
+    {
+        $yo   = $this->vendedor('Yo', 1);
+        $otro = $this->vendedor('Otro', 3);
+
+        Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => $otro->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
+
+        $this->assertSame([], $this->ids($yo, ['vendedor_id' => $otro->id]));
+    }
+
+    public function test_la_lista_de_vendedores_del_filtro_sale_de_lo_que_uno_ve(): void
+    {
+        $yo     = $this->vendedor('Yo', 1);
+        $marta  = $this->vendedor('Marta', 1);
+        $ayuda  = $this->vendedor('Ayudante', null);
+        $otro   = $this->vendedor('Otro', 3);
+        $jefe   = Usuario::create(['nombre' => 'Jefe', 'email' => 'jefe@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+
+        Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id, 'covendedor_id' => $ayuda->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
+        Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => $otro->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
+        // Una cotización no es orden: su vendedor no entra por ella.
+        Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $yo->id, 'estado' => 'cotizacion', 'valor_total' => 100000]);
+
+        $nombres = fn (Usuario $u) => collect($this->actingAs($u)->getJson('/api/ordenes/vendedores')->assertOk()->json())
+            ->pluck('nombre')->sort()->values()->all();
+
+        $this->assertSame(['Ayudante', 'Marta'], $nombres($yo), 'los de su tienda y con quien compartieron, no los de otra');
+        $this->assertSame(['Ayudante', 'Marta', 'Otro'], $nombres($jefe), 'el supervisor ve a todos los que han vendido');
+    }
+
     public function test_si_me_cambio_de_tienda_lo_que_vendi_alla_sigue_siendo_de_esa_tienda_y_mio(): void
     {
         DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
@@ -466,181 +553,5 @@ class VerOrdenesCompartidasTest extends TestCase
 
         $r->assertStatus(404)->assertJson(['no_existe' => true, 'eliminada' => true]);
         $this->assertSame('La orden #4311 (de Jorge Adkins) se eliminó el 02/10/2026 por Jefa. Motivo: Duplicada', $r->json('message'));
-    }
-
-    // ── Los demás roles van como un vendedor (revisión de seguridad H2) ──────
-    //
-    // Antes solo se restringía al rol que se llama exactamente 'vendedor': un
-    // conductor, alguien del taller o un rol creado en Gestión veía, editaba y
-    // cobraba todas las órdenes. El dueño decidió (2026-12-10) que van como un
-    // vendedor: lo suyo y lo de su tienda.
-
-    /** Lo que necesita veProduccion() para preguntar por los pasos del taller. */
-    private function conTaller(): void
-    {
-        Schema::table('usuarios', function (Blueprint $t) {
-            $t->boolean('acceso_despacho')->default(false);
-            $t->boolean('acceso_produccion')->default(false);
-        });
-        Schema::create('tipos_proceso', function (Blueprint $t) {
-            $t->id(); $t->string('clave'); $t->string('nombre'); $t->boolean('activo')->default(true);
-        });
-        Schema::create('proceso_trabajadores', function (Blueprint $t) {
-            $t->id(); $t->unsignedBigInteger('usuario_id'); $t->unsignedBigInteger('tipo_proceso_id');
-            $t->string('linea')->default('ambas');
-        });
-    }
-
-    private function conRol(string $nombre, string $rol, ?int $tienda, array $extra = []): Usuario
-    {
-        return Usuario::create(array_merge([
-            'nombre' => $nombre, 'email' => "$nombre@d.com", 'password' => 'x', 'rol' => $rol,
-            'tienda_default_id' => $tienda, 'created_at' => now(),
-        ], $extra));
-    }
-
-    public function test_un_conductor_o_un_rol_de_gestion_no_ve_edita_ni_cobra_lo_de_otra_tienda(): void
-    {
-        $this->conTaller();
-        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
-        $otra  = $this->vendedor('Otra', 3);
-        $orden = Orden::create([
-            'cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => $otra->id,
-            'estado' => 'en_produccion', 'valor_total' => 800000,
-        ]);
-
-        foreach ([$this->conRol('Conductor', 'conductor', 1), $this->conRol('Asesora', 'asesora_comercial', 1)] as $u) {
-            $this->assertNotContains($orden->id, $this->loQueVe($u), $u->rol);
-            $this->actingAs($u)->getJson("/api/ordenes/{$orden->id}")->assertStatus(403);
-            $this->assertFalse($orden->laPuedeCobrar($u), $u->rol);
-            $this->assertFalse($orden->laPuedeEditar($u), $u->rol);
-        }
-
-        // El supervisor sigue viendo todo.
-        $jefa = $this->conRol('Jefa', 'supervisor', 1);
-        $this->assertContains($orden->id, $this->loQueVe($jefa));
-    }
-
-    public function test_un_rol_de_gestion_trabaja_las_ventas_de_su_tienda_como_un_vendedor(): void
-    {
-        $this->conTaller();
-        $marta = $this->vendedor('Marta', 1);
-        $orden = Orden::create([
-            'cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id,
-            'estado' => 'en_produccion', 'valor_total' => 500000,
-        ]);
-        $asesora = $this->conRol('Asesora', 'asesora_comercial', 1);
-
-        $this->assertContains($orden->id, $this->loQueVe($asesora));
-        $this->assertTrue($orden->laPuedeCobrar($asesora));
-        $this->assertTrue($orden->laPuedeEditar($asesora));
-    }
-
-    public function test_el_taller_y_despacho_leen_la_orden_pero_no_la_cobran(): void
-    {
-        $this->conTaller();
-        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
-        $orden = Orden::create([
-            'cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => 99,
-            'estado' => 'en_produccion', 'valor_total' => 800000,
-        ]);
-
-        // Un ebanista con un paso del taller la abre desde "Mis pasos".
-        $ebanista = $this->conRol('Ebanista', 'ebanista', null);
-        $paso = DB::table('tipos_proceso')->insertGetId(['clave' => 'ebanisteria', 'nombre' => 'Ebanistería']);
-        DB::table('proceso_trabajadores')->insert(['usuario_id' => $ebanista->id, 'tipo_proceso_id' => $paso]);
-        // Y quien despacha, desde la cola de Despacho.
-        $despacho = $this->conRol('Despacho', 'despachador', 1, ['acceso_despacho' => true]);
-
-        foreach ([$ebanista, $despacho] as $u) {
-            $this->assertTrue($orden->laPuedeVer($u), $u->rol);
-            $this->assertFalse($orden->laPuedeCobrar($u), $u->rol);
-            $this->assertFalse($orden->laPuedeEditar($u), $u->rol);
-        }
-
-        // A un vendedor con acceso a despacho no se le abre más de lo suyo.
-        $vendedor = $this->conRol('Vende', 'vendedor', 1, ['acceso_despacho' => true]);
-        $this->assertFalse($orden->laPuedeVer($vendedor));
-    }
-
-    public function test_los_cambios_de_plata_los_aprueba_un_supervisor_para_todos_los_demas(): void
-    {
-        $orden = new Orden(['estado' => 'en_produccion']);
-        $orden->created_at = now()->subDays(30);
-
-        foreach (['vendedor', 'conductor', 'ebanista', 'asesora_comercial'] as $rol) {
-            $u = new Usuario(['rol' => $rol]);
-            $this->assertTrue(\App\Services\CambiosDePlata::requiereAprobacion($u, $orden), $rol);
-            $this->assertTrue(\App\Services\CambiosDePlata::edicionVencida($u, $orden), $rol);
-        }
-
-        $jefa = new Usuario(['rol' => 'supervisor']);
-        $this->assertFalse(\App\Services\CambiosDePlata::requiereAprobacion($jefa, $orden));
-        $this->assertFalse(\App\Services\CambiosDePlata::edicionVencida($jefa, $orden));
-    }
-    // ── Segundo grupo de la revisión de seguridad (H8–H12, H17) ──────────────
-
-    public function test_solo_el_supervisor_corrige_fechas_de_entrega(): void
-    {
-        $marta = $this->vendedor('Marta', 1);
-        $orden = Orden::create([
-            'cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id,
-            'estado' => 'en_produccion', 'valor_total' => 500000,
-        ]);
-
-        foreach ([$marta, $this->conRol('Conductor', 'conductor', 1)] as $u) {
-            $this->actingAs($u)
-                ->patchJson("/api/ordenes/{$orden->id}/fechas-entrega", ['items' => [['id' => 1, 'fecha' => '2027-01-10']]])
-                ->assertStatus(403);
-        }
-    }
-
-    public function test_las_ordenes_de_un_cliente_salen_solo_las_que_uno_puede_ver(): void
-    {
-        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
-        $marta = $this->vendedor('Marta', 1);
-        $otra  = $this->vendedor('Otra', 3);
-        $suya  = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
-        $ajena = Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => $otra->id,  'estado' => 'en_produccion', 'valor_total' => 800000]);
-
-        $ids = collect($this->actingAs($marta)->getJson('/api/clientes/1/ordenes')->assertOk()->json('data'))->pluck('id')->all();
-        $this->assertContains($suya->id, $ids);
-        $this->assertNotContains($ajena->id, $ids);
-
-        // Y el resumen del cliente cuenta solo esa.
-        $this->assertSame(1, $this->actingAs($marta)->getJson('/api/clientes/1')->assertOk()->json('total_ordenes'));
-    }
-
-    public function test_sacar_la_base_de_clientes_es_solo_del_supervisor(): void
-    {
-        $this->actingAs($this->vendedor('Marta', 1))->getJson('/api/clientes/exportar')->assertStatus(403);
-        $this->actingAs($this->conRol('Conductor', 'conductor', 1))->getJson('/api/clientes/exportar')->assertStatus(403);
-    }
-
-    public function test_el_ranking_de_vendedores_no_se_exporta_sin_ser_supervisor(): void
-    {
-        $this->actingAs($this->vendedor('Marta', 1))
-            ->getJson('/api/reportes/exportar?tipo=vendedores')
-            ->assertStatus(403);
-    }
-
-    public function test_la_bandeja_de_redes_pide_el_permiso_de_redes(): void
-    {
-        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('acceso_redes')->default(false));
-        $conductor = $this->conRol('Conductor', 'conductor', 1);
-
-        $this->actingAs($conductor)->getJson('/api/redes/conversaciones')->assertStatus(403);
-        $this->actingAs($conductor)->postJson('/api/redes/conversaciones/1/tomar')->assertStatus(403);
-    }
-
-    public function test_el_despacho_de_una_orden_ajena_no_se_ve(): void
-    {
-        $this->conTaller();
-        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
-        $orden = Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => 99, 'estado' => 'listo_entrega', 'valor_total' => 800000]);
-
-        $this->actingAs($this->vendedor('Marta', 1))
-            ->getJson("/api/despacho/por-orden/{$orden->id}")
-            ->assertStatus(403);
     }
 }

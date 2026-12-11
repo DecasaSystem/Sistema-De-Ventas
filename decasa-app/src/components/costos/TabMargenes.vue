@@ -10,6 +10,10 @@ import { useToast } from '@/composables/useToast'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import { formatPct } from '@/utils/descuentos'
 import { useCostos } from './useCostos'
+import MargenVendido from './MargenVendido.vue'
+
+// Recetas (el precio de lista contra la receta) o Lo vendido (lo que se vendió de verdad, con su costo de ese día)
+const vista = ref('recetas')
 
 const emit = defineEmits(['abrir'])
 
@@ -51,7 +55,14 @@ const lista = computed(() => filtro.value === 'todas' ? vinculadas.value : vincu
 </script>
 
 <template>
-  <AppSpinner v-if="cargando && !fichas.length" />
+  <div class="flex gap-1 bg-gray-100 rounded-xl p-1 mb-4" role="tablist" aria-label="Qué márgenes ver">
+    <button v-for="[id, txt] in [['recetas', 'Recetas'], ['vendido', 'Lo vendido']]" :key="id" @click="vista = id" role="tab" :aria-selected="vista === id"
+      :class="['flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold', vista === id ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700']">{{ txt }}</button>
+  </div>
+
+  <MargenVendido v-if="vista === 'vendido'" />
+
+  <AppSpinner v-else-if="cargando && !fichas.length" />
 
   <div v-else class="space-y-4">
     <!-- Resumen: tocar un número filtra la lista -->
@@ -90,7 +101,7 @@ const lista = computed(() => filtro.value === 'todas' ? vinculadas.value : vincu
       <button v-for="f in lista" :key="f.id" @click="emit('abrir', f.id)"
         class="w-full flex items-center gap-3 px-3 py-3 hover:bg-gray-50 text-left">
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-gray-800 truncate">{{ f.producto_nombre }}</p>
+          <p class="text-sm font-medium text-gray-800 truncate">{{ f.producto_nombre }}<template v-if="f.version_nombre"> · {{ f.version_nombre }}</template></p>
           <p class="text-xs text-gray-400 truncate">Ficha: {{ f.nombre }}</p>
           <p class="text-xs text-gray-500 mt-0.5 tabular-nums">
             Cuesta {{ formatPeso(f.costo_total) }}, se vende a {{ formatPeso(f.producto_precio) }}

@@ -167,7 +167,7 @@ class FichaRetriever
     {
         if ($this->memo !== null) return $this->memo;
 
-        return $this->memo = DB::table('fichas_tecnicas')
+        return $this->memo = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
             ->whereNotNull('embedding')
             ->get(['id', 'nombre', 'categoria', 'costo_materiales', 'costo_mano_obra', 'costo_total', 'embedding'])
             ->map(function ($f) {
@@ -200,7 +200,7 @@ class FichaRetriever
             ->filter(fn($p) => mb_strlen($p) >= 4)
             ->unique();
 
-        $query = DB::table('fichas_tecnicas');
+        $query = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'));
 
         if ($palabras->isNotEmpty()) {
             $query->where(function ($q) use ($palabras) {
@@ -220,7 +220,9 @@ class FichaRetriever
     /** Texto que representa a una ficha en el índice. */
     public function textoDeFicha(object $ficha, array $secciones = []): string
     {
-        $partes = [$ficha->nombre, $ficha->categoria];
+        // La descripción es el nombre que tenía antes de vincularla a un producto (el del
+        // Excel): trae medidas y materiales que el nombre del producto no dice.
+        $partes = [$ficha->nombre, $ficha->descripcion ?? null, $ficha->categoria];
 
         foreach ($secciones as $s) {
             if ($s && mb_strtoupper($s) !== mb_strtoupper($ficha->nombre)) $partes[] = $s;
@@ -235,7 +237,9 @@ class FichaRetriever
      */
     public function indexarFicha(int $fichaId): bool
     {
-        $ficha = DB::table('fichas_tecnicas')->where('id', $fichaId)->first(['id', 'nombre', 'categoria']);
+        $cols = ['id', 'nombre', 'categoria'];
+        if (RecetasDeProductos::hayDescripcion()) $cols[] = 'descripcion';
+        $ficha = DB::table('fichas_tecnicas')->where('id', $fichaId)->first($cols);
         if (! $ficha) return false;
 
         $secciones = DB::table('ficha_tecnica_items')

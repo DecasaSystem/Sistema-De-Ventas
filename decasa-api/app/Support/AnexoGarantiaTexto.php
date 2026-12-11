@@ -6,14 +6,16 @@ namespace App\Support;
  * El anexo de garantías e instructivo de uso de Decasa, tal como está en el
  * documento impreso ("ANEXO GARANTIAS DE CASA.pdf").
  *
- * Es la única copia del texto: la pantalla donde el cliente lo lee y firma y
- * el PDF que queda guardado salen de aquí, así que nunca dicen cosas
- * distintas. Si el texto cambia, se sube VERSION: cada anexo firmado guarda la
- * versión que leyó.
+ * Este es el texto de FÁBRICA. Desde 2026-10-15 el negocio lo cambia en
+ * Gestión → Documentos (PlantillasDocumento, tabla plantillas_documento): cada
+ * guardado es una versión nueva. La pantalla donde el cliente lo lee y firma y
+ * el PDF que queda guardado salen de vigente() / deVersion(), así que nunca
+ * dicen cosas distintas: cada anexo guarda la versión que leyó.
+ * Si se cambia el texto de aquí, se sube VERSION.
  */
 final class AnexoGarantiaTexto
 {
-    public const VERSION = '2026-10';
+    public const VERSION = '2026-12';
 
     public const TITULO = 'Garantías e instructivo de uso de los productos adquiridos en Decasa Muebles y Decoración';
 
@@ -110,6 +112,8 @@ final class AnexoGarantiaTexto
                     'Se recomienda verificar muy bien las medidas de escaleras, puertas y ascensores por donde su mueble va a ser ingresado al momento de la entrega, para que no se presente ninguna anomalía en el ingreso, pues De Casa Muebles y Decoración no se hace responsable.',
                 ],
             ],
+            // Sección aparte, como en la orden de papel (usuario, 2026-11-30).
+            NoDevolucionesDeDinero::seccion(),
         ];
     }
 
@@ -124,7 +128,7 @@ final class AnexoGarantiaTexto
         ];
     }
 
-    /** Todo junto, como lo pinta la pantalla. */
+    /** El texto de fábrica todo junto, como lo pinta la pantalla. */
     public static function contenido(): array
     {
         return [
@@ -133,5 +137,43 @@ final class AnexoGarantiaTexto
             'secciones' => self::secciones(),
             'checklist' => self::checklist(),
         ];
+    }
+
+    /**
+     * El texto que se firma hoy: el último que se guardó en Gestión →
+     * Documentos o, si nadie lo ha cambiado, el de fábrica de arriba.
+     */
+    public static function vigente(string $clave = PlantillasDocumento::ANEXO): array
+    {
+        $v = PlantillasDocumento::vigente(self::clave($clave));
+
+        return ['version' => $v['version'], ...$v['contenido']];
+    }
+
+    /**
+     * El texto que leyó (o va a leer) el cliente de un anexo: el de la versión
+     * con que se creó, aunque después se haya cambiado. Un enlace enviado
+     * antes del cambio se firma con el texto que se envió.
+     */
+    public static function deVersion(?string $version, ?string $clave = PlantillasDocumento::ANEXO): array
+    {
+        $v = PlantillasDocumento::deVersion(self::clave($clave), $version);
+
+        return ['version' => $v['version'], ...$v['contenido']];
+    }
+
+    /**
+     * El texto de un anexo ya creado: el de ventas o el de restauraciones
+     * (columna `plantilla`; vacía = ventas, como todos los de antes).
+     */
+    public static function delAnexo(\App\Models\AnexoGarantia $anexo): array
+    {
+        return self::deVersion($anexo->version, $anexo->plantilla ?? null);
+    }
+
+    /** Solo las dos claves de anexo; cualquier otra cosa (o null) es el de ventas. */
+    private static function clave(?string $clave): string
+    {
+        return $clave !== null && PlantillasDocumento::esAnexo($clave) ? $clave : PlantillasDocumento::ANEXO;
     }
 }

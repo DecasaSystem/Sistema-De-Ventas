@@ -19,7 +19,13 @@ class AlertarRutasAtrasadas implements ShouldQueue, ShouldBeUnique
 
     public int $tries = 3;
 
+    /** En lote: a quien escogió el resumen del día le llega uno con la lista (NotificacionService::agrupando). */
     public function handle(): void
+    {
+        NotificacionService::agrupando(fn () => $this->avisar());
+    }
+
+    private function avisar(): void
     {
         $hoy = now()->toDateString();
 
@@ -56,17 +62,22 @@ class AlertarRutasAtrasadas implements ShouldQueue, ShouldBeUnique
                 \Carbon\Carbon::parse($despacho->fecha_despacho)->startOfDay(), true
             );
 
-            if ($diasRetraso > 1 && ! $esLunes) continue;
+            // En el resumen del día van todas; uno por uno, lo viejo solo los lunes.
+            $soloEnResumen = $diasRetraso > 1 && ! $esLunes;
 
             foreach ($supervisores as $sup) {
                 NotificacionService::crear(
                     'ruta_atrasada',
                     'Ruta de despacho atrasada',
                     "{$nombreRuta} — {$nombreCamion} ({$conductor}) no salió el {$fechaFmt} · {$diasRetraso} día(s) de retraso",
-                    ['despacho_id' => $despacho->id],
+                    ['despacho_id' => $despacho->id, 'dias' => $diasRetraso, 'conductor' => $conductor,
+                     'fecha' => \Carbon\Carbon::parse($despacho->fecha_despacho)->toDateString()],
                     $sup->id,
+                    false,
+                    $soloEnResumen,
                 );
             }
+            if ($soloEnResumen) continue;
 
             Log::warning('[DECASA] Ruta atrasada', [
                 'despacho_id'    => $despacho->id,

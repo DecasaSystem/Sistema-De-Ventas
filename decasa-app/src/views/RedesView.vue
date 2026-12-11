@@ -6,6 +6,8 @@ import { useToast } from '@/composables/useToast'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import RedesHerramientas from '@/components/RedesHerramientas.vue'
+import { confirmar } from '@/composables/useConfirmar'
+import { useTextosNegocio, rellenar, datosEmpresa } from '@/utils/textosNegocio'
 import {
   ChatBubbleLeftRightIcon,
   PhoneIcon,
@@ -24,6 +26,14 @@ import {
 const mostrarHerramientas = ref(false)
 
 const auth   = useAuthStore()
+const textosNegocio = useTextosNegocio()
+
+// El saludo se edita en Gestión → Documentos → Mensajes de WhatsApp.
+function saludoRedes(nombre) {
+  return rellenar(textosNegocio.mensajes.saludo_redes, {
+    ...datosEmpresa(textosNegocio), cliente: nombre ?? '', asesor: auth.usuario?.nombre || 'tu asesor',
+  })
+}
 const toast  = useToast()
 const router = useRouter()
 const items   = ref([])
@@ -89,14 +99,14 @@ async function tomar(id) {
 }
 
 async function terminar(id) {
-  if (!confirm('¿Marcar esta conversación como terminada?')) return
+  if (!await confirmar('¿Marcar esta conversación como terminada?', { boton: 'Terminar', tono: 'normal' })) return
   if (terminando.value === id) return
   terminando.value = id
   try {
     const { data } = await api.post(`/redes/conversaciones/${id}/terminar`)
     actualizarItem(data)
   } catch (e) {
-    alert(e.response?.data?.error || 'Error al terminar')
+    toast.error(e.response?.data?.error || 'Error al terminar')
   } finally {
     terminando.value = null
   }
@@ -106,7 +116,7 @@ const limpiando = ref(false)
 async function limpiarTerminadas() {
   const n = badges.value.terminada
   if (!n) return
-  if (!confirm(`¿Archivar las ${n} conversaciones terminadas? Dejan de verse aquí, pero se conservan para el historial y las métricas.`)) return
+  if (!await confirmar(`¿Archivar las ${n} conversaciones terminadas? Dejan de verse aquí, pero se conservan para el historial y las métricas.`, { boton: 'Archivar', tono: 'normal' })) return
   limpiando.value = true
   try {
     const { data } = await api.delete('/redes/conversaciones/terminadas')
@@ -145,9 +155,7 @@ function contactoUrl(conv) {
   const phone = (conv.telefono || '').replace(/\D/g, '')
   if (!phone) return conv.whatsapp_url || '#'
 
-  const asesor = auth.usuario?.nombre || 'tu asesor'
-  const saludo = conv.nombre_cliente ? `Hola ${conv.nombre_cliente}, ` : 'Hola, '
-  let texto = `${saludo}soy ${asesor} de DeCasa Muebles y Decoración 🛋️ Me da mucho gusto atenderte.`
+  let texto = saludoRedes(conv.nombre_cliente)
 
   if (conv.tipo === 'cita' && conv.datos_cita?.cancelada) {
     texto += `\n\nVi que cancelaste tu cita del ${conv.datos_cita.dia}. ¿Te ayudo a buscar otro día?`
@@ -177,12 +185,25 @@ function contactoColor(fuente) {
     : 'text-green-600 hover:text-green-700'
 }
 
+// Tarjetas del agente de Instagram en modo "solo comentarios" (2026-12-10). El cliente ya
+// habló por DM con "la marca", sin nombre de persona: presentarse ("soy Ana de…") delata
+// el cambio de la IA a una persona. Y el resumen es una nota para el asesor (qué comentó,
+// el enlace a la publicación, el catálogo enviado): no va en el mensaje al cliente. El
+// agente arma esos resúmenes empezando así (Agente-ig → resumenParaElEquipo,
+// avisarComentarioAlEquipo); ver docs/contrato-agentes.md.
+const DESDE_COMENTARIOS_IG = /^(Respondió por DM|Escribió por DM|Mientras lo atienden)/
+
 async function abrirContacto(conv) {
   const url = contactoUrl(conv)
-  if (conv.fuente === 'instagram') {
-    const asesor = auth.usuario?.nombre || 'tu asesor'
-    const saludo = conv.nombre_cliente ? `Hola ${conv.nombre_cliente}, ` : 'Hola, '
-    let msg = `${saludo}soy ${asesor} de DeCasa Muebles y Decoración 🛋️ Me da mucho gusto atenderte.`
+  if (conv.fuente === 'instagram' && DESDE_COMENTARIOS_IG.test(conv.resumen ?? '')) {
+    try {
+      await navigator.clipboard.writeText('¡Claro que sí! 😊 Con mucho gusto te ayudamos.')
+      toast.success('Saludo copiado — pégalo al abrir el chat (sigue la conversación, sin presentarte)')
+    } catch {
+      toast.info('Abriendo Instagram...')
+    }
+  } else if (conv.fuente === 'instagram') {
+    let msg = saludoRedes(conv.nombre_cliente)
     if (conv.tipo === 'cita' && conv.datos_cita?.cancelada) {
       msg += `\n\nVi que cancelaste tu cita del ${conv.datos_cita.dia}. ¿Te ayudo a buscar otro día?`
     } else if (conv.tipo === 'cita' && conv.datos_cita?.dia) {

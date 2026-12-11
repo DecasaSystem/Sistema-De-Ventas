@@ -16,10 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    // POST /api/broadcasting/auth con el token Bearer de la app: es lo que
-    // Reverb le pregunta antes de dejar entrar a un canal privado. Va bajo
-    // /api para que Vercel lo reescriba al backend como el resto, y con
-    // auth:sanctum porque la app no usa cookies de sesión. Ver routes/channels.php.
+    // Los canales en tiempo real son privados: la app pide permiso en
+    // POST /api/broadcasting/auth con su token (Sanctum), no con sesión web.
+    // Va bajo /api para que Vercel lo pase al servidor como lo demás.
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
         ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
@@ -36,6 +35,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // Por fuera de todo lo de la API (límite, sesión, controlador), para
         // que lo que mide sea la petición entera. Ver MedirPeticion.
         $middleware->prependToGroup('api', MedirPeticion::class);
+
+        // La orden a medio hacer se guarda tal cual estaba en la pantalla. Con
+        // '' convertido en null (y los textos recortados), al seguirla en otro
+        // aparato Nueva orden hacía .trim() sobre null y quedaba en blanco
+        // (2026-10-27). Ver BorradorEnCursoController.
+        $tal = fn (\Illuminate\Http\Request $r) => $r->is('api/borradores-en-curso/*');
+        $middleware->convertEmptyStringsToNull(except: [$tal]);
+        $middleware->trimStrings(except: [$tal]);
         $middleware->alias([
             'role'    => CheckRole::class,
             'permiso' => CheckPermiso::class,

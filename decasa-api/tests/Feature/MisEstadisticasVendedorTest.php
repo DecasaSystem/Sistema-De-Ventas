@@ -141,6 +141,13 @@ class MisEstadisticasVendedorTest extends TestCase
 
     public function test_se_compara_con_el_periodo_anterior(): void
     {
+        // Fecha fija: con el reloj de verdad la prueba fallaba del ~20 en
+        // adelante (visto el 2026-10-23). El período anterior son los mismos
+        // días hacia atrás desde el 1 del mes (el 23 → del 8 al 30 del mes
+        // pasado), y ahí caía también la venta "del mes pasado" del día 11:
+        // comparaba contra 7M en vez de 3M. El cálculo estaba bien; la prueba no.
+        $this->travelTo(Carbon::parse('2026-10-15 10:00', 'America/Bogota'));
+
         $esteMes   = Carbon::now('America/Bogota')->startOfDay()->addHours(12)->setTimezone('UTC');
         $mesPasado = Carbon::now('America/Bogota')->subMonthNoOverflow()->startOfMonth()->addDays(10)->setTimezone('UTC');
 
@@ -164,6 +171,24 @@ class MisEstadisticasVendedorTest extends TestCase
         $this->assertEquals(6_000_000, $r['total_vendido']);
         $this->assertEquals(3_000_000, $r['comparativa']['vendido_anterior']);
         $this->assertEquals(100.0,     $r['comparativa']['variacion_pct']);
+    }
+
+    public function test_un_mes_completo_se_compara_contra_el_mes_anterior_completo(): void
+    {
+        // Octubre tiene 31 días: con "los mismos días hacia atrás" se comparaba
+        // contra 31 ago–30 sep y lo del 31 de agosto se colaba (visto 2026-11-03).
+        $dia = fn (string $f) => Carbon::parse($f . ' 12:00', 'America/Bogota')->setTimezone('UTC');
+        $this->orden($dia('2026-08-31'), 9_000_000);
+        $this->orden($dia('2026-09-15'), 4_000_000);
+        $this->orden($dia('2026-10-15'), 5_000_000);
+
+        $r = $this->actingAs($this->yo())->getJson('/api/stats/vendedores/me?desde=2026-10-01&hasta=2026-10-31')->assertOk()->json();
+        $this->assertEquals(4_000_000, $r['comparativa']['vendido_anterior']);
+        $this->assertEquals(25.0,      $r['comparativa']['variacion_pct']);
+
+        // Varios meses completos: sep–oct contra jul–ago.
+        $r = $this->actingAs($this->yo())->getJson('/api/stats/vendedores/me?desde=2026-09-01&hasta=2026-10-31')->assertOk()->json();
+        $this->assertEquals(9_000_000, $r['comparativa']['vendido_anterior']);
     }
 
     public function test_mis_tiendas_trae_solo_las_suyas_con_su_parte(): void

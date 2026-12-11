@@ -17,11 +17,17 @@
     <table style="width: 100%; border-bottom: 2px solid #2563eb; padding-bottom: 6px; margin-bottom: 10px;">
         <tr>
             <td style="vertical-align: middle;">
+                {{-- Nombre y datos: Gestión → Documentos → Datos de la empresa --}}
+                @php
+                    $empresa        = \App\Support\PlantillasDocumento::empresa();
+                    $renglonEmpresa = \App\Support\PlantillasDocumento::renglonEmpresa();
+                @endphp
                 @if(!empty($logoBase64))
-                    <img src="{{ $logoBase64 }}" style="height: 38px; max-width: 150px; object-fit: contain;" alt="Decasa">
+                    <img src="{{ $logoBase64 }}" style="height: 38px; max-width: 150px; object-fit: contain;" alt="{{ $empresa['nombre'] }}">
                 @else
-                    <h1 style="font-size: 20px; font-weight: bold; color: #2563eb; margin: 0;">DECASA</h1>
+                    <h1 style="font-size: 20px; font-weight: bold; color: #2563eb; margin: 0;">{{ mb_strtoupper($empresa['nombre']) }}</h1>
                 @endif
+                @if($renglonEmpresa)<p style="font-size: 8px; color: #6b7280; margin: 1px 0 0 0;">{{ $renglonEmpresa }}</p>@endif
             </td>
             <td style="text-align: right; vertical-align: middle;">
                 <h2 style="font-size: 16px; font-weight: bold; margin: 0;">Orden {{ $orden->referencia }}</h2>
@@ -193,10 +199,34 @@
                             @if($origenInventario)
                                 <br><span style="font-size: 8px; color: #059669;">Inventario {{ $origenInventario }}</span>
                             @endif
+                            {{-- Con promoción de la tienda: el precio ya la trae. --}}
+                            @if($item->relationLoaded('promocion') && $item->promocion)
+                                <br><span style="font-size: 8px; color: #e11d48;">Promoción: {{ $item->promocion->nombre ?: 'de la tienda' }}</span>
+                            @endif
                         </td>
                         <td style="padding: 4px 5px; text-align: center;">{{ $item->cantidad }}</td>
-                        <td style="padding: 4px 5px; text-align: right;">$ {{ number_format($item->precio_unitario, 0, ',', '.') }}</td>
-                        <td style="padding: 4px 5px; text-align: right; font-weight: bold;">$ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}</td>
+                        @php
+                            // El descuento propio del producto: el precio ya va
+                            // rebajado; se muestra el de antes y cuánto se rebajó.
+                            $descUnit  = $item->es_regalo ? 0 : (float) ($item->descuento_unitario ?? 0);
+                            $precioAntes = (float) $item->precio_unitario + $descUnit;
+                            $descPct   = $descUnit > 0
+                                ? ((float) ($item->descuento_pct ?? 0) ?: ($precioAntes > 0 ? $descUnit / $precioAntes * 100 : 0))
+                                : 0;
+                            $descPctTexto = rtrim(rtrim(number_format(round($descPct, 1), 1, ',', '.'), '0'), ',');
+                        @endphp
+                        <td style="padding: 4px 5px; text-align: right;">
+                            @if($descUnit > 0)
+                                <span style="font-size: 8px; color: #9ca3af; text-decoration: line-through;">$ {{ number_format($precioAntes, 0, ',', '.') }}</span><br>
+                            @endif
+                            $ {{ number_format($item->precio_unitario, 0, ',', '.') }}
+                        </td>
+                        <td style="padding: 4px 5px; text-align: right; font-weight: bold;">
+                            $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
+                            @if($descUnit > 0)
+                                <br><span style="font-size: 8px; font-weight: normal; color: #059669;">Desc. - $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ $descPctTexto }}%)</span>
+                            @endif
+                        </td>
                         <td style="padding: 4px 5px; text-align: center; font-size: 9px; color: {{ $item->fecha_entrega_prom ? '#374151' : '#9ca3af' }};">
                             {{ $item->fecha_entrega_prom ? \Carbon\Carbon::parse($item->fecha_entrega_prom)->format('d/m/Y') : '—' }}
                         </td>
@@ -213,9 +243,29 @@
                         $pct = round($monto / $subtotalBruto * 100, 1);
                         return rtrim(rtrim(number_format($pct, 1, ',', '.'), '0'), ',');
                     };
+                    // Lo rebajado producto por producto (ya está en cada precio).
+                    $descProductos = collect($itemsVivos)->sum(fn ($i) => $i->es_regalo ? 0
+                        : (float) ($i->descuento_unitario ?? 0) * (int) $i->cantidad);
+                    $condVigente = $orden->descuento_condicionado_revertido_at ? 0 : (float) $orden->descuento_condicionado;
+                    // Todo lo rebajado junto, sobre lo que valía sin esos descuentos.
+                    $descGeneral = $descProductos + (float) $orden->descuento_total + $condVigente;
+                    $antesDeDesc = $subtotalBruto + $descProductos;
+                    $pctDe = fn ($monto) => $antesDeDesc > 0
+                        ? rtrim(rtrim(number_format(round($monto / $antesDeDesc * 100, 1), 1, ',', '.'), '0'), ',')
+                        : '0';
                 @endphp
 
-                @if($orden->descuento_total > 0 || $orden->descuento_condicionado > 0)
+                @if($descProductos > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
+                        Descuentos por producto (ya incluidos en cada precio):
+                    </td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($descProductos, 0, ',', '.') }} ({{ $pctDe($descProductos) }}%)</td>
+                    <td></td>
+                </tr>
+                @endif
+
+                @if($orden->descuento_total > 0 || $orden->descuento_condicionado > 0 || round(max(0, (float) ($orden->costo_envio ?? 0)), 2) > 0)
                 <tr>
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #6b7280;">Subtotal:</td>
                     <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #6b7280;">$ {{ number_format($subtotalBruto, 0, ',', '.') }}</td>
@@ -228,7 +278,7 @@
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
                         Descuento ({{ $pctTexto($orden->descuento_total) }}%):
                     </td>
-                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($orden->descuento_total, 0, ',', '.') }}</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($orden->descuento_total, 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
                 @endif
@@ -238,7 +288,15 @@
                     <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">
                         Descuento por pago en efectivo o transferencia ({{ $pctTexto($orden->descuento_condicionado) }}%):
                     </td>
-                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">− $ {{ number_format($orden->descuento_condicionado, 0, ',', '.') }}</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #059669;">- $ {{ number_format($orden->descuento_condicionado, 0, ',', '.') }}</td>
+                    <td></td>
+                </tr>
+                @endif
+                {{-- El flete va al final, entero: ningún descuento lo rebaja. --}}
+                @if(round(max(0, (float) ($orden->costo_envio ?? 0)), 2) > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; color: #374151;">Flete (costo de envío):</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; color: #374151;">+ $ {{ number_format(round(max(0, (float) ($orden->costo_envio ?? 0)), 2), 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
                 @endif
@@ -247,6 +305,13 @@
                     <td style="padding: 5px; text-align: right; font-weight: bold; font-size: 12px; color: #2563eb;">$ {{ number_format($orden->valor_total, 0, ',', '.') }}</td>
                     <td></td>
                 </tr>
+                @if($descGeneral > 0)
+                <tr>
+                    <td colspan="4" style="padding: 3px 5px; text-align: right; font-size: 10px; font-weight: bold; color: #059669;">Descuento total:</td>
+                    <td style="padding: 3px 5px; text-align: right; font-size: 10px; font-weight: bold; color: #059669;">- $ {{ number_format($descGeneral, 0, ',', '.') }} ({{ $pctDe($descGeneral) }}%)</td>
+                    <td></td>
+                </tr>
+                @endif
             </tfoot>
         </table>
     </div>
@@ -346,12 +411,13 @@
                                     @case('anticipo') Anticipo @break
                                     @case('abono') Abono @break
                                     @case('saldo_final') Saldo Final @break
+                                    @case('reembolso') Reembolso @break
                                     @default {{ $pago->tipo }}
                                 @endswitch
                             </td>
                             <td style="padding: 4px 5px; text-transform: capitalize;">{{ $pago->metodo }}</td>
                             <td style="padding: 4px 5px;">{{ $pago->referencia ?? '—' }}</td>
-                            <td style="padding: 4px 5px; text-align: right; color: #16a34a; font-weight: bold;">$ {{ number_format($pago->monto, 0, ',', '.') }}</td>
+                            <td style="padding: 4px 5px; text-align: right; color: {{ $pago->monto < 0 ? '#dc2626' : '#16a34a' }}; font-weight: bold;">$ {{ number_format($pago->monto, 0, ',', '.') }}</td>
                             <td style="padding: 4px 5px; text-align: right;">{{ \Carbon\Carbon::parse($pago->created_at)->format('d/m/Y H:i') }}</td>
                         </tr>
                     @endforeach
@@ -360,6 +426,11 @@
         @else
             <p style="font-size: 10px; color: #9ca3af; text-align: center; padding: 8px; background-color: #f9fafb; border-radius: 6px;">No hay pagos registrados.</p>
         @endif
+    </div>
+
+    <!-- Como en la orden de papel, junto a las firmas (usuario, 2026-11-30). La imagen sale de este PDF. -->
+    <div style="border: 1px solid #374151; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; text-align: center;">
+        <p style="font-size: 11px; font-weight: bold; color: #111827; text-transform: uppercase; margin: 0; letter-spacing: 0.3px;">{{ \App\Support\NoDevolucionesDeDinero::TITULO }}</p>
     </div>
 
     <!-- Firmas -->
@@ -375,7 +446,7 @@
                         @endif
                     </div>
                     <p style="font-size: 10px; color: #374151; margin: 2px 0 0 0;"><strong>{{ $orden->vendedor->nombre ?? 'Vendedor' }}</strong></p>
-                    <p style="font-size: 8px; color: #6b7280; margin: 0;">Vendedor — Decasa</p>
+                    <p style="font-size: 8px; color: #6b7280; margin: 0;">Vendedor — {{ $empresa['nombre'] }}</p>
                 </td>
                 <!-- Firma del cliente -->
                 <td style="width: 50%; padding-left: 12px; vertical-align: bottom; border-left: 1px solid #e5e7eb;">
@@ -396,7 +467,7 @@
 
     <!-- Footer -->
     <div style="border-top: 1px solid #e5e7eb; padding-top: 5px; margin-top: 8px; text-align: center;">
-        <p style="font-size: 8px; color: #9ca3af; margin: 0;">Documento generado el {{ now()->format('d/m/Y H:i:s') }} | Decasa - Sistema de Gestión</p>
+        <p style="font-size: 8px; color: #9ca3af; margin: 0;">Documento generado el {{ now()->format('d/m/Y H:i:s') }} | {{ $empresa['nombre'] }}</p>
     </div>
 </body>
 </html>

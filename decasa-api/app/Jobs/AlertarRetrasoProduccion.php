@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\OrdenItem;
 use App\Models\Produccion;
 use App\Services\NotificacionService;
+use App\Support\AjustesSistema;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,7 +20,30 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
 
     public int $tries = 3;
 
+    /**
+     * Todo dentro de un lote: a quien escogió el resumen del día (Perfil →
+     * Avisos del día) le llega UNO por tipo con la lista; a los demás, uno
+     * por uno como siempre (NotificacionService::agrupando).
+     */
     public function handle(): void
+    {
+        NotificacionService::agrupando(fn () => $this->avisar());
+    }
+
+    /** Lo que se muestra al desplegar cada orden del resumen. */
+    private static function detalle($orden, string $producto, string $cliente, $fecha): array
+    {
+        return [
+            'orden_ref' => $orden->referencia,
+            'cliente'   => $cliente,
+            'producto'  => $producto,
+            'tienda'    => $orden->tienda?->nombre,
+            'vendedor'  => $orden->vendedor?->nombre,
+            'fecha'     => $fecha ? \Carbon\Carbon::parse($fecha)->toDateString() : null,
+        ];
+    }
+
+    private function avisar(): void
     {
         $hoy = now()->toDateString();
 
@@ -43,19 +67,27 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
             // Carbon 3 cambió el default de diffInDays() de absoluto a con
             // signo: sin el `true`, una fecha pasada da un número NEGATIVO
             // ("-9 días de retraso" en vez de "9"). Hay que pedirlo explícito.
-            $dias    = now()->diffInDays($prod->fecha_compromiso, true);
+            // Y en Carbon 3 devuelve días con decimales: comparar la hora de
+            // ahora (7 a. m.) con la medianoche del compromiso daba
+            // "1.2916666 día(s) de retraso". Se cuentan días enteros de
+            // calendario, como en la sección 4.
+            $dias    = (int) now()->startOfDay()->diffInDays(
+                \Carbon\Carbon::parse($prod->fecha_compromiso)->startOfDay(), true
+            );
 
             NotificacionService::crear(
                 'retrasado',
                 'Producción retrasada',
                 "{$producto} — {$cliente} · {$dias} día(s) de retraso",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias' => $dias]
+                    + self::detalle($orden, $producto, $cliente, $prod->fecha_compromiso),
             );
             NotificacionService::crear(
                 'retrasado',
                 'Tu pedido está atrasado',
                 "{$producto} para {$cliente} · {$dias} día(s) de retraso",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias' => $dias]
+                    + self::detalle($orden, $producto, $cliente, $prod->fecha_compromiso),
                 $orden->vendedor_id,
             );
 
@@ -71,9 +103,50 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
             ]);
         }
 
-        // ── 2. Alertar los que vencen en 1-3 días ───────────────────────────
-        $porVencer = Produccion::where('estado', 'en_proceso')
-            ->whereRaw('DATEDIFF(fecha_compromiso, CURDATE()) BETWEEN 1 AND 3')
+        // ── 1b. Lo que sigue atrasado de días anteriores (solo en resumen) ──
+        // Uno por uno se avisa una sola vez, al quedar retrasado (después
+        // sería la misma alerta todos los días). En el resumen del día se
+        // quiere la lista completa: "tienes N órdenes atrasadas".
+        if (\App\Support\TiposNotificacion::alguienConResumen('atrasados')) {
+            $siguenAtrasados = Produccion::where('estado', 'retrasado')
+                ->whereNotIn('id', $vencidos->pluck('id'))
+                ->whereHas('ordenItem.orden', fn ($q) => $q->whereNotIn('estado', ['entregado', 'cancelado']))
+                ->with([
+                    'ordenItem.producto:id,nombre',
+                    'ordenItem.orden.cliente:id,nombre,telefono',
+                    'ordenItem.orden.vendedor:id,nombre',
+                    'ordenItem.orden.tienda:id,nombre',
+                ])
+                ->get();
+
+            foreach ($siguenAtrasados as $prod) {
+                $orden = $prod->ordenItem?->orden;
+                if (! $orden) continue;
+                $cliente  = $orden->cliente?->nombre ?? 'Cliente';
+                $producto = $prod->ordenItem->producto?->nombre ?? 'Producto';
+                $dias = $prod->fecha_compromiso
+                    ? (int) now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($prod->fecha_compromiso)->startOfDay(), true)
+                    : 0;
+                $datos = ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias' => $dias]
+                    + self::detalle($orden, $producto, $cliente, $prod->fecha_compromiso);
+
+                NotificacionService::crear('retrasado', 'Producción retrasada',
+                    "{$producto} — {$cliente} · {$dias} día(s) de retraso", $datos, null, false, true);
+                if ($orden->vendedor_id) {
+                    NotificacionService::crear('retrasado', 'Tu pedido está atrasado',
+                        "{$producto} para {$cliente} · {$dias} día(s) de retraso", $datos, $orden->vendedor_id, false, true);
+                }
+            }
+        }
+
+        // ── 2. Alertar los que vencen en los días escogidos ─────────────────
+        // Antes era fijo a 3, 2 y 1 día: cada pieza avisaba tres veces y la
+        // campana se llenaba (dueño, 2026-11-03). Ahora se escoge en Gestión →
+        // Ajustes; de fábrica, solo el día antes. Sin días escogidos no se
+        // consulta nada (el "Entrega hoy" de abajo sigue igual).
+        $diasAviso = AjustesSistema::diasAvisoEntrega();
+        $porVencer = empty($diasAviso) ? collect() : Produccion::where('estado', 'en_proceso')
+            ->whereRaw('DATEDIFF(fecha_compromiso, CURDATE()) IN (' . implode(',', $diasAviso) . ')')
             ->with([
                 'ordenItem.producto:id,nombre',
                 'ordenItem.orden.cliente:id,nombre,telefono',
@@ -94,13 +167,15 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
                 'por_vencer',
                 "Entrega próxima ({$diasRestantes}d)",
                 "{$productoNombre} para {$cliente} — vence en {$diasRestantes} día(s)",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias_restantes' => $diasRestantes],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias_restantes' => $diasRestantes]
+                    + self::detalle($orden, $productoNombre, $cliente, $prod->fecha_compromiso),
             );
             NotificacionService::crear(
                 'por_vencer',
                 'Tu pedido vence pronto',
                 "{$productoNombre} para {$cliente} — vence en {$diasRestantes} día(s)",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias_restantes' => $diasRestantes],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id, 'dias_restantes' => $diasRestantes]
+                    + self::detalle($orden, $productoNombre, $cliente, $prod->fecha_compromiso),
                 $orden->vendedor_id,
             );
 
@@ -132,13 +207,15 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
                 'entrega_hoy',
                 '📦 Entrega hoy',
                 "{$producto} para {$cliente} se tiene que entregar hoy",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id]
+                    + self::detalle($orden, $producto, $cliente, $prod->fecha_compromiso),
             );
             NotificacionService::crear(
                 'entrega_hoy',
                 '📦 Tu pedido se entrega hoy',
                 "{$producto} para {$cliente} se tiene que entregar hoy",
-                ['produccion_id' => $prod->id, 'orden_id' => $orden->id],
+                ['produccion_id' => $prod->id, 'orden_id' => $orden->id]
+                    + self::detalle($orden, $producto, $cliente, $prod->fecha_compromiso),
                 $orden->vendedor_id,
             );
 
@@ -165,7 +242,10 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
         // semana, los lunes, para no volver ruido la lista de atrasados.
         $esLunes = now()->isMonday();
 
-        $itemsEntregaAtrasada = OrdenItem::whereDate('fecha_entrega_prom', '<', $hoy)
+        // Solo lo que al cliente le falta: en una entrega parcial, lo que ya se
+        // le entregó no está atrasado aunque su fecha haya pasado (#1328).
+        $itemsEntregaAtrasada = OrdenItem::porEntregar()
+            ->whereDate('fecha_entrega_prom', '<', $hoy)
             ->whereHas('orden', fn($q) => $q->whereNotIn('estado', ['entregado', 'cancelado']))
             ->where(function ($q) {
                 $q->whereDoesntHave('produccion')
@@ -192,21 +272,27 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
                 \Carbon\Carbon::parse($item->fecha_entrega_prom)->startOfDay(), true
             );
 
-            if ($dias > 1 && ! $esLunes) continue;
+            // Lo que ya llevaba días: uno por uno solo los lunes; en el
+            // resumen del día va siempre (es la lista de lo atrasado).
+            $soloEnResumen = $dias > 1 && ! $esLunes;
+            $datos = ['orden_item_id' => $item->id, 'orden_id' => $orden->id, 'dias' => $dias]
+                + self::detalle($orden, $producto, $cliente, $item->fecha_entrega_prom);
 
             NotificacionService::crear(
                 'retrasado',
                 'Entrega retrasada',
                 "{$producto} — {$cliente} · {$dias} día(s) de retraso (sin entregar)",
-                ['orden_item_id' => $item->id, 'orden_id' => $orden->id],
+                $datos,
+                null, false, $soloEnResumen,
             );
             NotificacionService::crear(
                 'retrasado',
                 'Tu pedido no ha sido entregado',
                 "{$producto} para {$cliente} · {$dias} día(s) de retraso",
-                ['orden_item_id' => $item->id, 'orden_id' => $orden->id],
-                $orden->vendedor_id,
+                $datos,
+                $orden->vendedor_id, false, $soloEnResumen,
             );
+            if ($soloEnResumen) continue;
 
             Log::warning("[DECASA] Entrega ATRASADA (sin producción activa)", [
                 'orden_item_id'     => $item->id,

@@ -289,7 +289,7 @@ function cambiarModo(modo) {
     <div v-show="!modoUpload" class="relative">
       <canvas
         ref="canvasRef"
-        class="block w-full max-w-full rounded-lg border-2 border-dashed border-gray-300 cursor-crosshair touch-none bg-white"
+        class="block w-full max-w-full rounded-lg border-2 border-dashed border-gray-300 cursor-crosshair touch-none bg-white papel"
         style="height: 140px;"
         @mousedown="startDraw"
         @mousemove="draw"
@@ -334,7 +334,7 @@ function cambiarModo(modo) {
         <img
           :src="previewUrl"
           alt="Firma"
-          class="h-24 max-w-[240px] rounded-lg border border-gray-200 object-contain bg-white"
+          class="h-24 max-w-[240px] rounded-lg border border-gray-200 object-contain bg-white papel"
         />
         <button
           type="button"
@@ -390,7 +390,7 @@ function cambiarModo(modo) {
       <div class="relative flex-1">
         <canvas
           ref="canvasExpandido"
-          class="w-full h-full touch-none cursor-crosshair bg-white"
+          class="w-full h-full touch-none cursor-crosshair bg-white papel"
           @mousedown="startDrawExp"
           @mousemove="drawExp"
           @mouseup="endDrawExp"

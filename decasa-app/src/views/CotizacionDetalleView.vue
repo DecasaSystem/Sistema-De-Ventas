@@ -1,30 +1,25 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
-import InputPesos from '@/components/common/InputPesos.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
-import api from '@/api'
-import { comprimirImagen } from '@/utils/comprimirImagen'
-import FirmaCanvas from '@/components/FirmaCanvas.vue'
+import { descuentoDelItem, formatPct } from '@/utils/descuentos'
 import {
   getCotizacion, cambiarEstadoCotizacion, eliminarCotizacion,
-  verificarCotizacion, convertirCotizacion, descargarPdfCotizacion,
-  enviarCotizacionEmail,
+  descargarPdfCotizacion, enviarCotizacionEmail,
 } from '@/api/cotizaciones'
 import { urlWhatsapp, tieneWhatsapp } from '@/utils/whatsapp'
+import { confirmar } from '@/composables/useConfirmar'
 import { getReceptores, crearConsulta, getConsultas } from '@/api/consultas'
 import {
   DocumentArrowDownIcon, PaperAirplaneIcon, CheckCircleIcon,
-  XCircleIcon, TrashIcon, ExclamationTriangleIcon, ClockIcon,
+  XCircleIcon, TrashIcon, ClockIcon,
   EnvelopeIcon, ChatBubbleLeftRightIcon, CurrencyDollarIcon,
 } from '@heroicons/vue/24/outline'
 
 const route  = useRoute()
 const router = useRouter()
 const toast  = useToast()
-const auth   = useAuthStore()
 
 const cotizacion = ref(null)
 const loading    = ref(true)
@@ -155,6 +150,7 @@ const mensajeWhatsapp = computed(() => {
     `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de Decasa.`,
     '',
     ...lineas,
+    ...(Number(c.costo_envio) > 0 ? [`• Flete (envío) — ${pesos(c.costo_envio)}`] : []),
     '',
     `Total: ${pesos(c.valor_total)}`,
   ]
@@ -222,120 +218,18 @@ async function marcar(estado, motivo = null) {
 const showPerdida  = ref(false)
 const motivoPerdida = ref('')
 
-// ── Convertir en orden ────────────────────────────────────────────────────────
-const showConvertir = ref(false)
-const verificacion  = ref(null)
-const verificando   = ref(false)
-
-async function abrirConvertir() {
-  verificando.value = true
-  showConvertir.value = true
-  precargarContacto()
-  try {
-    const { data } = await verificarCotizacion(cotizacion.value.id)
-    verificacion.value = data
-  } catch {
-    verificacion.value = null
-  } finally {
-    verificando.value = false
-  }
-}
-
-// Datos que exige una orden y una cotización no tiene
-const firmaBlob   = ref(null)
-const anexoFile   = ref(null)
-const convirtiendo = ref(false)
-const form = ref({
-  cliente_nombre:   '',
-  cliente_telefono: '',
-  cliente_cedula:   '',
-  cliente_email:    '',
-  anticipo_monto:   0,
-  anticipo_metodo:  'efectivo',
-  anticipo_referencia: '',
-  es_fv2:           false,
-  motivo_serie:     '',
-  fv2_sin_iva:      false,
-  // Lo que se le promete al cliente al cerrar: pasa a ser la fecha de entrega
-  // de la orden y con la que arranca el taller.
-  fecha_prometida:  '',
-})
-
-const necesitaCliente = computed(() => !cotizacion.value?.cliente_id)
-const esPresencial    = computed(() => cotizacion.value?.canal === 'fisica')
-
-function precargarContacto() {
-  form.value.cliente_nombre   = cotizacion.value?.contacto_nombre   ?? ''
-  form.value.cliente_telefono = cotizacion.value?.contacto_telefono ?? ''
-  form.value.cliente_email    = cotizacion.value?.contacto_email    ?? ''
-}
-
-async function subirArchivo(file, folder, nombre) {
-  const fd = new FormData()
-  fd.append('foto', file, nombre)
-  fd.append('folder', folder)
-  const { data } = await api.post('/upload/foto', fd, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-  return data.url
-}
-
-async function hacerConversion() {
-  if (!firmaBlob.value) {
-    toast.error('Falta la firma del cliente.')
-    return
-  }
-  if (necesitaCliente.value && (!form.value.cliente_nombre.trim() || !form.value.cliente_telefono.trim())) {
-    toast.error('Para cerrar la venta necesitas al menos nombre y teléfono del cliente.')
-    return
-  }
-  if (esPresencial.value && !anexoFile.value) {
-    toast.error('En venta presencial se requiere la foto del anexo firmado.')
-    return
-  }
-
-  convirtiendo.value = true
-  try {
-    const firmaUrl = await subirArchivo(firmaBlob.value, 'firmas', 'firma.png')
-    const anexoUrl = anexoFile.value
-      ? await subirArchivo(await comprimirImagen(anexoFile.value), 'facturas', 'anexo.jpg')
-      : undefined
-
-    const payload = {
-      firma_url:      firmaUrl,
-      anexo_foto_url: anexoUrl,
-      anticipo_monto: Number(form.value.anticipo_monto) || 0,
-      anticipo_metodo: form.value.anticipo_metodo,
-      anticipo_referencia: form.value.anticipo_referencia || undefined,
-      aceptar_cambios_precio: true,   // ya se mostraron las diferencias arriba
-      fecha_sugerida_vendedor: form.value.fecha_prometida || undefined,
-      es_fv2:         form.value.es_fv2 || undefined,
-      motivo_serie:   form.value.es_fv2 ? (form.value.motivo_serie.trim() || undefined) : undefined,
-      fv2_sin_iva:    (form.value.es_fv2 && auth.usuario?.puede_fv2_sin_iva && form.value.fv2_sin_iva) || undefined,
-      ...(necesitaCliente.value
-        ? { cliente_nuevo: {
-            nombre:   form.value.cliente_nombre.trim(),
-            telefono: form.value.cliente_telefono.trim(),
-            cedula:   form.value.cliente_cedula.trim() || undefined,
-            email:    form.value.cliente_email.trim()  || undefined,
-          } }
-        : { cliente_id: cotizacion.value.cliente_id }),
-    }
-
-    const { data } = await convertirCotizacion(cotizacion.value.id, payload)
-    toast.success(`Orden #${data.numero_orden} creada.`)
-    router.push({ name: 'orden-detalle', params: { id: data.id } })
-  } catch (e) {
-    const errores = e.response?.data?.errors
-    const detalle = errores ? ' · ' + Object.entries(errores).map(([k, v]) => `${k}: ${v[0]}`).join(', ') : ''
-    toast.error((e.response?.data?.message ?? 'No se pudo convertir la cotización') + detalle)
-  } finally {
-    convirtiendo.value = false
-  }
+// ── Pasar a orden ────────────────────────────────────────────────────────────
+// Se hace en Nueva orden con la cotización cargada (usuario, 2026-12-03): así
+// la orden pide y guarda lo mismo que cualquier venta (cliente, dirección,
+// anexo firmado aquí o a distancia, anticipo en dos medios, comprobantes,
+// venta compartida, se lo lleva ahora) y antes de crearla se ve el resumen
+// completo. Antes este modal pedía solo una parte y lo demás se perdía.
+function abrirConvertir() {
+  router.push({ name: 'nueva-orden', query: { cotizacion: cotizacion.value.id } })
 }
 
 async function borrar() {
-  if (!confirm('¿Eliminar esta cotización? No afecta inventario ni ventas.')) return
+  if (!await confirmar('¿Eliminar esta cotización? No afecta inventario ni ventas.', { boton: 'Eliminar', tono: 'peligro' })) return
   if (borrando.value) return
   borrando.value = true
   try {
@@ -373,12 +267,7 @@ onMounted(cargar)
       </h2>
     </div>
 
-    <div v-if="loading" class="space-y-2">
-      <div v-for="n in 3" :key="n" class="bg-white rounded-xl p-4 animate-pulse">
-        <div class="h-3 bg-gray-100 rounded w-32 mb-2" />
-        <div class="h-2.5 bg-gray-100 rounded w-24" />
-      </div>
-    </div>
+    <AppSpinner v-if="loading" />
 
     <template v-else-if="cotizacion">
 
@@ -469,8 +358,21 @@ onMounted(cargar)
               <p class="text-sm text-gray-800 truncate">
                 {{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}
               </p>
+              <!-- Qué versión se cotizó (la cama de 1.40, la tela): antes no se veía. -->
+              <p v-if="item.variante_texto" class="text-xs font-semibold text-red-600">{{ item.variante_texto }}</p>
+              <div v-if="item.es_restauracion || item.es_regalo || item.promocion || item.tela_por_definir" class="flex flex-wrap gap-1 mt-0.5">
+                <span v-if="item.es_restauracion" class="bg-indigo-100 text-indigo-700 text-xs font-semibold px-2 py-0.5 rounded-full">Restauración</span>
+                <span v-if="item.es_regalo" class="bg-green-100 text-green-700 text-xs font-semibold px-2 py-0.5 rounded-full">Obsequio</span>
+                <span v-if="item.promocion" class="bg-rose-100 text-rose-700 text-xs font-semibold px-2 py-0.5 rounded-full">🏷️ {{ item.promocion.nombre || 'Promoción' }}</span>
+                <span v-if="item.tela_por_definir" class="bg-amber-100 text-amber-800 text-xs font-semibold px-2 py-0.5 rounded-full">Tela por definir</span>
+              </div>
               <p class="text-xs text-gray-400">
-                {{ item.cantidad }} × {{ formatMoney(item.precio_unitario) }}
+                {{ item.cantidad }} ×
+                <span v-if="descuentoDelItem(item)" class="line-through">{{ formatMoney(descuentoDelItem(item).antes) }}</span>
+                {{ formatMoney(item.precio_unitario) }}
+              </p>
+              <p v-if="descuentoDelItem(item)" class="text-xs text-emerald-600">
+                Desc. − {{ formatMoney(descuentoDelItem(item).total) }} ({{ formatPct(descuentoDelItem(item).pct) }}%)
               </p>
             </div>
             <span class="text-sm font-semibold text-gray-800 whitespace-nowrap">
@@ -481,6 +383,16 @@ onMounted(cargar)
         <div v-if="cotizacion.descuento_total > 0" class="flex justify-between text-sm pt-2 border-t border-gray-100 mt-1">
           <span class="text-emerald-600">Descuento</span>
           <span class="text-emerald-600">− {{ formatMoney(cotizacion.descuento_total) }}</span>
+        </div>
+        <!-- Solo si paga en efectivo o transferencia (ya está restado del total). -->
+        <div v-if="Number(cotizacion.descuento_condicionado) > 0" class="flex justify-between text-sm pt-1">
+          <span class="text-emerald-600">Descuento pagando en efectivo o transferencia</span>
+          <span class="text-emerald-600">− {{ formatMoney(cotizacion.descuento_condicionado) }}</span>
+        </div>
+        <!-- El flete: se cobra entero, sin descuentos. -->
+        <div v-if="Number(cotizacion.costo_envio) > 0" class="flex justify-between text-sm pt-1">
+          <span class="text-gray-600">Flete (costo de envío)</span>
+          <span class="text-gray-700">+ {{ formatMoney(cotizacion.costo_envio) }}</span>
         </div>
         <div class="flex justify-between font-bold pt-2 border-t border-gray-100 mt-1">
           <span>Total</span>
@@ -676,150 +588,6 @@ onMounted(cargar)
               class="flex-1 py-2 bg-gray-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
             >Marcar perdida</button>
           </div>
-        </div>
-      </div>
-    </Transition>
-
-    <!-- Modal convertir -->
-    <Transition name="fade">
-      <div v-if="showConvertir" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="showConvertir = false">
-        <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3">
-          <h3 class="text-lg font-bold text-gray-800">Convertir en orden</h3>
-
-          <div v-if="verificando" class="text-sm text-gray-500 py-3">Revisando precios y stock...</div>
-
-          <template v-else>
-            <!-- Precios cambiados -->
-            <div
-              v-if="verificacion?.precios_cambiados?.length"
-              class="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1"
-            >
-              <p class="text-xs font-semibold text-amber-800 flex items-center gap-1">
-                <ExclamationTriangleIcon class="w-4 h-4" />
-                Precios que cambiaron desde que cotizaste
-              </p>
-              <p v-for="p in verificacion.precios_cambiados" :key="p.item_id" class="text-xs text-amber-700">
-                {{ p.nombre }}: cotizado {{ formatMoney(p.precio_cotizado) }} → hoy {{ formatMoney(p.precio_actual) }}
-              </p>
-              <p class="text-xs text-amber-600 mt-1">
-                Se respeta el precio que le prometiste al cliente.
-              </p>
-            </div>
-
-            <!-- Stock -->
-            <div
-              v-if="verificacion?.faltantes_stock?.length"
-              class="bg-red-50 border border-red-200 rounded-lg p-3 space-y-1"
-            >
-              <p class="text-xs font-semibold text-red-800 flex items-center gap-1">
-                <ExclamationTriangleIcon class="w-4 h-4" />
-                Sin stock suficiente
-              </p>
-              <p v-for="f in verificacion.faltantes_stock" :key="f.item_id" class="text-xs text-red-700">
-                {{ f.nombre }}: necesitas {{ f.necesario }}, libre {{ f.libre }}
-              </p>
-              <p class="text-xs text-red-600 mt-1">
-                Habrá que reponer o cambiar el ítem antes de convertir.
-              </p>
-            </div>
-
-            <div
-              v-if="!verificacion?.precios_cambiados?.length && !verificacion?.faltantes_stock?.length"
-              class="bg-emerald-50 border border-emerald-200 rounded-lg p-3"
-            >
-              <p class="text-xs text-emerald-700">
-                Precios y stock siguen igual. Puedes continuar.
-              </p>
-            </div>
-
-            <!-- Cliente formal: una orden sí lo exige -->
-            <div v-if="necesitaCliente" class="space-y-2 pt-1">
-              <p class="text-xs font-semibold text-gray-700">Datos del cliente</p>
-              <input v-model="form.cliente_nombre"   placeholder="Nombre completo *" class="input text-sm" />
-              <input v-model="form.cliente_telefono" placeholder="Teléfono *"        class="input text-sm" />
-              <div class="grid grid-cols-2 gap-2">
-                <input v-model="form.cliente_cedula" placeholder="Cédula / NIT" class="input text-sm" />
-                <input v-model="form.cliente_email"  placeholder="Correo" type="email" class="input text-sm" />
-              </div>
-            </div>
-
-            <!-- Descuento especial -->
-            <div :class="['rounded-lg border p-2.5', form.es_fv2 ? 'bg-amber-50 border-amber-300' : 'border-gray-200']">
-              <label class="flex items-start gap-2 cursor-pointer">
-                <input type="checkbox" v-model="form.es_fv2" class="mt-0.5 w-4 h-4 accent-amber-600" />
-                <span class="min-w-0">
-                  <span class="text-xs font-semibold text-gray-800">Orden con descuento especial (FV2)</span>
-                  <span class="block text-xs text-gray-500">
-                    Llevará numeración FV2-N en vez de número de orden.
-                  </span>
-                </span>
-              </label>
-              <input
-                v-if="form.es_fv2"
-                v-model="form.motivo_serie"
-                placeholder="Motivo (opcional)"
-                class="input text-sm mt-2"
-              />
-              <label v-if="form.es_fv2 && auth.usuario?.puede_fv2_sin_iva"
-                     class="flex items-start gap-2 cursor-pointer mt-2">
-                <input type="checkbox" v-model="form.fv2_sin_iva" class="mt-0.5 w-4 h-4 accent-amber-600" />
-                <span class="min-w-0">
-                  <span class="text-xs font-semibold text-gray-800">No se resta el IVA</span>
-                  <span class="block text-xs text-gray-500">
-                    Tu comisión de esta orden se saca sobre el valor completo, sin dividir por 1,19.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            <!-- La fecha que se acuerda al cerrar ES la fecha de entrega: entra
-                 sola en la orden y en el taller. -->
-            <div class="space-y-1 pt-1">
-              <p class="text-xs font-semibold text-gray-700">¿Para qué fecha se la prometiste?</p>
-              <input v-model="form.fecha_prometida" type="date" class="input text-sm" />
-              <p class="text-[11px] text-gray-500">
-                Queda como la fecha de entrega de la orden. Si la dejas vacía, alguien tendrá que ponérsela después.
-              </p>
-            </div>
-
-            <!-- Anticipo -->
-            <div class="space-y-2 pt-1">
-              <p class="text-xs font-semibold text-gray-700">Anticipo</p>
-              <InputPesos v-model="form.anticipo_monto" placeholder="Monto" class="input text-sm"
-              />
-              <select v-model="form.anticipo_metodo" class="input text-sm">
-                <option value="efectivo">Efectivo</option>
-                <option value="transferencia">Transferencia</option>
-                <option value="tarjeta">Tarjeta</option>
-                <option value="addi">Addi</option>
-                <option value="otro">Otro</option>
-              </select>
-              <input v-model="form.anticipo_referencia" placeholder="Referencia (opcional)" class="input text-sm" />
-            </div>
-
-            <!-- Anexo en venta presencial -->
-            <div v-if="esPresencial" class="space-y-1 pt-1">
-              <p class="text-xs font-semibold text-gray-700">Foto del anexo firmado *</p>
-              <input type="file" accept="image/*" capture="environment" class="text-xs"
-                     @change="anexoFile = $event.target.files[0]" />
-            </div>
-
-            <!-- Firma -->
-            <div class="space-y-1 pt-1">
-              <p class="text-xs font-semibold text-gray-700">Firma del cliente *</p>
-              <FirmaCanvas v-model="firmaBlob" />
-            </div>
-
-            <div class="flex gap-2 pt-1">
-              <button @click="showConvertir = false" class="btn-secondary flex-1">Cancelar</button>
-              <button
-                @click="hacerConversion"
-                :disabled="convirtiendo"
-                class="flex-1 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
-              >{{ convirtiendo ? 'Convirtiendo...' : 'Crear orden' }}</button>
-            </div>
-          </template>
         </div>
       </div>
     </Transition>

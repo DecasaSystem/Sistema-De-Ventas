@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Usuario;
+use App\Models\NominaAdelanto;
 use App\Models\NominaAjuste;
 use App\Models\NominaAusencia;
+use App\Models\NominaHoraExtra;
 use App\Models\NominaPago;
 use App\Models\NominaPrestamo;
 use App\Models\NominaPrestamoCuota;
 use App\Models\NominaProduccion;
 use App\Services\CicloNomina;
+use App\Services\CostoEmpleador;
 use App\Services\NominaLiquidador;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -56,7 +59,10 @@ class NominaPagoController extends Controller
 
         return response()->json([
             'pendientes'    => $pendientes,
-            'total_general' => array_sum(array_column($pendientes, 'total')),
+            // Lo que falta entregar: lo ya adelantado salió antes.
+            'total_general' => array_sum(array_map(fn ($p) => $p['a_entregar'] ?? $p['total'], $pendientes)),
+            // Lo que además pone la empresa por esos mismos ciclos.
+            'costo_empleador_total' => array_sum(array_map(fn ($p) => $p['costo_empleador']['total'], $pendientes)),
             'sin_sueldo'    => $sinSueldo,
         ]);
     }
@@ -110,15 +116,44 @@ class NominaPagoController extends Controller
         $pagados  = [];
         $omitidos = [];
 
-        foreach ($data['pagos'] as $fila) {
+        // Los trabajadores con todo lo de la liquidación, en una sola carga
+        // y no ~10 consultas por cada uno. Con ~200 ms por consulta (la base
+        // está lejos del servidor), pagar 20 personas pasaba de los 100 s y
+        // Render cortaba la petición con 502: los pagos quedaban hechos, pero
+        // la pantalla no se enteraba. Por lo mismo la respuesta va liviana
+        // (la pantalla solo cuenta y suma) y la pantalla manda de a pocos.
+        $empleados = Usuario::with(NominaLiquidador::relaciones())
+            ->whereIn('id', array_unique(array_column($data['pagos'], 'usuario_id')))
+            ->get()
+            ->keyBy('id');
+
+        // Del más viejo al más nuevo: si no, el ciclo nuevo de alguien se
+        // frenaría por el viejo que viene más abajo en la misma lista.
+        $filas = collect($data['pagos'])->sortBy(fn ($f) => CicloNomina::fecha($f['fecha_inicio'])->toDateString())->values();
+
+        foreach ($filas as $fila) {
             try {
-                $empleado = $this->trabajadorLiquidable($fila['usuario_id']);
+                // `pull`: la carga de una vez sirve solo para su primer ciclo.
+                // Si la misma persona trae otro ciclo en el lote, se vuelve a
+                // leer: sus faltas y la cuota del préstamo ya cambiaron con
+                // el pago anterior (si no, la cuota saldría con el saldo viejo).
+                $empleado = $this->conSueldo(
+                    $empleados->pull($fila['usuario_id']) ?? $this->trabajadorLiquidable($fila['usuario_id'])
+                );
                 $pago = DB::transaction(fn () => $this->registrar(
                     $empleado,
                     CicloNomina::fecha($fila['fecha_inicio']),
                     null
                 ));
-                $pagados[] = $this->comoJson($pago->load('trabajador', 'ausencias', 'ajustes', 'producciones'));
+                $pagados[] = [
+                    'id'              => $pago->id,
+                    'usuario_id'      => $pago->usuario_id,
+                    'empleado_nombre' => $empleado->nombre,
+                    'fecha_inicio'    => $pago->fecha_inicio->toDateString(),
+                    'fecha_fin'       => $pago->fecha_fin->toDateString(),
+                    'total'           => (float) $pago->total,
+                    'a_entregar'      => round((float) $pago->total - (float) ($pago->adelantos ?? 0), 2),
+                ];
             } catch (ValidationException $e) {
                 $omitidos[] = [
                     'usuario_id' => $fila['usuario_id'],
@@ -138,13 +173,14 @@ class NominaPagoController extends Controller
             'pagados'  => $pagados,
             'omitidos' => $omitidos,
             'total'    => array_sum(array_column($pagados, 'total')),
+            'a_entregar' => array_sum(array_column($pagados, 'a_entregar')),
         ], 201);
     }
 
     /** GET /api/nomina/pagos?usuario_id=&limite= — el historial de lo pagado. */
     public function index(Request $request)
     {
-        $q = NominaPago::with('trabajador', 'ausencias', 'ajustes', 'producciones')
+        $q = NominaPago::with(CostoEmpleador::relacionesDePago('ausencias', 'ajustes', 'producciones'))
             ->orderByDesc('fecha_fin')
             ->orderByDesc('id');
 
@@ -167,13 +203,47 @@ class NominaPagoController extends Controller
     {
         $pago = NominaPago::findOrFail($id);
 
+        // Solo el último pago de la persona. Los pendientes arrancan después
+        // del último pago: deshacer uno del medio (16–31 oct con 1–15 nov ya
+        // pagado) lo dejaba sin pagar para siempre y sin aparecer en ningún
+        // lado, aunque el aviso dijera que volvía a quedar pendiente.
+        $posterior = NominaPago::where('usuario_id', $pago->usuario_id)
+            ->whereDate('fecha_inicio', '>', $pago->fecha_inicio->toDateString())
+            ->orderByDesc('fecha_inicio')->first();
+        if ($posterior) {
+            return response()->json([
+                'message' => "Después de este hay otro pago ({$posterior->nombreCiclo()}). "
+                           . 'Se deshacen del más nuevo al más viejo: primero deshaz ese.',
+            ], 422);
+        }
+
+        // Un pago que hizo una liquidación al retiro se deshace anulando la
+        // liquidación: si no, ella seguiría contándolo como pagado.
+        if (\App\Support\Esquema::tabla('nomina_liquidaciones')) {
+            $liquidacion = \App\Models\NominaLiquidacion::where('usuario_id', $pago->usuario_id)
+                ->where('estado', '!=', 'anulada')->get()
+                ->first(fn ($l) => in_array($pago->id, $l->detalle['nomina_pagos_ids'] ?? [], false));
+            if ($liquidacion) {
+                return response()->json([
+                    'message' => 'Este pago es parte de la liquidación al retiro: para deshacerlo, anula la liquidación.',
+                ], 422);
+            }
+        }
+
         DB::transaction(function () use ($pago) {
             NominaAusencia::where('nomina_pago_id', $pago->id)->update(['nomina_pago_id' => null]);
             NominaAjuste::where('nomina_pago_id', $pago->id)->update(['nomina_pago_id' => null]);
             NominaProduccion::where('nomina_pago_id', $pago->id)->update(['nomina_pago_id' => null]);
+            if (\App\Support\Esquema::tabla('nomina_horas_extra')) {
+                NominaHoraExtra::where('nomina_pago_id', $pago->id)->update(['nomina_pago_id' => null]);
+            }
             // Se borran, no se desligan: una cuota sin pago no significa nada,
             // y dejarla suelta descontaria dos veces al volver a pagar.
             NominaPrestamoCuota::where('nomina_pago_id', $pago->id)->delete();
+            // El adelanto vuelve a quedar sin descontar: el siguiente pago lo toma.
+            if (\App\Support\Esquema::tabla('nomina_adelantos')) {
+                NominaAdelanto::where('nomina_pago_id', $pago->id)->update(['nomina_pago_id' => null]);
+            }
             $pago->delete();
         });
 
@@ -183,30 +253,71 @@ class NominaPagoController extends Controller
     /**
      * Congela el desglose del ciclo y engancha las faltas y ajustes que
      * caen adentro. Corre dentro de una transacción.
+     *
+     * Con `$corte` (la liquidación de quien se retira) el ciclo se paga hasta
+     * ese día aunque no haya terminado: la quincena del 1 al 15 de quien se va
+     * el 9 se paga del 1 al 9. Lo usa App\Services\LiquidacionContrato.
      */
-    private function registrar(Usuario $empleado, Carbon $fechaInicio, ?string $observaciones): NominaPago
+    public function registrar(Usuario $empleado, Carbon $fechaInicio, ?string $observaciones, ?Carbon $corte = null): NominaPago
     {
-        $hoy = $this->hoy();
+        $hoy = $corte ? CicloNomina::fecha($corte) : $this->hoy();
         [$inicio, $fin] = CicloNomina::rango($empleado->periodicidad, $fechaInicio);
 
-        // El inicio tiene que ser el de un ciclo real de esta frecuencia:
-        // si no, una fecha cualquiera armaría un rango que no le
-        // corresponde y se pagaría de más o de menos.
+        // Tras un cambio de frecuencia, el ciclo empieza el día siguiente al
+        // último pago, no en su inicio de calendario (ver
+        // NominaLiquidador::rangoSinLoPagado). Se lee aquí y no de lo cargado:
+        // en un lote, el pago anterior de la misma persona acaba de registrarse.
+        $ultimoFin = NominaPago::where('usuario_id', $empleado->id)->max('fecha_fin');
+        if ($ultimoFin && $fechaInicio->greaterThan($inicio) && $fechaInicio->lessThanOrEqualTo($fin)
+            && $fechaInicio->isSameDay(CicloNomina::fecha($ultimoFin)->addDay())) {
+            $inicio = $fechaInicio->copy();
+        }
+
+        // El inicio tiene que ser el de un ciclo real de esta frecuencia: si
+        // no, una fecha cualquiera armaría un rango que no le corresponde y
+        // se pagaría de más o de menos.
         if (! $inicio->isSameDay($fechaInicio)) {
             throw ValidationException::withMessages([
                 'fecha_inicio' => ["Ese no es el inicio de un ciclo {$empleado->labelPeriodicidad()} de {$empleado->nombre}."],
             ]);
         }
 
-        if ($fin->greaterThan($hoy)) {
+        if ($fin->greaterThan($hoy) && ! $corte) {
             throw ValidationException::withMessages([
                 'fecha_inicio' => ["El ciclo de {$empleado->nombre} todavía no termina: se puede cobrar el {$fin->day}."],
             ]);
+        }
+        // Con corte, el ciclo termina ese día.
+        if ($corte && $fin->greaterThan($hoy)) {
+            $fin = $hoy->copy();
         }
 
         if (NominaPago::where('usuario_id', $empleado->id)->whereDate('fecha_inicio', $inicio->toDateString())->exists()) {
             throw ValidationException::withMessages([
                 'fecha_inicio' => ["Ese ciclo de {$empleado->nombre} ya estaba pagado."],
+            ]);
+        }
+
+        // Ningún día se paga dos veces, aunque el pago que los cubre sea de
+        // otra frecuencia (la persona cambió de semanal a quincenal, etc.).
+        $choca = NominaPago::where('usuario_id', $empleado->id)
+            ->whereDate('fecha_inicio', '<=', $fin->toDateString())
+            ->whereDate('fecha_fin', '>=', $inicio->toDateString())
+            ->orderBy('fecha_inicio')->first();
+        if ($choca) {
+            throw ValidationException::withMessages([
+                'fecha_inicio' => ["A {$empleado->nombre} ya se le pagaron días de ese ciclo ({$choca->nombreCiclo()})."],
+            ]);
+        }
+
+        // Del más viejo al más nuevo: los pendientes arrancan después del
+        // último pago, así que pagar uno más nuevo escondía para siempre los
+        // anteriores sin pagar. La liquidación (con corte) paga todos los
+        // ciclos juntos, en orden, dentro de su propia transacción.
+        if (! $corte && ($viejo = NominaLiquidador::cicloAnteriorSinPagar($empleado, $inicio, $hoy))) {
+            $nombre = CicloNomina::nombre($empleado->periodicidad, $viejo[0], $viejo[1]);
+            throw ValidationException::withMessages([
+                'fecha_inicio' => ["{$empleado->nombre} tiene sin pagar un ciclo anterior ({$nombre}): primero se paga ese."],
             ]);
         }
 
@@ -248,7 +359,20 @@ class NominaPagoController extends Controller
             'total'            => $l['total'],
             'observaciones'    => $observaciones,
             'pagado_at'        => now(),
-        ]);
+        ] + (self::hayCostoEmpleador() ? [
+            // Lo que la empresa pone por detrás, congelado como el resto: si
+            // el año que viene cambian los porcentajes, este pago no se mueve.
+            'costo_empleador'         => $l['costo_empleador']['total'],
+            'costo_empleador_detalle' => $l['costo_empleador'],
+        ] : []) + (\App\Support\Esquema::columna('nomina_pagos', 'dias_vacaciones') ? [
+            // Cuántos días del ciclo estuvo de vacaciones (sin auxilio esos días).
+            'dias_vacaciones' => $l['dias_vacaciones'] ?? 0,
+        ] : []) + (\App\Support\Esquema::columna('nomina_pagos', 'horas_extra') ? [
+            // Horas extra con su tipo, % y valor hora: si cambia la ley o el
+            // sueldo, este pago se sigue explicando solo.
+            'horas_extra'         => $l['horas_extra'],
+            'horas_extra_detalle' => $l['horas_extra_detalle']->all() ?: null,
+        ] : []));
 
         // Mismo rango que usó la liquidación (el ciclo está cerrado, así
         // que su `hasta` es `fin`): lo que se descontó es exactamente lo
@@ -265,19 +389,30 @@ class NominaPagoController extends Controller
             ->whereBetween('fecha', $rango)
             ->update(['nomina_pago_id' => $pago->id]);
 
+        // Las que se sumaron (las mismas filas del detalle, no "las del rango":
+        // una anotada entre la liquidación y este punto no se pagó).
+        $idsHorasExtra = $l['horas_extra_detalle']->pluck('id')->all();
+        if ($idsHorasExtra) {
+            NominaHoraExtra::whereIn('id', $idsHorasExtra)->whereNull('nomina_pago_id')
+                ->update(['nomina_pago_id' => $pago->id]);
+        }
+
         // La cuota del préstamo se anota como una fila propia, atada a ESTE
         // pago: así el saldo sale de sumarlas, y deshacer el pago devuelve la
         // deuda sola en vez de dejarla mal para siempre.
-        foreach (NominaPrestamo::with('cuotasPagadas')
-                     ->where('usuario_id', $empleado->id)->where('activo', true)->get() as $prestamo) {
-            $cuota = $prestamo->cuotaDelProximoPago();
+        //
+        // El monto es el que calculó la liquidación (con el tope de lo que gana
+        // en el ciclo), no la cuota fija: lo descontado del total y lo que baja
+        // la deuda tienen que ser lo mismo.
+        foreach ($l['prestamos'] as $pr) {
+            $cuota = round((float) $pr['cuota_ahora'], 2);
             if ($cuota <= 0) continue;
 
             NominaPrestamoCuota::create([
-                'prestamo_id'    => $prestamo->id,
+                'prestamo_id'    => $pr['id'],
                 'nomina_pago_id' => $pago->id,
                 'monto'          => $cuota,
-                'fecha'          => $pago->fecha ?? now()->toDateString(),
+                'fecha'          => $pago->fecha ?? \App\Services\RangoFechas::hoyTexto(),
             ]);
         }
 
@@ -286,7 +421,61 @@ class NominaPagoController extends Controller
             ->whereBetween('fecha', $rango)
             ->update(['nomina_pago_id' => $pago->id]);
 
+        $this->descontarAdelantos($pago);
+
         return $pago;
+    }
+
+    /**
+     * Lo que se le adelantó se descuenta de este pago, lo más viejo primero
+     * (igual que lo muestra Pendientes). El `total` queda completo —es lo que
+     * costó el ciclo— y aparte `adelantos`: se entrega la diferencia.
+     *
+     * Si lo adelantado es más que el pago (le dieron la quincena entera y
+     * después faltó), el pago queda en $0 y lo que sobra se parte en otra
+     * fila que pasa al siguiente ciclo. Nunca un pago en negativo.
+     */
+    private function descontarAdelantos(NominaPago $pago): void
+    {
+        if (! \App\Support\Esquema::tabla('nomina_adelantos') || ! \App\Support\Esquema::columna('nomina_pagos', 'adelantos')) {
+            return;
+        }
+
+        $disponible = max(0.0, round((float) $pago->total, 2));
+        $aplicado = 0.0;
+
+        $pendientes = NominaAdelanto::where('usuario_id', $pago->usuario_id)
+            ->whereNull('nomina_pago_id')->whereNull('liquidacion_id')
+            ->orderBy('fecha')->orderBy('id')
+            ->lockForUpdate()->get();
+
+        foreach ($pendientes as $a) {
+            if ($disponible <= 0) break;
+            $monto = (float) $a->monto;
+
+            if ($monto > $disponible) {
+                // Se parte: lo que cabe queda en este pago y el resto sigue pendiente.
+                NominaAdelanto::create([
+                    'usuario_id'     => $a->usuario_id,
+                    'fecha'          => $a->fecha,
+                    'monto'          => round($monto - $disponible, 2),
+                    'nota'           => $a->nota,
+                    'resto_de_id'    => $a->resto_de_id ?? $a->id,
+                    'registrado_por' => $a->registrado_por,
+                ]);
+                $monto = $disponible;
+                $a->monto = $monto;
+            }
+
+            $a->nomina_pago_id = $pago->id;
+            $a->save();
+            $disponible = round($disponible - $monto, 2);
+            $aplicado += $monto;
+        }
+
+        if ($aplicado > 0) {
+            $pago->update(['adelantos' => round($aplicado, 2)]);
+        }
     }
 
     /**
@@ -309,11 +498,24 @@ class NominaPagoController extends Controller
         return mb_substr($bono['periodo_label'] . ' · ' . implode(' · ', $partes), 0, 255);
     }
 
+    /**
+     * ¿Ya corrió la migración del costo del empleador? Las pruebas montan
+     * `nomina_pagos` a mano y no todas traen las columnas nuevas.
+     */
+    private static function hayCostoEmpleador(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasColumn('nomina_pagos', 'costo_empleador');
+    }
+
     /** El trabajador con todo lo que la liquidación necesita cargado. */
     private function trabajadorLiquidable(int|string $id): Usuario
     {
-        $empleado = Usuario::with(NominaLiquidador::relaciones())->findOrFail($id);
+        return $this->conSueldo(Usuario::with(NominaLiquidador::relaciones())->findOrFail($id));
+    }
 
+    /** Frena al que no tiene sueldo asignado: no hay con qué liquidarlo. */
+    private function conSueldo(Usuario $empleado): Usuario
+    {
         if (! $empleado->nomina_sueldo_id) {
             throw ValidationException::withMessages([
                 'usuario_id' => ["{$empleado->nombre} todavía no tiene un sueldo asignado."],
@@ -339,6 +541,7 @@ class NominaPagoController extends Controller
             'valor_dia'          => (float) $p->valor_dia,
             'valor_hora'         => (float) $p->valor_hora,
             'dias'               => (float) $p->dias,
+            'dias_vacaciones'    => (float) ($p->dias_vacaciones ?? 0),
             'subtotal'            => (float) $p->subtotal,
             'descuento_faltas'    => (float) $p->descuento_faltas,
             'valor_auxilio_dia'      => (float) $p->valor_auxilio_dia,
@@ -351,7 +554,14 @@ class NominaPagoController extends Controller
             'bonificacion'         => (float) $p->bonificacion,
             'bonificacion_nombre'  => $p->bonificacion_nombre,
             'bonificacion_detalle' => $p->bonificacion_detalle,
+            'horas_extra'          => (float) ($p->horas_extra ?? 0),
+            'horas_extra_detalle'  => $p->horas_extra_detalle ?? [],
             'total'               => (float) $p->total,
+            // Lo que ya se le había adelantado y lo que se le entregó ese día.
+            'adelantos'           => (float) ($p->adelantos ?? 0),
+            'a_entregar'          => round((float) $p->total - (float) ($p->adelantos ?? 0), 2),
+            // Por detrás: no se le pagó al trabajador (ver CostoEmpleador).
+            'costo_empleador'    => CostoEmpleador::dePago($p),
             'observaciones'      => $p->observaciones,
             'pagado_at'          => $p->pagado_at?->toIso8601String(),
             'faltas'             => $p->ausencias

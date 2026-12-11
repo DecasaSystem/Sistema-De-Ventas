@@ -175,7 +175,7 @@ class EntregaPorProductoTest extends TestCase
     private function venderRelojYMueble(Usuario $v, bool $relojSeLoLleva): Orden
     {
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [
                 ['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000, 'llevar_ahora' => $relojSeLoLleva],
@@ -216,7 +216,7 @@ class EntregaPorProductoTest extends TestCase
         if ($lineas !== null) $campos['lineas'] = json_encode($lineas);
 
         $archivos = ['foto_producto' => UploadedFile::fake()->image('p.jpg')];
-        if (($campos['monto'] ?? 0) > 0) $archivos['foto_pago'] = UploadedFile::fake()->image('c.jpg');
+        if (($campos['monto'] ?? 0) > 0 || isset($campos['pagos'])) $archivos['foto_pago'] = UploadedFile::fake()->image('c.jpg');
 
         $pagoResp = $this->actingAs($quien)->post("/api/despacho/mis-entregas/{$entregaId}/pago", $campos + $archivos, ['Accept' => 'application/json']);
         if ($pagoResp->status() !== 200) return $pagoResp;
@@ -260,7 +260,7 @@ class EntregaPorProductoTest extends TestCase
     {
         $v = $this->vendedora();
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [['producto_id' => self::RELOJ, 'cantidad' => 2, 'precio_unitario' => 200000, 'llevar_ahora' => true]],
         ])->assertCreated();
@@ -308,6 +308,48 @@ class EntregaPorProductoTest extends TestCase
         $this->entregar($v, $orden, [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]])->assertOk();
         $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
             ->assertStatus(422)->assertJsonFragment(['message' => 'Todavía no hay nada que entregar: lo de catálogo ya se entregó y lo demás sigue en el taller.']);
+    }
+
+    public function test_el_acta_sale_con_el_texto_vigente_el_dia_de_la_entrega(): void
+    {
+        (require base_path('database/migrations/2026_10_22_000001_crear_plantillas_documento.php'))->up();
+        $acta = fn (string $declaracion) => [
+            'titulo' => 'CONSTANCIA DE RECIBIDO', 'declaracion' => $declaracion,
+            'texto_parcial' => 'Lo demás llega después.', 'texto_conforme' => 'Todo llegó bien.',
+            'texto_novedad' => 'Hubo una novedad.', 'firma_recibe' => 'Firma de quien recibe',
+        ];
+        \App\Support\PlantillasDocumento::guardar('empresa', [
+            'nombre' => 'Muebles Norte', 'nombre_completo' => 'Muebles Norte S.A.S.', 'nit' => '900123456-7',
+        ], null);
+        \App\Support\PlantillasDocumento::guardar('acta_entrega', $acta('Recibí lo de la orden {referencia}.'), null);
+
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojYMueble($v, relojSeLoLleva: false);
+        $this->travel(5)->minutes();
+        $this->entregar($v, $orden, [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]])->assertOk();
+        // El acta sale de una entrega firmada. Una dirección que no es de
+        // Cloudinary: el PDF no la descarga (no sale a internet en la prueba).
+        DB::table('despacho_items')->where('orden_id', $orden->id)->update(['firma_recibido_url' => 'https://ejemplo.test/firma.png']);
+
+        // Después de la entrega cambian el texto: el acta no cambia.
+        $this->travel(5)->minutes();
+        \App\Support\PlantillasDocumento::guardar('acta_entrega', $acta('Texto nuevo de después.'), null);
+        \App\Support\CachesDePeticion::olvidarTodo();
+
+        $datos = null;
+        \Illuminate\Support\Facades\View::composer('pdf.acta_entrega', function ($vista) use (&$datos) { $datos = $vista->getData(); });
+        $this->actingAs($v)->get("/api/ordenes/{$orden->id}/acta-entrega")->assertOk();
+        $html = view('pdf.acta_entrega', $datos)->render();
+
+        $this->assertStringContainsString('CONSTANCIA DE RECIBIDO', $html);
+        $this->assertStringContainsString('Recibí lo de la orden ' . e($orden->fresh()->referencia) . '.', $html);
+        $this->assertStringNotContainsString('Texto nuevo de después', $html);
+        $this->assertStringContainsString('Lo demás llega después.', $html, 'es parcial: el comedor sigue en el taller');
+        $conforme = (bool) DB::table('despacho_items')->where('orden_id', $orden->id)->value('conforme');
+        $this->assertStringContainsString($conforme ? 'Todo llegó bien.' : 'Hubo una novedad.', $html);
+        // Y el nombre de la empresa, no "SODEGE".
+        $this->assertStringContainsString('Muebles Norte S.A.S. · NIT 900123456-7', $html);
+        $this->assertStringNotContainsString('SODEGE', $html);
     }
 
     public function test_en_una_entrega_parcial_no_se_exige_el_saldo(): void
@@ -412,11 +454,143 @@ class EntregaPorProductoTest extends TestCase
         $this->assertSame(['https://foto/x.jpg'], $pago->comprobante_fotos);
     }
 
+    // ── Varias formas de pago al entregar ────────────────────────────────────
+
+    /** La orden del reloj y el comedor con el comedor ya terminado: la próxima es la última. */
+    private function ordenLista(Usuario $v): Orden
+    {
+        $orden = $this->venderRelojYMueble($v, relojSeLoLleva: true);
+        Produccion::query()->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+        return $orden;
+    }
+
+    public function test_el_saldo_se_paga_mitad_con_tarjeta_y_mitad_en_efectivo(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 1600000, 'metodo' => 'tarjeta', 'referencia' => 'voucher 123'],
+            ['monto' => 1600000, 'metodo' => 'efectivo'],
+        ])])->assertOk();
+
+        $orden->refresh();
+        $this->assertSame('entregado', $orden->estado);
+        $pagos = $orden->pagos()->orderBy('id')->get();
+        $this->assertSame(['tarjeta', 'efectivo'], $pagos->pluck('metodo')->all());
+        $this->assertSame(['saldo_final', 'saldo_final'], $pagos->pluck('tipo')->all());
+        $this->assertSame('voucher 123', $pagos[0]->referencia);
+        $this->assertTrue($pagos->every(fn ($p) => $p->despacho_item_id !== null), 'los dos quedan atados a la entrega');
+        $this->assertEqualsWithDelta(0, $orden->saldoPendiente(), 0.01);
+
+        // Comisiones le resta la franquicia solo a lo de tarjeta.
+        $this->assertEquals(1600000, $orden->pagadoConTarjeta());
+    }
+
+    /** Entrega con un pago partido y los comprobantes que se le digan, sin agregar nada más. */
+    private function entregarConComprobantes(Usuario $v, Orden $orden, array $pagos, array $comprobantes)
+    {
+        $entregaId = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
+            ->assertStatus(201)->json('despacho_item_id');
+
+        return $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+            'firma_omitida_motivo' => 'prueba',
+            'pagos'  => json_encode($pagos),
+            'monto'  => array_sum(array_column($pagos, 'monto')),
+            'metodo' => 'varios',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+            'fotos_pago_por_pago' => $comprobantes,
+        ], ['Accept' => 'application/json']);
+    }
+
+    public function test_cada_pago_lleva_su_propio_comprobante(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        $pagos = [['monto' => 1600000, 'metodo' => 'tarjeta'], ['monto' => 1600000, 'metodo' => 'transferencia']];
+
+        // Solo el voucher de la tarjeta: falta el de la transferencia.
+        $this->entregarConComprobantes($v, $orden, $pagos, [0 => [UploadedFile::fake()->image('voucher.jpg')]])
+            ->assertStatus(422)->assertJsonFragment(['message' => 'Falta el comprobante de: transferencia $1.600.000.']);
+        $this->assertSame(0, $orden->pagos()->count());
+
+        $this->entregarConComprobantes($v, $orden, $pagos, [
+            0 => [UploadedFile::fake()->image('voucher.jpg')],
+            1 => [UploadedFile::fake()->image('pantallazo1.jpg'), UploadedFile::fake()->image('pantallazo2.jpg')],
+        ])->assertOk();
+
+        $pagosGuardados = $orden->pagos()->orderBy('id')->get();
+        $this->assertCount(1, $pagosGuardados[0]->comprobante_fotos);
+        $this->assertCount(2, $pagosGuardados[1]->comprobante_fotos);
+        $this->assertNotNull($pagosGuardados[1]->comprobante_url);
+    }
+
+    public function test_varios_pagos_no_pueden_pasar_del_saldo(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 3000000, 'metodo' => 'tarjeta'],
+            ['monto' => 1000000, 'metodo' => 'efectivo'],
+        ])])->assertStatus(422);
+
+        $this->assertSame(0, $orden->pagos()->count());
+    }
+
+    public function test_en_la_ultima_entrega_la_lista_vacia_no_sirve(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 0, 'metodo' => 'efectivo'],
+        ])])->assertStatus(422);
+    }
+
+    public function test_una_parte_con_tarjeta_quita_el_descuento_y_exige_el_total_sin_el(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        // 5 % por pagar en efectivo o transferencia: $3.200.000 → $3.040.000.
+        $orden->update(['valor_total' => 3040000, 'descuento_condicionado' => 160000, 'descuento_condicionado_pct' => 5]);
+
+        // Con la mitad en tarjeta el descuento se cae: cobrar $3.040.000 no alcanza.
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 1520000, 'metodo' => 'tarjeta'],
+            ['monto' => 1520000, 'metodo' => 'efectivo'],
+        ])])->assertStatus(422)->assertJsonPath('descuento_condicionado.saldo_sin_descuento', 3200000);
+
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 1600000, 'metodo' => 'tarjeta'],
+            ['monto' => 1600000, 'metodo' => 'efectivo'],
+        ])])->assertOk();
+
+        $orden->refresh();
+        $this->assertEquals(3200000, (float) $orden->valor_total);
+        $this->assertSame('entregado', $orden->estado);
+    }
+
+    public function test_todo_en_efectivo_y_transferencia_conserva_el_descuento(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        $orden->update(['valor_total' => 3040000, 'descuento_condicionado' => 160000, 'descuento_condicionado_pct' => 5]);
+
+        $this->entregar($v, $orden, null, ['pagos' => json_encode([
+            ['monto' => 1040000, 'metodo' => 'transferencia'],
+            ['monto' => 2000000, 'metodo' => 'efectivo'],
+        ])])->assertOk();
+
+        $this->assertEquals(3040000, (float) $orden->fresh()->valor_total);
+    }
+
     public function test_de_dos_relojes_se_puede_llevar_uno(): void
     {
         $v = $this->vendedora();
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [['producto_id' => self::RELOJ, 'cantidad' => 2, 'precio_unitario' => 200000]],
         ])->assertCreated();
@@ -448,7 +622,7 @@ class EntregaPorProductoTest extends TestCase
     {
         $v = $this->vendedora();
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000]],
         ])->assertCreated();
@@ -500,7 +674,7 @@ class EntregaPorProductoTest extends TestCase
     {
         $v = $this->vendedora();
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000]],
         ])->assertCreated();
@@ -656,6 +830,43 @@ class EntregaPorProductoTest extends TestCase
         $this->assertStringContainsString('application/pdf', $r->headers->get('content-type'));
     }
 
+    public function test_la_orden_de_entrega_sale_con_el_texto_de_gestion(): void
+    {
+        (require base_path('database/migrations/2026_10_22_000001_crear_plantillas_documento.php'))->up();
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojYMueble($v, relojSeLoLleva: true);
+
+        // Lo que se guarda en Gestión → Documentos, con un dato de la orden.
+        \App\Support\PlantillasDocumento::guardar('orden_entrega', [
+            'titulo'             => 'REMISIÓN DE ENTREGA',
+            'etiqueta_saldo'     => 'VALOR A PAGAR AL CONDUCTOR',
+            'condiciones'        => "Revise el mueble antes de firmar.\nPedido {referencia} de {tienda}.",
+            'firma_recibe'       => 'RECIBIDO',
+            'firma_recibe_ayuda' => '',
+            'firma_entrega'      => 'ENTREGÓ',
+            'pie'                => 'Decasa Muebles',
+            'renglones_blanco'   => 2,
+        ], null);
+
+        $datos = null;
+        \Illuminate\Support\Facades\View::composer('pdf.orden_entrega', function ($vista) use (&$datos) { $datos = $vista->getData(); });
+        $this->actingAs($v)->get("/api/ordenes/{$orden->id}/orden-entrega")->assertOk();
+
+        $html = view('pdf.orden_entrega', $datos)->render();
+        $this->assertStringContainsString('REMISIÓN DE ENTREGA', $html);
+        $this->assertStringNotContainsString('ORDEN DE ENTREGA</h2>', $html);
+        $this->assertStringContainsString('VALOR A PAGAR AL CONDUCTOR', $html);
+        $this->assertStringContainsString('Pedido ' . e($orden->fresh()->referencia) . ' de ', $html);
+        $this->assertStringContainsString('Decasa Muebles — ', $html);
+        $this->assertStringNotContainsString('{referencia}', $html);
+        // Los datos siguen saliendo de la orden.
+        $this->assertStringContainsString(e(mb_strtoupper('Reloj')), mb_strtoupper($html));
+
+        // Un texto que deja la hoja sin decir qué es no se guarda.
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        \App\Support\PlantillasDocumento::guardar('orden_entrega', ['titulo' => '', 'etiqueta_saldo' => 'x', 'firma_recibe' => 'x', 'firma_entrega' => 'x'], null);
+    }
+
     public function test_la_hoja_de_ruta_se_imprime(): void
     {
         $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
@@ -677,6 +888,95 @@ class EntregaPorProductoTest extends TestCase
         $this->actingAs($this->vendedora())->get("/api/despacho/{$ruta['id']}/hoja-ruta")->assertStatus(403);
     }
 
+    // ── Orden de entrega desde Despacho: solo lo listo (usuario, 2026-12-07) ──
+
+    public function test_la_orden_de_entrega_sin_entrega_lleva_solo_lo_listo_y_lo_del_taller_queda_pendiente(): void
+    {
+        // Reloj de catálogo listo y comedor en el taller: antes la hoja decía los dos.
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+
+        $h = $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json")->assertOk()->json();
+
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+        $this->assertTrue($h['parcial']);
+        $this->assertFalse($h['sin_nada_listo']);
+        $this->assertSame(200000.0, (float) $h['valor_entrega']);
+        $this->assertCount(1, $h['pendientes']);
+        $this->assertSame('en el taller', $h['pendientes'][0]['motivo']);
+        $this->assertStringEndsWith('.pdf', $h['archivo']);
+
+        // El descuento de la orden sale en la hoja: explica por qué los
+        // renglones no suman el total del pedido.
+        $orden->forceFill(['descuento_total' => 10000])->save();
+        $datos = null;
+        \Illuminate\Support\Facades\View::composer('pdf.orden_entrega', function ($vista) use (&$datos) { $datos = $vista->getData(); });
+        $this->actingAs($jefa)->get("/api/ordenes/{$orden->id}/orden-entrega")->assertOk();
+        $html = view('pdf.orden_entrega', $datos)->render();
+        $this->assertStringContainsString('DESCUENTO DEL PEDIDO', $html);
+        $this->assertStringContainsString('Queda pendiente para otra entrega', $html);
+    }
+
+    public function test_la_orden_de_entrega_con_lo_marcado_en_la_cola_y_no_deja_meter_lo_del_taller(): void
+    {
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+        $url   = "/api/ordenes/{$orden->id}/orden-entrega?formato=json&lineas=";
+
+        $bien = json_encode([['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]]);
+        $h = $this->actingAs($jefa)->getJson($url . urlencode($bien))->assertOk()->json();
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+
+        // El comedor sigue en el taller: no se imprime como si fuera.
+        $mal = json_encode([['orden_item_id' => $this->mueble($orden)->id, 'cantidad' => 1]]);
+        $this->actingAs($jefa)->getJson($url . urlencode($mal))->assertStatus(422);
+
+        // Y el PDF sale con lo mismo.
+        $r = $this->actingAs($jefa)->get("/api/ordenes/{$orden->id}/orden-entrega?lineas=" . urlencode($bien));
+        $r->assertOk();
+        $this->assertStringContainsString('application/pdf', $r->headers->get('content-type'));
+    }
+
+    public function test_la_orden_de_entrega_de_una_ruta_lleva_lo_cargado_y_el_pdf_de_toda_la_ruta_sale(): void
+    {
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => '2026-12-24',
+        ])->json();
+        $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", [
+            'orden_id' => $orden->id,
+            'lineas'   => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+        ])->assertStatus(201)->json();
+
+        $h = $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json&entrega={$parada['id']}")->assertOk()->json();
+        $this->assertSame([$this->reloj($orden)->id], array_column($h['lineas'], 'id'));
+        // La fecha es la del viaje, no la de hoy.
+        $this->assertStringContainsString('24 de diciembre de 2026', $h['fecha']);
+
+        $r = $this->actingAs($jefa)->get("/api/despacho/{$ruta['id']}/ordenes-entrega");
+        $r->assertOk();
+        $this->assertStringContainsString('application/pdf', $r->headers->get('content-type'));
+
+        $this->actingAs($this->vendedora())->get("/api/despacho/{$ruta['id']}/ordenes-entrega")->assertStatus(403);
+    }
+
+    public function test_la_orden_de_entrega_avisa_cuando_nada_esta_listo(): void
+    {
+        $v = $this->vendedora();
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png',
+            'items' => [['nombre_custom' => 'Comedor a la medida', 'cantidad' => 1, 'precio_unitario' => 3000000]],
+        ])->assertCreated();
+        $orden = Orden::latest('id')->first();
+
+        $h = $this->actingAs($v)->getJson("/api/ordenes/{$orden->id}/orden-entrega?formato=json")->assertOk()->json();
+        $this->assertTrue($h['sin_nada_listo']);
+        $this->assertCount(1, $h['lineas']);
+    }
+
     // ── Fotos de lo entregado, una o más por producto ────────────────────────
 
     private const LAMPARA = 6;
@@ -688,7 +988,7 @@ class EntregaPorProductoTest extends TestCase
         DB::table('inventario')->insert(['producto_id' => self::LAMPARA, 'tienda_id' => 1, 'cantidad_disponible' => 2, 'cantidad_reservada' => 0]);
 
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [
                 ['producto_id' => self::RELOJ,   'cantidad' => 1, 'precio_unitario' => 100000],
@@ -742,6 +1042,72 @@ class EntregaPorProductoTest extends TestCase
         // La primera queda como "la" foto, para lo que ya la usaba.
         $this->assertSame($item->fotos_producto[0]['url'], $item->foto_producto);
         $this->assertSame('entregado', $item->estado);
+    }
+
+    // ── Videos cortos (usuario, 2026-12-03) ─────────────────────────────────
+    // El celular sube el video directo a Cloudinary y manda el enlace: vale
+    // como la foto del producto o el comprobante del pago.
+
+    private const VIDEO = 'https://res.cloudinary.com/decasa/video/upload/v1/decasa/entregas/abc.mp4';
+
+    public function test_un_video_vale_como_la_foto_del_producto(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v = $this->vendedora();
+        [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+
+        $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+            'fotos_producto'  => [$reloj->id => [UploadedFile::fake()->image('r.jpg')]],
+            'videos_producto' => [$lampara->id => [self::VIDEO]],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $item = DespachoItem::find($entregaId);
+        $this->assertSame(
+            [['orden_item_id' => $lampara->id, 'url' => self::VIDEO]],
+            array_values(array_filter($item->fotos_producto, fn ($f) => $f['orden_item_id'] === $lampara->id)),
+        );
+    }
+
+    public function test_un_enlace_que_no_es_un_video_nuestro_no_cuenta(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v = $this->vendedora();
+        [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+
+        foreach (['https://otro-sitio.com/video.mp4', 'https://res.cloudinary.com/otra-cuenta/video/upload/v1/x.mp4',
+                  'https://res.cloudinary.com/decasa/image/upload/v1/x.jpg'] as $enlace) {
+            $r = $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+                'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+                'fotos_producto'  => [$reloj->id => [UploadedFile::fake()->image('r.jpg')]],
+                'videos_producto' => [$lampara->id => [$enlace]],
+            ], ['Accept' => 'application/json']);
+            $r->assertStatus(422);
+            $this->assertStringContainsString('Lámpara de pie', $r->json('message'));
+        }
+    }
+
+    public function test_un_video_vale_como_comprobante_de_su_pago(): void
+    {
+        config(['services.cloudinary.cloud_name' => 'decasa']);
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        $entregaId = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
+            ->assertStatus(201)->json('despacho_item_id');
+
+        $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
+            'firma_omitida_motivo' => 'prueba',
+            'pagos'  => json_encode([['monto' => 1600000, 'metodo' => 'tarjeta'], ['monto' => 1600000, 'metodo' => 'transferencia']]),
+            'monto'  => 3200000,
+            'metodo' => 'varios',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+            'fotos_pago_por_pago'  => [0 => [UploadedFile::fake()->image('voucher.jpg')]],
+            'videos_pago_por_pago' => [1 => [self::VIDEO]],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $pagos = $orden->pagos()->orderBy('id')->get();
+        $this->assertSame([self::VIDEO], $pagos[1]->comprobante_fotos);
+        $this->assertSame(self::VIDEO, $pagos[1]->comprobante_url);
     }
 
     public function test_en_una_entrega_parcial_solo_se_piden_las_fotos_de_lo_que_va_hoy(): void
@@ -803,7 +1169,7 @@ class EntregaPorProductoTest extends TestCase
     {
         $v = $this->vendedora();
         $this->actingAs($v)->postJson('/api/ordenes', [
-            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anticipo_monto' => 0,
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
             'firma_url' => 'https://ejemplo/firma.png',
             'items' => [['producto_id' => self::RELOJ, 'cantidad' => 2, 'precio_unitario' => 200000, 'llevar_ahora' => true]],
         ])->assertCreated();
@@ -873,6 +1239,91 @@ class EntregaPorProductoTest extends TestCase
         $this->assertSame(1, (int) $this->reloj($otra->fresh())->cantidad_entregada, 'la otra entrega no se toca');
     }
 
+    /**
+     * Orden #4348: la modular salió en la ruta #128 y la mesa seguía en el
+     * taller. El conductor entregó la modular, pero la ruta siguió en curso
+     * por otra parada; cuando la mesa quedó lista, la orden no salía ni en la
+     * cola ni con "Entregar ahora": la parada ya entregada la tenía tomada.
+     */
+    public function test_la_parada_ya_entregada_no_retiene_la_orden_mientras_la_ruta_sigue(): void
+    {
+        $jefa  = $this->despachadora();
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $otra  = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+        ])->assertStatus(201)->json();
+        $paradas = [];
+        foreach ([$orden, $otra] as $o) {
+            $paradas[] = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", [
+                'orden_id' => $o->id,
+                'lineas'   => [['orden_item_id' => $this->reloj($o)->id, 'cantidad' => 1]],
+            ])->assertStatus(201)->json('id');
+        }
+        $conductor = Usuario::create(['nombre' => 'Conduce', 'email' => 'c@d.com', 'password' => 'x', 'rol' => 'conductor', 'created_at' => now()]);
+        DB::table('despachos')->where('id', $ruta['id'])->update(['estado' => 'en_ruta', 'conductor_id' => $conductor->id]);
+
+        // Solo la primera parada: la otra sigue pendiente y la ruta, en curso.
+        $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$paradas[0]}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0, 'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$paradas[0]}/entregar")->assertOk();
+        $this->assertSame('en_ruta', DB::table('despachos')->where('id', $ruta['id'])->value('estado'));
+
+        // El taller termina el mueble.
+        Produccion::whereIn('orden_item_id', [$this->mueble($orden)->id])->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+
+        // Vuelve a la cola con lo que falta (la otra orden sigue en el camión).
+        $cola = $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->json();
+        $this->assertSame([$orden->id], array_column($cola, 'id'));
+        $this->actingAs($jefa)->getJson('/api/despacho/cola/conteo')->assertOk()->assertExactJson(['total' => 1]);
+        $this->assertFalse($orden->fresh()->tieneDespachoActivo());
+        $this->assertTrue($otra->fresh()->tieneDespachoActivo(), 'la parada pendiente sí la retiene');
+
+        // Y se puede entregar directo, o subir a otra ruta.
+        $this->actingAs($jefa)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])->assertSuccessful();
+    }
+
+    public function test_la_orden_con_parada_entregada_se_puede_subir_a_otra_ruta(): void
+    {
+        $jefa  = $this->despachadora();
+        $orden = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+        $otra  = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
+
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+        ])->assertStatus(201)->json();
+        $paradas = [];
+        foreach ([$orden, $otra] as $o) {
+            $paradas[] = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", [
+                'orden_id' => $o->id,
+                'lineas'   => [['orden_item_id' => $this->reloj($o)->id, 'cantidad' => 1]],
+            ])->assertStatus(201)->json('id');
+        }
+        $conductor = Usuario::create(['nombre' => 'Conduce', 'email' => 'c@d.com', 'password' => 'x', 'rol' => 'conductor', 'created_at' => now()]);
+        DB::table('despachos')->where('id', $ruta['id'])->update(['estado' => 'en_ruta', 'conductor_id' => $conductor->id]);
+        $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$paradas[0]}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0, 'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$paradas[0]}/entregar")->assertOk();
+
+        Produccion::whereIn('orden_item_id', [$this->mueble($orden)->id])->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+
+        $nueva = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Sur', 'fecha_despacho' => now()->toDateString(),
+        ])->assertStatus(201)->json();
+        $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$nueva['id']}/ordenes", [
+            'orden_id' => $orden->id,
+        ])->assertStatus(201);
+        // La que sigue pendiente en el camión no se puede repetir.
+        $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$nueva['id']}/ordenes", [
+            'orden_id' => $otra->id,
+        ])->assertStatus(422);
+    }
+
     public function test_el_historial_dice_a_quien_le_sale_el_boton(): void
     {
         $v     = $this->vendedora();
@@ -881,5 +1332,236 @@ class EntregaPorProductoTest extends TestCase
 
         $this->assertTrue($this->actingAs($v)->getJson("/api/despacho/entregas-de/{$orden->id}")->json('0.puede_deshacer'));
         $this->assertTrue($this->actingAs($this->supervisora())->getJson("/api/despacho/entregas-de/{$orden->id}")->json('0.puede_deshacer'));
+    }
+
+    // ── "Lo recoge en la tienda" (usuario, 2026-11-28) ───────────────────────
+
+    /** Vende un reloj que el cliente queda de ir a recoger. */
+    private function venderRelojQueRecoge(Usuario $v, bool $recoge = true): Orden
+    {
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png', 'recoge_en_tienda' => $recoge,
+            'items' => [['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000]],
+        ])->assertCreated();
+
+        return Orden::latest('id')->first();
+    }
+
+    public function test_lo_que_recoge_en_la_tienda_no_entra_a_la_cola_del_camion(): void
+    {
+        $orden = $this->venderRelojQueRecoge($this->vendedora());
+        $this->assertTrue($orden->recoge_en_tienda);
+        // No se entregó al vender: queda apartado hasta que vaya por él.
+        $this->assertSame([3, 1], $this->stockReloj());
+
+        $orden->update(['estado' => 'listo_entrega']);
+        $jefa = $this->despachadora();
+        $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->assertJsonCount(0);
+        $this->actingAs($jefa)->getJson('/api/despacho/cola/conteo')->assertOk()->assertExactJson(['total' => 0]);
+    }
+
+    public function test_cuando_llega_el_cliente_se_entrega_desde_la_tienda(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojQueRecoge($v);
+
+        $this->entregar($v, $orden, null, ['monto' => 200000, 'metodo' => 'efectivo'])->assertOk();
+
+        $this->assertSame('entregado', $orden->fresh()->estado);
+        $this->assertSame([2, 0], $this->stockReloj());
+    }
+
+    public function test_con_algo_para_fabricar_la_marca_no_se_guarda(): void
+    {
+        $v = $this->vendedora();
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png', 'recoge_en_tienda' => true,
+            'items' => [
+                ['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000],
+                ['nombre_custom' => 'Comedor a la medida', 'cantidad' => 1, 'precio_unitario' => 3000000],
+            ],
+        ])->assertCreated();
+
+        $this->assertFalse(Orden::latest('id')->first()->recoge_en_tienda);
+    }
+
+    public function test_desde_el_detalle_se_marca_y_se_desmarca(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojQueRecoge($v, recoge: false);
+        $orden->update(['estado' => 'listo_entrega']);
+        $jefa  = $this->despachadora();
+        $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->assertJsonCount(1);
+
+        $this->actingAs($v)->getJson("/api/ordenes/{$orden->id}")->assertOk()
+            ->assertJsonPath('recoge_en_tienda', false)
+            ->assertJsonPath('recoge_en_tienda_no_se_puede', null);
+
+        $this->actingAs($v)->patchJson("/api/ordenes/{$orden->id}/recoge-en-tienda", ['recoge' => true])
+            ->assertOk()->assertJsonPath('recoge_en_tienda', true);
+        $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->assertJsonCount(0);
+
+        $this->actingAs($v)->patchJson("/api/ordenes/{$orden->id}/recoge-en-tienda", ['recoge' => false])
+            ->assertOk()->assertJsonPath('recoge_en_tienda', false);
+        $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->assertJsonCount(1);
+    }
+
+    public function test_no_se_marca_si_algo_pasa_por_el_taller_o_ya_va_en_ruta(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojYMueble($v, relojSeLoLleva: false);
+        $this->actingAs($v)->patchJson("/api/ordenes/{$orden->id}/recoge-en-tienda", ['recoge' => true])
+            ->assertStatus(422)->assertJsonFragment(['message' => '"Comedor a la medida" pasa por el taller: lo que se fabrica sale de allá y lo lleva el camión.']);
+
+        $otra = $this->venderRelojQueRecoge($v, recoge: false);
+        $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $otra->id])->assertStatus(201);
+        $this->actingAs($v)->patchJson("/api/ordenes/{$otra->id}/recoge-en-tienda", ['recoge' => true])->assertStatus(422);
+    }
+
+    public function test_quien_no_puede_editar_la_orden_no_la_marca(): void
+    {
+        $orden = $this->venderRelojQueRecoge($this->vendedora(), recoge: false);
+        $ajena = Usuario::create([
+            'nombre' => 'Otra', 'email' => 'o' . rand() . '@d.com', 'password' => 'x', 'rol' => 'vendedor',
+            'tienda_default_id' => 99, 've_todas_ordenes' => false, 'created_at' => now(),
+        ]);
+        $this->actingAs($ajena)->patchJson("/api/ordenes/{$orden->id}/recoge-en-tienda", ['recoge' => true])->assertStatus(403);
+    }
+
+    // ── Flete por viaje (usuario, 2026-12-10) ────────────────────────────────
+    // El flete de Nueva orden cubre el primer viaje; desde el segundo, cada
+    // viaje en camión cobra el suyo. Lo escribe Despacho, se suma al entregar
+    // y no es venta.
+
+    /** Vende reloj + comedor con flete de $100.000. Total: $3.300.000. */
+    private function venderConFlete(Usuario $v, bool $relojSeLoLleva): Orden
+    {
+        $this->actingAs($v)->postJson('/api/ordenes', [
+            'cliente_id' => 1, 'tienda_id' => 1, 'canal' => 'fisica', 'anexo_foto_url' => 'https://ejemplo/anexo.png', 'declaracion_foto_url' => 'https://ejemplo/declaracion.png', 'anticipo_monto' => 0,
+            'firma_url' => 'https://ejemplo/firma.png',
+            'costo_envio' => 100000,
+            'items' => [
+                ['producto_id' => self::RELOJ, 'cantidad' => 1, 'precio_unitario' => 200000, 'llevar_ahora' => $relojSeLoLleva],
+                ['nombre_custom' => 'Comedor a la medida', 'cantidad' => 1, 'precio_unitario' => 3000000],
+            ],
+        ])->assertCreated();
+
+        return Orden::latest('id')->first();
+    }
+
+    /** Una ruta con la orden, ya en camino con su conductor. Devuelve la parada. */
+    private function rutaConLaOrden(Usuario $jefa, Usuario $conductor, Orden $orden, array $extra = []): array
+    {
+        $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+        ])->assertStatus(201)->json();
+
+        $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", ['orden_id' => $orden->id] + $extra)
+            ->assertStatus(201)->json();
+
+        DB::table('despachos')->where('id', $ruta['id'])->update(['estado' => 'en_ruta', 'conductor_id' => $conductor->id]);
+
+        return $parada;
+    }
+
+    private function conductor(): Usuario
+    {
+        return Usuario::create(['nombre' => 'Conduce', 'email' => 'c' . rand() . '@d.com', 'password' => 'x',
+                                'rol' => 'conductor', 'created_at' => now()]);
+    }
+
+    public function test_el_segundo_viaje_cobra_su_flete_y_deshacerlo_lo_quita(): void
+    {
+        $orden     = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa      = $this->despachadora();
+        $conductor = $this->conductor();
+        $this->assertEquals(3300000, (float) $orden->valor_total);
+
+        // Primer viaje: el reloj. Lo cubre el flete de Nueva orden, aunque
+        // Despacho escriba otro.
+        $primera = $this->rutaConLaOrden($jefa, $conductor, $orden, [
+            'lineas' => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+            'flete'  => 50000,
+        ]);
+        $this->assertEquals(0, (float) DespachoItem::find($primera['id'])->flete);
+        $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$primera['id']}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 0,
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$primera['id']}/entregar")->assertOk();
+        $this->assertEquals(100000, (float) $orden->fresh()->costo_envio);
+
+        // El taller termina el comedor: la cola sugiere el flete de la orden.
+        Produccion::query()->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+        $cola = $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->json();
+        $this->assertEquals(100000, $cola[0]['flete_sugerido']);
+
+        // Segundo viaje: sin escribir nada arranca con el de la orden, y
+        // Despacho lo cambia a $70.000.
+        $segunda = $this->rutaConLaOrden($jefa, $conductor, $orden);
+        $this->assertEquals(100000, (float) DespachoItem::find($segunda['id'])->flete);
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$segunda['id']}/flete", ['flete' => 70000])->assertOk();
+
+        // El conductor ve el saldo con el flete del viaje; la orden todavía no lo tiene.
+        $vista = $this->actingAs($conductor)->getJson("/api/despacho/mis-entregas/{$segunda['id']}")->assertOk()->json();
+        $this->assertEquals(70000, $vista['flete_sin_cobrar']);
+        $this->assertEquals(3370000, $vista['orden']['saldo_pendiente']);
+        $this->assertEquals(3300000, (float) $orden->fresh()->valor_total);
+
+        // Es la última: sin el flete del viaje, no alcanza.
+        $cobrar = fn ($monto) => $this->actingAs($conductor)->post("/api/despacho/mis-entregas/{$segunda['id']}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => $monto, 'metodo' => 'efectivo',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'), 'foto_pago' => UploadedFile::fake()->image('c.jpg'),
+        ], ['Accept' => 'application/json']);
+        $this->assertGreaterThanOrEqual(400, $cobrar(3400000)->status(), 'no se cobra más del saldo');
+        $cobrar(3370000)->assertOk();
+        $this->actingAs($conductor)->patchJson("/api/despacho/mis-entregas/{$segunda['id']}/entregar")->assertOk();
+
+        // Quedó en la orden como flete: se cobra, pero no es venta.
+        $orden->refresh();
+        $this->assertEquals(170000, (float) $orden->costo_envio);
+        $this->assertEquals(3370000, (float) $orden->valor_total);
+        $this->assertEquals(3200000, $orden->valorSinEnvio());
+        $this->assertEqualsWithDelta(0, $orden->saldoPendiente(), 0.01);
+        $this->assertSame('entregado', $orden->estado);
+
+        // Ya entregada, su flete no se cambia.
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$segunda['id']}/flete", ['flete' => 0])->assertStatus(422);
+
+        // Deshacer el viaje le quita a la orden su flete.
+        $this->actingAs($this->supervisora())->postJson("/api/despacho/entregas/{$segunda['id']}/deshacer", ['motivo' => 'Se marcó la orden que no era'])->assertOk();
+        $orden->refresh();
+        $this->assertEquals(100000, (float) $orden->costo_envio);
+        $this->assertEquals(3300000, (float) $orden->valor_total);
+    }
+
+    public function test_lo_que_se_llevo_de_la_tienda_no_cuenta_como_viaje(): void
+    {
+        // El reloj salió del mostrador al vender: el comedor es el primer
+        // viaje en camión, y ese lo cubre el flete de Nueva orden.
+        $orden = $this->venderConFlete($this->vendedora(), relojSeLoLleva: true);
+        Produccion::query()->update(['estado' => 'listo']);
+        $orden->update(['estado' => 'listo_entrega']);
+
+        $jefa = $this->despachadora();
+        $cola = $this->actingAs($jefa)->getJson('/api/despacho/cola')->assertOk()->json();
+        $this->assertEquals(0, $cola[0]['flete_sugerido']);
+
+        $parada = $this->rutaConLaOrden($jefa, $this->conductor(), $orden);
+        $this->assertEquals(0, (float) DespachoItem::find($parada['id'])->flete);
+    }
+
+    public function test_el_primer_viaje_no_acepta_flete_aparte(): void
+    {
+        $orden  = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa   = $this->despachadora();
+        $parada = $this->rutaConLaOrden($jefa, $this->conductor(), $orden, [
+            'lineas' => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+        ]);
+
+        $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$parada['id']}/flete", ['flete' => 50000])->assertStatus(422);
     }
 }

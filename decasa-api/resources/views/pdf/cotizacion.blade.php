@@ -5,16 +5,24 @@
     <title>Cotización {{ $cotizacion->cotizacion_ref ?? $cotizacion->id }}</title>
 </head>
 <body style="font-family: 'Helvetica', Arial, sans-serif; font-size: 12px; color: #333; margin: 0; padding: 20px;">
+    @php
+        // Nombre, datos y condiciones: Gestión → Documentos (Empresa y Cotización).
+        $empresa        = \App\Support\PlantillasDocumento::empresa();
+        $renglonEmpresa = \App\Support\PlantillasDocumento::renglonEmpresa();
+        $condiciones    = \App\Support\PlantillasDocumento::vigente('cotizacion')['contenido']['condiciones'];
+        $validaHasta   = $cotizacion->cotizacion_valida_hasta?->format('d/m/Y');
+    @endphp
 
     <!-- Header -->
     <table style="width: 100%; border-bottom: 2px solid #7c3aed; padding-bottom: 10px; margin-bottom: 20px;">
         <tr>
             <td style="vertical-align: middle;">
                 @if(!empty($logoBase64))
-                    <img src="{{ $logoBase64 }}" style="height: 50px; max-width: 180px; object-fit: contain;" alt="SODEGE">
+                    <img src="{{ $logoBase64 }}" style="height: 50px; max-width: 180px; object-fit: contain;" alt="{{ $empresa['nombre'] }}">
                 @else
-                    <h1 style="font-size: 24px; font-weight: bold; color: #7c3aed; margin: 0;">SODEGE</h1>
+                    <h1 style="font-size: 24px; font-weight: bold; color: #7c3aed; margin: 0;">{{ $empresa['nombre'] }}</h1>
                 @endif
+                @if($renglonEmpresa)<p style="font-size: 9px; color: #666; margin: 2px 0 0 0;">{{ $renglonEmpresa }}</p>@endif
                 <p style="font-size: 10px; color: #666; margin: 2px 0 0 0;">Cotización — no constituye orden de compra</p>
             </td>
             <td style="text-align: right; vertical-align: middle;">
@@ -106,6 +114,13 @@
                             @if($tipoBadge)
                                 <span style="display: inline-block; padding: 1px 6px; background-color: {{ $tipoBadge[1] }}; color: {{ $tipoBadge[2] }}; font-size: 9px; border-radius: 8px; margin-left: 4px;">{{ $tipoBadge[0] }}</span>
                             @endif
+                            @if($item->es_regalo)
+                                <span style="display: inline-block; padding: 1px 6px; background-color: #dcfce7; color: #15803d; font-size: 9px; border-radius: 8px; margin-left: 4px;">Obsequio</span>
+                            @endif
+                            {{-- Con promoción de la tienda: el precio ya la trae. --}}
+                            @if($item->relationLoaded('promocion') && $item->promocion)
+                                <br><span style="font-size: 9px; color: #e11d48;">Promoción: {{ $item->promocion->nombre ?: 'de la tienda' }}</span>
+                            @endif
                             {{-- Qué variante se está cotizando. El cliente compara
                                  precios: una cama de 1.40 y una de 1.80 no valen
                                  lo mismo y el papel tiene que decir cuál es. --}}
@@ -125,26 +140,84 @@
                             @endif
                         </td>
                         <td style="padding: 8px; text-align: center;">{{ $item->cantidad }}</td>
-                        <td style="padding: 8px; text-align: right;">$ {{ number_format($item->precio_unitario, 0, ',', '.') }}</td>
-                        <td style="padding: 8px; text-align: right; font-weight: bold;">$ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}</td>
+                        @php
+                            // El descuento propio del producto (el precio ya va rebajado).
+                            $descUnit = $item->es_regalo ? 0 : (float) ($item->descuento_unitario ?? 0);
+                            $descAntes = (float) $item->precio_unitario + $descUnit;
+                            $descPct   = $descUnit > 0
+                                ? ((float) ($item->descuento_pct ?? 0) ?: ($descAntes > 0 ? $descUnit / $descAntes * 100 : 0))
+                                : 0;
+                        @endphp
+                        <td style="padding: 8px; text-align: right;">
+                            @if($descUnit > 0)
+                                <span style="font-size: 9px; color: #9ca3af; text-decoration: line-through;">$ {{ number_format((float) $item->precio_unitario + $descUnit, 0, ',', '.') }}</span><br>
+                            @endif
+                            $ {{ number_format($item->precio_unitario, 0, ',', '.') }}
+                        </td>
+                        <td style="padding: 8px; text-align: right; font-weight: bold;">
+                            $ {{ number_format($item->cantidad * $item->precio_unitario, 0, ',', '.') }}
+                            @if($descUnit > 0)
+                                <br><span style="font-size: 9px; font-weight: normal; color: #059669;">Desc. - $ {{ number_format($descUnit * $item->cantidad, 0, ',', '.') }} ({{ rtrim(rtrim(number_format(round($descPct, 1), 1, ',', '.'), '0'), ',') }}%)</span>
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
             </tbody>
             <tfoot>
-                @if($cotizacion->descuento_total > 0)
+                @php
+                    $condicionado = (float) ($cotizacion->descuento_condicionado ?? 0);
+                    $flete = round(max(0, (float) ($cotizacion->costo_envio ?? 0)), 2);
+                    $descProductos = $cotizacion->items->sum(fn ($i) => $i->es_regalo ? 0
+                        : (float) ($i->descuento_unitario ?? 0) * (int) $i->cantidad);
+                @endphp
+                @if($descProductos > 0)
+                <tr>
+                    <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuentos por producto (ya incluidos en cada precio):</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($descProductos, 0, ',', '.') }}</td>
+                </tr>
+                @endif
+                @if($cotizacion->descuento_total > 0 || $condicionado > 0 || $flete > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">Subtotal:</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">$ {{ number_format($cotizacion->valor_total + $cotizacion->descuento_total, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #6b7280;">$ {{ number_format($cotizacion->valor_total - $flete + $cotizacion->descuento_total + $condicionado, 0, ',', '.') }}</td>
                 </tr>
+                @endif
+                @if($cotizacion->descuento_total > 0)
                 <tr>
                     <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuento:</td>
-                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">− $ {{ number_format($cotizacion->descuento_total, 0, ',', '.') }}</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($cotizacion->descuento_total, 0, ',', '.') }}</td>
+                </tr>
+                @endif
+                {{-- Solo vale si paga en efectivo o transferencia: se dice en el papel. --}}
+                @if($condicionado > 0)
+                <tr>
+                    <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">Descuento pagando en efectivo o transferencia:</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #059669;">- $ {{ number_format($condicionado, 0, ',', '.') }}</td>
+                </tr>
+                @endif
+                @if($flete > 0)
+                <tr>
+                    <td colspan="4" style="padding: 6px 8px; text-align: right; font-size: 11px; color: #374151;">Flete (costo de envío):</td>
+                    <td style="padding: 6px 8px; text-align: right; font-size: 11px; color: #374151;">+ $ {{ number_format($flete, 0, ',', '.') }}</td>
                 </tr>
                 @endif
                 <tr style="background-color: #faf5ff;">
                     <td colspan="4" style="padding: 8px; text-align: right; font-weight: bold;">TOTAL COTIZADO:</td>
                     <td style="padding: 8px; text-align: right; font-weight: bold; font-size: 13px; color: #7c3aed;">$ {{ number_format($cotizacion->valor_total, 0, ',', '.') }}</td>
                 </tr>
+                {{-- Todo lo rebajado junto (por producto, al total y por efectivo), en
+                     pesos y en % de lo que valía sin esos descuentos. --}}
+                @php
+                    $descGeneral = $descProductos + (float) $cotizacion->descuento_total + $condicionado;
+                    $antesDeDesc = (float) $cotizacion->valor_total - $flete + $descGeneral;
+                    $pctGeneral  = $antesDeDesc > 0 ? round($descGeneral / $antesDeDesc * 100, 1) : 0;
+                @endphp
+                @if($descGeneral > 0)
+                <tr>
+                    <td colspan="4" style="padding: 4px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #059669;">Descuento total:</td>
+                    <td style="padding: 4px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #059669;">- $ {{ number_format($descGeneral, 0, ',', '.') }} ({{ rtrim(rtrim(number_format($pctGeneral, 1, ',', '.'), '0'), ',') }}%)</td>
+                </tr>
+                @endif
             </tfoot>
         </table>
     </div>
@@ -190,21 +263,19 @@
     </div>
     @endif
 
-    <!-- Condiciones -->
+    <!-- Condiciones (Gestión → Documentos → Cotización) -->
+    @if(count($condiciones))
     <div style="border: 1px solid #fde68a; background-color: #fffbeb; border-radius: 8px; padding: 12px; margin-bottom: 20px;">
         <p style="font-size: 10px; font-weight: bold; color: #92400e; text-transform: uppercase; margin: 0 0 6px 0;">Condiciones</p>
-        <p style="margin: 3px 0; font-size: 10px; color: #78350f;">
-            • Esta cotización es informativa y <strong>no reserva mercancía</strong>. La disponibilidad se confirma al generar la orden.
-        </p>
-        @if($cotizacion->cotizacion_valida_hasta)
-        <p style="margin: 3px 0; font-size: 10px; color: #78350f;">
-            • Precios válidos hasta el <strong>{{ $cotizacion->cotizacion_valida_hasta->format('d/m/Y') }}</strong> y sujetos a cambio después de esa fecha.
-        </p>
-        @endif
-        <p style="margin: 3px 0; font-size: 10px; color: #78350f;">
-            • Los tiempos de entrega se acuerdan al confirmar la orden y registrar el anticipo.
-        </p>
+        {{-- El renglón que habla de la fecha de validez solo sale si la hay. --}}
+        @foreach($condiciones as $c)
+            @continue(str_contains($c, '{valida_hasta}') && ! $validaHasta)
+            <p style="margin: 3px 0; font-size: 10px; color: #78350f;">
+                • {{ \App\Support\PlantillasDocumento::conDatos($c, ['valida_hasta' => $validaHasta]) }}
+            </p>
+        @endforeach
     </div>
+    @endif
 
     <!-- Firma del asesor -->
     @if(!empty($firmaVendedor))
@@ -222,7 +293,7 @@
     @endif
 
     <p style="text-align: center; font-size: 9px; color: #9ca3af; margin-top: 25px;">
-        SODEGE — {{ $cotizacion->tienda->nombre ?? '' }} · Generada el {{ now()->format('d/m/Y H:i') }}
+        {{ $empresa['nombre'] }} — {{ $cotizacion->tienda->nombre ?? '' }} · Generada el {{ now()->format('d/m/Y H:i') }}
     </p>
 
 </body>

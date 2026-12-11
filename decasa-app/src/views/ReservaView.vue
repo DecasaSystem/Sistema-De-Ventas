@@ -3,12 +3,14 @@ import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import {
   MagnifyingGlassIcon, PlusIcon, ArchiveBoxIcon,
-  PhotoIcon, XMarkIcon,
+  PhotoIcon, XMarkIcon, ArrowsUpDownIcon, ChevronDownIcon, CheckIcon,
 } from '@heroicons/vue/24/outline'
-import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo } from '@/api/reserva'
+import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
+import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo, getReservaResumen } from '@/api/reserva'
 import { getVariantes, crearVariante } from '@/api/inventario'
 import { marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -20,7 +22,10 @@ import InputPesos from '@/components/common/InputPesos.vue'
 
 const toast      = useToast()
 const auth       = useAuthStore()
-const soloLectura = computed(() => !auth.isSupervisor)
+// Quien tiene el módulo Reserva la maneja (usuario, 2026-12-04). Antes solo el
+// supervisor: a los demás les salía "solo lectura" aunque el servidor ya les
+// dejaba agregar y quitar stock.
+const soloLectura = computed(() => !auth.isSupervisor && !auth.puedeReserva)
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
 const { cargarFotosTela, fotosPorColor } = useTelaFotos()
@@ -32,6 +37,54 @@ const busqueda              = ref('')
 const categoriaFiltro       = ref('')
 const categoriasDisponibles = ref([])
 const loading               = ref(true)
+const ordenRes              = ref('stock_desc')
+const existenciaRes         = ref('')
+useFiltrosRecordados('reserva', { busqueda, categoriaFiltro, ordenRes, existenciaRes })
+
+// ── Ordenar y filtrar por existencias (igual que Inventario) ─────────────────
+// Van al servidor: la lista llega paginada y ordenar aquí solo ordenaría lo
+// cargado. En la fábrica no hay "bajo mínimo".
+const ORDENES_RES = [
+  { valor: 'stock_desc',  corto: 'Más stock',      largo: 'Más stock primero' },
+  { valor: 'stock_asc',   corto: 'Menos stock',    largo: 'Menos stock primero' },
+  { valor: 'libre_desc',  corto: 'Más libre',      largo: 'Más libre (sin reservados)' },
+  { valor: 'nombre_asc',  corto: 'A → Z',          largo: 'Nombre A → Z' },
+  { valor: 'nombre_desc', corto: 'Z → A',          largo: 'Nombre Z → A' },
+  { valor: 'precio_desc', corto: 'Mayor precio',   largo: 'Precio: mayor a menor' },
+  { valor: 'precio_asc',  corto: 'Menor precio',   largo: 'Precio: menor a mayor' },
+]
+const EXISTENCIAS_RES = [
+  { valor: '',          texto: 'Todo' },
+  { valor: 'con_stock', texto: 'Con stock' },
+  { valor: 'agotados',  texto: 'Agotados' },
+]
+const ordenAbierto = ref(false)
+const ordenActual  = computed(() => ORDENES_RES.find(o => o.valor === ordenRes.value) ?? ORDENES_RES[0])
+
+function elegirOrden(valor) {
+  ordenAbierto.value = false
+  if (ordenRes.value === valor) return
+  ordenRes.value = valor
+  cargarInventario(true)
+}
+
+function elegirExistencia(valor) {
+  if (existenciaRes.value === valor) return
+  existenciaRes.value = valor
+  cargarInventario(true)
+}
+
+function limpiarFiltros() {
+  ordenRes.value      = 'stock_desc'
+  existenciaRes.value = ''
+  categoriaFiltro.value = ''
+  busqueda.value      = ''
+  cargarInventario(true)
+}
+
+const hayFiltros = computed(() =>
+  ordenRes.value !== 'stock_desc' || existenciaRes.value || categoriaFiltro.value || busqueda.value.trim())
+
 const currentPage    = ref(1)
 const tieneMas       = ref(false)
 const loadingMore    = ref(false)
@@ -61,8 +114,7 @@ const movimientos       = ref([])
 const loadMovimientos   = ref(false)
 
 // Foto modal
-const fotoModal    = ref(false)
-const fotoProducto = ref(null)
+const { abrirFoto } = useVisorFoto()
 
 // Variantes tapizado / talla
 const variantesReserva    = ref({})   // { producto_id: variante[] }
@@ -194,6 +246,73 @@ async function cargarVariantes(item) {
   }
 }
 
+// ── Variantes en la tarjeta (igual que Inventario) ───────────────────────────
+// Colapsada, solo las primeras N (las de más stock) y un "+N más": un tapizado
+// puede tener decenas de telas × colores y pintarlas todas convierte la
+// tarjeta en un muro de pastillas. Abierta, agrupadas por tipo de tela.
+const PREVIEW_VARIANTES      = 6
+const variantesCardAbiertas  = ref({})   // { producto_id: bool }
+
+function toggleVariantesCard(pid) {
+  variantesCardAbiertas.value[pid] = !variantesCardAbiertas.value[pid]
+}
+
+// Con stock primero y de más a menos; se desempata por tela y color para que
+// el orden no baile entre recargas.
+const _ordenVariante = (a, b) =>
+  (b.stock_libre ?? 0) - (a.stock_libre ?? 0)
+  || (a.marca_tela ?? '').localeCompare(b.marca_tela ?? '', 'es')
+  || (a.nombre_color ?? a.medida ?? '').localeCompare(b.nombre_color ?? b.medida ?? '', 'es')
+
+function variantesOrdenadas(item) {
+  return [...(variantesReserva.value[item.producto_id] ?? [])].sort(_ordenVariante)
+}
+
+function variantesConStock(item) {
+  return (variantesReserva.value[item.producto_id] ?? []).filter(v => (v.stock_libre ?? 0) > 0).length
+}
+
+/**
+ * Agrupadas por tipo de tela (Chenille, Lino…), el grupo con más stock
+ * primero. Las tallas no se agrupan. Con un solo tipo no se pone encabezado:
+ * no distingue nada.
+ */
+function gruposVariante(item) {
+  const lista = variantesOrdenadas(item)
+  if (item.producto?.tiene_tallas) return [{ nombre: '', items: lista }]
+  const mapa = new Map()
+  for (const v of lista) {
+    const clave = v.marca_tela || v.marca || 'Otras'
+    if (!mapa.has(clave)) mapa.set(clave, [])
+    mapa.get(clave).push(v)
+  }
+  const grupos = [...mapa.entries()]
+    .map(([nombre, items]) => ({
+      nombre,
+      items,
+      libre: items.reduce((s, v) => s + Math.max(0, v.stock_libre ?? 0), 0),
+    }))
+    .sort((a, b) => b.libre - a.libre || a.nombre.localeCompare(b.nombre, 'es'))
+  if (grupos.length === 1) grupos[0].nombre = ''
+  return grupos
+}
+
+function variantesTarjeta(item) {
+  const lista = variantesOrdenadas(item)
+  if (!variantesCardAbiertas.value[item.producto_id] && lista.length > PREVIEW_VARIANTES) {
+    return [{ nombre: '', items: lista.slice(0, PREVIEW_VARIANTES), resto: lista.length - PREVIEW_VARIANTES }]
+  }
+  return gruposVariante(item)
+}
+
+// Opciones de variante personalizada (medidas, mecanismo…) también de más a
+// menos stock.
+function opcionesOrdenadas(grupo) {
+  return [...grupo.items].sort((a, b) =>
+    (b.stock_disponible ?? 0) - (a.stock_disponible ?? 0)
+    || (a.opcion_nombre ?? '').localeCompare(b.opcion_nombre ?? '', 'es'))
+}
+
 async function cargarVarConfigsReserva(item) {
   const pid = item.producto_id
   if (varianteConfigsReserva.value[pid] !== undefined) return
@@ -257,11 +376,72 @@ function seleccionarCategoria(cat) {
   cargarInventario(true)
 }
 
+// ── Total de la fábrica, arriba de la lista ──────────────────────────────────
+// La lista llega paginada: el total sale aparte, de toda la categoría (o de
+// todo, en "Todas", con el reparto por categoría). Quien gestiona la Reserva
+// ve además cuánta plata es a precio de venta, cada variante a su precio.
+const resumenReserva  = ref(null)
+const cargandoResumen = ref(false)
+
+async function cargarResumen() {
+  const cat = categoriaFiltro.value
+  // Si ya se mostraba esta misma categoría, se recalcula sin borrar la tarjeta
+  // (agregar o quitar stock no debe hacerla parpadear).
+  const misma = resumenReserva.value && (resumenReserva.value.categoria ?? '') === cat
+  if (!misma) { resumenReserva.value = null; cargandoResumen.value = true }
+  try {
+    const { data } = await getReservaResumen(cat, { silencioso: misma })
+    if (categoriaFiltro.value === cat) resumenReserva.value = data
+  } catch {
+    if (!misma) resumenReserva.value = null
+  } finally {
+    cargandoResumen.value = false
+  }
+}
+
+// La plata la manda el servidor solo a supervisores; él la puede esconder con
+// el interruptor de aquí, aparte del de Inventario (usuario, 2026-11-17). Se
+// guarda en su cuenta: vale en el celular, en el computador y al recargar.
+const puedeVerPlata = computed(() => resumenReserva.value?.valor != null)
+const mostrarPlata  = computed(() => auth.usuario?.ver_valor_reserva !== false)
+const verPlata      = computed(() => puedeVerPlata.value && mostrarPlata.value)
+// Como en Inventario (usuario, 2026-11-30): con el interruptor apagado, el
+// desglose "Por categoría" de "Todas" también se esconde.
+const verDesgloseCategorias = computed(() => !puedeVerPlata.value || mostrarPlata.value)
+const guardandoVerPlata = ref(false)
+async function alternarVerPlata() {
+  if (guardandoVerPlata.value) return
+  const antes = mostrarPlata.value
+  auth.setVerValorReserva(!antes)   // se ve el cambio de una vez
+  guardandoVerPlata.value = true
+  try {
+    await api.patch('/auth/mi-inventario', { ver_valor_reserva: !antes })
+  } catch (e) {
+    auth.setVerValorReserva(antes)
+    toast.error(e.response?.data?.message ?? 'No se pudo guardar. Revisa tu conexión.')
+  } finally {
+    guardandoVerPlata.value = false
+  }
+}
+
+/** "$ 31 M", "$ 1,5 M", "$ 850 mil": para la lista por categoría. */
+function pesosCortos(v) {
+  const n = Number(v) || 0
+  if (Math.abs(n) >= 1e6) {
+    const m = n / 1e6
+    return `$ ${m.toLocaleString('es-CO', { maximumFractionDigits: m >= 100 ? 0 : 1 })} M`
+  }
+  if (Math.abs(n) >= 1e3) return `$ ${Math.round(n / 1e3).toLocaleString('es-CO')} mil`
+  return pesos(n)
+}
+
 async function cargarInventario(reset = false) {
+  if (reset) cargarResumen()
   if (reset) loading.value = true
   try {
     const page = reset ? 1 : currentPage.value + 1
-    const { data } = await getReservaInventario(busqueda.value.trim(), page, categoriaFiltro.value)
+    const { data } = await getReservaInventario(busqueda.value.trim(), page, categoriaFiltro.value,
+      { orden: ordenRes.value, existencia: existenciaRes.value })
     if (reset) {
       inventario.value = data.data
       variantesReserva.value = {}
@@ -560,7 +740,152 @@ onMounted(async () => {
       </button>
     </div>
 
+    <!-- Ordenar y existencias: aplican a "Todas" y a cada categoría -->
+    <div class="flex items-center gap-2">
+      <div class="relative flex-shrink-0">
+        <button
+          type="button"
+          @click="ordenAbierto = !ordenAbierto"
+          :class="['flex items-center gap-1.5 rounded-full border pl-2.5 pr-2 py-1.5 text-xs font-semibold transition-colors',
+            ordenRes !== 'stock_desc' ? 'border-purple-500 text-purple-600 bg-white' : 'border-gray-300 text-gray-700 bg-white hover:border-gray-400']"
+        >
+          <ArrowsUpDownIcon class="w-3.5 h-3.5" />
+          {{ ordenActual.corto }}
+          <ChevronDownIcon :class="['w-3.5 h-3.5 transition-transform', ordenAbierto ? 'rotate-180' : '']" />
+        </button>
+
+        <template v-if="ordenAbierto">
+          <div class="fixed inset-0 z-30" @click="ordenAbierto = false" />
+          <div class="absolute left-0 top-full mt-1.5 z-40 w-64 bg-white rounded-xl border border-gray-200 shadow-lg py-1.5">
+            <p class="px-3 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Ordenar por</p>
+            <button
+              v-for="o in ORDENES_RES"
+              :key="o.valor"
+              type="button"
+              @click="elegirOrden(o.valor)"
+              :class="['w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left hover:bg-gray-50',
+                ordenRes === o.valor ? 'text-purple-600 font-semibold' : 'text-gray-700']"
+            >
+              {{ o.largo }}
+              <CheckIcon v-if="ordenRes === o.valor" class="w-4 h-4 flex-shrink-0" />
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <div class="w-px h-5 bg-gray-200 flex-shrink-0" />
+
+      <div class="flex gap-1.5 overflow-x-auto scrollbar-hide">
+        <button
+          v-for="e in EXISTENCIAS_RES"
+          :key="e.valor"
+          type="button"
+          @click="elegirExistencia(e.valor)"
+          :class="['shrink-0 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
+            existenciaRes === e.valor ? 'border-purple-500 text-purple-600 bg-white' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300']"
+        >{{ e.texto }}</button>
+      </div>
+    </div>
+
+    <!-- Total de la fábrica (o de la categoría): no sale de sumar lo cargado,
+         que llega paginado; ver cargarResumen. -->
+    <div class="bg-white border border-gray-200 rounded-xl p-3">
+      <div v-if="cargandoResumen" class="flex items-center gap-2 text-xs text-gray-400 py-1">
+        <IconoS class="w-3.5 h-3.5 text-purple-500" />
+        Calculando el total...
+      </div>
+      <template v-else-if="resumenReserva">
+        <div class="flex items-start justify-between gap-2">
+          <p class="text-sm font-semibold text-gray-800">
+            {{ categoriaFiltro || 'Toda la fábrica' }}
+            <span class="font-normal text-gray-400">
+              · {{ resumenReserva.productos_con_stock }} producto{{ resumenReserva.productos_con_stock === 1 ? '' : 's' }} con stock
+            </span>
+          </p>
+          <!-- Ver u ocultar la plata (solo supervisor; queda en su cuenta, aparte del de Inventario) -->
+          <label v-if="puedeVerPlata" class="flex items-center gap-1.5 flex-shrink-0 cursor-pointer select-none">
+            <span class="text-xs text-gray-500">Ver valor</span>
+            <button
+              type="button" role="switch" :aria-checked="mostrarPlata" aria-label="Ver el valor en plata de la reserva"
+              :disabled="guardandoVerPlata" @click="alternarVerPlata"
+              :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0 disabled:opacity-50',
+                mostrarPlata ? 'bg-blue-600' : 'bg-gray-300']"
+            >
+              <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
+                mostrarPlata ? 'translate-x-5' : 'translate-x-0.5']" />
+            </button>
+          </label>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center mt-2">
+          <div class="bg-gray-50 rounded-lg p-1.5">
+            <p class="text-lg font-bold text-gray-800">{{ resumenReserva.cantidad_disponible }}</p>
+            <p class="text-xs text-gray-400">En fábrica</p>
+          </div>
+          <div class="bg-gray-50 rounded-lg p-1.5">
+            <p class="text-lg font-bold text-gray-500">{{ resumenReserva.cantidad_reservada }}</p>
+            <p class="text-xs text-gray-400">Apartado</p>
+          </div>
+          <div class="bg-gray-50 rounded-lg p-1.5">
+            <p class="text-lg font-bold text-green-600">{{ resumenReserva.stock_libre }}</p>
+            <p class="text-xs text-gray-400">Disponible</p>
+          </div>
+        </div>
+
+        <div v-if="verPlata" class="mt-2 rounded-lg border border-emerald-200 px-3 py-2">
+          <!-- Lo grande es lo DISPONIBLE; lo apartado ya lo compró un cliente
+               y espera entrega (dueño, 2026-11-06). -->
+          <p class="text-xs text-gray-500">Disponible para vender en fábrica (a precio de venta)</p>
+          <p class="text-xl font-bold text-emerald-700 leading-tight">{{ pesos(resumenReserva.valor_libre) }}</p>
+          <div class="mt-1 space-y-0.5 text-xs text-gray-500">
+            <p class="flex justify-between gap-2">
+              <span>Apartado (comprado, sin entregar)</span>
+              <span class="font-semibold text-gray-700 whitespace-nowrap">{{ pesos(resumenReserva.valor_apartado) }}</span>
+            </p>
+            <p class="flex justify-between gap-2">
+              <span>Total en fábrica</span>
+              <span class="font-semibold text-gray-700 whitespace-nowrap">{{ pesos(resumenReserva.valor) }}</span>
+            </p>
+          </div>
+          <p v-if="resumenReserva.sin_marcar > 0" class="text-[11px] text-amber-600 mt-1 leading-snug">
+            {{ resumenReserva.sin_marcar }} unidad{{ resumenReserva.sin_marcar === 1 ? '' : 'es' }}
+            sin medida u opción marcada: se cuenta{{ resumenReserva.sin_marcar === 1 ? '' : 'n' }} al precio del producto.
+          </p>
+        </div>
+
+        <!-- "Todas": cuánto hay en cada categoría. Tocar una la abre. -->
+        <div v-if="!categoriaFiltro && verDesgloseCategorias && resumenReserva.por_categoria?.length" class="mt-3">
+          <p class="text-xs text-gray-400 mb-1">
+            Por categoría<span v-if="verPlata"> · disponible para vender</span>
+          </p>
+          <ul class="divide-y divide-gray-100">
+            <li v-for="c in resumenReserva.por_categoria" :key="c.categoria">
+              <button
+                type="button"
+                @click="categoriasDisponibles.includes(c.categoria) && seleccionarCategoria(c.categoria)"
+                class="w-full flex items-center gap-2 py-1.5 text-left hover:bg-gray-50 rounded"
+              >
+                <span class="flex-1 min-w-0 truncate text-sm text-gray-700">{{ c.categoria }}</span>
+                <span class="text-xs text-gray-500 whitespace-nowrap">
+                  {{ c.unidades }} u.
+                  <span v-if="c.apartadas > 0" class="text-gray-400">({{ c.apartadas }} apart.)</span>
+                </span>
+                <span v-if="verPlata && c.valor != null" class="w-24 text-right text-sm font-semibold text-emerald-700 whitespace-nowrap"
+                  :title="`${pesos(c.valor_libre)} disponible` + (c.valor_apartado > 0 ? ` · ${pesos(c.valor_apartado)} apartado` : '')">
+                  {{ pesosCortos(c.valor_libre) }}
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </template>
+    </div>
+
     <AppSpinner v-if="loading" />
+
+    <div v-else-if="inventario.length === 0 && hayFiltros" class="text-center py-10 space-y-2">
+      <p class="text-sm text-gray-500">Ningún producto coincide con estos filtros.</p>
+      <button @click="limpiarFiltros" class="text-xs font-semibold text-purple-600 hover:text-purple-800">Quitar filtros</button>
+    </div>
 
     <EmptyState v-else-if="inventario.length === 0" message="No hay productos en reserva de fábrica." />
 
@@ -570,7 +895,7 @@ onMounted(async () => {
           <div class="flex items-start gap-3">
             <!-- Foto -->
             <button
-              @click="item.producto?.foto_url && (fotoProducto = item.producto, fotoModal = true)"
+              @click="item.producto?.foto_url && abrirFoto([item.producto.foto_url, item.producto.foto_url_2], { nombre: item.producto.nombre })"
               :class="['flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center',
                 item.producto?.foto_url ? 'cursor-pointer hover:opacity-75' : 'cursor-default']"
             >
@@ -618,37 +943,77 @@ onMounted(async () => {
 
           <!-- Variantes tapizado / talla -->
           <div v-if="item.producto?.es_tapizado || item.producto?.tiene_tallas" class="border-t border-gray-100 pt-2">
-            <p class="text-xs font-medium text-purple-700 mb-2">{{ item.producto?.tiene_tallas ? 'Variantes por talla en fábrica' : 'Variantes de tela/color en fábrica' }}</p>
-            <div v-if="varianteCargando[item.producto_id]" class="text-xs text-gray-400">Cargando...</div>
-            <template v-else-if="variantesReserva[item.producto_id]">
-              <div class="flex flex-wrap gap-1.5">
-                <component
-                  :is="soloLectura ? 'span' : 'button'"
-                  v-for="v in variantesReserva[item.producto_id]"
-                  :key="v._config_id !== undefined ? 'cfg-' + v._config_id + '-v' + v.id : 'var-' + v.id"
-                  v-bind="soloLectura ? {} : { onClick: () => abrirStockVariante(v, item.producto_id) }"
-                  :class="['px-2.5 py-1 rounded-full text-xs font-medium border',
-                    v.stock_libre > 0
-                      ? (v._config_label ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-green-50 border-green-300 text-green-800')
-                      : 'bg-gray-50 border-gray-200 text-gray-400',
-                    !soloLectura && 'transition-colors']"
-                >
-                  <template v-if="item.producto?.tiene_tallas">
-                    {{ v.medida }}<span v-if="v.precio_variante" class="ml-1 opacity-70">{{ pesos(v.precio_variante) }}</span>
-                  </template>
-                  <template v-else>
-                    {{ [v.marca_tela, v.nombre_color].filter(Boolean).join(' · ') }}<span v-if="v._config_label" class="text-indigo-600"> · {{ v._config_label }}</span>
-                  </template>
-                  <span class="ml-1 font-bold">{{ v.stock_libre ?? 0 }}</span>
-                </component>
-                <span v-if="!variantesReserva[item.producto_id]?.length" class="text-xs text-gray-400 italic">Sin variantes registradas</span>
-              </div>
+            <button
+              type="button"
+              @click="toggleVariantesCard(item.producto_id)"
+              class="w-full flex items-center gap-2 text-left"
+            >
+              <span class="text-xs font-medium text-purple-700">
+                {{ item.producto?.tiene_tallas ? 'Variantes por talla en fábrica' : 'Variantes de tela/color en fábrica' }}
+              </span>
+              <span v-if="variantesReserva[item.producto_id]?.length"
+                class="bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full text-xs font-bold">
+                {{ variantesReserva[item.producto_id].length }}
+              </span>
+              <span v-if="variantesReserva[item.producto_id]?.length" class="text-xs text-gray-400">
+                · {{ variantesConStock(item) }} con stock
+              </span>
+              <ChevronDownIcon
+                v-if="(variantesReserva[item.producto_id]?.length ?? 0) > PREVIEW_VARIANTES"
+                class="w-4 h-4 text-gray-400 ml-auto shrink-0 transition-transform"
+                :class="{ 'rotate-180': variantesCardAbiertas[item.producto_id] }"
+              />
+            </button>
+
+            <div class="mt-2 space-y-2.5">
+              <div v-if="varianteCargando[item.producto_id]" class="text-xs text-gray-400">Cargando...</div>
+
+              <template v-else-if="variantesReserva[item.producto_id]?.length">
+                <div v-for="grupo in variantesTarjeta(item)" :key="grupo.nombre || '_'">
+                  <p v-if="grupo.nombre" class="text-[11px] uppercase tracking-wide text-gray-400 font-medium mb-1">
+                    {{ grupo.nombre }} <span class="text-gray-300">· {{ grupo.items.length }}</span>
+                  </p>
+                  <div class="flex flex-wrap gap-1.5">
+                    <component
+                      :is="soloLectura ? 'span' : 'button'"
+                      v-for="v in grupo.items"
+                      :key="v._config_id !== undefined ? 'cfg-' + v._config_id + '-v' + v.id : 'var-' + v.id"
+                      v-bind="soloLectura ? {} : { onClick: () => abrirStockVariante(v, item.producto_id) }"
+                      :class="['inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border',
+                        (v.stock_libre ?? 0) > 0
+                          ? (v._config_label ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-green-50 border-green-300 text-green-800')
+                          : 'bg-gray-50 border-gray-200 text-gray-400',
+                        !soloLectura && 'transition-colors hover:opacity-75']"
+                    >
+                      <template v-if="item.producto?.tiene_tallas">
+                        {{ v.medida }}<span v-if="v.precio_variante" class="ml-1 opacity-70">{{ pesos(v.precio_variante) }}</span>
+                      </template>
+                      <template v-else>
+                        {{ [v.marca_tela, v.nombre_color].filter(Boolean).join(' · ') }}<span v-if="v._config_label" class="text-indigo-600"> · {{ v._config_label }}</span>
+                      </template>
+                      <span class="ml-1 font-bold">{{ v.stock_libre ?? 0 }}</span>
+                    </component>
+
+                    <button
+                      v-if="grupo.resto"
+                      type="button"
+                      @click="toggleVariantesCard(item.producto_id)"
+                      class="px-2.5 py-1 rounded-full text-xs font-medium border border-dashed border-gray-300 text-gray-500 hover:bg-gray-50"
+                    >
+                      +{{ grupo.resto }} más
+                    </button>
+                  </div>
+                </div>
+              </template>
+
+              <p v-else-if="variantesReserva[item.producto_id]" class="text-xs text-gray-400 italic">Sin variantes registradas</p>
+
               <button
-                v-if="!soloLectura"
+                v-if="!soloLectura && variantesReserva[item.producto_id] && !varianteCargando[item.producto_id]"
                 @click="abrirNuevaVariante(item.producto_id, item.producto?.tiene_tallas)"
-                class="text-xs text-purple-600 font-medium hover:text-purple-800 mt-1"
-              >+ Nueva variante</button>
-            </template>
+                class="text-xs text-purple-600 font-medium hover:text-purple-800"
+              >{{ item.producto?.tiene_tallas ? '+ Nueva talla' : '+ Nueva variante' }}</button>
+            </div>
           </div>
 
           <!-- Variantes personalizadas en fábrica -->
@@ -661,7 +1026,7 @@ onMounted(async () => {
             <div class="flex flex-wrap gap-1.5">
               <component
                 :is="soloLectura ? 'span' : 'button'"
-                v-for="configItem in grupo.items"
+                v-for="configItem in opcionesOrdenadas(grupo)"
                 :key="configItem.id"
                 v-bind="soloLectura ? {} : { onClick: () => abrirVcStock(configItem, grupo, item) }"
                 :class="['px-2.5 py-1 rounded-full text-xs font-medium border',
@@ -669,7 +1034,7 @@ onMounted(async () => {
               >
                 {{ configItem.opcion_nombre }}
                 <span v-if="grupo.tipo.afecta_precio && configItem.precio_adicional > 0" class="opacity-70 ml-1">
-                  +{{ pesos(configItem.precio_adicional) }}
+                  {{ pesos(configItem.precio_adicional) }}
                 </span>
                 <span class="ml-1 font-bold">{{ configItem.stock_disponible ?? 0 }}</span>
               </component>
@@ -684,23 +1049,6 @@ onMounted(async () => {
       </div>
     </template>
 
-    <!-- Lightbox foto -->
-    <Transition name="fade">
-      <div v-if="fotoModal" class="fixed inset-0 z-[60] flex items-center justify-center p-6" @click="fotoModal = false">
-        <div class="absolute inset-0 bg-black/85" />
-        <div class="relative w-full max-w-sm">
-          <button @click="fotoModal = false" class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg">
-            <XMarkIcon class="w-5 h-5 text-gray-700" />
-          </button>
-          <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
-            <img :src="cloudinaryOpt(fotoProducto?.foto_url, 800)" :alt="fotoProducto?.nombre" class="w-full object-contain max-h-72" />
-            <div class="px-4 py-3 border-t border-gray-100">
-              <p class="text-sm font-semibold text-gray-800 text-center">{{ fotoProducto?.nombre }}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
 
     <!-- Modal Agregar stock -->
     <Transition name="fade">
@@ -1107,7 +1455,7 @@ onMounted(async () => {
             <button @click="mostrarHistorial = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="loadMovimientos" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="loadMovimientos" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="movimientos.length === 0" class="text-sm text-gray-400 text-center py-8">Sin movimientos</div>
             <div v-else v-for="m in movimientos" :key="m.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">
               <span class="mt-0.5 text-xs font-bold px-2 py-0.5 rounded-full shrink-0"

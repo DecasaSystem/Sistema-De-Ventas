@@ -298,6 +298,74 @@ class NumeracionOrdenes
     }
 
     /**
+     * La orden se pasó a una tienda de la otra zona: toma el siguiente número
+     * libre de la zona nueva y las de la zona vieja hechas después bajan uno
+     * para no dejar hueco (usuario, 2026-11-30).
+     *
+     * El caso que lo pidió: la #1328 se hizo en Unicentro (consecutivo de
+     * Pereira) y se pasó a Tienda Virtual (consecutivo de Armenia), pero se
+     * quedó con el número de Pereira. Esa se dejó así; desde aquí, las que se
+     * cambien de zona toman el número que sigue en la nueva.
+     *
+     * Solo la numeración normal: una FV2 o una R llevan su contador global y
+     * no dependen de la tienda. Sin número todavía (borrador, cotización,
+     * esperando precio) tampoco: lo toma de la tienda que tenga al confirmarse.
+     *
+     * Va DENTRO de la transacción que guarda la tienda nueva: si algo falla,
+     * no queda la tienda cambiada con el número viejo ni el talonario corrido.
+     *
+     * @return ?array{cambio: array, corridas: array} null si no hubo que renumerar
+     */
+    public static function alCambiarDeZona(Orden $orden, Usuario $usuario): ?array
+    {
+        if ($orden->serie || ! $orden->numero_orden || ! $orden->grupo_secuencia) {
+            return null;
+        }
+
+        $grupoNuevo = self::grupoParaVentaNormal($orden);
+        if ($grupoNuevo === $orden->grupo_secuencia) {
+            return null;
+        }
+
+        // El espacio que deja: de ahí sale el hueco a correr, y hay que leerlo
+        // antes de soltar el número.
+        $espacio  = self::espacioActual($orden);
+        $refAntes = $orden->referencia;
+
+        // Soltar el número ANTES de correr: la siguiente de la zona vieja va a
+        // tomar justo este, y con el índice no pueden coincidir ni un instante.
+        $orden->update(['numero_orden' => null]);
+        $corridas = self::correrHaciaAbajo($espacio);
+
+        $numero = self::tomarSiguienteNumero($grupoNuevo);
+        $orden->update([
+            'numero_orden'    => $numero,
+            'grupo_secuencia' => $grupoNuevo,
+        ]);
+        $refDespues = '#' . $numero;
+
+        foreach ($corridas as $c) {
+            $movida = Orden::find($c['id']);
+            self::anotar($movida, $usuario, [[
+                'campo'   => 'numeracion',
+                'label'   => "Número corrido: la {$refAntes} se pasó a otra zona",
+                'antes'   => $c['de'],
+                'despues' => $c['a'],
+            ]]);
+        }
+
+        return [
+            'cambio' => [
+                'campo'   => 'numeracion',
+                'label'   => 'Número de la zona nueva (' . ucfirst($grupoNuevo) . ')',
+                'antes'   => $refAntes,
+                'despues' => $refDespues,
+            ],
+            'corridas' => $corridas,
+        ];
+    }
+
+    /**
      * Pone los ítems de acuerdo con lo que la orden pasó a ser.
      *
      * `orden_items.es_restauracion` significa "este mueble es del cliente, no

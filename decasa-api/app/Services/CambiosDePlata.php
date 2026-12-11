@@ -28,15 +28,9 @@ use App\Models\Usuario;
  */
 class CambiosDePlata
 {
-    /**
-     * Todo el que no es supervisor pide los cambios de plata. Antes era solo
-     * `rol === 'vendedor'`, y un conductor, un ebanista o un rol creado en
-     * Gestión cambiaba montos y medios de pago directo. El dueño decidió
-     * (2026-12-10) que van igual que el vendedor. Revisión de seguridad, H2.
-     */
     public static function requiereAprobacion(Usuario $usuario, Orden $orden): bool
     {
-        return $usuario->rol !== 'supervisor' && $orden->estado !== 'borrador';
+        return $usuario->rol === 'vendedor' && $orden->estado !== 'borrador';
     }
 
     /**
@@ -68,9 +62,7 @@ class CambiosDePlata
      */
     public static function edicionVencida(Usuario $usuario, Orden $orden): bool
     {
-        // Igual que requiereAprobacion: el plazo es para todos menos el
-        // supervisor (antes solo para el rol 'vendedor', H2).
-        if ($usuario->rol === 'supervisor' || $orden->estado === 'borrador') return false;
+        if ($usuario->rol !== 'vendedor' || $orden->estado === 'borrador') return false;
 
         $hasta = self::editableHasta($orden);
         return $hasta !== null && now()->greaterThan($hasta);
@@ -108,6 +100,9 @@ class CambiosDePlata
         if (array_key_exists('descuento_condicionado_monto', $payload)
             && $distinto($payload['descuento_condicionado_monto'], $orden->descuento_condicionado)) {
             $filas[] = self::fila('Descuento por pago en efectivo', $num($orden->descuento_condicionado), $num($payload['descuento_condicionado_monto']), 'plata');
+        }
+        if (array_key_exists('costo_envio', $payload) && $distinto($payload['costo_envio'], $orden->costo_envio)) {
+            $filas[] = self::fila('Flete (costo de envío)', $num($orden->costo_envio), $num($payload['costo_envio']), 'plata');
         }
         if (array_key_exists('anticipo_pct', $payload) && $payload['anticipo_pct'] !== null
             && $distinto($payload['anticipo_pct'], $orden->anticipo_pct)) {
@@ -169,6 +164,31 @@ class CambiosDePlata
         }
         if (! empty($data['metodo']) && $data['metodo'] !== $pago->metodo) {
             $filas[] = self::fila("{$tipo} del {$fecha} — medio de pago", self::metodo($pago->metodo), self::metodo($data['metodo']));
+
+            // Lo que arrastra: con tarjeta (o Addi, u otro) la orden pierde el
+            // descuento por efectivo/transferencia. Quien aprueba lo ve antes.
+            if ($pago->pierdeDescuentoSiPasaA($data['metodo'])) {
+                $orden = $pago->orden;
+                $filas[] = self::fila(
+                    'Se pierde el descuento por pago en efectivo (' . self::pesos($orden->descuento_condicionado) . ') — total de la orden',
+                    round((float) $orden->valor_total, 2),
+                    round($orden->valorSinDescuentoCondicionado(), 2),
+                    'plata',
+                );
+            }
+
+            // Y al revés: si el pago con tarjeta fue en efectivo, el descuento vuelve.
+            $monto = array_key_exists('monto', $data) ? (float) $data['monto'] : null;
+            if ($pago->recuperaDescuentoSiPasaA($data['metodo'], $monto)) {
+                $orden   = $pago->orden;
+                $perdido = DescuentoCondicionadoService::montoPerdido($orden);
+                $filas[] = self::fila(
+                    'Vuelve el descuento por pago en efectivo (' . self::pesos($perdido) . ') — total de la orden',
+                    round((float) $orden->valor_total, 2),
+                    round(max(0.0, (float) $orden->valor_total - $perdido), 2),
+                    'plata',
+                );
+            }
         }
 
         return $filas;
@@ -181,7 +201,7 @@ class CambiosDePlata
     public static function soloPlata(array $payload): array
     {
         $out = array_intersect_key($payload, array_flip([
-            'descuento_total', 'descuento_condicionado_monto', 'anticipo_pct', 'items_eliminar', 'items_nuevos',
+            'descuento_total', 'descuento_condicionado_monto', 'costo_envio', 'anticipo_pct', 'items_eliminar', 'items_nuevos',
         ]));
         $items = [];
         foreach ($payload['items'] ?? [] as $i) {

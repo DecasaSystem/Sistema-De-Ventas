@@ -16,6 +16,34 @@ class Orden extends Model
     public const ESTADOS_NO_COMERCIALES = ['cotizacion', 'borrador'];
 
     /**
+     * Lo que NO cuenta en Reportes ni en Finanzas: lo que no es venta y lo
+     * cancelado. Una orden cancelada conserva su `valor_total` y sus pagos,
+     * y con solo ESTADOS_NO_COMERCIALES el "Total vendido" del Resumen las
+     * seguía sumando, mientras el resumen mensual y la cartera ya las sacaban:
+     * dos pantallas, dos cifras para el mismo mes. Decisión del dueño
+     * (2026-10-09): los reportes no cuentan órdenes canceladas, ni lo vendido
+     * ni lo cobrado de ellas.
+     */
+    public const ESTADOS_FUERA_DE_REPORTES = ['cancelado', 'cotizacion', 'borrador'];
+
+    /**
+     * Lo que NO cuenta en la plata que entró y salió por fecha de pago
+     * ("cobrado" de Reportes, cobranza del período, flujo de caja de Finanzas).
+     *
+     * Aquí la orden cancelada SÍ cuenta (usuario, 2026-11-19: "es plata que ya
+     * no está"). Antes, al cancelar, sus abonos desaparecían de los meses en
+     * que entraron —aunque la tienda todavía tenía la plata— y el día en que se
+     * le devolvía al cliente no se veía nada. Ahora el anticipo cuenta el día
+     * que entró y la devolución (pago negativo `tipo = reembolso`) resta el
+     * día que sale, como en la Caja de la tienda. Lo VENDIDO no cambia: una
+     * cancelada sigue sin ser venta (ESTADOS_FUERA_DE_REPORTES).
+     *
+     * Solo en lo de la empresa y la tienda. Lo de cada persona (ranking,
+     * estadísticas del vendedor) sigue sin la cancelada: no es una venta suya.
+     */
+    public const ESTADOS_FUERA_DE_LO_COBRADO = ['cotizacion', 'borrador'];
+
+    /**
      * Estados en los que una orden NO tiene stock apartado.
      *
      * Los tres primeros porque ya se soltó —se entregó, se canceló o se
@@ -34,12 +62,15 @@ class Orden extends Model
     ];
 
     protected $fillable = [
+        // Lo que el vendedor puso del anticipo en un borrador (no es plata recibida).
+        'anticipo_borrador',
         'cliente_id',
         'vendedor_id',
         'tienda_id',
         'tienda_abonada_id',
         'canal',
         'entrega_inmediata',
+        'recoge_en_tienda',
         'tipo',
         'estado',
         'confirmada_en',
@@ -62,6 +93,7 @@ class Orden extends Model
         'valor_total',
         'descuento_total',
         'descuento_condicionado',
+        'costo_envio',
         'descuento_condicionado_pct',
         'descuento_condicionado_revertido_at',
         'anticipo_pct',
@@ -76,6 +108,9 @@ class Orden extends Model
         'factura_fotos',
         'firma_url',
         'anexo_foto_url',
+        // La declaración de diseños especiales firmada en papel (la de la
+        // tienda sin firmar en el sistema), como la foto del anexo.
+        'declaracion_foto_url',
         'direccion_envio',
         'ciudad_envio',
         'departamento_envio',
@@ -107,6 +142,20 @@ class Orden extends Model
                 $o->tienda_vendedor_id = $o->vendedor_id
                     ? Usuario::where('id', $o->vendedor_id)->value('tienda_default_id')
                     : null;
+            }
+        });
+
+        // Una cotización o un borrador que pasa a venta: el costo de fabricación que se congela
+        // es el de hoy, no el del día en que se cotizó (Costos, CostoDeItem).
+        static::updated(function (Orden $o) {
+            if ($o->wasChanged('estado')
+                && in_array($o->getOriginal('estado'), self::ESTADOS_NO_COMERCIALES, true)
+                && ! in_array($o->estado, self::ESTADOS_NO_COMERCIALES, true)) {
+                try {
+                    \App\Services\Costos\CostoDeItem::recongelarOrden($o->id);
+                } catch (\Throwable $e) {
+                    \Log::warning('recongelarOrden', ['orden' => $o->id, 'err' => $e->getMessage()]);
+                }
             }
         });
     }
@@ -143,6 +192,7 @@ class Orden extends Model
             'valor_total'      => 'decimal:2',
             'descuento_total'  => 'decimal:2',
             'descuento_condicionado' => 'decimal:2',
+            'costo_envio'      => 'decimal:2',
             // Los porcentajes viajan como número, no como "50.00".
             //
             // `decimal:2` los serializa a texto con dos decimales, y la
@@ -156,9 +206,16 @@ class Orden extends Model
             'anticipo_pct'     => 'float',
             'es_compartida'    => 'boolean',
             'sin_descontar_iva' => 'boolean',
+            // No suma a la meta ni al pool y no paga comisión (la pone un
+            // supervisor: ver la migración ordenes_fuera_del_pool). No va en
+            // $fillable: solo se cambia por su ruta, con motivo.
+            'fuera_del_pool'   => 'boolean',
+            'fuera_del_pool_at' => 'datetime',
             'entrega_inmediata' => 'boolean',
+            'recoge_en_tienda' => 'boolean',
             'listo_entrega_at' => 'datetime',
             'factura_fotos'    => 'array',
+            'anticipo_borrador' => 'array',
             'confirmada_en'    => 'datetime',
             'cotizada_en'      => 'datetime',
             'cotizacion_valida_hasta' => 'date',
@@ -204,7 +261,46 @@ class Orden extends Model
     {
         return (float) $this->valor_total
             + (float) $this->descuento_total
-            + (float) $this->descuento_condicionado;
+            + (float) $this->descuento_condicionado
+            - $this->costoEnvio();
+    }
+
+    // ── Flete (costo de envío) ───────────────────────────────────────────────
+    //
+    // Usuario, 2026-12-04: el flete se le cobra al cliente como un agregado de
+    // la orden. Va DENTRO de `valor_total` (es lo que el cliente paga: saldo,
+    // cartera, el 50 %, los pagos y las entregas lo cobran sin cambiar nada) y
+    // aparte en `costo_envio`, porque:
+    //  - no es venta: no suma a la meta, al pool, al 5 % ni a "lo vendido" de
+    //    Reportes y Estadísticas (usuario, mismo día);
+    //  - ningún descuento lo rebaja (ni el general ni el de efectivo): se suma
+    //    al final, entero.
+    // Para "cuánto se vendió" usar `valorSinEnvio()` / `sqlValorSinEnvio()`,
+    // nunca `valor_total` a secas.
+
+    /** El flete de la orden (0 si no tiene, o si la base no tiene la columna). */
+    public function costoEnvio(): float
+    {
+        return round(max(0.0, (float) ($this->costo_envio ?? 0)), 2);
+    }
+
+    /** Lo que vale la venta sin el flete: la base de bonificación y de lo vendido. */
+    public function valorSinEnvio(): float
+    {
+        return max(0.0, (float) $this->valor_total - $this->costoEnvio());
+    }
+
+    /**
+     * SQL de `valorSinEnvio()` para sumar ventas en una consulta. Si la base
+     * todavía no tiene la columna (pruebas con esquemas a mano), es el total.
+     */
+    public static function sqlValorSinEnvio(string $alias = 'ordenes'): string
+    {
+        $col = $alias !== '' ? "{$alias}." : '';
+
+        return \App\Support\Esquema::columna('ordenes', 'costo_envio')
+            ? "({$col}valor_total - COALESCE({$col}costo_envio, 0))"
+            : "{$col}valor_total";
     }
 
     /**
@@ -228,6 +324,27 @@ class Orden extends Model
      * lo que se queda el intermediario.
      */
     public const METODOS_CON_FRANQUICIA = ['tarjeta', 'addi'];
+
+    /**
+     * Deja por fuera de una consulta las órdenes marcadas "fuera del pool":
+     * no suman a la meta ni al pool de su tienda y no pagan comisión.
+     *
+     * Dueño, 2026-10-23: en Decasa Norte las ventas de Jessica Rincón ya se le
+     * pagaron aparte y las FV2 de Margarita no son del equipo, pero estaban
+     * armando el pool. Es una marca por orden, no una regla de tienda: las
+     * demás ventas y las demás tiendas se calculan igual que siempre.
+     *
+     * Toda consulta de comisiones que sume ventas pasa por aquí. Si la base
+     * todavía no tiene la columna (pruebas con esquemas a mano), no filtra.
+     *
+     * @param \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q
+     */
+    public static function sinLasFueraDelPool($q, string $alias = 'o')
+    {
+        if (! \App\Support\Esquema::columna('ordenes', 'fuera_del_pool')) return $q;
+
+        return $q->where(fn ($w) => $w->whereNull("$alias.fuera_del_pool")->orWhere("$alias.fuera_del_pool", false));
+    }
 
     /**
      * ¿La orden todavía tiene descuento condicionado que se pueda perder?
@@ -325,6 +442,34 @@ class Orden extends Model
         return $query->whereNotIn('estado', ['cotizacion', 'borrador']);
     }
 
+    /** Estados en los que una orden nunca sale "Atrasado". */
+    public const ESTADOS_SIN_ATRASO = ['entregado', 'cancelado', 'devuelto'];
+
+    /**
+     * ¿La orden está atrasada? Sigue abierta y algún producto que el cliente
+     * TODAVÍA no tiene ya pasó su fecha de entrega. Lo ya entregado no cuenta:
+     * en una entrega parcial, lo que salió a tiempo no deja la orden atrasada
+     * por lo que queda para después (#1328, usuario, 2026-12-07).
+     * Una sola regla para la lista, el detalle, el filtro, Reportes y el aviso
+     * diario: si se cambia aquí, cambiar también scopeAtrasadas.
+     * Necesita los items cargados.
+     */
+    public function estaAtrasada(?\Carbon\CarbonInterface $hoy = null): bool
+    {
+        if (in_array($this->estado, self::ESTADOS_SIN_ATRASO, true)) return false;
+        $hoy ??= \App\Services\RangoFechas::hoy();
+
+        return $this->items->contains(fn (OrdenItem $i) => $i->estaAtrasado($hoy));
+    }
+
+    /** La misma regla que estaAtrasada(), en la consulta (filtro "Atrasadas"). */
+    public function scopeAtrasadas($query)
+    {
+        return $query->whereNotIn('estado', self::ESTADOS_SIN_ATRASO)
+            ->whereHas('items', fn ($q) => $q->porEntregar()
+                ->whereDate('fecha_entrega_prom', '<', \App\Services\RangoFechas::hoyTexto()));
+    }
+
     public function scopeCotizaciones($query)
     {
         return $query->where('estado', 'cotizacion');
@@ -420,6 +565,23 @@ class Orden extends Model
     }
 
     /**
+     * La misma regla de `sqlTipo` para una orden ya cargada: es restauración
+     * si va en la serie R o si TODO lo que lleva son muebles del cliente.
+     *
+     * El anexo de garantías es de lo que se vende (dueño, 2026-10-16): en una
+     * restauración es opcional. Una que mezcla un producto con una
+     * restauración es una venta y sí lo pide.
+     */
+    public function esSoloRestauracion(): bool
+    {
+        if ($this->serie === self::SERIE_RESTAURACION) return true;
+
+        $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
+
+        return $items->isNotEmpty() && $items->every(fn ($i) => (bool) $i->es_restauracion);
+    }
+
+    /**
      * Las tres columnas de plata por tipo, para meter en un SELECT.
      *
      * @param string $monto  qué se suma: el pago cobrado o el valor de la orden
@@ -465,7 +627,7 @@ class Orden extends Model
      */
     public function scopeVisiblesPara($query, Usuario $usuario)
     {
-        if ($usuario->veTodasLasOrdenes()) {
+        if (! $usuario->soloVeSusOrdenes()) {
             return $query;
         }
 
@@ -568,7 +730,7 @@ class Orden extends Model
      */
     public function laPuedeCobrar(Usuario $usuario): bool
     {
-        if ($usuario->veTodasLasOrdenes())                     return true;
+        if (! $usuario->soloVeSusOrdenes())                    return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // El cliente vuelve a la tienda a abonar: quien esté ahí le recibe.
@@ -606,7 +768,7 @@ class Orden extends Model
      */
     public function laPuedeEditar(Usuario $usuario): bool
     {
-        if ($usuario->veTodasLasOrdenes())                     return true;
+        if (! $usuario->soloVeSusOrdenes())                    return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // Una venta de la tienda: si el cliente vuelve a cambiar algo o a
@@ -630,18 +792,8 @@ class Orden extends Model
      */
     public function laPuedeVer(Usuario $usuario): bool
     {
-        if ($usuario->veTodasLasOrdenes()) return true;
+        if (! $usuario->soloVeSusOrdenes()) return true;
         if ((bool) $usuario->facturacion)   return true;
-
-        // El taller y Despacho abren la orden desde sus pantallas (Mis pasos,
-        // el tablero, la cola de despacho) para saber qué hacer: leerla es
-        // parte de su trabajo. Solo LEER, y solo para quienes no son
-        // vendedores —a un vendedor se le aplica su regla de siempre—. Lo
-        // que pueden tocar sigue siendo lo suyo y lo de su tienda (H2).
-        if ($usuario->rol !== 'vendedor'
-            && ((bool) $usuario->acceso_despacho || $usuario->veProduccion())) {
-            return true;
-        }
 
         return $this->laPuedeCobrar($usuario);
     }
@@ -748,7 +900,8 @@ class Orden extends Model
         $this->update([
             'descuento_total'        => $descuento,
             'descuento_condicionado' => $condicionado,
-            'valor_total'            => $baseCond - $condicionado,
+            // El flete va encima, entero: ningún descuento lo rebaja.
+            'valor_total'            => $baseCond - $condicionado + $this->costoEnvio(),
         ]);
     }
 
@@ -777,7 +930,7 @@ class Orden extends Model
         $pendientes = $this->items->filter(fn ($i) => $i->pendienteEntregar() > 0);
 
         $hayEnTaller = $pendientes->contains(fn ($i) =>
-            $i->vaAlTaller()
+            $i->pasaPorElTaller()
             && ($i->produccion === null || ! in_array($i->produccion->estado, ['listo', 'entregado'], true))
         );
         if ($hayEnTaller) return 'en_produccion';
@@ -795,13 +948,44 @@ class Orden extends Model
      * completó sin entregar esta orden, o una entrega que después se revirtió—
      * dejan su fila ahí para siempre, y esa fila vieja no puede seguir
      * bloqueando la orden: por eso se mira el estado del despacho y no la sola
-     * existencia del item.
+     * existencia del item. Tampoco cuenta la parada que ya se entregó en una
+     * ruta que sigue andando (ver DespachoItem::scopeVivas).
      */
     public function tieneDespachoActivo(): bool
     {
-        return DespachoItem::where('orden_id', $this->id)
-            ->whereHas('despacho', fn ($q) => $q->whereIn('estado', ['borrador', 'asignado', 'en_ruta']))
-            ->exists();
+        return DespachoItem::where('orden_id', $this->id)->vivas()->exists();
+    }
+
+    /**
+     * Por qué esta orden NO se puede marcar "el cliente la recoge en la
+     * tienda", o null si sí se puede (usuario, 2026-11-28).
+     *
+     * Es para lo que ya existe y el cliente queda de ir por él después: el
+     * camión no la lleva y la entrega quien está en la tienda. Lo que se
+     * fabrica, se retapiza o está en el taller por garantía no: eso sale del
+     * taller y lo lleva el camión. Tampoco una que ya va en una ruta (primero
+     * se saca de ahí).
+     */
+    public function porQueNoRecogeEnTienda(): ?string
+    {
+        if (! in_array($this->estado, self::ESTADOS_ENTREGABLES, true)
+            && ! in_array($this->estado, ['borrador', 'pendiente_cotizacion'], true)) {
+            return 'Esta orden ya no tiene nada por entregar.';
+        }
+
+        $this->loadMissing('items');
+        $delTaller = $this->items->first(fn ($i) => ! $i->devuelto_en && $i->pendienteEntregar() > 0 && $i->pasaPorElTaller());
+        if ($delTaller) {
+            $nombre = $delTaller->nombre_custom ?: ($delTaller->producto?->nombre ?? 'un producto');
+            return "\"{$nombre}\" pasa por el taller: lo que se fabrica sale de allá y lo lleva el camión.";
+        }
+
+        // Sin la tabla (esquemas de prueba armados a mano) no hay rutas.
+        if ($this->exists && \App\Support\Esquema::tabla('despacho_items') && $this->tieneDespachoActivo()) {
+            return 'Esta orden ya está en una ruta o en una entrega en curso. Sácala de ahí primero.';
+        }
+
+        return null;
     }
 
     public function items()
@@ -907,6 +1091,30 @@ class Orden extends Model
     public function saldoPendiente(): float
     {
         return (float) $this->valor_total - $this->totalPagado();
+    }
+
+    /**
+     * Lo que el cliente tiene pagado de más y se le puede devolver.
+     *
+     * En una orden viva es lo pagado por encima del total (se quitó o se
+     * cambió algo que ya estaba pago). En una cancelada la venta no existió:
+     * todo lo que haya pagado es suyo (la orden conserva su `valor_total`,
+     * así que el saldo de siempre no lo dice).
+     */
+    public function saldoAFavor(): float
+    {
+        $pagado = $this->totalPagado();
+        $favor  = $this->estado === 'cancelado' ? $pagado : $pagado - (float) $this->valor_total;
+
+        return round(max(0.0, $favor), 2);
+    }
+
+    /** SQL de `saldoAFavor()`, para listar sin cargar orden por orden. */
+    public static function sqlSaldoAFavor(string $tabla = 'ordenes'): string
+    {
+        $pagado = "(SELECT COALESCE(SUM(p.monto), 0) FROM pagos p WHERE p.orden_id = {$tabla}.id)";
+
+        return "(CASE WHEN {$tabla}.estado = 'cancelado' THEN {$pagado} ELSE {$pagado} - {$tabla}.valor_total END)";
     }
 
     public function despachoItem()

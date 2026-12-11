@@ -33,3 +33,7 @@ export const getMensajes = (id) =>
 
 export const enviarMensaje = (id, mensaje) =>
   api.post(`/consultas-costo/${id}/mensajes`, { mensaje })
+
+// El desglose de un ítem pasa a ser una receta de Costos (vincular_producto: si el producto aún no tiene)
+export const crearRecetaDeConsulta = (id, itemId, vincularProducto = false) =>
+  api.post(`/consultas-costo/${id}/items/${itemId}/receta`, { vincular_producto: vincularProducto })

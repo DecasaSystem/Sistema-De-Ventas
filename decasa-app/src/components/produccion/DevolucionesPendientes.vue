@@ -15,10 +15,13 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
+import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
 import { getDevoluciones, decidirDevolucion } from '@/api/devoluciones'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   ArrowUturnLeftIcon, WrenchScrewdriverIcon, BanknotesIcon,
   XMarkIcon, ChevronDownIcon, ChevronUpIcon, ArrowPathIcon, ArrowsRightLeftIcon,
+  TruckIcon, MinusCircleIcon,
 } from '@heroicons/vue/24/outline'
 
 const PREFERENCIA_LABEL = {
@@ -63,7 +66,7 @@ defineExpose({ cargar })
 const enviando = ref(null)
 
 async function aProduccion(d) {
-  if (!confirm(`¿"${d.producto}" vuelve al taller para arreglo?`)) return
+  if (!await confirmar(`¿"${d.producto}" vuelve al taller para arreglo?`, { boton: 'Mandar al taller', tono: 'normal' })) return
   enviando.value = d.id
   try {
     await decidirDevolucion(d.id, { decision: 'a_produccion' })
@@ -83,7 +86,7 @@ async function cambiar(d, decision) {
   const pregunta = decision === 'cambio_mismo'
     ? `¿"${d.producto}" se cambia por otra unidad igual? ${d.es_personalizado ? 'Se fabrica de nuevo.' : 'Se aparta otra del inventario y la dañada sale como merma.'}`
     : `¿"${d.producto}" se cambia por otro producto? Deja de cobrarse y la orden queda abierta para que el vendedor agregue el nuevo (si vale más paga la diferencia, si vale menos queda a favor).`
-  if (!confirm(pregunta)) return
+  if (!await confirmar(pregunta, { boton: 'Cambiar', tono: 'aviso' })) return
   enviando.value = d.id
   try {
     await decidirDevolucion(d.id, { decision })
@@ -99,17 +102,75 @@ async function cambiar(d, decision) {
   }
 }
 
+// ── Estaba bien: se le vuelve a llevar ─────────────────────────────────────
+// Lo que volvió en el camión sigue apartado: no se mueve inventario, la orden
+// sale de "devuelto" y queda lista para entregarle otra vez (caso #1231).
+async function reentregar(d) {
+  enviando.value = d.id
+  try {
+    await decidirDevolucion(d.id, { decision: 'reentregar' })
+    toast.success('Listo: queda por entregar en Despacho')
+    await cargar()
+    emit('resuelta')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar')
+  } finally {
+    enviando.value = null
+  }
+}
+
+// ── El cliente se queda sin eso ────────────────────────────────────────────
+const quitando     = ref(null)
+const vuelveStock  = ref(true)
+
+function abrirQuitar(d) {
+  quitando.value = d
+  vuelveStock.value = true
+}
+
+async function confirmarQuitar() {
+  guardando.value = true
+  try {
+    await decidirDevolucion(quitando.value.id, { decision: 'quitar', vuelve_al_stock: vuelveStock.value })
+    toast.success('Se quitó de la orden. Lo pagado de más queda a favor del cliente.')
+    quitando.value = null
+    await cargar()
+    emit('resuelta')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar')
+  } finally {
+    guardando.value = false
+  }
+}
+
 // ── Se cancela y se devuelve la plata ───────────────────────────────────────
 const reembolsando = ref(null)
 const monto        = ref(0)
+const metodo       = ref('efectivo')
+const referencia   = ref('')
+// Lo devuelto: a la venta (true) o merma (false). Se escoge cada vez:
+// antes siempre era merma, también lo que volvía sano.
+const reembolsoVuelve = ref(null)
 const notas        = ref('')
 const guardando    = ref(false)
+const cajaSalida   = ref(null)   // de qué caja sale el efectivo
+
+// Efectivo baja la caja de la tienda; transferencia u otro, no.
+const METODOS = [
+  { v: 'efectivo',      t: 'Efectivo' },
+  { v: 'transferencia', t: 'Transferencia' },
+  { v: 'otro',          t: 'Otro' },
+]
 
 function abrirReembolso(d) {
   reembolsando.value = d
   // Se sugiere lo que pagó por esas unidades; se puede cambiar.
   monto.value = d.monto_sugerido
+  metodo.value = 'efectivo'
+  referencia.value = ''
+  reembolsoVuelve.value = null
   notas.value = ''
+  cajaSalida.value = d.orden_tienda_id ?? null
 }
 
 async function confirmarReembolso() {
@@ -118,9 +179,15 @@ async function confirmarReembolso() {
     await decidirDevolucion(reembolsando.value.id, {
       decision: 'reembolso',
       monto: Number(monto.value) || 0,
+      metodo: metodo.value,
+      referencia: metodo.value !== 'efectivo' ? (referencia.value.trim() || null) : null,
+      vuelve_al_stock: reembolsoVuelve.value === true,
       notas: notas.value.trim() || null,
+      caja_tienda_id: metodo.value === 'efectivo' ? cajaSalida.value : null,
     })
-    toast.success('Registrado: la salida quedó en la caja de la tienda')
+    toast.success(metodo.value === 'efectivo'
+      ? 'Registrado: el reembolso salió de la caja de la tienda'
+      : 'Registrado: el reembolso quedó en los pagos de la orden')
     reembolsando.value = null
     await cargar()
     emit('resuelta')
@@ -206,6 +273,23 @@ async function confirmarReembolso() {
               <ArrowsRightLeftIcon class="w-4 h-4" />
               Cambiar por otro producto
             </button>
+            <!-- Volvió en el camión pero estaba bien (o se corrigió): se le
+                 lleva de nuevo. Y si el cliente ya no lo quiere, se quita. -->
+            <button
+              @click="reentregar(d)"
+              :disabled="enviando === d.id"
+              class="bg-green-600 text-white text-xs font-semibold rounded-lg px-2 py-2 hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+            >
+              <TruckIcon class="w-4 h-4" />
+              Entregarlo de nuevo
+            </button>
+            <button
+              @click="abrirQuitar(d)"
+              class="bg-gray-100 text-gray-700 text-xs font-semibold rounded-lg px-2 py-2 hover:bg-gray-200 transition-colors flex items-center justify-center gap-1.5"
+            >
+              <MinusCircleIcon class="w-4 h-4" />
+              Se queda sin eso
+            </button>
             <button
               @click="abrirReembolso(d)"
               class="bg-gray-100 text-gray-700 text-xs font-semibold rounded-lg px-2 py-2 hover:bg-gray-200 transition-colors flex items-center justify-center gap-1.5"
@@ -217,6 +301,43 @@ async function confirmarReembolso() {
         </div>
       </div>
     </div>
+
+    <!-- El cliente se queda sin eso -->
+    <Teleport to="body">
+      <div v-if="quitando" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="quitando = null">
+        <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl">
+          <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
+            <div class="min-w-0">
+              <p class="font-semibold text-gray-800 truncate">El cliente se queda sin eso</p>
+              <p class="text-[11px] text-gray-400 truncate">{{ quitando.cantidad }} × {{ quitando.producto }} — {{ quitando.cliente }}</p>
+            </div>
+            <button @click="quitando = null" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors shrink-0">
+              <XMarkIcon class="w-5 h-5" />
+            </button>
+          </div>
+          <div class="p-5 space-y-3">
+            <p class="text-xs text-gray-600">
+              Deja de cobrarse ({{ formatoPesos(quitando.monto_sugerido) }}) y la orden sigue con lo demás. Si ya
+              tiene todo lo demás, queda entregada. Lo que pagó de más queda a su favor: si hay que devolverle la
+              plata, usa "Cancelar y devolver".
+            </p>
+            <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+              <button type="button" @click="vuelveStock = true"
+                :class="['flex-1 py-2 text-xs font-semibold rounded-lg', vuelveStock ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500']">Está bueno: al inventario</button>
+              <button type="button" @click="vuelveStock = false"
+                :class="['flex-1 py-2 text-xs font-semibold rounded-lg', !vuelveStock ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500']">Dañado: merma</button>
+            </div>
+          </div>
+          <div class="flex gap-2.5 p-5 pt-0">
+            <button @click="quitando = null" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cancelar</button>
+            <button @click="confirmarQuitar" :disabled="guardando"
+              class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50">
+              {{ guardando ? 'Guardando...' : 'Confirmar' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Cancelar y devolver la plata -->
     <Teleport to="body">
@@ -245,20 +366,45 @@ async function confirmarReembolso() {
                   {{ reembolsando.cantidad > 1 ? 'esas unidades' : 'esa unidad' }}.
                 </p>
               </div>
+              <div v-if="!reembolsando.es_personalizado">
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Qué pasa con lo devuelto? *</label>
+                <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+                  <button type="button" @click="reembolsoVuelve = true"
+                    :class="['flex-1 py-2 text-xs font-semibold rounded-lg', reembolsoVuelve === true ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500']">Está bueno: al inventario</button>
+                  <button type="button" @click="reembolsoVuelve = false"
+                    :class="['flex-1 py-2 text-xs font-semibold rounded-lg', reembolsoVuelve === false ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500']">Dañado: merma</button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cómo se le devolvió? *</label>
+                <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+                  <button
+                    v-for="m in METODOS" :key="m.v" type="button" @click="metodo = m.v"
+                    class="flex-1 text-xs font-semibold rounded-lg py-2 transition-colors"
+                    :class="metodo === m.v ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500'"
+                  >{{ m.t }}</button>
+                </div>
+              </div>
+              <CajaDeSalida v-if="metodo === 'efectivo'" v-model="cajaSalida" :tienda-orden-id="reembolsando?.orden_tienda_id" />
+              <div v-if="metodo !== 'efectivo'">
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Referencia</label>
+                <input v-model="referencia" maxlength="100" placeholder="N.º de la transferencia (opcional)" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
+              </div>
               <div>
                 <label class="block text-xs font-semibold text-gray-500 mb-1.5">Notas</label>
                 <textarea v-model="notas" rows="2" placeholder="Lo que valga la pena dejar dicho..." class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 resize-none focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
               </div>
               <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                Queda una salida en la caja de la tienda por ese valor, para que cuadre al cerrar el
-                día. Si con esto no queda nada más por entregar, la orden se cancela.
+                Lo devuelto deja de cobrarse y la venta baja (también la bonificación). La plata queda
+                como un reembolso en los pagos de la orden{{ metodo === 'efectivo' ? ' y sale de la caja escogida, donde queda como "Devolución"' : '' }}.
+                Si con esto no le queda nada, la orden se cancela.
               </p>
             </div>
 
             <div class="flex gap-2.5 p-5 pt-0">
               <button @click="reembolsando = null" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cancelar</button>
               <button
-                @click="confirmarReembolso" :disabled="guardando"
+                @click="confirmarReembolso" :disabled="guardando || (!reembolsando.es_personalizado && reembolsoVuelve === null)"
                 class="flex-1 bg-red-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-red-700 transition-colors disabled:opacity-50"
               >
                 {{ guardando ? 'Guardando...' : 'Confirmar' }}

@@ -1,11 +1,14 @@
 <script setup>
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { miniatura } from '@/utils/video'
+import { useVisorFoto } from '@/composables/useVisorFoto'
+import { descargarFoto } from '@/utils/fotos'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useRealtime } from '@/composables/useRealtime'
-import { getConsulta, guardarItem, enviarConsulta, getMensajes, enviarMensaje } from '@/api/consultas'
+import { getConsulta, guardarItem, enviarConsulta, getMensajes, enviarMensaje, crearRecetaDeConsulta } from '@/api/consultas'
 import { getMateriales } from '@/api/materiales'
 import InputPesos from '@/components/common/InputPesos.vue'
 import {
@@ -21,8 +24,8 @@ const toast     = useToast()
 const authStore = useAuthStore()
 const { listen } = useRealtime()
 
-// ── Lightbox ──────────────────────────────────────────────────────────────────
-const imagenAmpliada = ref(null)
+// ── Fotos en grande (visor único, con Descargar y Compartir) ──────────────────
+const { abrirFoto } = useVisorFoto()
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 const mensajes        = ref([])
@@ -75,6 +78,24 @@ const enviando    = ref(false)
 // Por cada consulta_item, mantenemos un formulario local
 const formularios = ref({})
 
+// ── Desglose → receta de Costos (mejora 9) ──────────────────────────────────
+const puedeCrearReceta = computed(() => esReceptor.value || authStore.isSupervisor || authStore.puedeCostos || authStore.usuario?.rol === 'ebanista')
+const vincularReceta = ref({})
+const creandoReceta  = ref({})
+
+async function crearReceta(item) {
+  creandoReceta.value[item.id] = true
+  try {
+    const { data } = await crearRecetaDeConsulta(consulta.value.id, item.id, !!vincularReceta.value[item.id])
+    item.ficha_tecnica_id = data.id
+    toast.success(data.producto_id ? `Receta creada para ${data.nombre}` : 'Receta creada en Costos')
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo crear la receta.')
+  } finally {
+    creandoReceta.value[item.id] = false
+  }
+}
+
 const esReceptor = computed(() =>
   consulta.value && consulta.value.asignado_a_id === authStore.usuario?.id
 )
@@ -110,6 +131,8 @@ function materialesFiltrados(busqueda) {
 
 function seleccionarMaterial(fila, material) {
   fila.nombre          = material.nombre
+  // El id viaja: así la receta que salga de aquí queda enlazada al catálogo
+  fila.material_id     = material.id
   fila.precio_unitario = parseFloat(material.precio_unitario)
   fila._busqueda       = material.nombre
   fila._abierto        = false
@@ -144,6 +167,7 @@ function inicializarFormulario(item) {
     nombre:          d.nombre,
     cantidad:        parseFloat(d.cantidad),
     precio_unitario: parseFloat(d.precio_unitario),
+    material_id:     d.material_id ?? null,
     _busqueda:       d.tipo === 'material' ? d.nombre : '',
     _abierto:        false,
   }))
@@ -271,10 +295,7 @@ async function enviar() {
 }
 
 function descargarBoceto(url) {
-  const a = document.createElement('a')
-  a.href = url
-  a.target = '_blank'
-  a.click()
+  return descargarFoto(url, 'boceto')
 }
 
 onMounted(() => {
@@ -406,8 +427,8 @@ watch(() => consulta.value?.estado, (estado) => {
               class="relative aspect-square"
             >
               <img
-                :src="url"
-                @click="imagenAmpliada = url"
+                :src="miniatura(url)"
+                @click="abrirFoto(item.orden_item.boceto_fotos?.length ? item.orden_item.boceto_fotos : [item.orden_item.boceto_url], { indice: fi, nombre: 'Boceto' })"
                 class="w-full h-full object-cover rounded-lg border border-violet-200 bg-white cursor-zoom-in"
               />
               <button
@@ -503,7 +524,7 @@ watch(() => consulta.value?.estado, (estado) => {
                       <MagnifyingGlassIcon class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
                       <input
                         v-model="fila._busqueda"
-                        @input="fila.nombre = ''; fila._abierto = true"
+                        @input="fila.nombre = ''; fila.material_id = null; fila._abierto = true"
                         @focus="abrirCatalogo(fila)"
                         @blur="cerrarCatalogo(fila)"
                         type="text"
@@ -533,7 +554,7 @@ watch(() => consulta.value?.estado, (estado) => {
                     <div v-if="fila.nombre" class="flex items-center gap-1 mt-1">
                       <span class="text-xs text-violet-700 font-medium">✓ {{ fila.nombre }}</span>
                       <button
-                        @click.prevent="fila.nombre = ''; fila._busqueda = ''"
+                        @click.prevent="fila.nombre = ''; fila.material_id = null; fila._busqueda = ''"
                         class="text-gray-400 hover:text-red-500 text-xs leading-none"
                       >×</button>
                     </div>
@@ -660,6 +681,20 @@ watch(() => consulta.value?.estado, (estado) => {
               <span>Precio final</span>
               <span class="text-violet-700">{{ formatMoney(Number(item.precio_final)) }}</span>
             </div>
+            <!-- Lo calculado a mano queda como receta de Costos, para el próximo mueble parecido -->
+            <div v-if="item.desglose?.length && puedeCrearReceta" class="pt-2 border-t border-gray-100">
+              <p v-if="item.ficha_tecnica_id" class="text-xs text-green-700 font-medium">Ya quedó como receta en Costos.</p>
+              <template v-else>
+                <label v-if="item.orden_item?.producto" class="flex items-center gap-2 text-xs text-gray-600 mb-2">
+                  <input v-model="vincularReceta[item.id]" type="checkbox" class="rounded" />
+                  Que sea la receta de {{ item.orden_item.producto.nombre }} (si todavía no tiene)
+                </label>
+                <button @click="crearReceta(item)" :disabled="creandoReceta[item.id]"
+                  class="w-full rounded-lg border border-violet-300 text-violet-700 py-2 text-xs font-semibold hover:bg-violet-50 disabled:opacity-50">
+                  {{ creandoReceta[item.id] ? 'Creando…' : 'Guardar como receta en Costos' }}
+                </button>
+              </template>
+            </div>
           </div>
         </template>
       </div>
@@ -762,32 +797,4 @@ watch(() => consulta.value?.estado, (estado) => {
     </template>
   </div>
 
-  <!-- Lightbox -->
-  <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="imagenAmpliada"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
-        @click.self="imagenAmpliada = null"
-      >
-        <button
-          @click="imagenAmpliada = null"
-          class="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white rounded-full p-2 transition-colors"
-        >
-          <XMarkIcon class="w-6 h-6" />
-        </button>
-        <img
-          :src="imagenAmpliada"
-          class="max-w-[92vw] max-h-[88vh] rounded-xl object-contain shadow-2xl"
-        />
-        <button
-          @click="descargarBoceto(imagenAmpliada)"
-          class="absolute bottom-4 right-4 flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-sm font-medium rounded-xl px-4 py-2 transition-colors"
-        >
-          <ArrowDownTrayIcon class="w-4 h-4" />
-          Descargar
-        </button>
-      </div>
-    </Transition>
-  </Teleport>
 </template>

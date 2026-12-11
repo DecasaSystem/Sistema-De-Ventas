@@ -317,6 +317,350 @@ class AuditoriaComisionesTest extends TestCase
         $this->assertEqualsWithDelta(420_168, $this->pagadoPorPersona()['Marta'], 2, 'Marta queda con lo que ya cobró');
     }
 
+    /**
+     * Una orden que quedó cancelada sin pasar por el botón Cancelar (antes:
+     * devolverle la plata de todo en Devoluciones) dejaba su comisión viva.
+     * En una tienda sin meta (5 % directo) esa comisión salía lista para
+     * pagar (revisión del 2026-11-17).
+     */
+    public function test_una_comision_sin_pagar_de_una_orden_cancelada_no_se_paga(): void
+    {
+        $orden = $this->orden(self::MANUELA, self::VIRTUAL, 11_900_000);
+        $this->assertEqualsWithDelta(500_000, $this->loQueEstaListo()['Manuela'] ?? 0, 1, 'antes de cancelar: su 5 %');
+
+        DB::table('ordenes')->where('id', $orden->id)->update(['estado' => 'cancelado']);
+
+        $this->assertArrayNotHasKey('Manuela', $this->loQueEstaListo(), 'cancelada: no sale lista');
+        $this->assertEqualsWithDelta(0, $this->loQueCobraCadaUno()['Manuela'] ?? 0, 1, 'y vale $0');
+    }
+
+    // ─────────── Lo cobrado de más por una venta cancelada (2026-11-19) ───────────
+
+    /** Las tablas del libro de anticipos y lo que avisa la cancelación. */
+    private function conLibroDeAnticipos(): void
+    {
+        Schema::create('comision_anticipos_config', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('vendedor_id'); $t->char('desde_mes', 7);
+            $t->decimal('monto', 15, 2)->default(0); $t->boolean('activo')->default(true);
+            $t->unsignedBigInteger('creado_por')->nullable(); $t->timestamps();
+        });
+        Schema::create('comision_anticipos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('vendedor_id'); $t->string('tipo', 12); $t->char('mes', 7);
+            $t->decimal('monto', 15, 2); $t->string('clave', 40)->nullable()->unique();
+            $t->unsignedBigInteger('comision_id')->nullable(); $t->boolean('editado_a_mano')->default(false);
+            $t->string('nota', 200)->nullable(); $t->unsignedBigInteger('creado_por')->nullable(); $t->timestamps();
+        });
+        Schema::create('orden_mensajes', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->text('mensaje'); $t->string('imagen_url')->nullable(); $t->json('mencionados')->nullable(); $t->timestamps();
+        });
+        Schema::create('notificaciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id')->nullable(); $t->string('tipo', 50);
+            $t->string('titulo', 200); $t->string('mensaje', 500); $t->boolean('leida')->default(false);
+            $t->boolean('urgente')->default(false); $t->json('datos')->nullable(); $t->timestamps();
+        });
+        \App\Services\AnticiposComision::olvidarEsquema();
+    }
+
+    /** Cancela como CancelacionDeOrden: foto antes, estado, se borra lo no pagado. */
+    private function cancelar(Orden $orden): void
+    {
+        $quien = \App\Models\Usuario::find(self::PAOLA);
+        DB::transaction(function () use ($orden, $quien) {
+            \App\Services\BonificacionCobradaDeMas::alCancelar($orden, $quien);
+            DB::table('ordenes')->where('id', $orden->id)->update(['estado' => 'cancelado']);
+            Comision::where('orden_id', $orden->id)->where('estado', '!=', 'pagada')->delete();
+        });
+    }
+
+    /** [nombre => lo anotado como cobrado de más] */
+    private function cobradoDeMas(): array
+    {
+        $n = DB::table('usuarios')->pluck('nombre', 'id')->all();
+        $out = [];
+        foreach (DB::table('comision_anticipos')->where('clave', 'like', 'demas:%')->get() as $f) {
+            $out[$n[$f->vendedor_id]] = ($out[$n[$f->vendedor_id]] ?? 0) + (float) $f->monto;
+        }
+        return $out;
+    }
+
+    public function test_venta_cancelada_despues_de_pagar_el_pool_se_le_descuenta_al_equipo(): void
+    {
+        $this->conLibroDeAnticipos();
+        // Norte vende 70M (meta 40M): pool 1.260.504, 420.168 a cada una.
+        $this->orden(self::PAOLA, self::NORTE, 60_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        $this->pagarTodoLoListo();
+
+        $this->cancelar($deMarta);
+
+        // Sin la de Marta el pool es 840.336 (280.112 c/u): cada una cobró 140.056 de más.
+        $deMas = $this->cobradoDeMas();
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(140_056, $deMas[$quien] ?? 0, 2, "a {$quien} se le descuenta su parte");
+        }
+        $this->assertArrayNotHasKey('Gladys', $deMas, 'El Edén no tiene nada que ver');
+        $this->assertSame(3, DB::table('notificaciones')->where('titulo', 'Se te descuenta una bonificación')->count());
+        $this->assertSame(1, DB::table('orden_mensajes')->where('orden_id', $deMarta->id)->count());
+    }
+
+    public function test_si_sin_la_venta_no_llegaba_a_la_meta_se_descuenta_el_pool_entero(): void
+    {
+        $this->conLibroDeAnticipos();
+        // 45M contra meta de 40M: pool 210.084 (70.028 c/u). Sin los 10M de Marta, 35M: no hay pool.
+        $this->orden(self::PAOLA, self::NORTE, 35_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        $this->pagarTodoLoListo();
+
+        $this->cancelar($deMarta);
+
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(70_028, $this->cobradoDeMas()[$quien] ?? 0, 2, $quien);
+        }
+    }
+
+    public function test_en_el_5_directo_se_descuenta_lo_que_se_pago_por_esa_orden_en_el_proximo_pago(): void
+    {
+        $this->conLibroDeAnticipos();
+        $cancelada = $this->orden(self::MANUELA, self::VIRTUAL, 11_900_000);
+        $this->pagarTodoLoListo();
+
+        $this->cancelar($cancelada);
+        $this->assertEqualsWithDelta(500_000, $this->cobradoDeMas()['Manuela'] ?? 0, 1);
+
+        // La próxima venta: se le paga y el libro descuenta lo que debe.
+        $this->orden(self::MANUELA, self::VIRTUAL, 23_800_000);
+        $this->pagarTodoLoListo();
+        $descontado = (float) DB::table('comision_anticipos')->where('vendedor_id', self::MANUELA)
+            ->where('tipo', 'descuento')->sum('monto');
+        $this->assertEqualsWithDelta(500_000, $descontado, 1, 'se le descuenta del pago de su próxima venta');
+        $this->assertEqualsWithDelta(0, \App\Services\AnticiposComision::debeHasta(self::MANUELA, self::MES), 1);
+    }
+
+    public function test_la_venta_cancelada_de_un_independiente_se_le_descuenta_a_el(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->sedeDeIndependientes();
+        // Como arriba: 500.000 de su venta + 50.000 del bolsón, ya pagados.
+        $venta = $this->orden(self::HENRY, self::NORTE, 11_900_000, abonaA: self::NORTE);
+        $restauracion = $this->orden(self::HENRY, self::NORTE, 1_000_000, restauracion: true);
+        $this->llamar('pagarIndependiente', self::HENRY, self::MES, \App\Models\Usuario::find(self::PAOLA));
+
+        // Se cancela la restauración: el bolsón queda vacío, cobró 50.000 de más.
+        $this->cancelar($restauracion);
+        $this->assertEqualsWithDelta(50_000, $this->cobradoDeMas()['Henry'] ?? 0, 1, 'su parte del bolsón');
+
+        // Y la venta: los 500.000 de esa orden.
+        $this->cancelar($venta);
+        $this->assertEqualsWithDelta(550_000, $this->cobradoDeMas()['Henry'] ?? 0, 1, 'más su 5 % de la venta');
+    }
+
+    /** La orden baja de valor (se quitó un producto) como lo hacen las pantallas. */
+    private function bajarValor(Orden $orden, float $nuevo): void
+    {
+        DB::transaction(function () use ($orden, $nuevo) {
+            DB::table('ordenes')->where('id', $orden->id)->update(['valor_total' => $nuevo]);
+            DB::table('orden_items')->where('orden_id', $orden->id)->update(['precio_unitario' => $nuevo]);
+            ComisionController::sincronizarValorOrden($orden->fresh());
+        });
+    }
+
+    public function test_si_la_venta_baja_despues_de_pagar_la_meta_cuenta_lo_que_vale_y_se_descuenta_la_diferencia(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 60_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        $this->pagarTodoLoListo();
+
+        // Se le quitan $6 M de productos: Norte queda en 64M, pool 1.008.403 (336.134 c/u).
+        $this->bajarValor($deMarta, 4_000_000);
+
+        $fila = Comision::where('orden_id', $deMarta->id)->first();
+        $this->assertEqualsWithDelta(4_000_000, (float) $fila->valor_orden, 1, 'la meta cuenta lo que vale hoy');
+        $this->assertEqualsWithDelta(420_168, (float) $fila->monto_comision, 2, 'lo pagado no se cambia');
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(84_034, $this->cobradoDeMas()[$quien] ?? 0, 2, $quien);
+        }
+        // Y no se le vuelve a ofrecer nada a nadie.
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(0, $this->loQueEstaListo()[$quien] ?? 0, 1);
+        }
+    }
+
+    public function test_en_el_5_directo_si_baja_se_descuenta_la_misma_proporcion(): void
+    {
+        $this->conLibroDeAnticipos();
+        $orden = $this->orden(self::MANUELA, self::VIRTUAL, 11_900_000);
+        $this->pagarTodoLoListo();
+
+        $this->bajarValor($orden, 7_140_000); // queda en el 60 %
+
+        $this->assertEqualsWithDelta(200_000, $this->cobradoDeMas()['Manuela'] ?? 0, 1);
+    }
+
+    /** Si sube, se paga la diferencia (usuario, 2026-11-19). */
+    public function test_en_el_5_directo_si_sube_despues_de_pagar_se_paga_la_diferencia(): void
+    {
+        $this->conLibroDeAnticipos();
+        $orden = $this->orden(self::MANUELA, self::VIRTUAL, 11_900_000);
+        $this->pagarTodoLoListo();
+
+        $this->bajarValor($orden, 15_470_000); // +3.570.000
+
+        $pagada = Comision::where('orden_id', $orden->id)->where('estado', 'pagada')->first();
+        $this->assertEqualsWithDelta(11_900_000, (float) $pagada->valor_orden, 1, 'lo pagado se queda');
+        // 3.570.000 ÷ 1,19 × 5 % = 150.000
+        $this->assertEqualsWithDelta(150_000, $this->loQueEstaListo()['Manuela'] ?? 0, 1);
+        $this->assertSame([], $this->cobradoDeMas());
+
+        // Pagada la diferencia, otra sincronización no abre nada más.
+        $this->pagarTodoLoListo();
+        ComisionController::sincronizarValorOrden($orden->fresh());
+        $this->assertEqualsWithDelta(0, $this->loQueEstaListo()['Manuela'] ?? 0, 1);
+        $this->assertEqualsWithDelta(650_000, $this->pagadoPorPersona()['Manuela'], 1);
+    }
+
+    public function test_en_el_pool_si_sube_despues_de_pagar_el_equipo_cobra_la_diferencia(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 60_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        $this->pagarTodoLoListo();
+
+        // Marta le agrega $6 M: Norte queda en 76M, pool 1.512.605 (504.202 c/u): 84.034 más a cada una.
+        $this->bajarValor($deMarta, 16_000_000);
+
+        $listo = $this->loQueEstaListo();
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(84_034, $listo[$quien] ?? 0, 3, $quien);
+        }
+    }
+
+    private function henry(): array
+    {
+        return collect(ComisionIndependientes::delMes(self::MES)['independientes'])->firstWhere('vendedor_id', self::HENRY);
+    }
+
+    public function test_al_independiente_si_la_venta_sube_despues_de_pagar_se_le_paga_la_diferencia(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->sedeDeIndependientes();
+        $venta = $this->orden(self::HENRY, self::NORTE, 11_900_000, abonaA: self::NORTE);
+        $this->llamar('pagarIndependiente', self::HENRY, self::MES, \App\Models\Usuario::find(self::PAOLA));
+        $this->assertEqualsWithDelta(500_000, $this->pagadoPorPersona()['Henry'], 1);
+
+        // Sube $2.380.000: 2.380.000 ÷ 1,19 × 5 % = 100.000 más.
+        $this->bajarValor($venta, 14_280_000);
+        $this->assertEqualsWithDelta(100_000, $this->henry()['por_pagar_ventas'], 1);
+
+        $this->llamar('pagarIndependiente', self::HENRY, self::MES, \App\Models\Usuario::find(self::PAOLA));
+        $this->assertEqualsWithDelta(600_000, $this->pagadoPorPersona()['Henry'], 1, 'se le pagó la diferencia');
+        $this->assertEqualsWithDelta(0, $this->henry()['por_pagar_ventas'], 1, 'y no se le vuelve a ofrecer');
+        $this->assertSame([], $this->cobradoDeMas());
+    }
+
+    public function test_al_independiente_si_baja_y_vuelve_a_subir_queda_con_lo_justo(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->sedeDeIndependientes();
+        $venta = $this->orden(self::HENRY, self::NORTE, 11_900_000, abonaA: self::NORTE);
+        $this->llamar('pagarIndependiente', self::HENRY, self::MES, \App\Models\Usuario::find(self::PAOLA));
+
+        // Baja a 9.520.000 (80 %): se le descuentan 100.000 y no se le ofrece nada.
+        $this->bajarValor($venta, 9_520_000);
+        $this->assertEqualsWithDelta(100_000, $this->cobradoDeMas()['Henry'] ?? 0, 1);
+        $this->assertEqualsWithDelta(0, $this->henry()['por_pagar_ventas'], 1);
+
+        // Vuelve a 11.900.000: se le pagan otra vez los 100.000 que se le descontaron.
+        $this->bajarValor($venta, 11_900_000);
+        $this->assertEqualsWithDelta(100_000, $this->henry()['por_pagar_ventas'], 1);
+    }
+
+    public function test_listas_dice_por_que_se_le_descuenta(): void
+    {
+        $this->conLibroDeAnticipos();
+        $cancelada = $this->orden(self::MANUELA, self::VIRTUAL, 11_900_000);
+        $this->pagarTodoLoListo();
+        $this->cancelar($cancelada);
+        $this->orden(self::MANUELA, self::VIRTUAL, 23_800_000);
+
+        // Con el mes fijo: sin él, qué meses entran a Listas depende del día de hoy.
+        $listas = $this->llamar('loQueHayPorPagar', self::MES, false);
+        $manuela = collect($listas['personas'])->firstWhere('vendedor_id', self::MANUELA);
+        $this->assertEqualsWithDelta(500_000, $manuela['se_descuenta'], 1);
+        $this->assertCount(1, $manuela['cobros_de_mas']);
+        $this->assertStringContainsString('se canceló después de pagar la bonificación', $manuela['cobros_de_mas'][0]['nota']);
+    }
+
+    /**
+     * Octubre todavía sin pagar y en noviembre se le devuelve plata al cliente
+     * (usuario, 2026-11-19, caso de la #1275): si con eso la orden deja de
+     * tener la mitad pagada, sale de la meta de octubre y el pool se rehace
+     * sin ella. No hay nada que descontar: no se había pagado.
+     */
+    public function test_mes_sin_pagar_si_se_devuelve_plata_y_baja_del_50_sale_de_la_meta(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 35_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        // 45M contra 40M: hay pool para las tres.
+        $this->assertGreaterThan(0, $this->loQueEstaListo()['NN'] ?? 0);
+
+        // Un mes después se le devuelven $6 M: le quedan $4 M pagados de $10 M (40 %).
+        DB::table('pagos')->insert(['orden_id' => $deMarta->id, 'monto' => -6_000_000, 'metodo' => 'efectivo',
+            'tipo' => 'reembolso', 'created_at' => now()]);
+
+        // Sin ella Norte queda en 35M: no llega a la meta y nadie cobra pool.
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(0, $this->loQueEstaListo()[$quien] ?? 0, 1, $quien);
+        }
+        $this->assertSame([], $this->cobradoDeMas());
+    }
+
+    public function test_mes_sin_pagar_si_se_cancela_no_cuenta_en_la_meta_ni_en_el_pool(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 35_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+
+        $this->cancelar($deMarta);
+
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertEqualsWithDelta(0, $this->loQueEstaListo()[$quien] ?? 0, 1, $quien);
+        }
+        $this->assertSame([], $this->cobradoDeMas());
+    }
+
+    public function test_si_no_se_habia_pagado_no_se_descuenta_nada(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 60_000_000);
+        $deMarta = $this->orden(self::MARTA, self::NORTE, 10_000_000);
+
+        $this->cancelar($deMarta);
+
+        $this->assertSame([], $this->cobradoDeMas());
+    }
+
+    public function test_cancelar_una_venta_de_otra_tienda_no_le_descuenta_a_este_equipo(): void
+    {
+        $this->conLibroDeAnticipos();
+        $this->orden(self::PAOLA, self::NORTE, 60_000_000);
+        $this->orden(self::MARTA, self::NORTE, 10_000_000);
+        $deGladys = $this->orden(self::GLADYS, self::EDEN, 30_000_000);
+        $this->pagarTodoLoListo();
+
+        $this->cancelar($deGladys);
+
+        $deMas = $this->cobradoDeMas();
+        foreach (['Paola', 'Marta', 'NN'] as $quien) {
+            $this->assertArrayNotHasKey($quien, $deMas, "{$quien} no pierde nada");
+        }
+        // El Edén: sin la de Gladys no llega a la meta de 20M: pierden su pool entero.
+        $this->assertGreaterThan(0, $deMas['Gladys'] ?? 0);
+        $this->assertEqualsWithDelta($deMas['Gladys'], $deMas['Sebastián'] ?? 0, 2);
+    }
+
     // ─────────── C2: renglón de "no vendió" repetido ───────────
 
     public function test_la_base_no_deja_abrir_dos_renglones_de_no_vendio(): void

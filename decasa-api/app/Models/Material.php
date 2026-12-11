@@ -13,7 +13,11 @@ class Material extends Model
         'nombre',
         'descripcion',
         'unidad',
+        'unidad_norm',   // la pone el controlador con App\Support\UnidadMaterial
         'precio_unitario',
+        'color',         // marca de color; qué significa lo dice App\Support\ColoresMaterial
+        'activo',        // false = duplicado marcado o archivado: el cotizador no lo ofrece
+        'archivado_at',  // borrar = archivar (Costos → Materiales → Archivados)
     ];
 
     protected function casts(): array

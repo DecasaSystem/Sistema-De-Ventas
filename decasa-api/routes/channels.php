@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\OrdenMensajeController;
+use App\Models\AnexoGarantia;
 use App\Models\ConsultaCosto;
 use App\Models\Orden;
 use Illuminate\Support\Facades\Broadcast;
@@ -7,59 +9,59 @@ use Illuminate\Support\Facades\Broadcast;
 /*
  * Quién puede escuchar cada canal de tiempo real.
  *
- * Todos los canales con datos son PRIVADOS: Reverb le pregunta a
- * /api/broadcasting/auth (con el token de la sesión) antes de dejar que
- * alguien se suscriba, y estas reglas deciden.
+ * TODOS los canales son privados (revisión de seguridad, 2026-11-14). Antes
+ * eran públicos (`new Channel`), y en un canal público estas reglas NO se
+ * aplican: cualquiera con la clave de Reverb (va dentro de la app, la puede
+ * ver quien abra el navegador) podía escuchar sin iniciar sesión los avisos de
+ * cada persona, el chat de cada orden y las conversaciones de WhatsApp con el
+ * teléfono del cliente. Ahora la app pide permiso en /api/broadcasting/auth
+ * con su sesión y aquí se decide, con la misma regla de la pantalla.
  *
- * Antes los eventos iban por canales públicos y estas reglas nunca se
- * ejecutaban: con la llave de Reverb —que va dentro del front— cualquiera en
- * internet, sin cuenta, escuchaba las conversaciones de WhatsApp de los
- * clientes, los avisos de cada trabajador y los chats de las órdenes.
- * Revisión de seguridad 2026-12-10, H1.
- *
- * El único que sigue público es `anexo.{id}` (AnexoFirmado): solo lleva el id
- * y "firmado"; los datos se piden con sesión.
+ * Un evento nuevo: `new PrivateChannel(...)` y su regla aquí. Nunca
+ * `new Channel(...)`.
  */
 
-Broadcast::channel('App.Models.User.{id}', fn ($user, $id) => (int) $user->id === (int) $id);
+$suyo = fn ($user, $id) => (int) $user->id === (int) $id;
+$conSesion = fn ($user) => (bool) $user;
 
-// Los avisos de cada quien: solo los suyos. El canal sin id es el de los
-// avisos sin destinatario.
-Broadcast::channel('notificaciones',          fn ($user) => true);
-Broadcast::channel('notificaciones.{userId}', fn ($user, $userId) => (int) $user->id === (int) $userId);
+Broadcast::channel('App.Models.User.{id}', $suyo);
 
-// Cambios de listas que ya ve cualquiera con sesión (solo ids, estado y
-// nombre): la pantalla los usa para recargar.
-Broadcast::channel('ordenes',    fn ($user) => true);
-Broadcast::channel('inventario', fn ($user) => true);
-Broadcast::channel('produccion', fn ($user) => true);
-Broadcast::channel('despacho',   fn ($user) => true);
+// Lo de todo el equipo (sin datos de plata): basta con tener sesión.
+Broadcast::channel('ordenes',    $conSesion);
+Broadcast::channel('inventario', $conSesion);
+Broadcast::channel('produccion', $conSesion);
+Broadcast::channel('despacho',   $conSesion);
 
-// Supervisores, y cada uno su propio canal.
-Broadcast::channel('supervisor',      fn ($user) => $user->rol === 'supervisor');
-Broadcast::channel('supervisor.{id}', fn ($user, $id) => (int) $user->id === (int) $id);
-Broadcast::channel('vendedor.{id}',   fn ($user, $id) => (int) $user->id === (int) $id);
-Broadcast::channel('conductor.{id}',  fn ($user, $id) => (int) $user->id === (int) $id);
+// Avisos: los de cada persona, solo ella. Los generales, los supervisores.
+Broadcast::channel('notificaciones.{userId}', $suyo);
+Broadcast::channel('notificaciones', fn ($user) => $user->rol === 'supervisor');
 
-// Redes (WhatsApp/Instagram): teléfonos y conversaciones de clientes. La
-// pantalla solo se suscribe con acceso_redes; el supervisor también pasa.
-Broadcast::channel('redes', fn ($user) => (bool) $user->acceso_redes || $user->rol === 'supervisor');
+Broadcast::channel('supervisor', fn ($user) => $user->rol === 'supervisor');
+Broadcast::channel('supervisor.{id}', $suyo);
+Broadcast::channel('vendedor.{id}',   $suyo);
+Broadcast::channel('conductor.{id}',  $suyo);
 
-// El chat de una orden: quien puede ver la orden.
+// Redes (WhatsApp/Instagram): lo mismo que deja ver la pantalla.
+Broadcast::channel('redes', fn ($user) => $user->rol === 'supervisor' || (bool) $user->acceso_redes);
+
+// Chat de la orden: quien puede participar en él (OrdenMensajeController).
 Broadcast::channel('orden.{ordenId}', function ($user, $ordenId) {
-    $orden = Orden::find((int) $ordenId);
-
-    return $orden !== null && $orden->laPuedeVer($user);
+    $orden = Orden::find($ordenId);
+    return $orden && OrdenMensajeController::puedeParticipar($user, $orden);
 });
 
-// El chat de una consulta de costo: quien la pidió, a quien se le asignó y
-// los supervisores (la misma regla que ConsultaCostoController::mensajes).
+// Consulta de costo: el supervisor y sus participantes (ConsultaCostoController::show).
 Broadcast::channel('consulta.{consultaId}', function ($user, $consultaId) {
     if ($user->rol === 'supervisor') return true;
+    $c = ConsultaCosto::find($consultaId);
+    return $c && ((int) $c->asignado_a_id === (int) $user->id || (int) $c->solicitado_por_id === (int) $user->id);
+});
 
-    $consulta = ConsultaCosto::find((int) $consultaId);
-
-    return $consulta !== null && in_array((int) $user->id, [
-        (int) $consulta->solicitado_por_id, (int) $consulta->asignado_a_id,
-    ], true);
+// Firma remota: quien mandó el anexo, un supervisor o quien puede editar su orden
+// (AnexoGarantiaController::esSuyo).
+Broadcast::channel('anexo.{anexoId}', function ($user, $anexoId) {
+    $a = AnexoGarantia::find($anexoId);
+    if (! $a) return false;
+    if ((int) $a->vendedor_id === (int) $user->id || $user->rol === 'supervisor') return true;
+    return $a->orden_id && ($o = Orden::find($a->orden_id)) && $o->laPuedeEditar($user);
 });

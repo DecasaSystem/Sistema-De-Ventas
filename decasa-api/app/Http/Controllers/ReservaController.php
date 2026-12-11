@@ -9,6 +9,8 @@ use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Models\Tienda;
 use App\Events\InventarioActualizado;
+use App\Support\OrdenExistencias;
+use App\Support\ValorInventario;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -62,10 +64,17 @@ class ReservaController extends Controller
 
         if ($categoria) {
             $query->where('productos.categoria', $categoria);
-            $query->orderBy(DB::raw('COALESCE(inventario.cantidad_disponible, 0)'), 'desc');
-        } else {
-            $query->orderBy('productos.nombre');
         }
+        // Igual que Inventario: de más a menos stock también en "Todas" (antes
+        // iba por nombre y los de 0 quedaban revueltos entre los que sí hay),
+        // con el mismo menú de orden y filtro de existencias. En la fábrica no
+        // se usa el mínimo de stock: "bajo_minimo" se ignora.
+        $existencia = $request->query('existencia');
+        OrdenExistencias::aplicar(
+            $query,
+            $request->query('orden'),
+            $existencia === 'bajo_minimo' ? null : $existencia,
+        );
 
         $paginated = $query->paginate(20, ['*'], 'page', $page);
 
@@ -85,6 +94,64 @@ class ReservaController extends Controller
         });
 
         return response()->json($paginated);
+    }
+
+    /**
+     * GET /reserva/resumen?categoria=sofas — el total de la fábrica arriba de la
+     * lista: cuántos productos y unidades hay y cuánta plata es (unidades ×
+     * precio de venta, con variantes: misma regla que Inventario, ver
+     * ValorInventario). Sin categoría = todo, con el reparto por categoría.
+     *
+     * La lista llega paginada; sumar lo cargado daría un total a medias.
+     * La plata solo se le manda al supervisor (dueño, 2026-11-06: "solo
+     * supervisores"; tener acceso a la Reserva no basta).
+     */
+    public function resumen(Request $request)
+    {
+        $fabrica   = $this->fabrica();
+        $categoria = $request->query('categoria');
+        $categoria = is_string($categoria) && trim($categoria) !== '' ? $categoria : null;
+
+        $valor = ValorInventario::resumen(ValorInventario::filas($fabrica->id, $categoria));
+        $t = $valor['total'];
+
+        $usuario  = $request->user();
+        $verPlata = $usuario?->rol === 'supervisor';
+
+        $productos = DB::table('productos')
+            ->where('activo', true)
+            ->when($categoria !== null, fn ($q) => $q->where('categoria', $categoria))
+            ->count();
+
+        $soloUnidades = fn (array $b) => collect($b)->only([
+            'categoria', 'productos_con_stock', 'unidades', 'apartadas', 'libres',
+        ])->all();
+
+        $respuesta = [
+            'categoria'           => $categoria ?? '',
+            'productos'           => $productos,
+            'productos_con_stock' => collect($valor['por_categoria'])->sum('productos_con_stock'),
+            'cantidad_disponible' => $t['unidades'],
+            'cantidad_reservada'  => $t['apartadas'],
+            'stock_libre'         => $t['libres'],
+        ];
+
+        if ($verPlata) {
+            $respuesta += [
+                'valor'          => round($t['valor'], 2),
+                'valor_apartado' => round($t['valor_apartado'], 2),
+                'valor_libre'    => round($t['valor_libre'], 2),
+                'sin_marcar'     => $t['sin_marcar'],
+            ];
+        }
+
+        if ($categoria === null) {
+            $respuesta['por_categoria'] = $verPlata
+                ? $valor['por_categoria']
+                : collect($valor['por_categoria'])->map($soloUnidades)->sortByDesc('unidades')->values();
+        }
+
+        return response()->json($respuesta);
     }
 
     /** GET /reserva/stock-lote?ids[]=1&ids[]=2 — stock libre por producto (todos los roles) */
@@ -117,9 +184,12 @@ class ReservaController extends Controller
             ->selectRaw('producto_variantes.producto_id, SUM(inventario_variantes.cantidad_disponible - inventario_variantes.cantidad_reservada) as stock_libre')
             ->get();
 
+        // Lo marcado por variantes es parte del total, no algo aparte: el libre
+        // es el mayor de los dos. Antes la suma de variantes pisaba el total y
+        // un sofá con 5 unidades, 2 marcadas de una tela, salía con 2.
         foreach ($varianteRows as $v) {
             $libre = max(0, (int) $v->stock_libre);
-            if ($libre > 0) {
+            if ($libre > ($result[$v->producto_id] ?? 0)) {
                 $result[$v->producto_id] = $libre;
             }
         }
@@ -184,8 +254,15 @@ class ReservaController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($inv->cantidad_disponible < $data['cantidad']) {
-                abort(422, 'No hay suficiente stock disponible en fábrica.');
+            // Lo apartado (surtidos esperando que la tienda los reciba, órdenes
+            // que salen de la fábrica) no se puede quitar: antes solo se miraba
+            // el total y la salida se llevaba unidades ya comprometidas; al
+            // aceptar el surtido, la fábrica quedaba en negativo.
+            $libre = $inv->cantidad_disponible - $inv->cantidad_reservada;
+            if ($libre < $data['cantidad']) {
+                abort(422, $inv->cantidad_reservada > 0
+                    ? "Solo hay " . max(0, $libre) . " libre(s): {$inv->cantidad_reservada} están apartadas para surtidos u órdenes."
+                    : 'No hay suficiente stock disponible en fábrica.');
             }
 
             // Validar que el stock base resultante no quede por debajo de lo asignado a variantes

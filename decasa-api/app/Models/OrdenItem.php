@@ -15,6 +15,10 @@ class OrdenItem extends Model
     // que rearmar esa mezcla por su cuenta.
     protected $appends = ['tipo_item', 'bocetos_list', 'variante_texto', 'juego_texto', 'trabajo_fabrica_label'];
 
+    // El costo de fabricación no viaja con la orden: lo ve solo quien tiene Costos, por su
+    // propia ruta (Costos → Márgenes → Lo vendido). Un vendedor no debe ver cuánto cuesta.
+    protected $hidden = ['costo_unitario', 'costo_materiales_unitario', 'costo_ficha_id', 'costo_congelado_at'];
+
     protected $fillable = [
         'orden_id',
         'producto_id',
@@ -32,7 +36,17 @@ class OrdenItem extends Model
         'cantidad',
         // Cuántas ya se entregaron. Caché de entrega_lineas: ver EntregaLinea.
         'cantidad_entregada',
+        'cantidad_cancelada',
+        // De lo entregado, cuántas unidades volvieron a estar por entregar
+        // porque se están arreglando por garantía. Ya salieron del inventario
+        // la primera vez: al volverlas a entregar no se descuenta otra vez.
+        'cantidad_en_garantia',
         'precio_unitario',
+        // El descuento propio de este producto (Nueva orden): cuánto se le
+        // rebajó a cada unidad y, si se escribió en %, cuál. El precio ya va
+        // rebajado; esto es para mostrarlo y para seguir el borrador igual.
+        'descuento_unitario',
+        'descuento_pct',
         'es_personalizado',
         'fabricar_pedido',
         'es_restauracion',
@@ -47,20 +61,52 @@ class OrdenItem extends Model
         // "Se lo lleva de una": el cliente sale de la tienda con esto en la
         // mano. Por producto, no por orden: el reloj se lo lleva, el mueble no.
         'llevar_ahora',
+        // Se vendió con la medida pero sin tela: falta definirla antes de despachar.
+        'tela_por_definir',
         'specs_personalizacion',
         'boceto_url',
         'boceto_fotos',
+        // Cómo va el mueble especial, dicho para el cliente: lo que aprueba y
+        // firma en la declaración de diseños especiales (DeclaracionEspeciales).
+        'ficha_especial',
         'fecha_entrega_prom',
+        // Con qué promoción se vendió (Inventario → Promociones). El precio ya
+        // quedó rebajado: esto es para saberlo, no para recalcularlo.
+        'promocion_id',
         // El cliente lo devolvió para cambiarlo por otro. Se queda en la orden
         // como rastro, pero deja de sumar al total.
         'devuelto_en',
         'motivo_devolucion',
+        // Lo que costaba fabricarlo el día de la venta (Costos, CostoDeItem): el margen de lo
+        // vendido no cambia cuando mañana sube un material. Lo pone el modelo al crearse.
+        'costo_unitario',
+        'costo_materiales_unitario',
+        'costo_ficha_id',
+        'costo_congelado_at',
     ];
+
+    /**
+     * El costo de fabricación se congela al crear el renglón, venga de donde venga (Nueva orden,
+     * Editar orden, cotización, agregar lo olvidado…): una sola puerta. Si cambia el producto o
+     * la medida, se vuelve a tomar. Nunca frena la orden (CostoDeItem lo hace a lo mejor posible).
+     */
+    protected static function booted(): void
+    {
+        static::creating(fn (OrdenItem $i) => \App\Services\Costos\CostoDeItem::congelar($i));
+
+        static::updating(function (OrdenItem $i) {
+            if (($i->isDirty('producto_id') || $i->isDirty('combo_config_id')) && ! $i->isDirty('costo_unitario')) {
+                \App\Services\Costos\CostoDeItem::congelar($i, true);
+            }
+        });
+    }
 
     protected function casts(): array
     {
         return [
             'precio_unitario'       => 'decimal:2',
+            'descuento_unitario'    => 'decimal:2',
+            'descuento_pct'         => 'decimal:2',
             'es_personalizado'      => 'boolean',
             'fabricar_pedido'       => 'boolean',
             'es_restauracion'       => 'boolean',
@@ -69,11 +115,15 @@ class OrdenItem extends Model
             'es_regalo'             => 'boolean',
             'usa_stock_tienda'      => 'boolean',
             'llevar_ahora'          => 'boolean',
+            'tela_por_definir'      => 'boolean',
             'piezas_juego'          => 'integer',
             'es_pieza_suelta'       => 'boolean',
             'cantidad_entregada'    => 'integer',
+            'cantidad_cancelada'    => 'integer',
+            'cantidad_en_garantia'  => 'integer',
             'specs_personalizacion' => 'array',
             'boceto_fotos'          => 'array',
+            'ficha_especial'        => 'array',
             'fecha_entrega_prom'    => 'date',
             'devuelto_en'           => 'date',
         ];
@@ -128,6 +178,16 @@ class OrdenItem extends Model
             return $this->boceto_fotos;
         }
         return $this->boceto_url ? [$this->boceto_url] : [];
+    }
+
+    /**
+     * Se vendió la medida sin tela y todavía hay que escogerla antes de
+     * despacharla. Con "tela por definir" apagado en Gestión → Ajustes no
+     * espera nada: lo vendido así antes de apagarlo también sale.
+     */
+    public function esperaTela(): bool
+    {
+        return (bool) $this->tela_por_definir && \App\Support\AjustesSistema::pideTela();
     }
 
     /**
@@ -266,6 +326,34 @@ class OrdenItem extends Model
     }
 
     /**
+     * Las columnas del descuento propio del producto, de lo que mandó la
+     * pantalla (`descuento_unitario` en pesos por unidad y, si se escribió en
+     * %, `descuento_pct`). Siempre las dos, así un borrador al que le quitaron
+     * el descuento lo suelta. [] si la base todavía no tiene las columnas.
+     *
+     * No cambia lo que se cobra: el precio ya llega rebajado. Un obsequio no
+     * lleva descuento (vale $0 por ser obsequio, no por rebaja).
+     */
+    public static function descuentoDe(array $itemData): array
+    {
+        if (! \App\Support\Esquema::columna('orden_items', 'descuento_unitario')) return [];
+
+        $monto = round(max(0.0, (float) ($itemData['descuento_unitario'] ?? 0)), 2);
+        $pct   = isset($itemData['descuento_pct']) && $itemData['descuento_pct'] !== null
+            ? round(min(100.0, max(0.0, (float) $itemData['descuento_pct'])), 2)
+            : null;
+        if (! empty($itemData['es_regalo']) || $monto <= 0) {
+            $monto = 0.0;
+            $pct   = null;
+        }
+
+        return [
+            'descuento_unitario' => $monto,
+            ...(\App\Support\Esquema::columna('orden_items', 'descuento_pct') ? ['descuento_pct' => $pct ?: null] : []),
+        ];
+    }
+
+    /**
      * El texto de variante que se guarda al crear un ítem.
      *
      * Lo normal es que lo mande la pantalla, que es la que sabe todo lo que se
@@ -350,6 +438,10 @@ class OrdenItem extends Model
         'tela'    => 'Cambio de tela',
         'color'   => 'Cambio de color',
         'arreglo' => 'Arreglo',
+        // Agregarle o cambiarle algo que no está roto: el comedor de la tienda
+        // con cubierta de madera en vez de vidrio. Antes se metía como
+        // "arreglo" y el taller lo leía como una reparación.
+        'modificacion' => 'Modificación',
     ];
 
     /** El trabajo de las specs. Lo que se marcó antes de que hubiera tipos era cambio de tela. */
@@ -376,7 +468,7 @@ class OrdenItem extends Model
         }
 
         return trim((string) ($specs['notas'] ?? '')) === ''
-            ? "Di qué hay que hacerle a \"{$nombre}\" en la fábrica (color, arreglo…)."
+            ? "Di qué hay que hacerle a \"{$nombre}\" en la fábrica (color, arreglo, qué se le cambia…)."
             : null;
     }
 
@@ -431,6 +523,21 @@ class OrdenItem extends Model
         return $this->belongsTo(ProductoVarianteConfig::class, 'combo_config_id');
     }
 
+    /**
+     * Solo los renglones vivos en una consulta de "lo vendido" (`orden_items as oi`).
+     *
+     * Lo devuelto, cambiado o cancelado queda en la orden como rastro
+     * (`devuelto_en`): contarlo en "lo más vendido" sumaba el sofá que se
+     * cambió por una mesa como sofá vendido y mesa vendida (revisión
+     * 2026-11-17). El total de la orden ya no lo cuenta; el ranking tampoco.
+     */
+    public static function vivos($consulta, string $alias = 'oi')
+    {
+        return \App\Support\Esquema::columna('orden_items', 'devuelto_en')
+            ? $consulta->whereNull("{$alias}.devuelto_en")
+            : $consulta;
+    }
+
     /** ¿Sigue siendo parte de lo que el cliente va a recibir? */
     public function estaVivo(): bool
     {
@@ -468,6 +575,19 @@ class OrdenItem extends Model
     }
 
     /**
+     * ¿Tiene que esperar al taller para entregarse?
+     *
+     * Lo que se fabrica o se retapiza (`vaAlTaller`), y además lo que se está
+     * arreglando por garantía aunque sea de catálogo: la mesa de noche que
+     * volvió con la pata floja no se entrega otra vez hasta que el taller la
+     * dé por lista.
+     */
+    public function pasaPorElTaller(): bool
+    {
+        return $this->vaAlTaller() || (int) $this->cantidad_en_garantia > 0;
+    }
+
+    /**
      * ¿Se puede entregar hoy?
      *
      * Lo de catálogo sí siempre (está apartado en la tienda), lo que ya está
@@ -479,7 +599,7 @@ class OrdenItem extends Model
     public function estaListoParaEntregar(): bool
     {
         if ($this->pendienteEntregar() <= 0) return false;
-        if (! $this->vaAlTaller())            return true;
+        if (! $this->pasaPorElTaller())       return true;
 
         $produccion = $this->relationLoaded('produccion') ? $this->produccion : $this->produccion()->first();
 
@@ -514,6 +634,32 @@ class OrdenItem extends Model
         return $query->whereNull('devuelto_en');
     }
 
+    /**
+     * Los que al cliente todavía le faltan (la versión en SQL de
+     * pendienteEntregar() > 0). Es lo único que puede estar atrasado: lo ya
+     * entregado cumplió su fecha aunque esa fecha haya pasado.
+     */
+    public function scopePorEntregar($query)
+    {
+        return $query->whereNull('devuelto_en')
+            ->whereRaw('cantidad > COALESCE(cantidad_entregada, 0)');
+    }
+
+    /**
+     * ¿Este producto está atrasado? Le falta al cliente y su fecha de entrega
+     * ya pasó. Caso real (#1328, usuario, 2026-12-07): la base y las sillas
+     * (prometidas el 4 dic) se entregaron el 5; el sofá cama quedó para el 30
+     * de enero. La orden salía "Atrasado" porque se miraba la fecha de la base
+     * y las sillas, que ya tenía el cliente.
+     */
+    public function estaAtrasado(?\Carbon\CarbonInterface $hoy = null): bool
+    {
+        if (! $this->fecha_entrega_prom || $this->pendienteEntregar() <= 0) return false;
+        $hoy ??= \App\Services\RangoFechas::hoy();
+
+        return \Carbon\Carbon::parse($this->fecha_entrega_prom)->startOfDay()->lt($hoy->copy()->startOfDay());
+    }
+
     public function orden()
     {
         return $this->belongsTo(Orden::class, 'orden_id');
@@ -522,6 +668,11 @@ class OrdenItem extends Model
     public function producto()
     {
         return $this->belongsTo(Producto::class, 'producto_id');
+    }
+
+    public function promocion()
+    {
+        return $this->belongsTo(Promocion::class, 'promocion_id');
     }
 
     public function produccion()

@@ -1,8 +1,10 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import api from '@/api'
+import { confirmar } from '@/composables/useConfirmar'
 import {
   BuildingStorefrontIcon,
   PlusIcon,
@@ -113,7 +115,7 @@ async function guardar() {
 }
 
 async function eliminar(p) {
-  if (!confirm(`¿Quitar a "${p.nombre}" de la lista de proveedores?`)) return
+  if (!await confirmar(`¿Quitar a "${p.nombre}" de la lista de proveedores?`, { boton: 'Quitar', tono: 'peligro' })) return
   try {
     await api.delete(`/proveedores/${p.id}`)
     proveedores.value = proveedores.value.filter(x => x.id !== p.id)
@@ -172,7 +174,7 @@ async function copiarUsuario(usuario) {
     </div>
 
     <div v-if="cargando" class="flex justify-center py-12">
-      <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-blue-500" />
     </div>
 
     <div v-else-if="!filtrados.length" class="text-center py-12 text-gray-400 text-sm">
@@ -385,7 +387,7 @@ async function copiarUsuario(usuario) {
                 :disabled="guardando"
                 class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 active:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardando" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardando" class="w-3.5 h-3.5 text-white" />
                 {{ guardando ? 'Guardando...' : 'Guardar' }}
               </button>
             </div>

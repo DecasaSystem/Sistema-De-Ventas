@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, nextTick } from 'vue'
 import {
   XMarkIcon, PlusIcon, TrashIcon, PencilIcon, CheckIcon,
@@ -6,8 +7,9 @@ import {
 } from '@heroicons/vue/24/outline'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
+import VarianteEliminar from './VarianteEliminar.vue'
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'cambio'])
 const toast = useToast()
 
 const tipos      = ref([])
@@ -71,14 +73,20 @@ async function crearTipo() {
   }
 }
 
-async function eliminarTipo(id, nombre) {
-  try {
-    await api.delete(`/tipos-variante/${id}`)
-    await cargarTipos()
-    toast.success(`Tipo "${nombre}" eliminado`)
-  } catch {
-    toast.error('No se pudo eliminar')
-  }
+// Eliminar pregunta antes y dice dónde se usa (VarianteEliminar). Antes se
+// borraba de una con solo tocar la papelera.
+const aEliminar = ref(null)   // { clase: 'tipo' | 'opcion', item, tipo }
+
+function eliminarTipo(tipo) {
+  aEliminar.value = { clase: 'tipo', item: { id: tipo.id, nombre: tipo.nombre }, tipo: null }
+}
+
+// Con reemplazo, las versiones de los productos cambian de nombre: Inventario
+// vuelve a pedir sus tarjetas.
+async function alEliminar({ reemplazo } = {}) {
+  aEliminar.value = null
+  if (reemplazo) emit('cambio')
+  await cargarTipos()
 }
 
 // ── Opciones de un tipo ───────────────────────────────────────────────────────
@@ -126,7 +134,7 @@ async function guardarOpciones(tipo) {
     .filter(c => !tipo.opciones.some(o => o.nombre.toLowerCase() === c.toLowerCase()))
 
   if (!opciones.length) {
-    toast.warning('No hay opciones nuevas para agregar')
+    toast.info('No hay opciones nuevas para agregar')
     return
   }
 
@@ -184,17 +192,9 @@ async function guardarEdicion() {
   }
 }
 
-async function eliminarOpcion(tipo, opcion) {
-  try {
-    await api.delete(`/tipos-variante/opciones/${opcion.id}`)
-    const t = tipos.value.find(t => t.id === tipo.id)
-    if (t) t.opciones = t.opciones.filter(o => o.id !== opcion.id)
-    toast.success(`Opción "${opcion.nombre}" eliminada`)
-  } catch {
-    toast.error('No se pudo eliminar')
-  }
+function eliminarOpcion(tipo, opcion) {
+  aEliminar.value = { clase: 'opcion', item: { id: opcion.id, nombre: opcion.nombre }, tipo: { id: tipo.id, nombre: tipo.nombre } }
 }
-
 
 </script>
 
@@ -268,9 +268,7 @@ async function eliminarOpcion(tipo, opcion) {
               </button>
             </div>
 
-            <div v-if="loadingTipos" class="space-y-2">
-              <div v-for="i in 3" :key="i" class="h-10 bg-gray-100 rounded-lg animate-pulse" />
-            </div>
+            <div v-if="loadingTipos" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
             <div v-else-if="!tipos.length" class="text-sm text-gray-400 text-center py-4">
               No hay tipos creados aún.
@@ -315,7 +313,7 @@ async function eliminarOpcion(tipo, opcion) {
                   <button @click="editar('tipo', tipo)" class="text-gray-400 hover:text-blue-600 transition-colors p-1" title="Cambiar nombre">
                     <PencilIcon class="w-4 h-4" />
                   </button>
-                  <button @click="eliminarTipo(tipo.id, tipo.nombre)" class="text-gray-300 hover:text-red-500 transition-colors p-1" title="Eliminar tipo">
+                  <button @click="eliminarTipo(tipo)" class="text-gray-300 hover:text-red-500 transition-colors p-1" title="Eliminar tipo">
                     <TrashIcon class="w-4 h-4" />
                   </button>
                 </div>
@@ -407,4 +405,6 @@ async function eliminarOpcion(tipo, opcion) {
       </div>
     </div>
   </div>
+  <VarianteEliminar v-if="aEliminar" :clase="aEliminar.clase" :item="aEliminar.item" :tipo="aEliminar.tipo"
+    @cerrar="aEliminar = null" @eliminado="alEliminar" />
 </template>

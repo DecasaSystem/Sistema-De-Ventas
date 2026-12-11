@@ -3,8 +3,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useAuthStore } from '@/stores/auth'
-import { useRouter } from 'vue-router'
-import { MapPinIcon, Cog6ToothIcon, UserGroupIcon } from '@heroicons/vue/24/outline'
+import { useRouter, useRoute } from 'vue-router'
+import { MapPinIcon, Cog6ToothIcon, UserGroupIcon, QueueListIcon } from '@heroicons/vue/24/outline'
 import { MapPinIcon as MapPinSolid } from '@heroicons/vue/24/solid'
 import {
   MagnifyingGlassIcon,
@@ -18,7 +18,7 @@ import {
   TableCellsIcon,
   ArchiveBoxIcon,
 } from '@heroicons/vue/24/outline'
-import { getProduccion, updateProduccion } from '@/api/produccion'
+import { getProduccion, updateProduccion, descancelarProduccion, quitarProduccionDeLaOrden, eliminarProduccion } from '@/api/produccion'
 import { sinPerderElSitio, tamanoParaRecargar } from '@/utils/scroll'
 import { formatoDuracion } from '@/utils/duracion'
 import { exportarExcel } from '@/utils/exportarExcel'
@@ -29,11 +29,15 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ProcesosModal from '@/components/produccion/ProcesosModal.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import DevolucionesPendientes from '@/components/produccion/DevolucionesPendientes.vue'
+import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
+import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
+import { confirmar } from '@/composables/useConfirmar'
 
 const auth   = useAuthStore()
 const router = useRouter()
+const route  = useRoute()
 const toast  = useToast()
 
 const producciones = ref([])
@@ -66,6 +70,17 @@ const filtros = ref({
 // Al volver de una orden (o entrar otra vez por el menú) siguen puestos.
 useFiltrosRecordados('produccion', { filtros, busqueda, porEntregar })
 
+// Desde Carga de trabajo se llega con el filtro en la dirección (?estado=,
+// ?tienda_id=). Manda sobre lo recordado y se limpia de la dirección.
+{
+  const q = route.query
+  if (q.estado || q.tienda_id) {
+    filtros.value = { estado: String(q.estado ?? ''), tienda_id: q.tienda_id ? Number(q.tienda_id) : '' }
+    busqueda.value = ''
+    router.replace({ query: {} })
+  }
+}
+
 // Como ahora se quedan puestos, el botón avisa: si no, una lista corta parece
 // que le faltan piezas.
 const hayFiltros = computed(() => !!(filtros.value.estado || filtros.value.tienda_id))
@@ -75,6 +90,69 @@ const produccionSeleccionada = ref(null)
 const nuevoEstado = ref('')
 const motivoRetraso = ref('')
 const modalLoading = ref(false)
+
+// Cancelar una pieza de una orden: se pregunta qué pasa con el producto
+// (usuario, 2026-11-17). "sale_de_la_orden" = el cliente ya no lo quiere, deja
+// de cobrarse; "solo_fabricacion" = sigue en la orden (estaba en la tienda).
+const quePasaAlCancelar = ref('')
+const cancelaConOrden = computed(() =>
+  nuevoEstado.value === 'cancelado'
+  && produccionSeleccionada.value?.estado !== 'cancelado'
+  && !!produccionSeleccionada.value?.orden_item_id
+)
+
+// Una pieza ya cancelada: descancelar (el cliente la vuelve a querer) o, si se
+// canceló antes de que se preguntara, sacarla de la orden para cerrarla.
+const accionCancelada = ref(null) // id de la pieza mientras se guarda
+function productoSigueEnLaOrden(p) {
+  const item = p.orden_item
+  return !!item && !item.devuelto_en && (item.cantidad_entregada ?? 0) < (item.cantidad ?? 0)
+}
+async function descancelarPieza(p) {
+  if (!await confirmar('¿Descancelar? La pieza vuelve al taller como pendiente y, si había salido de la orden, vuelve a cobrarse.', { boton: 'Descancelar', tono: 'normal' })) return
+  accionCancelada.value = p.id
+  try {
+    await descancelarProduccion(p.id)
+    toast.success('Descancelada: vuelve al taller.')
+    await fetchProduccion()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo descancelar.')
+  } finally {
+    accionCancelada.value = null
+  }
+}
+// Se puede borrar del tablero si ya no la espera nadie: era para la Reserva,
+// salió de la orden o ya se entregó, o la orden está cancelada. La misma regla
+// que CancelarProductoDeLaOrden::eliminar en el servidor.
+function sePuedeEliminar(p) {
+  return !productoSigueEnLaOrden(p) || p.orden_item?.orden?.estado === 'cancelado'
+}
+async function eliminarPieza(p) {
+  if (!await confirmar('¿Eliminar esta pieza cancelada de Producción? No mueve plata ni inventario, pero ya no se podrá descancelar.', { boton: 'Eliminar', tono: 'peligro' })) return
+  accionCancelada.value = p.id
+  try {
+    await eliminarProduccion(p.id)
+    toast.success('Pieza eliminada de Producción.')
+    await fetchProduccion()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo eliminar.')
+  } finally {
+    accionCancelada.value = null
+  }
+}
+async function quitarPiezaDeLaOrden(p) {
+  if (!await confirmar('¿El cliente ya no lo quiere? Sale de la orden y deja de cobrarse; lo pagado de más queda a favor. Se puede descancelar después.', { boton: 'Sacar de la orden', tono: 'peligro' })) return
+  accionCancelada.value = p.id
+  try {
+    await quitarProduccionDeLaOrden(p.id)
+    toast.success('Quitado de la orden: ya no se cobra.')
+    await fetchProduccion()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo quitar de la orden.')
+  } finally {
+    accionCancelada.value = null
+  }
+}
 
 // Pasos de producción (para cuando se cambia a en_proceso)
 // Los procesos los mantiene el taller desde el boton "Procesos"
@@ -216,7 +294,7 @@ function tipoProduccion(p) {
   if (t === 'retapizar') {
     // Cambio de tela, de color o arreglo: todos son un mueble de la tienda.
     const trabajo = p.orden_item?.specs_personalizacion?.trabajo
-    const icono   = trabajo === 'color' ? '🎨' : trabajo === 'arreglo' ? '🔧' : '🧵'
+    const icono   = { color: '🎨', arreglo: '🔧', modificacion: '🪚' }[trabajo] ?? '🧵'
     return { label: `${icono} ${p.orden_item?.trabajo_fabrica_label || 'Cambio de tela'}`, cls: 'bg-orange-100 text-orange-700' }
   }
   return { label: '🔨 Fabricación', cls: 'bg-blue-100 text-blue-700' }
@@ -402,6 +480,7 @@ function openModal(p) {
   produccionSeleccionada.value = p
   nuevoEstado.value = p.estado
   motivoRetraso.value = ''
+  quePasaAlCancelar.value = ''
   pasosSeleccionados.value = []
   // Si ya tiene pasos, pre-cargarlos
   if (p.pasos && p.pasos.length > 0) {
@@ -423,10 +502,15 @@ async function guardarEstado() {
     toast.error('Debes seleccionar al menos un proceso de producción.')
     return
   }
+  if (cancelaConOrden.value && !quePasaAlCancelar.value) {
+    toast.error('Escoge qué pasa con el producto en la orden.')
+    return
+  }
 
   modalLoading.value = true
   try {
     const data = { estado: nuevoEstado.value }
+    if (cancelaConOrden.value) data.que_pasa = quePasaAlCancelar.value
     if (motivoRetraso.value.trim()) {
       data.motivo_retraso = motivoRetraso.value.trim()
     }
@@ -714,6 +798,15 @@ onUnmounted(() => {
     <div class="flex items-center flex-wrap gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Producción</h2>
       <button
+        v-if="auth.isSupervisor || auth.puedeProduccion"
+        @click="router.push({ name: 'carga-trabajo' })"
+        class="text-sm text-gray-600 font-medium px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors flex items-center gap-1"
+        title="Cuántas piezas hay, cuáles no han arrancado y cuántas le esperan a cada paso"
+      >
+        <QueueListIcon class="w-4 h-4" />
+        Carga
+      </button>
+      <button
         @click="alternarPorEntregar"
         :title="porEntregar ? 'Volver al orden por estado' : 'Ver primero lo que se entrega antes'"
         :class="['text-sm font-medium px-3 py-1.5 rounded-lg border transition-colors flex items-center gap-1',
@@ -765,6 +858,10 @@ onUnmounted(() => {
          resolverla, la pieza que vuelve al taller aparece en la lista de abajo,
          así que se recarga. -->
     <DevolucionesPendientes @resuelta="fetchProduccion(1)" />
+
+    <!-- Garantías: lo que se dañó después de entregado y espera dictamen, que
+         lo recojan o la visita a domicilio. Hay un plazo legal corriendo. -->
+    <GarantiasPendientes @resuelta="fetchProduccion(1)" />
 
     <p v-if="!auth.gestionaProduccion" class="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5">
       Estás viendo en qué va el taller. Para arrancar procesos o cambiarle el estado a
@@ -892,6 +989,10 @@ onUnmounted(() => {
               <p v-if="specsResumen(p.orden_item) || specsResumenReserva(p)" class="text-xs text-indigo-600 mt-0.5 truncate">
                 {{ specsResumen(p.orden_item) || specsResumenReserva(p) }}
               </p>
+              <!-- Lo que el cliente aprobó y firmó (declaración de diseños especiales) -->
+              <p v-if="fichaEnUnaLinea(p.orden_item?.ficha_especial)" class="text-xs text-blue-700 mt-0.5 truncate">
+                Aprobado por el cliente: {{ fichaEnUnaLinea(p.orden_item.ficha_especial) }}
+              </p>
             </div>
             <span
               :class="['inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium flex-shrink-0 ml-2', badgeInfo(p).cls]"
@@ -989,6 +1090,38 @@ onUnmounted(() => {
             >{{ diasInfo(p).texto }}</span>
             <span v-else-if="p.estado === 'entregado'" class="text-gray-400 italic">Entregado</span>
           </div>
+          <!-- Pieza cancelada: si salió de la orden se dice, y se puede
+               descancelar o, si sigue esperándose, sacarla de la orden. -->
+          <template v-if="p.estado === 'cancelado' && (auth.isSupervisor || auth.gestionaProduccion) && !modoElegir">
+            <p v-if="p.orden_item?.cantidad_cancelada > 0" class="mt-2 text-xs text-gray-500 bg-gray-50 rounded-lg px-2 py-1">
+              Salió de la orden: ya no se cobra.
+            </p>
+            <div class="flex gap-1.5 mt-2">
+              <button
+                @click.stop="descancelarPieza(p)"
+                :disabled="accionCancelada === p.id"
+                class="flex-1 text-blue-600 text-xs font-medium text-center py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-colors disabled:opacity-50"
+              >
+                Descancelar
+              </button>
+              <button
+                v-if="productoSigueEnLaOrden(p) && !(p.orden_item?.cantidad_cancelada > 0) && p.orden_item?.orden?.estado !== 'cancelado'"
+                @click.stop="quitarPiezaDeLaOrden(p)"
+                :disabled="accionCancelada === p.id"
+                class="flex-1 text-red-600 text-xs font-medium text-center py-1.5 rounded-lg border border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
+              >
+                Quitar de la orden
+              </button>
+              <button
+                v-if="sePuedeEliminar(p)"
+                @click.stop="eliminarPieza(p)"
+                :disabled="accionCancelada === p.id"
+                class="flex-1 text-red-600 text-xs font-medium text-center py-1.5 rounded-lg border border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
+              >
+                Eliminar
+              </button>
+            </div>
+          </template>
           <button
             v-if="auth.gestionaProduccion && !modoElegir && (!['entregado', 'cancelado', 'en_reserva'].includes(p.estado) || entregadoSinSalir(p))"
             @click.stop="openModal(p)"
@@ -1099,6 +1232,29 @@ onUnmounted(() => {
               <option value="entregado">Entregado</option>
               <option value="cancelado">Cancelado</option>
             </select>
+          </div>
+
+          <!-- Cancelar una pieza de una orden: ¿qué pasa con el producto? -->
+          <div v-if="cancelaConOrden" class="space-y-2">
+            <p class="text-sm font-medium text-gray-700">¿Qué pasa con el producto en la orden? <span class="text-red-500">*</span></p>
+            <button
+              type="button"
+              @click="quePasaAlCancelar = 'sale_de_la_orden'"
+              :class="['w-full text-left px-3 py-2.5 rounded-xl border-2 transition-all',
+                quePasaAlCancelar === 'sale_de_la_orden' ? 'border-blue-500 bg-white' : 'border-gray-200 bg-white hover:border-gray-300']"
+            >
+              <p class="text-sm font-semibold text-gray-800">El cliente ya no lo quiere</p>
+              <p class="text-xs text-gray-500">Sale de la orden y deja de cobrarse. Lo pagado de más queda a favor. Lo demás se entrega y la orden se cierra.</p>
+            </button>
+            <button
+              type="button"
+              @click="quePasaAlCancelar = 'solo_fabricacion'"
+              :class="['w-full text-left px-3 py-2.5 rounded-xl border-2 transition-all',
+                quePasaAlCancelar === 'solo_fabricacion' ? 'border-blue-500 bg-white' : 'border-gray-200 bg-white hover:border-gray-300']"
+            >
+              <p class="text-sm font-semibold text-gray-800">Solo se cancela la fabricación</p>
+              <p class="text-xs text-gray-500">El producto sigue en la orden y se sigue cobrando (por ejemplo, estaba en la tienda: cámbialo en Editar orden).</p>
+            </button>
           </div>
 
           <!-- Selector de pasos (solo cuando se elige "en_proceso") -->

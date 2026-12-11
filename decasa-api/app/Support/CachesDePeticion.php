@@ -23,15 +23,40 @@ class CachesDePeticion
     public static function olvidarTodo(): void
     {
         \App\Models\TiendaAsesor::olvidarCache();
+        \App\Http\Controllers\FichaTecnicaController::olvidarEsquema();
         \App\Models\TiendaReemplazo::olvidarCache();
         \App\Http\Controllers\ComisionController::olvidarQuienComparte();
+        \App\Http\Controllers\ComisionController::olvidarAyudantes();
         \App\Http\Controllers\ComisionController::olvidarPeriodicidades();
         \App\Http\Controllers\ComisionController::olvidarEsquema();
+        \App\Http\Controllers\ComisionController::olvidarRestauracionesCompartidas();
         \App\Models\Orden::olvidarEsquema();
         \App\Services\AnticiposComision::olvidarEsquema();
         \App\Models\Orden::olvidarSedes();
         \App\Services\ConsumoTelas::olvidarCache();
         \App\Models\Tienda::olvidarCerradas();
+        \App\Support\ReglasFacturacion::olvidar();
         \App\Services\ComisionIndependientes::olvidarCache();
+        \App\Support\ReglasComision::olvidarCache();
+        \App\Services\GarantiaService::olvidarCache();
+        \App\Http\Controllers\OrdenMensajeController::olvidarCache();
+        \App\Models\OrdenMensaje::olvidarCache();
+        \App\Services\CostoEmpleador::olvidarCache();
+        \App\Services\Prestaciones::olvidarCache();
+        \App\Services\Finanzas\ConfigFinanzas::olvidarCache();
+        \App\Services\Finanzas\FuenteVentas::olvidarCache();
+        \App\Services\Finanzas\FuenteNomina::olvidarCache();
+        \App\Services\Finanzas\FuenteComisiones::olvidarCache();
+        \App\Services\Finanzas\CostoProduccion::olvidarCache();
+        \App\Services\Finanzas\Proyeccion::olvidarCache();
+        \App\Services\Finanzas\Cierres::olvidarCache();
+        \App\Services\Finanzas\Periodo::olvidarRecordado();
+        \App\Support\Esquema::olvidar();
+        \App\Support\RangoDeUsuarios::olvidar();
+        \App\Support\Configuracion::olvidar();
+        \App\Support\PlantillasDocumento::olvidarCache();
+        \App\Support\TiposNotificacion::olvidarCache();
+        // Si una transacción se deshizo, su foto quedó esperando para siempre.
+        \App\Services\BonificacionCobradaDeMas::olvidarPendientes();
     }
 }

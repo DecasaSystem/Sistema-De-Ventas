@@ -13,6 +13,8 @@ import { useRealtime } from '@/composables/useRealtime'
 import { usePasosStore } from '@/stores/pasos'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PasoTrabajadoresModal from '@/components/produccion/PasoTrabajadoresModal.vue'
+import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
+import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
 
 const router = useRouter()
 const auth   = useAuthStore()
@@ -139,7 +141,9 @@ function abrirModal(paso, modo) {
  */
 async function guardarTrabajadores(trabajadores, extra = {}) {
   const paso = pasoConfirmar.value
-  if (!paso || !trabajadores.length) return
+  // Al terminar, quién lo hizo es opcional (usuario, 2026-11-27); al apuntar
+  // quién empieza, sí hace falta alguien.
+  if (!paso || (modoModal.value !== 'terminar' && !trabajadores.length)) return
   guardandoModal.value = true
   try {
     if (modoModal.value === 'terminar') {
@@ -254,6 +258,10 @@ onMounted(async () => {
     <p class="text-xs text-gray-500">
       Los pasos del taller que tienes a tu cargo
     </p>
+
+    <!-- Las visitas de garantía que le tocan a uno: van a la casa del cliente,
+         no al tablero, así que no salen como paso. -->
+    <GarantiasPendientes solo-visitas-mias />
 
     <!-- Tabs -->
     <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
@@ -396,6 +404,14 @@ onMounted(async () => {
             >
               <span class="text-gray-400 capitalize">{{ key }}:</span> {{ val }}
             </p>
+          </div>
+          <!-- Lo que el cliente aprobó y firmó: así tiene que quedar. -->
+          <div
+            v-if="fichaEnUnaLinea(paso.produccion?.orden_item?.ficha_especial)"
+            class="bg-white border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-800"
+          >
+            <span class="font-semibold">Aprobado por el cliente:</span>
+            {{ fichaEnUnaLinea(paso.produccion.orden_item.ficha_especial) }}
           </div>
 
           <!-- Motivo de devolución -->

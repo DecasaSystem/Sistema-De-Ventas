@@ -20,6 +20,7 @@ use App\Models\Tienda;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Support\ConvierteImagenesPdf;
+use App\Support\StockVariantes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -96,8 +97,11 @@ class SurtidoController extends Controller
                         ->where('tienda_id', $fabricaId)
                         ->lockForUpdate()->first();
 
-                    if (!$inv || ($inv->cantidad_disponible - $inv->cantidad_reservada) < $cantTotal) {
-                        abort(422, "Stock insuficiente en fábrica para el producto #{$productoId}.");
+                    $libre = $inv ? $inv->cantidad_disponible - $inv->cantidad_reservada : 0;
+                    if ($libre < $cantTotal) {
+                        // Con el nombre y lo que hay: "#57" no le decía nada a nadie.
+                        $nombre = DB::table('productos')->where('id', $productoId)->value('nombre') ?? "#{$productoId}";
+                        abort(422, "No hay suficiente {$nombre} libre en la Reserva: hay " . max(0, $libre) . " y se piden {$cantTotal}.");
                     }
                     $inv->increment('cantidad_reservada', $cantTotal);
                 }
@@ -116,6 +120,28 @@ class SurtidoController extends Controller
                     if ($libre < $cantTotal) {
                         abort(422, "Stock insuficiente de esta variante específica en fábrica.");
                     }
+                    // Se aparta, no solo se revisa (usuario, 2026-12-04): antes
+                    // dos surtidos seguidos podían prometer la misma tela.
+                    $invVar->increment('cantidad_reservada', $cantTotal);
+                }
+
+                // ── Combinación tela × variante personalizada ─────────────────
+                $comboTotales = $todosItems
+                    ->filter(fn($i) => !empty($i['variante_id']) && !empty($i['combo_config_id']))
+                    ->groupBy(fn($i) => $i['variante_id'] . '-' . $i['combo_config_id'])
+                    ->map(fn($items) => collect($items)->sum('cantidad'));
+
+                foreach ($comboTotales as $clave => $cantTotal) {
+                    [$varianteId, $comboId] = array_map('intval', explode('-', $clave));
+                    $invCombo = InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                        ->where('config_id', $comboId)
+                        ->where('tienda_id', $fabricaId)
+                        ->lockForUpdate()->first();
+                    $libre = $invCombo ? ($invCombo->cantidad_disponible - $invCombo->cantidad_reservada) : 0;
+                    if ($libre < $cantTotal) {
+                        abort(422, "Stock insuficiente de esta combinación en fábrica.");
+                    }
+                    $invCombo->increment('cantidad_reservada', $cantTotal);
                 }
 
                 // ── Stock por variante personalizada (config) ─────────────────
@@ -132,6 +158,7 @@ class SurtidoController extends Controller
                     if ($libre < $cantTotal) {
                         abort(422, "Stock insuficiente de esta variante personalizada en fábrica.");
                     }
+                    $invVC->increment('cantidad_reservada', $cantTotal);
                 }
             }
 
@@ -151,6 +178,10 @@ class SurtidoController extends Controller
                         'combo_config_id'   => $item['combo_config_id']   ?? null,
                         'cantidad'          => $item['cantidad'],
                         'especificaciones'  => $item['especificaciones']   ?? null,
+                        // Si apartó tela/medida/variante en la fábrica, para
+                        // soltarla al aceptar, rechazar o cancelar.
+                        'variante_apartada' => $desdeFabrica && $fabricaId
+                            && (!empty($item['variante_id']) || !empty($item['especificaciones']['config_id'])),
                     ]);
                 }
             }
@@ -234,6 +265,9 @@ class SurtidoController extends Controller
             'items.producto:id,nombre,categoria,foto_url',
         ])->where('vendedor_validador_id', $usuario->id)
             ->where('estado', 'pendiente')
+            // Un surtido programado no le sale a la tienda antes de su fecha
+            // (antes salía de una y se podía aceptar algo que no había salido).
+            ->whereHas('surtido', fn ($q) => $q->where('estado', '!=', 'programado'))
             ->orderByDesc('id')
             ->get();
 
@@ -305,7 +339,7 @@ class SurtidoController extends Controller
 
         $logoBase64 = $this->avifToPngBase64(public_path('img/logo.avif'));
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.surtido', compact('surtido', 'tiendas', 'origen', 'logoBase64'));
+        $pdf = \App\Support\TextoPdf::vista('pdf.surtido', compact('surtido', 'tiendas', 'origen', 'logoBase64'));
         $pdf->setPaper('letter');
 
         $sufijo = $soloTienda ? '-' . \Illuminate\Support\Str::slug($tiendas->first()->tienda?->nombre ?? 'tienda') : '';
@@ -330,6 +364,9 @@ class SurtidoController extends Controller
         if ($st->estado !== 'pendiente') {
             return response()->json(['message' => 'Este surtido ya fue respondido.'], 422);
         }
+        if ($st->surtido->estado === 'programado') {
+            return response()->json(['message' => 'Este surtido todavía no se ha enviado.'], 422);
+        }
 
         // Mapa item_id → cantidad_aceptada (vacío = aceptar todo completo)
         $cantidadesMap = collect($request->input('items', []))
@@ -341,6 +378,15 @@ class SurtidoController extends Controller
             : null;
 
         DB::transaction(function () use ($st, $usuario, $fabricaId, $cantidadesMap, $data) {
+            // Dos toques seguidos en "Aceptar" (el celular sin señal reintenta)
+            // entraban los dos antes de que el primero cambiara el estado: la
+            // mercancía se sumaba dos veces a la tienda y salía dos veces de la
+            // fábrica. Se vuelve a mirar el estado con la fila bloqueada.
+            $estado = SurtidoTienda::whereKey($st->id)->lockForUpdate()->value('estado');
+            if ($estado !== 'pendiente') {
+                abort(422, 'Este surtido ya fue respondido.');
+            }
+
             foreach ($st->items as $item) {
                 $cantAceptada = $cantidadesMap->has($item->id)
                     ? min($cantidadesMap[$item->id], $item->cantidad)
@@ -362,6 +408,7 @@ class SurtidoController extends Controller
                             $invFab->decrement('cantidad_reservada', $item->cantidad);
                         }
                     }
+                    $this->soltarVarianteApartada($item, $fabricaId);
                     // Variante (talla o tapizado) — descontar inventario_variantes de fábrica
                     if ($cantAceptada > 0) {
                         if ($item->variante_id) {
@@ -526,6 +573,17 @@ class SurtidoController extends Controller
                 ]);
             }
 
+            // La variante es opcional al surtir (usuario, 2026-12-04: "en
+            // inventario no es obligado que haya una variante asignada"). Lo que
+            // sale de la fábrica sin variante baja solo el total; si con eso lo
+            // marcado de tela/medida ya no cabe, se recorta, igual que al vender
+            // o trasladar sin escoger variante.
+            if ($fabricaId) {
+                foreach ($st->items->pluck('producto_id')->unique() as $productoId) {
+                    StockVariantes::cuadrar((int) $productoId, (int) $fabricaId, "Surtido #{$st->surtido_id}");
+                }
+            }
+
             $st->update([
                 'estado'         => 'aceptado',
                 'notas_vendedor' => $data['notas_vendedor'],
@@ -581,30 +639,33 @@ class SurtidoController extends Controller
         if ($st->estado !== 'pendiente') {
             return response()->json(['message' => 'Este surtido ya fue respondido.'], 422);
         }
-
-        // Si viene de fábrica, liberar reserva solo si TODAS las tiendas rechazan
-        if ($st->surtido->fuente_fabrica) {
-            $fabricaId = Tienda::where('es_fabrica', true)->value('id');
-            if ($fabricaId) {
-                DB::transaction(function () use ($st, $fabricaId) {
-                    foreach ($st->items as $item) {
-                        $invFab = Inventario::where('producto_id', $item->producto_id)
-                            ->where('tienda_id', $fabricaId)->first();
-                        if ($invFab && $invFab->cantidad_reservada >= $item->cantidad) {
-                            $invFab->decrement('cantidad_reservada', $item->cantidad);
-                        }
-                    }
-                });
-            }
+        if ($st->surtido->estado === 'programado') {
+            return response()->json(['message' => 'Este surtido todavía no se ha enviado.'], 422);
         }
 
-        $st->update([
-            'estado'          => 'rechazado',
-            'notas_vendedor'  => $data['notas_vendedor'] ?? null,
-            'respondido_at'   => now(),
-        ]);
+        // Si viene de fábrica, se suelta lo que se apartó para ESTA tienda (cada
+        // tienda del surtido apartó lo suyo). Todo en una transacción y con la
+        // fila bloqueada: un doble toque soltaba la reserva dos veces.
+        $fabricaId = $st->surtido->fuente_fabrica ? Tienda::where('es_fabrica', true)->value('id') : null;
 
-        $this->recalcularEstadoSurtido($st->surtido_id);
+        DB::transaction(function () use ($st, $fabricaId, $data) {
+            $estado = SurtidoTienda::whereKey($st->id)->lockForUpdate()->value('estado');
+            if ($estado !== 'pendiente') {
+                abort(422, 'Este surtido ya fue respondido.');
+            }
+
+            if ($fabricaId) {
+                $this->soltarApartado($st, $fabricaId);
+            }
+
+            $st->update([
+                'estado'          => 'rechazado',
+                'notas_vendedor'  => $data['notas_vendedor'] ?? null,
+                'respondido_at'   => now(),
+            ]);
+
+            $this->recalcularEstadoSurtido($st->surtido_id);
+        });
 
         $supervisor = $st->surtido->supervisor;
 
@@ -630,6 +691,77 @@ class SurtidoController extends Controller
     }
 
     /**
+     * POST /api/inventario/surtidos/{id}/cancelar  { motivo }
+     *
+     * Cancela lo que todavía no ha respondido ninguna tienda (usuario,
+     * 2026-12-04). Antes no había cómo: si el validador nunca contestaba, lo
+     * apartado en la fábrica quedaba apartado para siempre y nadie más lo
+     * podía mandar ni vender. Lo que una tienda ya aceptó o rechazó se queda
+     * como está; un surtido programado se cancela entero y su envío ya no sale.
+     */
+    public function cancelar(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if (! $this->puedeIniciarSurtido($usuario)) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
+        $data = $request->validate(['motivo' => 'required|string|min:3|max:500']);
+
+        $surtido = Surtido::with(['tiendas.items', 'tiendas.tienda:id,nombre'])->findOrFail($id);
+        $eraProgramado = $surtido->estado === 'programado';
+        $fabricaId = $surtido->fuente_fabrica ? Tienda::where('es_fabrica', true)->value('id') : null;
+
+        $canceladas = DB::transaction(function () use ($surtido, $fabricaId, $usuario, $data) {
+            Surtido::whereKey($surtido->id)->lockForUpdate()->first();
+
+            $canceladas = collect();
+            foreach ($surtido->tiendas as $st) {
+                $estado = SurtidoTienda::whereKey($st->id)->lockForUpdate()->value('estado');
+                if ($estado !== 'pendiente') {
+                    continue;
+                }
+                if ($fabricaId) {
+                    $this->soltarApartado($st, $fabricaId);
+                }
+                $st->update(['estado' => 'cancelado', 'respondido_at' => now()]);
+                $canceladas->push($st);
+            }
+
+            if ($canceladas->isEmpty()) {
+                abort(422, 'Este surtido ya no tiene nada pendiente: todas las tiendas respondieron.');
+            }
+
+            $surtido->update([
+                'cancelado_at'       => now(),
+                'cancelado_por_id'   => $usuario->id,
+                'motivo_cancelacion' => $data['motivo'],
+            ]);
+            $this->recalcularEstadoSurtido($surtido->id);
+
+            return $canceladas;
+        });
+
+        // A quien le había llegado el aviso de validar se le dice que ya no.
+        // Si estaba programado, todavía no le había llegado nada.
+        if (! $eraProgramado) {
+            foreach ($canceladas as $st) {
+                NotificacionService::crear(
+                    'surtido_cancelado',
+                    'Surtido cancelado',
+                    "{$usuario->nombre} canceló el surtido #{$surtido->id} a {$st->tienda?->nombre}: {$data['motivo']}. Ya no tienes que recibirlo.",
+                    ['surtido_id' => $surtido->id],
+                    $st->vendedor_validador_id,
+                );
+            }
+        }
+
+        return response()->json($surtido->fresh([
+            'supervisor:id,nombre', 'tiendas.tienda:id,nombre', 'tiendas.vendedorValidador:id,nombre', 'tiendas.items.producto:id,nombre',
+        ]));
+    }
+
+    /**
      * GET /api/inventario/vendedores-tienda/{tiendaId}
      * Todos los vendedores activos. Los de esa tienda aparecen primero.
      * Se devuelven todos para que el supervisor pueda asignar cualquiera,
@@ -639,22 +771,27 @@ class SurtidoController extends Controller
     {
         // En la Bodega Fábrica no hay vendedores: lo que llega ahí entra a la
         // Reserva, y quien lo recibe es quien maneja la Reserva.
+        //
+        // Los supervisores también pueden recibir (dueño, 2026-11-07): a veces
+        // quien está para aceptar lo que llega es un supervisor y no un
+        // vendedor. Van después de la gente de esa tienda.
         if (Tienda::where('id', $tiendaId)->where('es_fabrica', true)->exists()) {
             return response()->json(
                 Usuario::with('tiendaDefault:id,nombre')
-                    ->where('acceso_reserva', true)
+                    ->where(fn($q) => $q->where('acceso_reserva', true)->orWhere('rol', 'supervisor'))
                     ->where('activo', true)
+                    ->orderByRaw("CASE WHEN rol = 'supervisor' THEN 1 ELSE 0 END")
                     ->orderBy('nombre')
-                    ->get(['id', 'nombre', 'email', 'tienda_default_id'])
+                    ->get(['id', 'nombre', 'email', 'rol', 'tienda_default_id'])
             );
         }
 
         $vendedores = Usuario::with('tiendaDefault:id,nombre')
-            ->where('rol', 'vendedor')
+            ->whereIn('rol', ['vendedor', 'supervisor'])
             ->where('activo', true)
-            ->orderByRaw('CASE WHEN tienda_default_id = ? THEN 0 ELSE 1 END', [$tiendaId])
+            ->orderByRaw("CASE WHEN rol = 'supervisor' THEN 1 WHEN tienda_default_id = ? THEN 0 ELSE 2 END", [$tiendaId])
             ->orderBy('nombre')
-            ->get(['id', 'nombre', 'email', 'tienda_default_id']);
+            ->get(['id', 'nombre', 'email', 'rol', 'tienda_default_id']);
 
         return response()->json($vendedores);
     }
@@ -845,10 +982,64 @@ class SurtidoController extends Controller
         $tiendas    = SurtidoTienda::where('surtido_id', $surtidoId)->get();
         $pendientes = $tiendas->where('estado', 'pendiente')->count();
         $rechazados = $tiendas->where('estado', 'rechazado')->count();
+        $aceptados  = $tiendas->where('estado', 'aceptado')->count();
 
         if ($pendientes === 0) {
-            $nuevoEstado = $rechazados > 0 ? 'rechazado_parcial' : 'completado';
+            // Las tiendas canceladas no cuentan como rechazo: si ninguna
+            // recibió ni rechazó nada, el surtido entero quedó cancelado.
+            $nuevoEstado = match (true) {
+                $rechazados > 0 => 'rechazado_parcial',
+                $aceptados > 0  => 'completado',
+                default         => 'cancelado',
+            };
             Surtido::where('id', $surtidoId)->update(['estado' => $nuevoEstado]);
+        }
+    }
+
+    /**
+     * Suelta lo que una tienda del surtido tenía apartado en la fábrica: el
+     * total del producto y, si lo apartó, la tela/medida/variante. Para
+     * rechazar y cancelar (al aceptar se suelta renglón por renglón).
+     */
+    private function soltarApartado(SurtidoTienda $st, int $fabricaId): void
+    {
+        foreach ($st->items as $item) {
+            $invFab = Inventario::where('producto_id', $item->producto_id)
+                ->where('tienda_id', $fabricaId)->lockForUpdate()->first();
+            if ($invFab && $invFab->cantidad_reservada >= $item->cantidad) {
+                $invFab->decrement('cantidad_reservada', $item->cantidad);
+            }
+            $this->soltarVarianteApartada($item, $fabricaId);
+        }
+    }
+
+    /**
+     * Suelta la tela/medida/variante que el renglón apartó al crearse. Los
+     * surtidos de antes del 2026-12-04 no apartaban nada (variante_apartada
+     * en falso): ahí no hay nada que soltar.
+     */
+    private function soltarVarianteApartada(SurtidoItem $item, int $fabricaId): void
+    {
+        if (! $item->variante_apartada) {
+            return;
+        }
+
+        $soltar = function ($query) use ($item) {
+            $fila = $query->lockForUpdate()->first();
+            if ($fila && $fila->cantidad_reservada > 0) {
+                $fila->decrement('cantidad_reservada', min((int) $fila->cantidad_reservada, (int) $item->cantidad));
+            }
+        };
+
+        if ($item->variante_id) {
+            $soltar(InventarioVariante::where('variante_id', $item->variante_id)->where('tienda_id', $fabricaId));
+            if ($item->combo_config_id) {
+                $soltar(InventarioVarianteCombinacion::where('variante_id', $item->variante_id)
+                    ->where('config_id', $item->combo_config_id)->where('tienda_id', $fabricaId));
+            }
+        } elseif (! empty($item->especificaciones['config_id'])) {
+            $soltar(InventarioVarianteConfig::where('config_id', (int) $item->especificaciones['config_id'])
+                ->where('tienda_id', $fabricaId));
         }
     }
 }

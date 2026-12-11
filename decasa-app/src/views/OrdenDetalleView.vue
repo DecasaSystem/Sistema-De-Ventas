@@ -1,8 +1,17 @@
 <script setup>
+// Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import { useReglasComision } from '@/composables/useReglasComision'
+import { hoyBogota } from '@/utils/fechas'
+import { miniatura } from '@/utils/video'
+import { num } from '@/utils/reglasComision'
+const reglasCom = useReglasComision()
 import IconoS from '@/components/common/IconoS.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
-import { cloudinaryOpt } from '@/utils/cloudinary'
-import { ref, computed, onMounted, watch } from 'vue'
+import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
+import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
+import { useVisorFoto } from '@/composables/useVisorFoto'
+import { descargarFoto } from '@/utils/fotos'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -10,36 +19,56 @@ import SolicitudesCambioPanel from '@/components/ordenes/SolicitudesCambioPanel.
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
 import PedirCambioDineroModal from '@/components/ordenes/PedirCambioDineroModal.vue'
 import { revisarCambiosDePlata } from '@/api/ordenes'
-import { getOrden, updateEstado, previsualizarAnulacion, revertirEntrega, descargarPdfOrden, descargarActaEntrega, descargarOrdenEntrega, reenviarCotizacion, asignarFechasEntrega, confirmarCotizacion, editarPago, eliminarBorrador as eliminarBorradorApi, previsualizarEliminacion, eliminarOrden as eliminarOrdenApi, previsualizarNumeracion, convertirSerie, cambiarNumeroOrden, cambiarProductoEntregado } from '@/api/ordenes'
+import { devolverPlata as devolverPlataApi } from '@/api/ordenes'
+import { marcarRecogeEnTienda } from '@/api/ordenes'
+import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
+import { getOrden, updateEstado, previsualizarAnulacion, revertirEntrega, descargarPdfOrden, descargarActaEntrega, reenviarCotizacion, asignarFechasEntrega, confirmarCotizacion, editarPago, eliminarBorrador as eliminarBorradorApi, previsualizarEliminacion, eliminarOrden as eliminarOrdenApi, previsualizarNumeracion, convertirSerie, cambiarNumeroOrden } from '@/api/ordenes'
 import api from '@/api'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { despachoPorOrden, crearEntregaDirecta, cancelarEntregaDirecta, entregasDeOrden, deshacerEntrega as deshacerEntregaApi } from '@/api/despacho'
 import EntregaDetalleModal from '@/components/despacho/EntregaDetalleModal.vue'
+import OrdenEntregaVistaPrevia from '@/components/despacho/OrdenEntregaVistaPrevia.vue'
 import { getDevoluciones, crearDevolucion } from '@/api/devoluciones'
+import { getGarantias } from '@/api/garantias'
+import ReportarGarantiaModal from '@/components/garantias/ReportarGarantiaModal.vue'
+import GarantiaTarjeta from '@/components/garantias/GarantiaTarjeta.vue'
+import FirmaRemotaOrden from '@/components/ordenes/FirmaRemotaOrden.vue'
+import CambiarFechaVentaModal from '@/components/ordenes/CambiarFechaVentaModal.vue'
+import AgregarEntregadoModal from '@/components/ordenes/AgregarEntregadoModal.vue'
+import DeclaracionOrden from '@/components/anexo/DeclaracionOrden.vue'
+import { ShieldCheckIcon } from '@heroicons/vue/24/outline'
 import { tomarFacturacion, marcarFacturada } from '@/api/pagos'
 import { getReceptores, crearConsulta, getConsultas, ajustarPrecio as ajustarPrecioApi } from '@/api/consultas'
 import { pdfAnexo } from '@/api/anexos'
+import { useTextosNegocio, rellenar, datosEmpresa } from '@/utils/textosNegocio'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import RegistroPagoModal from '@/components/ordenes/RegistroPagoModal.vue'
 import EditarOrdenModal from '@/components/ordenes/EditarOrdenModal.vue'
+import CambioProductoModal from '@/components/ordenes/CambioProductoModal.vue'
+import RecogidaAcciones from '@/components/despacho/RecogidaAcciones.vue'
 import ChatOrden from '@/components/ordenes/ChatOrden.vue'
 // Se usaba sin importar: mientras cargaba la orden no se veía nada
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import { SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
-import { DocumentIcon, EnvelopeIcon, ChatBubbleLeftEllipsisIcon, ArrowDownTrayIcon, CalendarIcon, BuildingOffice2Icon, TruckIcon, PencilSquareIcon, ClockIcon, CheckBadgeIcon, LockClosedIcon, WrenchScrewdriverIcon, CheckCircleIcon, UserGroupIcon, CurrencyDollarIcon, BanknotesIcon, ExclamationTriangleIcon, SwatchIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
+import { DocumentIcon, DocumentTextIcon, EnvelopeIcon, ChatBubbleLeftEllipsisIcon, ArrowDownTrayIcon, CalendarIcon, BuildingOffice2Icon, TruckIcon, PencilSquareIcon, ClockIcon, CheckBadgeIcon, LockClosedIcon, WrenchScrewdriverIcon, CheckCircleIcon, UserGroupIcon, CurrencyDollarIcon, BanknotesIcon, ExclamationTriangleIcon, SwatchIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
-import { pctDeMonto, formatPct } from '@/utils/descuentos'
+import { pctDeMonto, formatPct, descuentoDelItem } from '@/utils/descuentos'
+import { textoRebaja } from '@/utils/promociones'
 import { formatoDuracion } from '@/utils/duracion'
-import { PhotoIcon } from '@heroicons/vue/24/outline'
+import { useAjustesSistema } from '@/utils/ajustesSistema'
+import { PhotoIcon, PlusCircleIcon } from '@heroicons/vue/24/outline'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { restauracionCompartidaCon } from '@/utils/ordenCompartida'
+import { pdfAImagen, sePuedeCompartir, compartirImagen, descargarImagen } from '@/utils/pdfAImagen'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route = useRoute()
 const { cargar: cargarTipos, nombre: nombreProceso } = useTiposProceso()
 const router = useRouter()
 const auth = useAuthStore()
+const textosNegocio = useTextosNegocio()
 const toast = useToast()
 
 const orden = ref(null)
@@ -47,14 +76,14 @@ const orden = ref(null)
 // la lleva el cliente y es el comprobante de lo que compró.
 const devoluciones = ref([])
 const loading = ref(true)
-const verFactura = ref(false)
+// Fotos en grande (facturas, comprobantes, bocetos…) con Descargar y Compartir.
+const { abrirFoto } = useVisorFoto()
 
 /** Las fotos de lo entregado en una entrega: todas las de cada producto, o la única de las entregas de antes. */
 function urlsFotosProducto(e) {
   if (e?.fotos_producto?.length) return e.fotos_producto.map(f => f.url)
   return e?.foto_producto ? [e.foto_producto] : []
 }
-const bocetoModal = ref('')
 const error = ref('')
 // La orden no existe (se eliminó, o el enlace o aviso es viejo): no es una falla,
 // se muestra como pantalla propia y no como texto rojo del servidor.
@@ -66,6 +95,18 @@ const estadoError = ref('')
 const enviandoEmail = ref(false)
 const emailManual = ref('')
 const mostrarEmailManual = ref(false)
+// Qué se le manda al cliente (correo y WhatsApp) cuando la orden tiene el
+// anexo firmado en el sistema: la orden, el anexo o los dos juntos (pedido
+// del usuario, 2026-12-04). `anexo_enlaces` lo manda el servidor solo a quien
+// puede mandarlo; sin él, va la orden como siempre.
+const documentosCorreo = ref('ambos')
+const puedeMandarAnexo = computed(() => !!(orden.value?.anexo_garantia && orden.value?.anexo_enlaces?.anexo))
+const queMandar = computed(() => puedeMandarAnexo.value ? documentosCorreo.value : 'orden')
+const OPCIONES_CORREO = [
+  { valor: 'orden', texto: 'Orden' },
+  { valor: 'anexo', texto: 'Anexo' },
+  { valor: 'ambos', texto: 'Los dos' },
+]
 
 const fechasEdicion = ref({})
 
@@ -104,11 +145,13 @@ const miEntregaDirectaPendiente = computed(() => {
 // El despacho que de verdad la tiene tomada. Una orden puede arrastrar el
 // despacho de una ruta que ya se cerró sin entregarla, o de una entrega que
 // se revirtió; esa fila vieja no la está despachando nadie y no debe tapar el
-// botón. Es el mismo criterio del backend.
+// botón. Tampoco la parada que ya se entregó en una ruta que sigue andando
+// (entrega parcial: lo que falta se entrega aparte). Es el mismo criterio del
+// backend (DespachoItem::scopeVivas).
 const ESTADOS_DESPACHO_VIVO = ['borrador', 'asignado', 'en_ruta']
 const despachoActivo = computed(() => {
   const d = despachoEntrega.value
-  return d && ESTADOS_DESPACHO_VIVO.includes(d.despacho?.estado) ? d : null
+  return d && d.estado === 'pendiente' && ESTADOS_DESPACHO_VIVO.includes(d.despacho?.estado) ? d : null
 })
 
 // Quién la tiene agarrada, en palabras. No toda entrega viva es "una ruta":
@@ -178,7 +221,7 @@ function continuarEntregaDirecta() {
 }
 
 async function cancelarMiEntregaDirecta() {
-  if (!confirm('¿Cancelar esta entrega? La orden vuelve a quedar lista para despachar.')) return
+  if (!await confirmar('¿Cancelar esta entrega? La orden vuelve a quedar lista para despachar.', { boton: 'Cancelar entrega', cancelar: 'Volver', tono: 'peligro' })) return
   try {
     await cancelarEntregaDirecta(orden.value.id)
     toast.success('Entrega cancelada.')
@@ -221,19 +264,35 @@ const clienteTipo = computed(() => {
 // La venta compartida es de los dos: del vendedor y de su covendedor, o de
 // la tienda a la que se le abona la mitad. Misma regla que el backend
 // (Orden::laPuedeEditar): quien la ve porque es parte, la edita y le cobra.
-const esParteDeLaOrden = computed(() => {
+// ¿Puede cobrarla / editarla quien la mira? Lo dice el servidor
+// (`puede_cobrar`, `puede_editar`, con Orden::laPuedeCobrar / laPuedeEditar):
+// ahí está la regla de "las ventas de la tienda son de la tienda", que la
+// pantalla no puede repetir (no sabe cuál es la sede de independientes). Si
+// la respuesta no lo trae (servidor viejo), la regla de antes.
+function esParteDeLaOrden(campo) {
   const o  = orden.value
-  const yo = Number(auth.usuario?.id)
   if (!o) return false
+  if (typeof o[campo] === 'boolean') return o[campo]
+  const yo = Number(auth.usuario?.id)
   if (Number(o.vendedor_id) === yo || Number(o.covendedor_id) === yo) return true
   const miTienda = Number(auth.usuario?.tienda_default_id)
   return !!o.tienda_abonada_id && !!miTienda && Number(o.tienda_abonada_id) === miTienda && o.estado !== 'borrador'
-})
+}
+
+// "Tela por definir" apagado en Gestión → Ajustes: lo vendido así no espera
+// la tela ni muestra el aviso, y el texto guardado ("Cuero · tela por
+// definir") se lee como la medida sola.
+const ajustesSistema = useAjustesSistema()
+const pideTela = computed(() => ajustesSistema.value.tela_por_definir !== false)
+function textoVariante(item) {
+  const t = item.variante_texto ?? ''
+  return item.tela_por_definir && !pideTela.value ? t.replace(/ · tela por definir/i, '') : t
+}
 
 const puedeEditar = computed(() => {
   if (!orden.value) return false
   if (orden.value.estado === 'cancelado') return false
-  if (auth.soloVeSusOrdenes && !esParteDeLaOrden.value) return false
+  if (auth.soloVeSusOrdenes && !esParteDeLaOrden('puede_editar')) return false
   return true
 })
 
@@ -280,6 +339,9 @@ const fechaEntregaOrden = computed(() => {
 // era una venta normal. Ahí "NORMAL" le pide al backend el siguiente número
 // normal DE SU TIENDA — Pereira lleva su propio consecutivo aparte de Armenia,
 // así que el número correcto sale solo, no hay que elegirlo a mano.
+// Fecha de la venta: solo super admin (ver CambiarFechaVentaModal).
+const mostrarFechaVenta = ref(false)
+
 const mostrarNumeracion = ref(false)
 const numSerie          = ref('FV2')
 const numCorrer         = ref(true)
@@ -348,14 +410,14 @@ async function aplicarConversion() {
   // la orden paga de comisión y lo que le suma a la meta. Va en el aviso.
   const m = numPrevia.value?.items_a_tocar ?? 0
   const porItems = m
-    ? `\n\n${m} mueble(s) ${numSerie.value === 'R' ? 'pasan a ser del cliente' : 'dejan de ser restauración'}: cambia cómo se comisiona esta orden.`
+    ? `\n\n${m} mueble(s) ${numSerie.value === 'R' ? 'pasan a ser del cliente' : 'dejan de ser restauración'}: cambia cómo se bonifica esta orden.`
     : ''
   const aviso = (n
     ? `Se convierte a ${numPrevia.value.orden.a} y se corren ${n} orden(es).`
     : `Se convierte a ${numPrevia.value.orden.a} sin correr las siguientes (queda el hueco).`)
     + porItems
     + '\n\nEsto NO se deshace con un botón. ¿Seguro?'
-  if (!confirm(aviso)) return
+  if (!await confirmar(aviso, { titulo: '¿Cambiar el número de la orden?', boton: 'Cambiar número', tono: 'aviso' })) return
 
   numAplicando.value = true
   try {
@@ -366,7 +428,10 @@ async function aplicarConversion() {
     })
     toast.success(`Ahora es ${data.referencia}${data.corridas.length ? ` · ${data.corridas.length} orden(es) corridas` : ''}`)
     mostrarNumeracion.value = false
-    await cargar()
+    // Antes llamaba a un `cargar()` que no existe en esta vista: la conversión
+    // ya estaba guardada, pero el ReferenceError caía en el catch y salía
+    // "No se pudo convertir" encima del aviso de éxito.
+    await cargarOrden()
   } catch (e) {
     toast.error(e.response?.data?.message
       || Object.values(e.response?.data?.errors ?? {}).flat()[0]
@@ -380,14 +445,14 @@ async function aplicarNumeroManual() {
   const n = parseInt(numNuevoNumero.value, 10)
   if (!n || n < 1) { toast.error('Escribe un número válido'); return }
   if (n === orden.value.numero_orden) { toast.error('Es el mismo número que ya tiene'); return }
-  if (!confirm(`Cambiar ${orden.value.referencia} a #${n}.\n\nNo corre ninguna otra orden. ¿Seguro?`)) return
+  if (!await confirmar(`Cambiar ${orden.value.referencia} a #${n}.\n\nNo corre ninguna otra orden. ¿Seguro?`, { titulo: '¿Cambiar el número?', boton: 'Cambiar número', tono: 'aviso' })) return
 
   numGuardandoNum.value = true
   try {
     const { data } = await cambiarNumeroOrden(orden.value.id, n)
     toast.success(`Ahora es ${data.referencia}`)
     mostrarNumeracion.value = false
-    await cargar()
+    await cargarOrden()
   } catch (e) {
     toast.error(e.response?.data?.message
       || Object.values(e.response?.data?.errors ?? {}).flat()[0]
@@ -412,7 +477,8 @@ const transicionesValidas = {
   pendiente_cotizacion: ['cancelado'],
   pendiente_anticipo: ['en_produccion', 'listo_entrega', 'entregado', 'cancelado'],
   en_produccion: ['listo_entrega', 'entregado', 'cancelado'],
-  listo_entrega: [],
+  // Desmarcarla va por su propio botón ("Devolver a espera").
+  listo_entrega: ['cancelado'],
   en_camino: [],
   entregado: [],
   cancelado: [],
@@ -470,6 +536,48 @@ function puedeDanarse(item) {
     && (Number(item.pendiente_entregar ?? (item.cantidad - (item.cantidad_entregada || 0))) > 0)
 }
 
+// ── Definir la tela ──────────────────────────────────────────────────────
+// Se vendió la medida sin escoger tela ("la 1.40, la tela la escoge en la
+// casa"). Mientras no se defina, despacho no la deja cargar.
+const telaItem      = ref(null)
+const telaOpciones  = ref([])
+const telaCargando  = ref(false)
+const telaElegida   = ref(null)
+const telaGuardando = ref(false)
+
+async function abrirDefinirTela(item) {
+  telaItem.value     = item
+  telaElegida.value  = null
+  telaOpciones.value = []
+  telaCargando.value = true
+  try {
+    // Las telas solas (sin cruzarlas con las medidas): la medida ya está.
+    const { data } = await api.get(`/productos/${item.producto_id}/variantes`, {
+      params: { tienda_id: item.tienda_origen_id ?? orden.value.tienda_id, skip_combos: 1 },
+    })
+    telaOpciones.value = (data ?? []).filter(v => v.marca_tela || v.nombre_color)
+  } catch {
+    toast.error('No se pudieron cargar las telas.')
+  } finally {
+    telaCargando.value = false
+  }
+}
+
+async function guardarTela() {
+  if (!telaItem.value || !telaElegida.value || telaGuardando.value) return
+  telaGuardando.value = true
+  try {
+    await api.post(`/ordenes/${orden.value.id}/items/${telaItem.value.id}/definir-tela`, { variante_id: telaElegida.value })
+    toast.success('Tela definida.')
+    telaItem.value = null
+    await cargarOrden()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo definir la tela.')
+  } finally {
+    telaGuardando.value = false
+  }
+}
+
 function abrirDano(item) {
   danoItem.value = item
   danoMotivo.value = ''
@@ -496,7 +604,7 @@ async function guardarDano() {
       cantidad: Number(danoCantidad.value) || 1,
       motivo: danoMotivo.value.trim(),
       foto_url: fotoUrl,
-      fecha: new Date().toISOString().slice(0, 10),
+      fecha: hoyBogota(),
       preferencia_cliente: danoPreferencia.value || undefined,
     })
     toast.success('Registrado. Producción decide si se arregla o se cambia.')
@@ -509,11 +617,64 @@ async function guardarDano() {
   }
 }
 
+// ── Garantías (después de entregado) ────────────────────────────────────────
+// Se dañó algo que el cliente ya tenía en la casa. Se reporta por producto;
+// quien decide lo manda al taller, a domicilio, lo cambia o lo cierra. Si va
+// al taller, el producto vuelve a estar "por entregar" en esta misma orden y
+// se le entrega otra vez con acta.
+const garantias     = ref([])
+const garantiaItem  = ref(null)
+
+async function cargarGarantias(ordenId) {
+  try {
+    garantias.value = (await getGarantias({ orden_id: ordenId }, { silencioso: true })).data
+  } catch {
+    garantias.value = []
+  }
+}
+
+const ESTADOS_SIN_GARANTIA = ['cancelado', 'borrador', 'cotizacion', 'pendiente_cotizacion']
+
+/** Unidades que el cliente tiene en la casa y no están ya en un reclamo sin dictamen. */
+function reclamables(item) {
+  const enTramite = garantias.value
+    .filter(g => g.orden_item_id === item.id && ['pendiente', 'a_domicilio', 'por_devolver'].includes(g.estado))
+    .reduce((s, g) => s + g.cantidad, 0)
+  return Number(item.cantidad_entregada || 0) - enTramite
+}
+
+function puedeGarantia(item) {
+  return orden.value && !ESTADOS_SIN_GARANTIA.includes(orden.value.estado)
+    && !item.devuelto_en && reclamables(item) > 0
+}
+
+/** La garantía abierta de este renglón, o la que lo trajo como reemplazo. */
+function garantiaDeItem(item) {
+  const abierta = garantias.value.find(g => g.orden_item_id === item.id
+    && !['resuelta', 'no_procede'].includes(g.estado))
+  if (abierta) return { texto: 'En garantía', cls: 'bg-blue-50 text-blue-700 border-blue-200' }
+  if (garantias.value.some(g => g.orden_item_nuevo_id === item.id)) {
+    return { texto: 'Reposición por garantía', cls: 'bg-teal-50 text-teal-700 border-teal-200' }
+  }
+  return null
+}
+
+async function garantiaGuardada() {
+  garantiaItem.value = null
+  await cargarOrden()
+}
+
 /** Las fotos del comprobante de un pago; los viejos traen una sola. */
 function fotosDePago(pago) {
   const lista = pago?.comprobante_fotos
   if (Array.isArray(lista) && lista.length) return lista.filter(Boolean)
   return pago?.comprobante_url ? [pago.comprobante_url] : []
+}
+
+/** Abre el visor con las fotos del comprobante de ese pago (sin los PDF), desde la que se tocó. */
+function verComprobantesPago(pago, url) {
+  const fotos = fotosDePago(pago).filter(u => !esUrlDePdf(u))
+  abrirFoto(fotos, { indice: Math.max(0, fotos.indexOf(url)), nombre: `Comprobante ${pago.tipo ?? ''}`.trim() })
 }
 
 /** Todas las fotos del comprobante; las órdenes viejas traen una sola. */
@@ -532,46 +693,99 @@ const porcentajePagado = computed(() => {
   return Math.min(100, Math.round((orden.value.total_pagado / orden.value.valor_total) * 100))
 })
 
-// ── Corregir el medio de un pago ─────────────────────────────────────────────
+// ── Corregir un pago: el anticipo o cualquier abono ──────────────────────────
 // Si un pago quedó como efectivo cuando fue transferencia, la caja de la tienda
-// muestra plata que no está. Se puede arreglar en cualquier estado de la orden
-// porque cambiar el medio no mueve montos ni saldos.
-// El vendedor puede corregir sus propios pagos: equivocarse al elegir el medio
-// es normal y no debe depender de que un supervisor esté disponible. Lo que no
-// se puede es negarlo después: cada cambio queda firmado con nombre y hora.
+// muestra plata que no está: el medio se arregla en cualquier estado. Si se
+// digitó mal la cifra de un abono, el monto se arregla mientras la orden no
+// haya salido (antes solo se podía con el anticipo, desde Editar).
+// El vendedor también puede corregir (la de su venta, la del compañero o la
+// que se compartió con su tienda, como al cobrar): lo de plata le llega a un
+// supervisor para aprobar. Lo que no se puede es negarlo después: cada cambio
+// queda firmado con nombre y hora.
 const puedeCorregirMedio = computed(() => {
   if (!orden.value) return false
   if (auth.isSupervisor || auth.isFacturador) return true
-  return Number(orden.value.vendedor_id) === Number(auth.usuario?.id)
+  return puedeEditar.value
 })
 
-/** Si este pago ya fue corregido, quién lo hizo y cuándo. */
-function correccionDe(pago) {
-  const ediciones = orden.value?.ediciones ?? []
-  for (const e of ediciones) {
+/**
+ * Si este pago ya fue corregido (el medio o el monto), quién lo hizo y
+ * cuándo: la última corrección de cada cosa. "Anticipo registrado" también se
+ * anota como pago_X_monto, pero sin "antes": eso no es una corrección.
+ */
+function correccionesDe(pago) {
+  const campos = { [`pago_${pago.id}_metodo`]: 'metodo', [`pago_${pago.id}_monto`]: 'monto' }
+  const hallado = {}
+  for (const e of (orden.value?.ediciones ?? [])) {
     for (const c of (e.cambios ?? [])) {
-      if (c.campo === `pago_${pago.id}_metodo`) {
-        return { usuario: e.usuario?.nombre ?? 'alguien', fecha: e.created_at, ...c }
-      }
       // Corregido por una solicitud aprobada: el cambio va adentro.
-      const dentro = c.tipo === 'aprobacion_dinero'
-        ? (c.cambios ?? []).find(x => x.campo === `pago_${pago.id}_metodo`)
-        : null
-      if (dentro) {
-        return { usuario: `${c.revisado_por} (lo pidió ${c.solicitado_por})`, fecha: e.created_at, ...dentro }
+      const filas = c.tipo === 'aprobacion_dinero'
+        ? (c.cambios ?? []).map(x => ({ ...x, usuario: `${c.revisado_por} (lo pidió ${c.solicitado_por})` }))
+        : [{ ...c, usuario: e.usuario?.nombre ?? 'alguien' }]
+      for (const f of filas) {
+        const que = campos[f.campo]
+        if (!que || hallado[que] || f.antes === null || f.antes === undefined) continue
+        hallado[que] = { ...f, que, fecha: e.created_at }
       }
     }
   }
-  return null
+  return ['monto', 'metodo'].map(q => hallado[q]).filter(Boolean)
 }
 
+const valorCorregido = (c, v) => c.que === 'monto'
+  ? '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
+  : v
+
+// ── Corregir un pago (anticipo o abono) ──────────────────────────────────────
+// El medio se corrige en cualquier estado; el monto, mientras la orden no haya
+// salido (la misma regla del servidor, PagoController::ESTADOS_CORRIGE_MONTO).
+// Un vendedor no lo guarda directo: va como solicitud, con motivo y soporte.
+const ESTADOS_CORRIGE_MONTO = ['borrador', 'pendiente_anticipo', 'en_produccion', 'listo_entrega', 'en_camino']
 const pagoCorrigiendo = ref(null)
+const montoNuevo      = ref(0)
 const medioNuevo      = ref('efectivo')
 const referenciaNueva = ref('')
 const guardandoMedio  = ref(false)
 
+const puedeCorregirMonto = computed(() => ESTADOS_CORRIGE_MONTO.includes(orden.value?.estado))
+const correccionVaAAprobacion = computed(() =>
+  auth.usuario?.rol === 'vendedor' && orden.value?.estado !== 'borrador')
+
+// El descuento por efectivo/transferencia se pierde si el pago pasa a tarjeta,
+// Addi u otro (la misma regla del servidor, Pago::pierdeDescuentoSiPasaA).
+const correccionPierdeDescuento = computed(() => {
+  const o = orden.value, p = pagoCorrigiendo.value
+  if (!o || !p) return false
+  return Number(o.descuento_condicionado) > 0 && !o.descuento_condicionado_revertido_at
+    && medioNuevo.value !== p.metodo && !['efectivo', 'transferencia'].includes(medioNuevo.value)
+})
+
+// Y al revés: si la orden lo perdió y el pago con tarjeta fue en efectivo o
+// transferencia, vuelve, mientras no quede otro pago con tarjeta. El servidor
+// decide al final (si ya pagó el precio completo, no vuelve).
+const correccionRecuperaDescuento = computed(() => {
+  const o = orden.value, p = pagoCorrigiendo.value
+  if (!o || !p || !o.descuento_condicionado_revertido_at) return false
+  if (medioNuevo.value === p.metodo || !['efectivo', 'transferencia'].includes(medioNuevo.value)) return false
+  return !(o.pagos ?? []).some(x => x.id !== p.id && x.tipo !== 'reembolso'
+    && x.metodo && !['efectivo', 'transferencia'].includes(x.metodo))
+})
+
+// Hasta cuánto puede quedar este pago: el total (sin descuento, si se pierde)
+// menos lo demás que se ha pagado.
+const maximoDelPago = computed(() => {
+  if (!orden.value || !pagoCorrigiendo.value) return 0
+  const otros = (orden.value.pagos ?? [])
+    .filter(p => p.id !== pagoCorrigiendo.value.id)
+    .reduce((s, p) => s + Number(p.monto || 0), 0)
+  const total = Number(orden.value.valor_total || 0)
+    + (correccionPierdeDescuento.value ? Number(orden.value.descuento_condicionado || 0) : 0)
+  return Math.max(0, total - otros)
+})
+
 function abrirCorregirMedio(pago) {
   pagoCorrigiendo.value = pago
+  montoNuevo.value      = Number(pago.monto)
   medioNuevo.value      = pago.metodo ?? 'efectivo'
   referenciaNueva.value = pago.referencia ?? ''
 }
@@ -582,19 +796,49 @@ const solicitudPago    = ref(null)   // { cambios, pedido } para SolicitarCambio
 const showPedirDinero  = ref(false)  // orden vencida para el vendedor
 function cargarSolicitudes() { panelSolicitudes.value?.cargar() }
 
+// El vendedor que subió la orden pide cancelarla (usuario, 2026-11-17): le
+// quita la venta y la bonificación, así que la aprueba un supervisor, como un
+// cambio de dinero. Solo vendedor o covendedor, no los compañeros de tienda.
+const puedePedirCancelar = computed(() => {
+  const o = orden.value
+  if (!o || auth.isSupervisor) return false
+  const yo = Number(auth.usuario?.id)
+  if (Number(o.vendedor_id) !== yo && Number(o.covendedor_id) !== yo) return false
+  if (!['borrador', 'pendiente_cotizacion', 'pendiente_anticipo', 'en_produccion', 'listo_entrega'].includes(o.estado)) return false
+  if (o.estado === 'listo_entrega' && (despachoActivo.value || miEntregaDirectaPendiente.value)) return false
+  return !panelSolicitudes.value?.hayPendiente
+})
+function pedirCancelar() {
+  const algoEntregado = (orden.value?.items ?? []).some(i => Number(i.cantidad_entregada) > 0)
+  solicitudPago.value = {
+    cancelacion: true,
+    cambios: [{ label: algoEntregado ? 'Cancelar lo que falta (ya se entregó una parte)' : 'Cancelar la orden', antes: 'Activa', despues: 'Cancelada' }],
+    pedido: { cancelar: true },
+  }
+}
+
 async function guardarMedio() {
   if (!pagoCorrigiendo.value) return
+  const monto = puedeCorregirMonto.value ? Number(montoNuevo.value) : Number(pagoCorrigiendo.value.monto)
+  if (!(monto > 0)) {
+    toast.error('El monto tiene que ser mayor a $0.')
+    return
+  }
+  // Solo si el monto cambia: corregir el medio no se frena por cómo esté el saldo.
+  if (Math.abs(monto - Number(pagoCorrigiendo.value.monto)) > 0.009 && monto > maximoDelPago.value + 0.01) {
+    toast.error(`Con los demás pagos se pasaría del total de la orden: este pago puede ser hasta $${Math.round(maximoDelPago.value).toLocaleString('es-CO')}.`)
+    return
+  }
   guardandoMedio.value = true
   const datos = {
-    monto:      Number(pagoCorrigiendo.value.monto),   // igual: solo cambia el medio
+    monto,
     metodo:     medioNuevo.value,
     referencia: referenciaNueva.value || null,
   }
   try {
-    // Nadie más que el supervisor cambia el medio de un pago solo: va a
-    // aprobación (antes solo el rol 'vendedor'; ver CambiosDePlata en la API).
-    // La referencia sola sí la corrige directo (el servidor no la cuenta).
-    if (!auth.isSupervisor && orden.value?.estado !== 'borrador') {
+    // Un vendedor no cambia el monto ni el medio de un pago solo: va a
+    // aprobación. La referencia sola sí la corrige directo (el servidor no la cuenta).
+    if (correccionVaAAprobacion.value) {
       const pedido = { pago: { id: pagoCorrigiendo.value.id, ...datos } }
       const { data: rev } = await revisarCambiosDePlata(orden.value.id, pedido)
       if (rev.cambios?.length) {
@@ -603,24 +847,48 @@ async function guardarMedio() {
         return
       }
     }
-    await editarPago(pagoCorrigiendo.value.id, datos)
-    toast.success('Medio de pago corregido. La caja se ajusta sola.')
+    let resp
+    try {
+      resp = await editarPago(pagoCorrigiendo.value.id, datos)
+    } catch (e) {
+      // Pasarlo a tarjeta quita el descuento por efectivo: el servidor avisa
+      // primero, y solo se sigue si quien corrige lo acepta.
+      const riesgo = e.response?.status === 409 ? e.response.data?.descuento_en_riesgo : null
+      if (!riesgo) throw e
+      const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
+      if (!await confirmar(`${e.response.data.message}\n\nTotal actual: ${pesos(riesgo.valor_actual)} → sin descuento: ${pesos(riesgo.valor_sin_descuento)}.\n\n¿Corregir el pago de todas formas?`, { titulo: '¿Corregir el pago de todas formas?', boton: 'Corregir el pago', tono: 'aviso' })) return
+      resp = await editarPago(pagoCorrigiendo.value.id, { ...datos, aceptar_perdida_descuento: true })
+    }
+    toast.success(resp?.data?.descuento_revertido
+      ? 'Pago corregido. Se quitó el descuento por efectivo: el total de la orden subió.'
+      : resp?.data?.descuento_devuelto
+      ? 'Pago corregido. Volvió el descuento por efectivo: el total de la orden bajó.'
+      : 'Pago corregido. La caja y el saldo se ajustan solos.')
     pagoCorrigiendo.value = null
     await cargarOrden()
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo corregir el medio de pago.')
+    toast.error(e.response?.data?.message ?? 'No se pudo corregir el pago.')
   } finally {
     guardandoMedio.value = false
   }
 }
 
+// Los descuentos propios de cada producto, sumados (sin lo devuelto).
+const descuentoEnProductos = computed(() =>
+  (orden.value?.items ?? [])
+    .filter(i => !i.devuelto_en)
+    .reduce((s, i) => s + (descuentoDelItem(i)?.total ?? 0), 0)
+)
+
 // Subtotal antes de descuentos: se reconstruye sumándolos de vuelta, porque lo
 // que se guarda es el monto rebajado.
 const subtotalBruto = computed(() => {
   if (!orden.value) return 0
+  // Sin el flete: va encima de los productos, no es parte de lo rebajado.
   return Number(orden.value.valor_total || 0)
     + Number(orden.value.descuento_total || 0)
     + Number(orden.value.descuento_condicionado || 0)
+    - Number(orden.value.costo_envio || 0)
 })
 
 // ¿Puede dar la orden por lista para entregar? El supervisor siempre; el
@@ -639,7 +907,7 @@ const puedeMarcarLista = computed(() => {
 const marcandoLista = ref(false)
 
 async function marcarListaParaEntrega() {
-  if (!confirm('¿Ya está toda la mercancía de esta orden en la tienda? Quedará lista para entregar.')) return
+  if (!await confirmar('¿Ya está toda la mercancía de esta orden en la tienda? Quedará lista para entregar.', { boton: 'Sí, está lista', tono: 'normal' })) return
   marcandoLista.value = true
   try {
     await updateEstado(orden.value.id, 'listo_entrega')
@@ -651,6 +919,32 @@ async function marcarListaParaEntrega() {
     toast.error(e.response?.data?.message || 'No se pudo marcar')
   } finally {
     marcandoLista.value = false
+  }
+}
+
+// "Lo recoge en la tienda" (usuario, 2026-11-28): el cliente queda de ir por
+// él después. La orden sale de la cola del camión y se entrega desde aquí con
+// "Entregar ahora". Si se puede prender lo dice el servidor
+// (`recoge_en_tienda_no_se_puede`: null = sí; si no, el motivo).
+const ESTADOS_ENTREGABLES = ['pendiente_anticipo', 'en_produccion', 'listo_entrega']
+const puedeOfrecerRecoger = computed(() =>
+  orden.value?.puede_editar && !orden.value?.recoge_en_tienda
+  && ESTADOS_ENTREGABLES.includes(orden.value?.estado)
+  && !orden.value?.recoge_en_tienda_no_se_puede
+)
+const cambiandoRecoge = ref(false)
+// Se deshace con el mismo botón: no hace falta confirmar (confirm() es solo
+// para borrar o descartar).
+async function cambiarRecogeEnTienda(recoge) {
+  cambiandoRecoge.value = true
+  try {
+    await marcarRecogeEnTienda(orden.value.id, recoge)
+    toast.success(recoge ? 'Lo recoge en la tienda' : 'Vuelve a la cola de despacho')
+    await cargarOrden()
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo cambiar')
+  } finally {
+    cambiandoRecoge.value = false
   }
 }
 
@@ -669,7 +963,7 @@ async function devolverAEspera() {
     ? `\n\nOjo: ya se entregaron ${yaEntregados} de ${orden.value.entrega.total} productos, y eso NO se deshace al volver a espera. `
       + 'Si esa entrega fue un error, usa "Deshacer esta entrega" en Entregas realizadas.'
     : ''
-  if (!confirm(`¿Devolver esta orden a espera? Dejará de estar lista para entregar y se podrá editar de nuevo.${aviso}`)) return
+  if (!await confirmar(`¿Devolver esta orden a espera? Dejará de estar lista para entregar y se podrá editar de nuevo.${aviso}`, { boton: 'Devolver a espera', tono: 'aviso' })) return
   devolviendoAEspera.value = true
   try {
     await updateEstado(orden.value.id, 'pendiente_anticipo')
@@ -685,7 +979,11 @@ async function devolverAEspera() {
 const puedeCambiarEstado = computed(() => {
   if (!orden.value) return false
   if (!auth.isSupervisor) return false
-  if (['entregado', 'cancelado', 'listo_entrega', 'en_camino'].includes(orden.value.estado)) return false
+  // Lista para entregar: solo se puede cancelar, y solo si nadie la está
+  // despachando (usuario, 2026-11-17: se entregó una parte y lo que falta
+  // está en la tienda; antes había que devolverla a espera primero).
+  if (orden.value.estado === 'listo_entrega') return !despachoActivo.value && !miEntregaDirectaPendiente.value
+  if (['entregado', 'cancelado', 'en_camino'].includes(orden.value.estado)) return false
   // Con ítems personalizados el avance lo lleva Producción, pero cancelar la
   // venta es decisión de la orden: antes se escondía todo el selector y no
   // había forma de anular una orden con algo en el taller.
@@ -715,7 +1013,7 @@ const puedeRegistrarPago = computed(() => {
   // 'entregado' se permite para cobrar el saldo residual de una venta directa.
   if (['cancelado', 'borrador'].includes(orden.value.estado)) return false
   if (orden.value.saldo_pendiente <= 0) return false
-  if (auth.soloVeSusOrdenes && !esParteDeLaOrden.value) return false
+  if (auth.soloVeSusOrdenes && !esParteDeLaOrden('puede_cobrar')) return false
   return true
 })
 
@@ -739,6 +1037,38 @@ function fmtFechaCorta(f) {
   if (!f) return ''
   return new Date(String(f).substring(0, 10) + 'T00:00:00')
     .toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+// ── Fuera del pool ──────────────────────────────────────────────────────────
+// Una orden que no suma a la meta ni al pool de su tienda y no paga comisión.
+// Dueño, 2026-10-23: en Norte las ventas de Jessica ya se le pagaron aparte y
+// las FV2 de Margarita no son del equipo. La pone un supervisor con acceso a
+// comisiones, con el motivo; la orden sigue siendo venta para todo lo demás.
+const puedeMarcarPool = computed(() =>
+  auth.isSupervisor && auth.tieneAccesoComisiones && orden.value
+  && !['borrador', 'cotizacion', 'pendiente_cotizacion'].includes(orden.value.estado))
+const formPool = ref(false)
+const motivoPool = ref('')
+const guardandoPool = ref(false)
+
+async function cambiarFueraDelPool(fuera) {
+  if (fuera && !motivoPool.value.trim()) return toast.error('Escribe el motivo')
+  guardandoPool.value = true
+  try {
+    await api.patch(`/comisiones/ordenes/${orden.value.id}/fuera-del-pool`, { fuera, motivo: fuera ? motivoPool.value.trim() : null })
+    orden.value.fuera_del_pool = fuera
+    orden.value.fuera_del_pool_motivo = fuera ? motivoPool.value.trim() : null
+    orden.value.fuera_del_pool_at = fuera ? new Date().toISOString() : null
+    formPool.value = false
+    motivoPool.value = ''
+    toast.success(fuera
+      ? 'Listo: esta orden ya no suma al pool. Las bonificaciones se recalculan en unos minutos.'
+      : 'Listo: la orden vuelve a sumar al pool. Las bonificaciones se recalculan en unos minutos.', 6000)
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar')
+  } finally {
+    guardandoPool.value = false
+  }
 }
 
 async function cargarOrden() {
@@ -775,6 +1105,7 @@ async function cargarOrden() {
     } catch {
       devoluciones.value = []
     }
+    cargarGarantias(data.id)
   } catch (e) {
     if (e.response?.status === 404) {
       noExiste.value = {
@@ -909,56 +1240,46 @@ async function doRevertirEntrega() {
 }
 
 // ── Cambiar un producto ya entregado ─────────────────────────────────────────
-// La señora recibio la mesa, la devolvio y quiere otra. Lo que ya pago queda a
-// su favor: reabrimos la orden y el reemplazo se agrega con "Editar orden",
-// que ya sabe mandar a produccion y reservar stock.
-const showCambio     = ref(false)
-const cambioItemId   = ref(null)
-const cambioMotivo   = ref('')
-const cambioAlStock  = ref(true)
-const cambiando      = ref(false)
+// La señora recibio el sofa y despues dice que no le sirvio (no se daño: eso
+// es garantia). Lo devuelve y en el mismo paso se escoge el reemplazo —del
+// catalogo, para fabricar o un diseño especial—. Lo que ya pago queda a su
+// favor; si lo nuevo vale mas, la venta sube. Todo en CambioProductoModal.
+const showCambio = ref(false)
 
-// Lo que todavia se le puede devolver: lo que sigue vivo en la orden.
+// Lo que sigue vivo en la orden (tambien es la lista de items de la pantalla).
 const itemsCambiables = computed(() =>
   (orden.value?.items ?? []).filter(i => !i.devuelto_en)
 )
-const cambioItemEsRetapizado = computed(() =>
-  !!itemsCambiables.value.find(i => i.id === cambioItemId.value)?.retapizar
-)
 
-function abrirCambio() {
-  cambioItemId.value  = itemsCambiables.value[0]?.id ?? null
-  cambioMotivo.value  = ''
-  cambioAlStock.value = true
-  showCambio.value    = true
+// ¿Tiene algo en la casa que pueda devolver? En una orden entregada, todo; en
+// una entregada en parte, lo que ya se le llevo. Con un camion andando o en
+// estados que no son venta, no.
+const ESTADOS_CAMBIO = ['entregado', 'listo_entrega', 'en_produccion', 'pendiente_anticipo']
+// Recibir o reprogramar lo que falta traer de la casa del cliente: quien
+// despacha, quien maneja el taller o un supervisor (lo valida el servidor).
+const puedeRecoger = computed(() => auth.isSupervisor || auth.puedeDespacho || auth.gestionaProduccion)
+
+const puedeCambiarProducto = computed(() => {
+  const o = orden.value
+  if (!o || !ESTADOS_CAMBIO.includes(o.estado)) return false
+  return itemsCambiables.value.some(i =>
+    o.estado === 'entregado' || (Number(i.cantidad_entregada) || 0) > 0)
+})
+
+async function onCambioHecho() {
+  showCambio.value = false
+  await cargarOrden()
 }
 
-async function doCambiarProducto() {
-  if (!cambioItemId.value) return toast.error('Elige qué producto devuelve.')
-  if (cambioMotivo.value.trim().length < 3) return toast.error('Escribe por qué lo devuelve.')
+// Lo que se le olvidó al vendedor en una orden ya entregada: entra ya
+// entregado y la orden sube. Solo super admin (ver AgregarEntregadoModal).
+const showAgregarEntregado = ref(false)
+const puedeAgregarEntregado = computed(() =>
+  !!auth.usuario?.es_super_admin && orden.value?.estado === 'entregado')
 
-  cambiando.value = true
-  try {
-    const { data } = await cambiarProductoEntregado(orden.value.id, {
-      orden_item_id: cambioItemId.value,
-      motivo: cambioMotivo.value.trim(),
-      vuelve_al_stock: cambioAlStock.value,
-    })
-    showCambio.value = false
-    await cargarOrden()
-    const aFavor = -Math.round(Number(data.saldo_pendiente) || 0)
-    const cola   = data.quedo_vacia
-      ? ' La orden quedó sin productos: agrégale el reemplazo desde Editar.'
-      : ' Agrégale el producto nuevo desde Editar.'
-    toast.success(
-      (aFavor > 0 ? `Listo. Le quedan $${aFavor.toLocaleString('es-CO')} a favor.` : 'Listo.') + cola,
-      9000,
-    )
-  } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo reabrir la orden.', 7000)
-  } finally {
-    cambiando.value = false
-  }
+async function onAgregadoEntregado() {
+  showAgregarEntregado.value = false
+  await cargarOrden()
 }
 
 async function cambiarEstado() {
@@ -972,7 +1293,7 @@ async function cambiarEstado() {
       ? `Esta orden queda con un saldo de $${saldo.toLocaleString('es-CO')}.\n\n`
         + '¿El cliente ya se llevó el producto? Se descuenta del inventario y la orden se cierra.'
       : '¿El cliente ya se llevó el producto? Se descuenta del inventario y la orden se cierra.'
-    if (!confirm(aviso)) return
+    if (!await confirmar(aviso, { titulo: '¿Marcar como entregada?', boton: 'Marcar entregada', tono: 'aviso' })) return
   }
 
   // Cancelar tiene su propia ventana: hay que decidir qué pasa con el número.
@@ -1020,19 +1341,61 @@ async function abrirCancelar() {
 async function confirmarCancelar() {
   changingEstado.value = true
   try {
-    const correr = cancelarModo.value === 'correr' && cancelarPreview.value?.tiene_numero
+    const correr = cancelarModo.value === 'correr' && cancelarPreview.value?.tiene_numero && !cancelarPreview.value?.lo_que_falta
     const { data } = await updateEstado(orden.value.id, 'cancelado', { correr_numeracion: correr })
     showCancelar.value = false
     nuevoEstado.value  = ''
     const n = data?.corridas?.length ?? 0
-    toast.success(correr
-      ? (n ? `Orden anulada. Se corrieron ${n} orden(es) para cerrar el hueco.` : 'Orden anulada.')
-      : 'Orden cancelada. Su número queda anulado.')
+    toast.success(data?.cancelado_lo_que_faltaba
+      ? (data.mensaje || 'Se canceló lo que faltaba. La orden queda entregada.')
+      : correr
+        ? (n ? `Orden anulada. Se corrieron ${n} orden(es) para cerrar el hueco.` : 'Orden anulada.')
+        : 'Orden cancelada. Su número queda anulado.')
     await cargarOrden()
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'Error al cancelar la orden.')
   } finally {
     changingEstado.value = false
+  }
+}
+
+// ── Devolver plata (solo supervisor) ───────────────────────────────────────
+// Lo que el cliente tiene pagado de más (o todo, si la orden se canceló).
+// Queda como pago negativo: en efectivo baja la caja de la tienda.
+const showDevolverPlata = ref(false)
+const dpMonto      = ref(0)
+const dpMetodo     = ref('efectivo')
+const dpReferencia = ref('')
+const dpMotivo     = ref('')
+const dpCaja       = ref(null)   // de qué caja sale el efectivo
+const dpGuardando  = ref(false)
+
+function abrirDevolverPlata() {
+  dpMonto.value      = Number(orden.value?.saldo_a_favor) || 0
+  dpMetodo.value     = 'efectivo'
+  dpReferencia.value = ''
+  dpCaja.value       = orden.value?.tienda_id ?? null
+  dpMotivo.value     = orden.value?.estado === 'cancelado' ? 'Orden cancelada' : ''
+  showDevolverPlata.value = true
+}
+
+async function confirmarDevolverPlata() {
+  dpGuardando.value = true
+  try {
+    const { data } = await devolverPlataApi(orden.value.id, {
+      monto: Number(dpMonto.value) || 0,
+      metodo: dpMetodo.value,
+      referencia: dpMetodo.value !== 'efectivo' ? (dpReferencia.value.trim() || null) : null,
+      motivo: dpMotivo.value.trim(),
+      caja_tienda_id: dpMetodo.value === 'efectivo' ? dpCaja.value : null,
+    })
+    showDevolverPlata.value = false
+    toast.success(data?.message || 'Listo')
+    await cargarOrden()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo registrar.')
+  } finally {
+    dpGuardando.value = false
   }
 }
 
@@ -1260,17 +1623,14 @@ async function abrirPdf(pedir, errorMsg) {
 // Se pasa el despacho que la tiene tomada —la ruta del conductor o la
 // entrega directa abierta—: la hoja sale con lo que se CARGÓ en ese viaje,
 // no con todo lo que falta. Sin despacho activo, lista lo pendiente.
-async function descargarHojaEntrega() {
-  if (descargandoHojaEntrega.value) return
-  descargandoHojaEntrega.value = true
-  try {
-    await abrirPdf(() => descargarOrdenEntrega(orden.value.id, despachoActivo.value?.id),
-      'El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes.')
-  } catch {
-    toast.error('No se pudo generar la orden de entrega.')
-  } finally {
-    descargandoHojaEntrega.value = false
-  }
+//
+// Primero se ve (OrdenEntregaVistaPrevia) y desde ahí se descarga: sin
+// despacho activo la hoja lleva solo lo que ya está listo, y en una parcial
+// conviene ver qué va antes de imprimir. Además el PDF ya no se abre en otra
+// ventana después de esperar al servidor (el celular la bloqueaba).
+const hojaEntregaAbierta = ref(false)
+function descargarHojaEntrega() {
+  hojaEntregaAbierta.value = true
 }
 
 async function descargarPdf() {
@@ -1286,6 +1646,73 @@ async function descargarPdf() {
     error.value = 'Error al descargar el PDF.'
   } finally {
     descargandoPdf.value = false
+  }
+}
+
+// La orden como imagen: a los grupos de comprobantes de WhatsApp se mandan
+// fotos, no PDFs. Es la misma hoja del PDF, dibujada en el celular.
+const generandoImagen = ref(false)
+const imagenOrden     = ref(null) // { blob, url, nombre, compartible }
+
+async function generarImagen() {
+  if (generandoImagen.value) return
+  generandoImagen.value = true
+  try {
+    const response = await descargarPdfOrden(orden.value.id)
+    const blob = await pdfAImagen(new Blob([response.data], { type: 'application/pdf' }))
+    const nombre = `orden-${orden.value.referencia ?? orden.value.id}.jpg`.replace(/[^\w.-]+/g, '-')
+    cerrarImagen()
+    imagenOrden.value = { blob, url: URL.createObjectURL(blob), nombre, compartible: sePuedeCompartir(blob, nombre) }
+  } catch {
+    toast.error('No se pudo generar la imagen de la orden.')
+  } finally {
+    generandoImagen.value = false
+  }
+}
+
+async function compartirImagenOrden() {
+  const img = imagenOrden.value
+  if (!img) return
+  try {
+    if (await compartirImagen(img.blob, img.nombre)) cerrarImagen()
+  } catch {
+    // El navegador no dejó compartir: que se quede con la imagen igual.
+    descargarImagen(img.blob, img.nombre)
+    toast.info('Se descargó la imagen. Envíala desde la galería.')
+  }
+}
+
+function descargarImagenOrden() {
+  const img = imagenOrden.value
+  if (!img) return
+  descargarImagen(img.blob, img.nombre)
+  toast.success('Imagen descargada.')
+}
+
+function cerrarImagen() {
+  if (imagenOrden.value) URL.revokeObjectURL(imagenOrden.value.url)
+  imagenOrden.value = null
+}
+onBeforeUnmount(cerrarImagen)
+
+/**
+ * El anexo firmado como imagen (pedido del dueño: "que se puedan descargar en
+ * PDF o en imágenes"). Usa la misma vista previa que la imagen de la orden.
+ */
+const anexoImagenCargando = ref(false)
+async function anexoComoImagen() {
+  if (anexoImagenCargando.value) return
+  anexoImagenCargando.value = true
+  try {
+    const res = await pdfAnexo(orden.value.anexo_garantia.id)
+    const blob = await pdfAImagen(new Blob([res.data], { type: 'application/pdf' }))
+    const nombre = `anexo-garantias-${orden.value.referencia ?? orden.value.id}.jpg`.replace(/[^\w.-]+/g, '-')
+    cerrarImagen()
+    imagenOrden.value = { blob, url: URL.createObjectURL(blob), nombre, compartible: sePuedeCompartir(blob, nombre), titulo: 'Anexo de garantías en imagen' }
+  } catch {
+    toast.error('No se pudo generar la imagen del anexo.')
+  } finally {
+    anexoImagenCargando.value = false
   }
 }
 
@@ -1331,6 +1758,8 @@ const tipoPagoLabel = {
   anticipo: 'Anticipo',
   abono: 'Abono',
   saldo_final: 'Saldo final',
+  // Pago negativo: la plata que se le devolvió por una garantía.
+  reembolso: 'Reembolso (garantía)',
 }
 
 // ── Compartir ─────────────────────────────────────────────────────────────────
@@ -1353,28 +1782,49 @@ function whatsappLink() {
     .map(i => `  • ${i.producto?.nombre ?? i.nombre_custom ?? 'Producto personalizado'} x${i.cantidad}`)
     .join('\n')
 
-  const mensaje = [
-    `Hola ${o.cliente?.nombre} 👋`,
-    ``,
-    `Aquí tienes el resumen de tu pedido en *SODEGE* (Orden ${o.referencia ?? '#' + (o.numero_orden ?? o.id)}):`,
-    ``,
+  // El comienzo y el final se editan en Gestión → Documentos → Mensajes de
+  // WhatsApp; lo del medio (productos y plata) lo arma siempre el sistema.
+  const datos = {
+    ...datosEmpresa(textosNegocio),
+    cliente:    o.cliente?.nombre ?? '',
+    asesor:     auth.usuario?.nombre ?? '',
+    referencia: o.referencia ?? '#' + (o.numero_orden ?? o.id),
+  }
+  const despedida = rellenar(textosNegocio.mensajes.resumen_despedida, datos)
+
+  // El anexo firmado va como enlace de descarga: un wa.me no lleva archivos
+  // (usuario, 2026-12-04: "que por WhatsApp también se pueda mandar el anexo").
+  const que = queMandar.value
+  const enlaces = o.anexo_enlaces ?? {}
+  const lineasAnexo = que === 'orden' || !enlaces.anexo ? [] : [
+    `📄 *Anexo que firmaste:*`,
+    enlaces.anexo,
+    ...(enlaces.declaracion ? [``, `📐 *Declaración de diseños especiales:*`, enlaces.declaracion] : []),
+  ]
+  const lineasOrden = que === 'anexo' ? [] : [
     `🛋️ *Productos:*`,
     productos,
     ``,
     `💰 *Total:* $${total} COP`,
     `✅ *Anticipo pagado:* $${anticipo} COP`,
     o.saldo_pendiente > 0 ? `💳 *Saldo pendiente:* $${saldo} COP` : `🎉 *¡Pedido totalmente pagado!*`,
+  ]
+  const mensaje = [
+    rellenar(textosNegocio.mensajes.resumen_saludo, datos),
     ``,
-    `Adjunto encontrarás la cotización en PDF con todos los detalles.`,
-    `¡Gracias por tu compra! 🛋️`,
+    ...lineasOrden,
+    ...(lineasOrden.length && lineasAnexo.length ? [``] : []),
+    ...lineasAnexo,
+    ...(despedida.trim() ? [``, despedida] : []),
   ].filter(l => l !== null).join('\n')
 
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`
 }
 
 async function abrirWhatsApp() {
-  // Primero descargar/abrir el PDF para que el vendedor lo tenga disponible
-  descargarPdf()
+  // El PDF de la orden se abre para que el vendedor lo adjunte; con "solo el
+  // anexo" no hace falta (va el enlace en el mensaje).
+  if (queMandar.value !== 'anexo') descargarPdf()
   // Abrir WhatsApp con mensaje pre-llenado
   window.open(whatsappLink(), '_blank')
 }
@@ -1382,7 +1832,9 @@ async function abrirWhatsApp() {
 async function enviarEmail(emailDestino = null) {
   enviandoEmail.value = true
   try {
-    const { data } = await reenviarCotizacion(orden.value.id, emailDestino)
+    // Sin anexo firmado en el sistema no hay qué escoger: va la orden, como siempre.
+    const documentos = puedeMandarAnexo.value ? queMandar.value : null
+    const { data } = await reenviarCotizacion(orden.value.id, emailDestino, documentos)
     toast.success(data.message)
     mostrarEmailManual.value = false
     emailManual.value = ''
@@ -1393,19 +1845,8 @@ async function enviarEmail(emailDestino = null) {
   }
 }
 
-async function descargarBoceto(url) {
-  try {
-    const resp = await fetch(url)
-    const blob = await resp.blob()
-    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('jpg') || blob.type.includes('jpeg') ? 'jpg' : 'png'
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `boceto.${ext}`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-  } catch {
-    // noop
-  }
+function descargarBoceto(url) {
+  return descargarFoto(url, 'boceto')
 }
 
 async function guardarFechas() {
@@ -1582,11 +2023,57 @@ const metodosOpts = [
   { value: 'otro',          label: 'Otro' },
 ]
 
+// El cliente ya firmó la orden a distancia (por el enlace): no se le pide
+// otra vez, y el anexo que firmó ahí reemplaza la foto del papel.
+const firmoADistancia = computed(() => !!orden.value?.firma_url)
+const anexoYaFirmado  = computed(() => !!orden.value?.anexo_garantia)
+// El anexo de garantías es de lo que se vende: en una restauración (serie R o
+// todo son muebles del cliente) es opcional. Misma regla que
+// Orden::esSoloRestauracion en el backend.
+const esSoloRestauracion = computed(() => {
+  const o = orden.value
+  if (!o) return false
+  if (o.serie === 'R') return true
+  return !!o.items?.length && o.items.every(i => !!i.es_restauracion)
+})
+// Venta presencial sin anexo firmado en el sistema: se pide la foto del papel.
+const pideFotoAnexo = computed(() => orden.value?.canal === 'fisica' && !anexoYaFirmado.value)
+const exigeFotoAnexo = computed(() => pideFotoAnexo.value && !esSoloRestauracion.value)
+
+// La declaración de diseños especiales: en la tienda, si no la firmó en el
+// sistema con las fichas como están, se pide la foto del papel (el servidor
+// dice si falta: orden.declaracion.falta).
+const exigeFotoDeclaracion = computed(() =>
+  orden.value?.canal === 'fisica' && !esSoloRestauracion.value && !!orden.value?.declaracion?.falta && !orden.value?.declaracion_foto_url
+)
+const declaracionConfirmarFile    = ref(null)
+const declaracionConfirmarUrl     = ref('')
+const declaracionConfirmarPreview = ref('')
+async function onDeclaracionConfirmarChange(e) {
+  const original = e.target.files?.[0]
+  e.target.value = ''
+  if (!original) return
+  declaracionConfirmarFile.value = await comprimirAlTomar(original)
+  if (declaracionConfirmarPreview.value) URL.revokeObjectURL(declaracionConfirmarPreview.value)
+  declaracionConfirmarPreview.value = URL.createObjectURL(declaracionConfirmarFile.value)
+  declaracionConfirmarUrl.value = ''
+}
+function quitarDeclaracionConfirmar() {
+  declaracionConfirmarFile.value = null
+  declaracionConfirmarUrl.value  = ''
+  if (declaracionConfirmarPreview.value) URL.revokeObjectURL(declaracionConfirmarPreview.value)
+  declaracionConfirmarPreview.value = ''
+}
+
 async function doConfirmarCotizacion() {
-  if (!firmaConfirmarBlob.value && !firmaConfirmarUrl.value) return
-  const esPresencial = orden.value?.canal === 'fisica'
-  if (esPresencial && !anexoConfirmarFile.value && !anexoConfirmarUrl.value) {
+  if (!firmoADistancia.value && !firmaConfirmarBlob.value && !firmaConfirmarUrl.value) return
+  const esPresencial = pideFotoAnexo.value
+  if (exigeFotoAnexo.value && !anexoConfirmarFile.value && !anexoConfirmarUrl.value) {
     toast.error('Adjunta la foto del anexo firmado antes de confirmar.')
+    return
+  }
+  if (exigeFotoDeclaracion.value && !declaracionConfirmarFile.value && !declaracionConfirmarUrl.value) {
+    toast.error('Falta la declaración de diseños especiales: mándasela a firmar o adjunta la foto del papel firmado.')
     return
   }
   confirmando.value = true
@@ -1610,10 +2097,18 @@ async function doConfirmarCotizacion() {
       const { data: up } = await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       anexoConfirmarUrl.value = up.url
     }
+    if (declaracionConfirmarFile.value && !declaracionConfirmarUrl.value) {
+      const fd = new FormData()
+      fd.append('foto', await comprimirImagen(declaracionConfirmarFile.value), 'declaracion.jpg')
+      fd.append('folder', 'anexos')
+      const { data: up } = await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      declaracionConfirmarUrl.value = up.url
+    }
 
     await confirmarCotizacion(orden.value.id, {
-      firma_url:           firmaConfirmarUrl.value,
+      firma_url:           firmaConfirmarUrl.value || undefined,
       anexo_foto_url:      anexoConfirmarUrl.value || undefined,
+      declaracion_foto_url: declaracionConfirmarUrl.value || undefined,
       anticipo_monto:      anticipoConfirmar.value,
       anticipo_metodo:     metodoPagoConfirmar.value,
       anticipo_referencia: confirmarPagoSplit.value ? undefined : (refPagoConfirmar.value || undefined),
@@ -1804,6 +2299,17 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         <DocumentIcon v-else class="w-4 h-4" />
         {{ descargandoPdf ? 'Generando...' : 'PDF' }}
       </button>
+      <button
+        v-if="orden"
+        @click="generarImagen"
+        :disabled="generandoImagen"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 disabled:opacity-60 transition-colors"
+        title="La orden como imagen, para mandar por WhatsApp"
+      >
+        <IconoS v-if="generandoImagen" class="w-4 h-4" />
+        <PhotoIcon v-else class="w-4 h-4" />
+        {{ generandoImagen ? 'Generando...' : 'Imagen' }}
+      </button>
       <BadgeEstado v-if="orden" :estado="orden.estado" :entrega="orden.entrega" />
       <span
         v-if="orden?.atrasado"
@@ -1949,7 +2455,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           <span class="text-gray-500">Compartida con</span>
           <span class="font-medium text-indigo-700 flex items-center gap-1">
             <span class="inline-block w-2 h-2 rounded-full bg-indigo-400"></span>
-            {{ orden.tienda_abonada.nombre }} <span class="text-xs font-normal text-gray-400">(almacén)</span>
+            {{ orden.tienda_abonada.nombre }} <span class="text-xs font-normal text-gray-400">(tienda, 50/50)</span>
           </span>
         </div>
         <div class="flex justify-between">
@@ -1958,7 +2464,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
         <div class="flex justify-between">
           <span class="text-gray-500">Fecha</span>
-          <span class="font-medium text-gray-800">{{ formatDateTime(orden.created_at) }}</span>
+          <span class="flex items-center gap-2">
+            <span class="font-medium text-gray-800">{{ formatDateTime(orden.created_at) }}</span>
+            <button
+              v-if="auth.usuario?.es_super_admin && !['borrador','cotizacion'].includes(orden.estado)"
+              @click="mostrarFechaVenta = true"
+              class="text-xs text-blue-600 font-medium hover:text-blue-700 underline decoration-dotted"
+            >Cambiar</button>
+          </span>
         </div>
         <div v-if="orden.notas" class="flex justify-between">
           <span class="text-gray-500">Notas</span>
@@ -1989,13 +2502,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </p>
 
         <!-- Cargando consulta -->
-        <div v-if="cargandoConsulta" class="flex items-center gap-2 py-1">
-          <div class="w-8 h-8 rounded-full bg-gray-100 animate-pulse flex-shrink-0" />
-          <div class="flex-1 space-y-1.5">
-            <div class="h-3 bg-gray-100 rounded animate-pulse w-32" />
-            <div class="h-2.5 bg-gray-100 rounded animate-pulse w-24" />
-          </div>
-        </div>
+        <div v-if="cargandoConsulta" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <!-- Estado de la consulta activa -->
         <div v-else-if="consultaActiva" class="flex items-start gap-3">
@@ -2171,22 +2678,28 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             Abrir
           </a>
         </div>
-        <img
-          v-if="fotosComprobante.length === 1"
-          :src="cloudinaryOpt(fotosComprobante[0], 800)"
-          alt="Comprobante"
-          class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
-          @click="verFactura = fotosComprobante[0]"
-        />
-        <div v-else class="grid grid-cols-2 gap-2">
+        <!-- Un comprobante en PDF no se pinta: tarjeta que lo abre en otra pestaña. -->
+        <template v-if="fotosComprobante.length === 1">
+          <TarjetaPdf v-if="esUrlDePdf(fotosComprobante[0])" :href="fotosComprobante[0]" nombre="Comprobante" />
           <img
-            v-for="(url, i) in fotosComprobante"
-            :key="url"
-            :src="cloudinaryOpt(url, 600)"
-            :alt="`Comprobante ${i + 1}`"
-            class="w-full h-40 rounded-lg border border-gray-200 object-cover cursor-pointer"
-            @click="verFactura = url"
+            v-else
+            :src="cloudinaryOpt(fotosComprobante[0], 800)"
+            alt="Comprobante"
+            class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
+            @click="abrirFoto(fotosComprobante[0])"
           />
+        </template>
+        <div v-else class="grid grid-cols-2 gap-2">
+          <template v-for="(url, i) in fotosComprobante" :key="url">
+            <TarjetaPdf v-if="esUrlDePdf(url)" :href="url" :nombre="`Comprobante ${i + 1}`" compacta class="!h-40" />
+            <img
+              v-else
+              :src="cloudinaryOpt(url, 600)"
+              :alt="`Comprobante ${i + 1}`"
+              class="w-full h-40 rounded-lg border border-gray-200 object-cover cursor-pointer"
+              @click="abrirFoto(url)"
+            />
+          </template>
         </div>
       </div>
 
@@ -2203,15 +2716,31 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             · {{ formatDateTime(orden.anexo_garantia.firmado_at) }}
           </p>
         </div>
-        <button
-          type="button"
-          @click="verAnexoGarantia"
-          class="flex-shrink-0 flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-        >
-          <ArrowDownTrayIcon class="w-3.5 h-3.5" />
-          Ver PDF
-        </button>
+        <div class="flex-shrink-0 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            @click="verAnexoGarantia"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
+            Ver PDF
+          </button>
+          <!-- Como imagen, para mandarla por WhatsApp o guardarla en el celular. -->
+          <button
+            type="button"
+            @click="anexoComoImagen"
+            :disabled="anexoImagenCargando"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium disabled:opacity-50"
+          >
+            <PhotoIcon class="w-3.5 h-3.5" />
+            {{ anexoImagenCargando ? 'Preparando…' : 'Imagen' }}
+          </button>
+        </div>
       </div>
+
+      <!-- Declaración de diseños especiales: la ficha de cada mueble fuera
+           del catálogo y si el cliente ya la aprobó y firmó. -->
+      <DeclaracionOrden :orden="orden" :puede-editar="puedeEditar" @cambio="cargarOrden" />
 
       <!-- Foto del anexo firmado -->
       <div v-if="orden.anexo_foto_url" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
@@ -2230,17 +2759,25 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             Abrir
           </a>
         </div>
+        <TarjetaPdf v-if="esUrlDePdf(orden.anexo_foto_url)" :href="orden.anexo_foto_url" nombre="Anexo firmado" />
         <img
+          v-else
           :src="cloudinaryOpt(orden.anexo_foto_url, 800)"
           alt="Anexo firmado"
           class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
-          @click="verFactura = orden.anexo_foto_url"
+          @click="abrirFoto(orden.anexo_foto_url)"
         />
       </div>
 
       <!-- Progreso de pago -->
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Pago</p>
+        <!-- Lo que se rebajó producto por producto (ya está en el precio de
+             cada uno; aquí se suma para verlo junto a los demás descuentos). -->
+        <div v-if="descuentoEnProductos > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Descuento en productos</span>
+          <span class="font-medium text-green-600">− <MoneyDisplay :amount="descuentoEnProductos" /></span>
+        </div>
         <div v-if="Number(orden.descuento_total) > 0" class="flex justify-between text-sm">
           <span class="text-gray-500">
             Descuento al total
@@ -2258,6 +2795,11 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           </span>
           <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_condicionado" /></span>
         </div>
+        <!-- El flete (usuario, 2026-12-04): se cobra entero, sin descuentos. -->
+        <div v-if="Number(orden.costo_envio) > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Flete (costo de envío)</span>
+          <span class="font-medium text-gray-700">+ <MoneyDisplay :amount="orden.costo_envio" /></span>
+        </div>
         <div class="flex justify-between text-sm">
           <span class="text-gray-500">Total</span>
           <MoneyDisplay :amount="orden.valor_total" bold />
@@ -2268,8 +2810,11 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
         <!-- Tras devolver algo para cambiarlo, el cliente puede quedar con
              plata a favor. "Saldo: -$800.000" se lee como una deuda al revés;
-             lo que pasa es que ya tiene pagado de más. -->
-        <div class="flex justify-between text-sm">
+             lo que pasa es que ya tiene pagado de más.
+             En una cancelada no hay saldo que cobrar: "Saldo $2.000.000" se
+             leía como una deuda del cliente (#4441). Lo que hay es lo pagado,
+             que se le devuelve (cuadro de abajo). -->
+        <div v-if="orden.estado !== 'cancelado'" class="flex justify-between text-sm">
           <span class="text-gray-500">{{ Number(orden.saldo_pendiente) < 0 ? 'A favor del cliente' : 'Saldo' }}</span>
           <span
             class="font-bold"
@@ -2278,18 +2823,32 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             <MoneyDisplay :amount="Math.abs(Number(orden.saldo_pendiente) || 0)" />
           </span>
         </div>
-        <p v-if="Number(orden.saldo_pendiente) < 0" class="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1.5">
-          Ya pagó de más por lo que devolvió. Ese valor se le descuenta de lo que agregue.
+        <p v-if="Number(orden.saldo_pendiente) < 0 && orden.estado !== 'cancelado'" class="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1.5">
+          Ya pagó de más por lo que devolvió. Ese valor se le descuenta de lo que agregue, o se le devuelve.
         </p>
-        <!-- Barra progreso -->
-        <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
-          <div
-            class="h-full rounded-full transition-all duration-500"
-            :class="porcentajePagado >= 100 ? 'bg-green-500' : 'bg-blue-500'"
-            :style="{ width: porcentajePagado + '%' }"
-          />
+        <!-- La plata que tiene a favor (en una cancelada, todo lo pagado):
+             devolvérsela queda como pago negativo y cuadra la caja. -->
+        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
+          <span class="text-xs text-gray-600">
+            {{ orden.estado === 'cancelado' ? 'Orden cancelada: el cliente tiene' : 'Tiene a favor' }}
+            <strong class="text-blue-700"><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong>
+          </span>
+          <button v-if="auth.isSupervisor" @click="abrirDevolverPlata"
+            class="shrink-0 bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
+            Devolver plata
+          </button>
         </div>
-        <p class="text-xs text-gray-400 text-right">{{ porcentajePagado }}% pagado</p>
+        <!-- Barra progreso (en una cancelada no hay nada que completar) -->
+        <template v-if="orden.estado !== 'cancelado'">
+          <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+            <div
+              class="h-full rounded-full transition-all duration-500"
+              :class="porcentajePagado >= 100 ? 'bg-green-500' : 'bg-blue-500'"
+              :style="{ width: porcentajePagado + '%' }"
+            />
+          </div>
+          <p class="text-xs text-gray-400 text-right">{{ porcentajePagado }}% pagado</p>
+        </template>
 
         <!-- Descuento que depende del medio de pago -->
         <div
@@ -2329,11 +2888,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           <!-- Devuelto para cambio: se queda a la vista porque es parte de lo
                que paso con esta orden, pero ya no se cobra ni se entrega. -->
           <div v-if="item.devuelto_en" class="mb-1.5 flex items-start gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-            <span class="text-xs">🔁</span>
+            <span class="text-xs">{{ item.cantidad_cancelada > 0 ? '✕' : '🔁' }}</span>
             <p class="text-[11px] text-amber-900 leading-snug">
-              <span class="font-semibold">Devuelto el {{ formatFecha(item.devuelto_en) }}</span>
+              <!-- Cancelado en Producción porque el cliente ya no lo quiere
+                   (2026-11-17): se descancela desde Producción. -->
+              <span class="font-semibold">{{ item.cantidad_cancelada > 0 ? 'Cancelado' : 'Devuelto' }} el {{ formatFecha(item.devuelto_en) }}</span>
               — ya no se cobra.
-              <span v-if="item.motivo_devolucion" class="block text-amber-700">{{ item.motivo_devolucion }}</span>
+              <span v-if="item.cantidad_cancelada > 0" class="block text-amber-700">El cliente ya no lo quiere. Si cambia de opinión, se descancela en Producción.</span>
+              <span v-else-if="item.motivo_devolucion" class="block text-amber-700">{{ item.motivo_devolucion }}</span>
             </p>
           </div>
           <div class="flex justify-between items-start gap-3">
@@ -2343,17 +2905,38 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               :src="cloudinaryOpt(item.producto.foto_url, 200)"
               :alt="item.producto?.nombre ?? 'Producto'"
               class="w-16 h-16 rounded-lg object-cover flex-shrink-0 border border-gray-100 cursor-pointer"
-              @click="bocetoModal = item.producto.foto_url"
+              @click="abrirFoto([item.producto.foto_url, item.producto.foto_url_2], { nombre: item.producto.nombre })"
             />
             <div class="flex-1 min-w-0">
               <p class="font-medium text-sm text-gray-800">{{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}</p>
               <!-- La variante, pegada al nombre y en rojo: del mismo mueble hay
                    varias telas y el nombre solo no alcanza para saber cuál sacar. -->
               <p v-if="item.variante_texto" class="text-sm font-bold text-red-600 leading-tight">
-                {{ item.variante_texto }}
+                {{ textoVariante(item) }}
               </p>
+              <!-- Se vendió la medida sin tela: no se despacha hasta escogerla
+                   (si "tela por definir" está prendido en Gestión → Ajustes). -->
+              <div v-if="item.tela_por_definir && pideTela" class="flex flex-wrap items-center gap-1.5 mt-1">
+                <span class="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+                  Tela por definir · no se despacha sin ella
+                </span>
+                <button
+                  v-if="puedeEditar"
+                  type="button"
+                  @click="abrirDefinirTela(item)"
+                  class="inline-flex items-center gap-1 bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg hover:bg-blue-700"
+                >
+                  <SwatchIcon class="w-3.5 h-3.5" />
+                  Definir tela
+                </button>
+              </div>
               <p class="text-xs text-gray-400">{{ item.producto?.categoria ?? item.categoria_custom ?? 'personalizado' }}</p>
               <p class="text-xs text-gray-500 mt-0.5">Cantidad: {{ item.cantidad }}</p>
+              <!-- Se vendió con una promoción de la tienda: el precio ya la trae. -->
+              <span
+                v-if="item.promocion"
+                class="inline-block mt-1 mr-1 bg-rose-100 text-rose-700 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+              >🏷️ {{ item.promocion.nombre || 'Promoción' }} {{ textoRebaja(item.promocion) }}</span>
               <span
                 v-if="entregaDeItem(item)"
                 :class="['inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', entregaDeItem(item).cls]"
@@ -2368,6 +2951,21 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               >
                 <ExclamationTriangleIcon class="w-3 h-3" />
                 ¿Se dañó? Reportarlo
+              </button>
+              <span
+                v-if="garantiaDeItem(item)"
+                :class="['inline-block mt-1 ml-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', garantiaDeItem(item).cls]"
+              >{{ garantiaDeItem(item).texto }}</span>
+              <!-- Ya lo tiene el cliente y se dañó después: eso es garantía,
+                   no un daño antes de entregar. -->
+              <button
+                v-if="puedeGarantia(item)"
+                @click="garantiaItem = item"
+                type="button"
+                class="inline-flex items-center gap-1 mt-1.5 ml-1 text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-blue-700 hover:border-blue-400 transition-colors"
+              >
+                <ShieldCheckIcon class="w-3 h-3" />
+                Garantía
               </button>
               <p v-if="origenInventario(item)" class="text-xs text-emerald-600 mt-1 flex items-center gap-1">
                 <BuildingOffice2Icon class="w-3.5 h-3.5" /> Inventario {{ origenInventario(item) }}
@@ -2408,10 +3006,10 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                     class="relative aspect-square"
                   >
                     <img
-                      :src="url"
+                      :src="miniatura(url)"
                       :alt="`Boceto ${fi + 1}`"
                       class="w-full h-full rounded-lg border border-purple-200 object-cover bg-white cursor-pointer"
-                      @click="bocetoModal = url"
+                      @click="abrirFoto(item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url], { indice: fi, nombre: 'Boceto' })"
                     />
                     <button
                       @click.stop="descargarBoceto(url)"
@@ -2430,8 +3028,17 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               </p>
             </div>
             <div class="text-right ml-3">
+              <!-- Con descuento propio: el precio de antes tachado y cuánto se
+                   le rebajó (antes solo se veía el descuento al total). -->
+              <p v-if="descuentoDelItem(item)" class="text-xs text-gray-400 line-through">
+                <MoneyDisplay :amount="descuentoDelItem(item).antes" />
+              </p>
               <p class="text-xs text-gray-500"><MoneyDisplay :amount="item.precio_unitario" /></p>
               <p class="text-sm font-semibold text-gray-700"><MoneyDisplay :amount="item.cantidad * item.precio_unitario" /></p>
+              <p v-if="descuentoDelItem(item)" class="text-xs text-green-600 mt-0.5">
+                Desc. − <MoneyDisplay :amount="descuentoDelItem(item).total" />
+                <span class="text-gray-400">({{ formatPct(descuentoDelItem(item).pct) }}%)</span>
+              </p>
             </div>
           </div>
         </div>
@@ -2452,7 +3059,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         >
           <p class="text-sm font-semibold text-gray-700">
             {{ item.producto?.nombre ?? item.nombre_custom ?? 'Ítem personalizado' }}
-            <span v-if="item.variante_texto" class="text-red-600 font-bold">— {{ item.variante_texto }}</span>
+            <span v-if="item.variante_texto" class="text-red-600 font-bold">— {{ textoVariante(item) }}</span>
           </p>
 
           <!-- Pasos -->
@@ -2606,9 +3213,9 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               v-for="url in urlsFotosProducto(e)" :key="url"
               :src="cloudinaryOpt(url, 200)"
               class="w-14 h-14 object-cover rounded-lg border border-gray-200 cursor-pointer"
-              @click="verFactura = url"
+              @click="abrirFoto(url)"
             />
-            <img v-if="e.foto_pago" :src="cloudinaryOpt(e.foto_pago, 200)" class="w-14 h-14 object-cover rounded-lg border border-gray-200 cursor-pointer" @click="verFactura = e.foto_pago" />
+            <img v-if="e.foto_pago" :src="cloudinaryOpt(e.foto_pago, 200)" class="w-14 h-14 object-cover rounded-lg border border-gray-200 cursor-pointer" @click="abrirFoto(e.foto_pago)" />
           </div>
         </div>
       </div>
@@ -2617,7 +3224,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       <div v-if="pruebaEntregaVisible" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Pruebas de Entrega</p>
 
-        <div v-if="cargandoDespacho" class="text-sm text-gray-400">Cargando...</div>
+        <div v-if="cargandoDespacho" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <template v-else-if="despachoEntrega">
           <div class="grid grid-cols-2 gap-3">
@@ -2626,7 +3233,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <img
                 :src="cloudinaryOpt(url, 600)"
                 class="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                @click="verFactura = url"
+                @click="abrirFoto(url)"
               />
             </div>
             <div v-if="despachoEntrega.foto_pago">
@@ -2634,7 +3241,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <img
                 :src="cloudinaryOpt(despachoEntrega.foto_pago, 600)"
                 class="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                @click="verFactura = despachoEntrega.foto_pago"
+                @click="abrirFoto(despachoEntrega.foto_pago)"
               />
             </div>
           </div>
@@ -2681,7 +3288,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 v-if="despachoEntrega.foto_novedad_url"
                 :src="cloudinaryOpt(despachoEntrega.foto_novedad_url, 600)"
                 class="w-full h-32 object-cover rounded-lg border border-amber-200 cursor-pointer"
-                @click="verFactura = despachoEntrega.foto_novedad_url"
+                @click="abrirFoto(despachoEntrega.foto_novedad_url)"
               />
             </div>
             <p v-else-if="despachoEntrega.conforme" class="text-sm text-green-700 flex items-center gap-1.5">
@@ -2694,7 +3301,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <img
                 :src="cloudinaryOpt(despachoEntrega.firma_recibido_url, 200)"
                 class="h-16 w-32 object-contain bg-white rounded-lg border border-gray-200 cursor-pointer flex-shrink-0"
-                @click="verFactura = despachoEntrega.firma_recibido_url"
+                @click="abrirFoto(despachoEntrega.firma_recibido_url)"
               />
               <div class="min-w-0 text-sm">
                 <p class="font-medium text-gray-800 truncate">{{ despachoEntrega.recibido_por_nombre }}</p>
@@ -2746,7 +3353,19 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                   'text-red-700':    d.estado === 'reembolsada',
                 }"
               >
-                <template v-if="d.estado === 'pendiente'">Esperando que producción decida</template>
+                <template v-if="d.estado === 'pendiente'">
+                  Esperando que producción decida. Mientras tanto la orden no se puede cerrar ni cambiar.
+                  <!-- Antes no llevaba a ningún lado y la orden parecía sin salida (#1231). -->
+                  <button v-if="auth.gestionaProduccion" type="button" @click="router.push({ name: 'produccion' })"
+                    class="block mt-1 text-blue-600 font-semibold">Resolver en Producción →</button>
+                  <span v-else class="block mt-0.5 text-gray-500 font-normal">La resuelve quien gestiona Producción.</span>
+                </template>
+                <template v-else-if="d.estado === 'reentrega'">
+                  Se le vuelve a llevar<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else-if="d.estado === 'quitada'">
+                  Se quitó de la orden: el cliente se queda sin eso<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
                 <template v-else-if="d.estado === 'a_produccion'">
                   Volvió al taller para arreglo<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
                 </template>
@@ -2761,9 +3380,45 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 </template>
               </p>
               <p v-if="d.notas_decision" class="text-[11px] text-gray-500 italic mt-0.5">{{ d.notas_decision }}</p>
+              <!-- Cambio de producto: el mueble que falta traer de la casa, o
+                   a dónde llegó. La orden ya cambió; esto es solo el mueble. -->
+              <div v-if="d.por_recoger" class="mt-2">
+                <RecogidaAcciones v-if="puedeRecoger" :devolucion="d" @cambio="cargarOrden" />
+                <p v-else class="text-[11px] font-semibold text-amber-700">
+                  Falta recogerlo{{ d.recoger_el ? ` el ${fmtFechaCorta(d.recoger_el)}` : ' con la entrega del nuevo' }}
+                  · {{ d.destino === 'merma' ? 'sale como merma' : `va a ${d.tienda_destino}` }}
+                </p>
+              </div>
+              <p v-else-if="d.destino && d.recibido_at" class="text-[11px] text-gray-500 mt-0.5">
+                {{ d.destino === 'merma' ? 'Salió como merma' : `Llegó a ${d.tienda_destino}` }}
+                el {{ new Date(d.recibido_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) }}<span v-if="d.recibido_por"> — lo recibió {{ d.recibido_por }}</span>
+              </p>
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- La orden quedó sin firma del cliente (venta virtual, o creada
+           esperando precio): se le manda para que la revise y la firme. -->
+      <!-- También si ya tiene firma pero le falta la declaración de diseños
+           especiales (se firmó antes de llenar la ficha, o la ficha cambió). -->
+      <FirmaRemotaOrden
+        v-if="!['cancelado', 'borrador', 'cotizacion'].includes(orden.estado)
+          && (!orden.firma_url || (orden.declaracion?.falta && !orden.declaracion_foto_url && orden.estado !== 'entregado'))"
+        :orden="orden"
+        :puede-editar="puedeEditar"
+        @firmada="cargarOrden"
+      />
+
+      <!-- ── Garantías ───────────────────────────────────────────────────────
+           Lo que se dañó después de entregado, con su historia: qué se
+           reportó, qué se decidió y cómo terminó. -->
+      <div v-if="garantias.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
+        <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
+          <ShieldCheckIcon class="w-4 h-4" />
+          Garantías ({{ garantias.length }})
+        </p>
+        <GarantiaTarjeta v-for="g in garantias" :key="g.id" :garantia="g" @cambio="cargarOrden" />
       </div>
 
       <!-- Historial de pagos -->
@@ -2785,36 +3440,49 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <p class="text-xs text-gray-400 capitalize">
                 {{ pago.metodo }}
                 <span v-if="pago.referencia">· {{ pago.referencia }}</span>
+                <!-- El reembolso de una garantía no se corrige como un abono -->
                 <button
-                  v-if="puedeCorregirMedio"
+                  v-if="puedeCorregirMedio && pago.tipo !== 'reembolso'"
                   @click="abrirCorregirMedio(pago)"
                   class="ml-1.5 text-blue-600 normal-case hover:underline"
-                >corregir medio</button>
+                >corregir</button>
               </p>
 
               <!-- Sello del cambio: va pegado al pago, no escondido al final -->
               <p
-                v-if="correccionDe(pago)"
-                class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 inline-block"
+                v-for="c in correccionesDe(pago)"
+                :key="c.que"
+                class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 block w-fit"
               >
-                Corregido de <strong>{{ correccionDe(pago).antes }}</strong> a
-                <strong>{{ correccionDe(pago).despues }}</strong>
-                por {{ correccionDe(pago).usuario }} · {{ formatDateTime(correccionDe(pago).fecha) }}
+                {{ c.que === 'monto' ? 'Monto corregido' : 'Corregido' }} de <strong>{{ valorCorregido(c, c.antes) }}</strong> a
+                <strong>{{ valorCorregido(c, c.despues) }}</strong>
+                por {{ c.usuario }} · {{ formatDateTime(c.fecha) }}
               </p>
               <p v-if="pago.notas" class="text-xs text-gray-400">{{ pago.notas }}</p>
-              <span v-if="fotosDePago(pago).length" class="inline-flex flex-wrap gap-x-2 mt-0.5">
-                <a
-                  v-for="(url, i) in fotosDePago(pago)"
-                  :key="url"
-                  :href="url"
-                  target="_blank"
-                  rel="noopener"
-                  class="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                >
-                  <ArrowDownTrayIcon class="w-3 h-3" />
-                  {{ fotosDePago(pago).length > 1 ? `Comprobante ${i + 1}` : 'Ver comprobante' }}
-                </a>
-              </span>
+              <!-- Miniatura de cada comprobante (pedido del usuario, 2026-11-13:
+                   "solo aparece Ver comprobante y no la fotico"). Toca y abre el
+                   visor con todos; un PDF abre en otra pestaña. -->
+              <div v-if="fotosDePago(pago).length" class="flex flex-wrap gap-1.5 mt-1.5">
+                <template v-for="(url, i) in fotosDePago(pago)" :key="url">
+                  <a
+                    v-if="esUrlDePdf(url)"
+                    :href="url" target="_blank" rel="noopener" data-sin-visor
+                    class="w-14 h-14 rounded-lg border border-gray-200 bg-white flex flex-col items-center justify-center gap-0.5 hover:border-gray-300"
+                    :title="`Comprobante ${i + 1} (PDF)`"
+                  >
+                    <DocumentTextIcon class="w-5 h-5 text-red-600" />
+                    <span class="text-[10px] font-semibold text-red-600">PDF</span>
+                  </a>
+                  <button
+                    v-else type="button"
+                    @click="verComprobantesPago(pago, url)"
+                    class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 border border-gray-200 hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    :aria-label="fotosDePago(pago).length > 1 ? `Ver comprobante ${i + 1}` : 'Ver comprobante'"
+                  >
+                    <img :src="cloudinaryOpt(url, 160)" class="w-full h-full object-cover" alt="" loading="lazy" />
+                  </button>
+                </template>
+              </div>
             </div>
             <div class="text-right">
               <p class="text-sm font-semibold text-green-600"><MoneyDisplay :amount="pago.monto" /></p>
@@ -2858,10 +3526,65 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
       </div>
 
+      <!-- Bonificación: dejar la orden por fuera del pool de la tienda (con motivo). -->
+      <div v-if="puedeMarcarPool" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Bonificación</p>
+
+        <template v-if="orden.fuera_del_pool">
+          <div class="border border-amber-200 rounded-lg p-3 space-y-1">
+            <p class="text-xs font-semibold text-amber-700">No suma al pool</p>
+            <p class="text-xs text-gray-700">
+              No cuenta para la meta ni para el pool de la tienda y no paga bonificación. Sigue siendo una venta para todo lo demás.
+            </p>
+            <p v-if="orden.fuera_del_pool_motivo" class="text-xs text-gray-600">
+              Motivo: <span class="font-medium">{{ orden.fuera_del_pool_motivo }}</span>
+              <template v-if="orden.fuera_del_pool_at"> · {{ formatFecha(orden.fuera_del_pool_at) }}</template>
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="cambiarFueraDelPool(false)"
+            :disabled="guardandoPool"
+            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >{{ guardandoPool ? 'Guardando…' : 'Volver a sumarla al pool' }}</button>
+        </template>
+
+        <template v-else>
+          <p class="text-xs text-gray-500">
+            Suma a la meta y al pool de la tienda como cualquier venta. Si no debe contar (por ejemplo, la vendió alguien de
+            fuera del equipo y ya se le pagó aparte), sácala del pool.
+          </p>
+          <div v-if="formPool" class="space-y-2">
+            <textarea
+              v-model="motivoPool"
+              rows="2"
+              maxlength="200"
+              placeholder="Motivo (obligatorio). Ej: venta de Jessica, ya se le pagó la bonificación aparte"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <div class="flex gap-2">
+              <button type="button" @click="formPool = false; motivoPool = ''" class="flex-1 text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-600">Cancelar</button>
+              <button
+                type="button"
+                @click="cambiarFueraDelPool(true)"
+                :disabled="guardandoPool || !motivoPool.trim()"
+                class="flex-1 text-xs font-semibold py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+              >{{ guardandoPool ? 'Guardando…' : 'No sumar al pool' }}</button>
+            </div>
+          </div>
+          <button
+            v-else
+            type="button"
+            @click="formPool = true"
+            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          >No sumar al pool…</button>
+        </template>
+      </div>
+
       <!-- Fechas de entrega. Entran solas con lo que el vendedor le prometió al
            cliente; esto es para corregir la que quede mal, no para ponerlas una
            por una. -->
-      <div v-if="auth.isSupervisor && orden.estado !== 'pendiente_cotizacion'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+      <div v-if="auth.puedeAsignarFechas && orden.estado !== 'pendiente_cotizacion'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">
           {{ todasFechasAsignadas ? 'Fechas de entrega' : 'Falta la fecha de entrega' }}
         </p>
@@ -2912,75 +3635,49 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </button>
       </div>
 
-      <!-- Acciones sobre una orden ya entregada.
+      <!-- Acciones sobre una orden ya entregada (o entregada en parte).
            Van en su propio bloque a proposito: el de "Acciones" de arriba se
            oculta cuando la orden esta entregada y pagada —no hay estado que
-           cambiar ni saldo que cobrar— y estos dos botones son justamente los
+           cambiar ni saldo que cobrar— y estos botones son justamente los
            que hacen falta en ese momento. -->
-      <div v-if="auth.isSupervisor && orden.estado === 'entregado'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+      <div v-if="(auth.isSupervisor && (orden.estado === 'entregado' || puedeCambiarProducto)) || puedeAgregarEntregado" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Después de entregada</p>
 
-        <!-- El cliente devuelve algo y lo cambia por otra cosa. Distinto de
+        <!-- Al vendedor se le olvidó poner algo que el cliente sí se llevó:
+             entra ya entregado y la venta sube. Solo super admin. -->
+        <div v-if="puedeAgregarEntregado" class="space-y-1.5">
+          <button
+            @click="showAgregarEntregado = true"
+            class="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-xl py-2.5 hover:bg-gray-100 transition-colors"
+          >
+            <PlusCircleIcon class="w-4 h-4" />
+            Agregar lo que se olvidó en la orden
+          </button>
+          <p class="text-[11px] text-gray-400 leading-snug">
+            Para lo que el cliente se llevó y no quedó en la orden. Entra ya entregado: la orden sube y sigue entregada.
+          </p>
+        </div>
+
+        <!-- El cliente devuelve algo que ya recibió porque no le sirvió y lo
+             cambia por otra cosa (no es garantía: no se dañó). Distinto de
              revertir: acá la entrega sí ocurrió, y lo que pagó se le abona al
              producto nuevo. -->
-        <div v-if="itemsCambiables.length" class="space-y-2">
+        <div v-if="puedeCambiarProducto" class="space-y-1.5">
           <button
-            v-if="!showCambio"
-            @click="abrirCambio"
-            class="w-full text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl py-2.5 hover:bg-amber-100 transition-colors"
-          >El cliente devolvió algo y lo quiere cambiar</button>
-
-          <div v-else class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2.5">
-            <p class="text-xs font-semibold text-amber-900">¿Qué devuelve?</p>
-
-            <select v-model="cambioItemId" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
-              <option v-for="i in itemsCambiables" :key="i.id" :value="i.id">
-                {{ i.cantidad }} × {{ i.producto?.nombre ?? i.nombre_custom ?? 'Producto' }}
-              </option>
-            </select>
-
-            <textarea
-              v-model="cambioMotivo"
-              rows="2"
-              placeholder="Por qué lo devuelve. Ej: no le gustó el color, lo quiere más grande"
-              class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-            />
-
-            <label class="flex items-start gap-2 cursor-pointer">
-              <input type="checkbox" v-model="cambioAlStock" class="mt-0.5 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
-              <span class="text-[11px] text-amber-900">
-                Vuelve al inventario para vender. Desmárcalo si llegó dañado.
-                <!-- Ya no es de la tela de su variante: entra al stock base y
-                     en Inventario le asignan la tela que tiene ahora. -->
-                <span v-if="cambioItemEsRetapizado" class="block mt-0.5 text-orange-800">
-                  A este mueble se le cambió la tela: si vuelve, entra al producto sin tela asignada
-                  ({{ itemsCambiables.find(i => i.id === cambioItemId)?.variante_texto }}). Asígnale la tela en Inventario.
-                </span>
-              </span>
-            </label>
-
-            <p class="text-[11px] text-amber-800 bg-amber-100 rounded-lg px-2.5 py-2">
-              Lo que ya pagó queda a su favor: el producto devuelto deja de cobrarse y la orden
-              vuelve a estar abierta. El reemplazo se agrega desde <strong>Editar orden</strong>,
-              y si hay que fabricarlo entra a producción con su fecha.
-              <span v-if="itemsCambiables.length === 1" class="block mt-1 font-semibold">
-                Es el único producto de la orden, así que va a quedar vacía hasta que le agregues
-                el reemplazo.
-              </span>
-            </p>
-
-            <div class="flex gap-2">
-              <button @click="showCambio = false" class="flex-1 bg-white text-gray-700 border border-gray-300 rounded-lg py-2 text-xs font-semibold">Cancelar</button>
-              <button
-                @click="doCambiarProducto" :disabled="cambiando"
-                class="flex-1 bg-amber-600 text-white rounded-lg py-2 text-xs font-semibold hover:bg-amber-700 disabled:opacity-50"
-              >{{ cambiando ? 'Guardando...' : 'Reabrir para el cambio' }}</button>
-            </div>
-          </div>
+            @click="showCambio = true"
+            class="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl py-2.5 hover:bg-amber-100 transition-colors"
+          >
+            <ArrowUturnLeftIcon class="w-4 h-4" />
+            Cambio de producto: el cliente devolvió algo
+          </button>
+          <p class="text-[11px] text-gray-400 leading-snug">
+            Para lo que no le sirvió. Lo devuelto deja de cobrarse y el reemplazo (del catálogo, para fabricar
+            o diseño especial) entra de una: si vale más, la venta sube. Si se dañó, usa Garantía.
+          </p>
         </div>
 
         <!-- Deshacer una entrega marcada por error -->
-        <div class="space-y-2">
+        <div v-if="orden.estado === 'entregado'" class="space-y-2">
           <button
             v-if="!showRevertir"
             @click="showRevertir = true"
@@ -3017,10 +3714,10 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
       </div>
 
-      <!-- Chat de dudas de la orden. Solo para quien participa: el vendedor,
-           su covendedor, la tienda con la que se comparte y los supervisores. -->
+      <!-- Chat de dudas de la orden. Quién participa lo decide el servidor
+           (vendedores que pueden editarla —también los de la tienda—,
+           supervisores y Producción); si no, el chat se esconde solo. -->
       <ChatOrden
-        v-if="auth.isSupervisor || esParteDeLaOrden"
         :orden-id="orden.id"
         :estado="orden.estado"
       />
@@ -3031,7 +3728,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         <div class="min-w-0">
           <p class="text-xs font-semibold text-red-700 uppercase">Eliminar orden</p>
           <p class="text-[11px] text-gray-500 leading-snug">
-            Si se subió dos veces o era de prueba. Se borra con sus pagos y comisiones, y queda constancia.
+            Si se subió dos veces o era de prueba. Se borra con sus pagos y bonificaciones, y queda constancia.
           </p>
         </div>
         <button
@@ -3143,6 +3840,35 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
 
         <template v-if="!['pendiente_cotizacion', 'borrador'].includes(orden.estado)">
+          <!-- Con el anexo firmado en el sistema: qué se manda (correo y WhatsApp). -->
+          <div v-if="puedeMandarAnexo" class="space-y-1.5">
+            <p class="text-xs text-gray-500">Qué mandarle al cliente</p>
+            <div class="flex bg-gray-100 rounded-xl p-1" role="tablist">
+              <button
+                v-for="op in OPCIONES_CORREO"
+                :key="op.valor"
+                type="button"
+                role="tab"
+                :aria-selected="documentosCorreo === op.valor"
+                @click="documentosCorreo = op.valor"
+                :class="[
+                  'flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors',
+                  documentosCorreo === op.valor ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700',
+                ]"
+              >
+                {{ op.texto }}
+              </button>
+            </div>
+            <p class="text-xs text-gray-400">
+              {{ documentosCorreo === 'orden'
+                ? 'Solo el PDF de la orden.'
+                : documentosCorreo === 'anexo'
+                  ? 'Solo el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' y la declaración de diseños especiales.' : '.')
+                  : 'La orden y el anexo firmado juntos' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
+              <template v-if="documentosCorreo !== 'orden'">Por WhatsApp el anexo va como enlace para descargarlo.</template>
+            </p>
+          </div>
+
           <div class="flex gap-2">
             <!-- WhatsApp -->
             <button
@@ -3254,6 +3980,38 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </button>
       </div>
 
+      <!-- "Lo recoge en la tienda": el camión no la lleva; se entrega desde aquí. -->
+      <div v-if="orden.recoge_en_tienda && ESTADOS_ENTREGABLES.includes(orden.estado)"
+        class="bg-white border border-blue-200 rounded-xl px-4 py-3 space-y-2">
+        <div class="flex items-start gap-3">
+          <span class="text-lg leading-none mt-0.5">🏬</span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-blue-800">El cliente lo recoge en la tienda</p>
+            <p class="text-xs text-gray-500 mt-0.5">
+              No va en el camión. Cuando llegue, entrégalo con "Entregar ahora": foto, acta y, en la última entrega, el saldo.
+            </p>
+          </div>
+        </div>
+        <button
+          v-if="orden.puede_editar"
+          @click="cambiarRecogeEnTienda(false)"
+          :disabled="cambiandoRecoge"
+          class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50 disabled:opacity-50"
+        >{{ cambiandoRecoge ? '…' : 'Ya no: que lo lleve el camión' }}</button>
+      </div>
+      <div v-else-if="puedeOfrecerRecoger"
+        class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-gray-800">¿El cliente lo recoge en la tienda?</p>
+          <p class="text-[11px] text-gray-500">Sale de la cola del camión y lo entregas aquí cuando llegue.</p>
+        </div>
+        <button
+          @click="cambiarRecogeEnTienda(true)"
+          :disabled="cambiandoRecoge"
+          class="shrink-0 text-xs font-semibold text-blue-700 bg-white border border-blue-300 rounded-lg px-3 py-2 hover:bg-blue-50 disabled:opacity-50"
+        >{{ cambiandoRecoge ? '…' : 'Lo recoge' }}</button>
+      </div>
+
       <!-- Entrega: directa (vendedor/supervisor) o en cola para el conductor -->
       <div v-if="orden.estado === 'listo_entrega' || miEntregaDirectaPendiente || puedeEntregarDirecto || puedeMarcarLista || despachoActivo" class="space-y-2">
         <!-- La hoja de entrega para imprimir: la que se lleva el conductor o el
@@ -3327,7 +4085,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
 
         <!-- Sin entrega directa: espera al conductor -->
-        <div v-if="!miEntregaDirectaPendiente && !puedeEntregarDirecto && orden.estado === 'listo_entrega'" class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3">
+        <div v-if="!miEntregaDirectaPendiente && !puedeEntregarDirecto && orden.estado === 'listo_entrega' && (!orden.recoge_en_tienda || avisoDespacho)" class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3">
           <TruckIcon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-purple-800">
@@ -3421,11 +4179,106 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             >Aplicar</button>
           </div>
         </div>
+
+        <!-- El vendedor que la subió: pide que se cancele -->
+        <div
+          v-if="puedePedirCancelar"
+          class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-gray-800">¿El cliente ya no la quiere?</p>
+            <p class="text-[11px] text-gray-500">Pide que se cancele. Un supervisor lo aprueba y te avisamos.</p>
+          </div>
+          <button
+            @click="pedirCancelar"
+            class="shrink-0 text-xs font-semibold text-red-700 bg-white border border-red-300 rounded-lg px-3 py-2 hover:bg-red-50"
+          >Pedir cancelar</button>
+        </div>
       </div>
     </template>
 
+    <!-- Modal: agregar lo que se olvidó a una orden entregada (super admin) -->
+    <AgregarEntregadoModal
+      v-if="showAgregarEntregado && orden"
+      :orden="orden"
+      @cerrar="showAgregarEntregado = false"
+      @hecho="onAgregadoEntregado"
+    />
+
+    <!-- Modal: garantía de algo ya entregado -->
+    <CambioProductoModal
+      v-if="showCambio && orden"
+      :orden="orden"
+      @cerrar="showCambio = false"
+      @hecho="onCambioHecho"
+    />
+
+    <ReportarGarantiaModal
+      v-if="garantiaItem"
+      :item="garantiaItem"
+      :orden="orden"
+      @cerrar="garantiaItem = null"
+      @guardada="garantiaGuardada"
+    />
+
     <!-- Modal: reportar un producto dañado antes de entregarlo -->
+    <!-- Definir la tela de lo que se vendió solo con la medida, y reportar un
+         daño. Cada modal en su propio <Transition>: con dos hijos (o un
+         comentario adentro) la pantalla no compila en desarrollo. -->
     <Teleport to="body">
+      <Transition
+        enter-active-class="transition-opacity duration-200" enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0"
+      >
+        <div v-if="telaItem" class="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center" @click.self="telaItem = null">
+          <div class="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md shadow-xl max-h-[85vh] flex flex-col">
+            <div class="flex items-center gap-3 px-5 py-4 border-b border-gray-100">
+              <div class="min-w-0 flex-1">
+                <p class="font-semibold text-gray-800 truncate">Definir tela</p>
+                <p class="text-[11px] text-gray-400 truncate">{{ telaItem.producto?.nombre }} · {{ telaItem.variante_texto }}</p>
+              </div>
+              <button @click="telaItem = null" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 shrink-0">
+                <XMarkIcon class="w-5 h-5" />
+              </button>
+            </div>
+            <div class="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-2">
+              <AppSpinner v-if="telaCargando" />
+              <template v-else>
+                <button
+                  v-for="v in telaOpciones"
+                  :key="v.id"
+                  type="button"
+                  :disabled="v.stock_libre <= 0"
+                  @click="telaElegida = v.id"
+                  :class="['w-full text-left px-3 py-2.5 rounded-xl border text-sm transition-colors',
+                    telaElegida === v.id ? 'border-blue-500 bg-blue-50 text-blue-700 font-medium'
+                      : v.stock_libre > 0 ? 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                      : 'border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed']"
+                >
+                  <span v-if="v.marca" class="text-xs text-gray-400">{{ v.marca }} · </span>
+                  <span class="font-medium">{{ v.marca_tela }}</span>
+                  <span v-if="v.nombre_color"> · {{ v.nombre_color }}</span>
+                  <span :class="['text-xs ml-2 font-semibold', v.stock_libre > 0 ? 'text-green-600' : 'text-red-400']">
+                    {{ v.stock_libre > 0 ? `${v.stock_libre} disponible${v.stock_libre > 1 ? 's' : ''}` : 'Sin stock' }}
+                  </span>
+                </button>
+                <p v-if="!telaOpciones.length" class="text-xs text-gray-400 text-center py-4">
+                  Este producto no tiene telas registradas en esa tienda.
+                </p>
+              </template>
+            </div>
+            <div class="px-5 py-3 border-t border-gray-100">
+              <button
+                type="button"
+                @click="guardarTela"
+                :disabled="!telaElegida || telaGuardando"
+                class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+              >{{ telaGuardando ? 'Guardando...' : 'Guardar tela' }}</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
       <Transition
         enter-active-class="transition-opacity duration-200" enter-from-class="opacity-0"
         leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0"
@@ -3529,17 +4382,28 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       </Transition>
     </Teleport>
 
-    <!-- Modal: corregir el medio de un pago -->
+    <!-- Modal: corregir un pago (monto y medio) -->
     <Transition name="fade">
       <div v-if="pagoCorrigiendo" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="pagoCorrigiendo = null">
         <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3">
-          <h3 class="text-lg font-bold text-gray-800">Corregir medio de pago</h3>
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3 max-h-[92dvh] overflow-y-auto">
+          <h3 class="text-lg font-bold text-gray-800">Corregir pago</h3>
           <p class="text-sm text-gray-500">
             {{ tipoPagoLabel[pagoCorrigiendo.tipo] ?? pagoCorrigiendo.tipo }} de
-            <strong><MoneyDisplay :amount="pagoCorrigiendo.monto" /></strong>.
-            El monto no cambia, solo cómo se pagó.
+            <strong><MoneyDisplay :amount="pagoCorrigiendo.monto" /></strong>
+            · {{ formatDateTime(pagoCorrigiendo.created_at) }}
           </p>
+
+          <div>
+            <label for="corregir-monto" class="text-xs text-gray-500">Monto</label>
+            <InputPesos id="corregir-monto" v-model="montoNuevo" :disabled="!puedeCorregirMonto" class="input disabled:bg-gray-50 disabled:text-gray-400" />
+            <p v-if="!puedeCorregirMonto" class="text-[11px] text-gray-400 mt-1">
+              La orden ya se entregó: el monto no se cambia, solo cómo se pagó.
+            </p>
+            <p v-else class="text-[11px] text-gray-400 mt-1">
+              Con los demás pagos, este puede ser hasta <MoneyDisplay :amount="maximoDelPago" />.
+            </p>
+          </div>
 
           <div>
             <label class="text-xs text-gray-500">Se pagó con</label>
@@ -3550,6 +4414,17 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <option value="addi">Addi</option>
               <option value="otro">Otro</option>
             </select>
+            <p v-if="correccionPierdeDescuento" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
+              Esta orden tiene <MoneyDisplay :amount="orden.descuento_condicionado" /> de descuento por pagar en
+              efectivo o transferencia. Con {{ medioNuevo === 'tarjeta' ? 'tarjeta' : medioNuevo === 'addi' ? 'Addi' : 'otro medio' }}
+              se pierde y el total sube a
+              <strong><MoneyDisplay :amount="Number(orden.valor_total) + Number(orden.descuento_condicionado)" /></strong>.
+            </p>
+            <p v-else-if="correccionRecuperaDescuento" class="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2 mt-2">
+              Esta orden perdió el descuento por pagar con tarjeta. Si en realidad se pagó en
+              {{ medioNuevo === 'efectivo' ? 'efectivo' : 'transferencia' }}, el descuento vuelve y el total baja
+              (si el cliente ya pagó el precio completo, se corrige solo el medio).
+            </p>
           </div>
 
           <div v-if="medioNuevo !== 'efectivo'">
@@ -3557,9 +4432,13 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             <input v-model="referenciaNueva" class="input" placeholder="Número de transacción" />
           </div>
 
-          <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Al guardar, la caja de la tienda se ajusta sola: si deja de ser efectivo, esa
-            plata sale del saldo de caja. No necesitas registrar ningún egreso.
+          <p v-if="correccionVaAAprobacion" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Cambiar el monto o el medio lo aprueba un supervisor: al continuar te pedimos
+            el motivo y una foto de soporte. Hasta que lo apruebe, el pago sigue como está.
+          </p>
+          <p v-else class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Al guardar, la caja de la tienda, el saldo y la bonificación se ajustan solos.
+            No necesitas registrar ningún egreso.
           </p>
 
           <p class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
@@ -3573,7 +4452,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               @click="guardarMedio"
               :disabled="guardandoMedio"
               class="btn-primary flex-1 disabled:opacity-50"
-            >{{ guardandoMedio ? 'Guardando...' : 'Guardar' }}</button>
+            >{{ guardandoMedio ? 'Guardando...' : (correccionVaAAprobacion ? 'Continuar' : 'Guardar') }}</button>
           </div>
         </div>
       </div>
@@ -3586,6 +4465,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :despacho-item-id="entregaModalId"
       @cerrar="cerrarEntregaModal"
       @entregado="trasEntregaDirecta"
+    />
+
+    <!-- La orden de entrega: vista previa y descarga -->
+    <OrdenEntregaVistaPrevia
+      v-if="hojaEntregaAbierta && orden"
+      :orden-id="orden.id"
+      :entrega-id="despachoActivo?.id ?? null"
+      @cerrar="hojaEntregaAbierta = false"
     />
 
     <RegistroPagoModal
@@ -3619,6 +4506,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       @enviada="cargarSolicitudes()"
     />
 
+    <!-- Fecha de la venta (solo super admin): vendida el 31, subida el 1. -->
+    <CambiarFechaVentaModal
+      :show="mostrarFechaVenta"
+      :orden="orden"
+      @close="mostrarFechaVenta = false"
+      @guardada="cargarOrden()"
+    />
+
     <!-- Corregir el medio de un pago, cuando lo hace un vendedor: a aprobación. -->
     <SolicitarCambioModal
       v-if="orden"
@@ -3626,6 +4521,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :orden-id="orden.id"
       :cambios="solicitudPago?.cambios ?? []"
       :pedido="solicitudPago?.pedido ?? {}"
+      :cancelacion="!!solicitudPago?.cancelacion"
       @close="solicitudPago = null"
       @enviada="solicitudPago = null; cargarSolicitudes()"
     />
@@ -3641,9 +4537,11 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           </h3>
 
           <!-- Foto del anexo firmado (solo si canal físico) -->
-          <div v-if="orden?.canal === 'fisica'" class="space-y-1">
+          <div v-if="pideFotoAnexo" class="space-y-1">
             <label class="block text-xs font-semibold text-gray-600 uppercase">
-              Foto del anexo firmado <span class="text-red-500">*</span>
+              Foto del anexo firmado
+              <span v-if="exigeFotoAnexo" class="text-red-500">*</span>
+              <span v-else class="normal-case font-normal text-gray-400">(opcional en restauración)</span>
             </label>
             <div v-if="anexoConfirmarFile" class="space-y-1.5">
               <div class="relative">
@@ -3666,6 +4564,25 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <input type="file" accept="image/*" @change="onAnexoConfirmarChange" class="hidden" />
             </label>
           </div>
+
+          <!-- Declaración de diseños especiales en papel (si no la firmó en el sistema) -->
+          <div v-if="exigeFotoDeclaracion" class="space-y-1">
+            <label class="block text-xs font-semibold text-gray-600 uppercase">
+              Foto de la declaración de diseños especiales <span class="text-red-500">*</span>
+            </label>
+            <p class="text-[11px] text-gray-500">O mándasela a firmar desde la orden (con la ficha y los bocetos) y confirma cuando firme.</p>
+            <div v-if="declaracionConfirmarFile" class="relative">
+              <img :src="declaracionConfirmarPreview" class="w-full rounded-xl border-2 border-gray-200 object-contain bg-gray-50 max-h-40" />
+              <button @click="quitarDeclaracionConfirmar" class="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1.5 shadow" aria-label="Quitar la foto">
+                <XMarkIcon class="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <label v-else class="flex flex-col items-center gap-2 border-2 border-dashed border-gray-300 rounded-xl p-4 cursor-pointer hover:border-green-400 hover:bg-green-50 transition-colors">
+              <DocumentIcon class="w-7 h-7 text-gray-300" />
+              <span class="text-sm text-gray-500">Toca para adjuntar la declaración</span>
+              <input type="file" accept="image/*" @change="onDeclaracionConfirmarChange" class="hidden" />
+            </label>
+          </div>
           <p v-else class="text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
             El comprobante de pago será subido por el conductor al momento de la entrega.
           </p>
@@ -3675,8 +4592,13 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             <label class="block text-xs font-semibold text-gray-600 uppercase">
               Firma del cliente <span class="text-red-500">*</span>
             </label>
-            <FirmaCanvas v-model="firmaConfirmarBlob" />
-            <p v-if="!firmaConfirmarBlob" class="text-xs text-amber-600">Se requiere la firma para confirmar.</p>
+            <p v-if="firmoADistancia" class="text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+              El cliente ya revisó y firmó esta orden a distancia. No hace falta firmar otra vez.
+            </p>
+            <template v-else>
+              <FirmaCanvas v-model="firmaConfirmarBlob" />
+              <p v-if="!firmaConfirmarBlob" class="text-xs text-amber-600">Se requiere la firma para confirmar.</p>
+            </template>
           </div>
 
           <!-- Anticipo -->
@@ -3789,12 +4711,44 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </button>
             <button
               @click="doConfirmarCotizacion"
-              :disabled="!firmaConfirmarBlob || (orden?.canal === 'fisica' && !anexoConfirmarFile && !anexoConfirmarUrl) || confirmando"
+              :disabled="(!firmoADistancia && !firmaConfirmarBlob) || (exigeFotoAnexo && !anexoConfirmarFile && !anexoConfirmarUrl) || confirmando"
               class="flex-1 bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-green-700 disabled:opacity-40 transition-colors"
             >
               {{ confirmando ? 'Confirmando...' : 'Confirmar' }}
             </button>
           </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- La orden como imagen, lista para mandar. El botón de compartir va
+         aparte porque el navegador solo abre "Compartir" justo después de un
+         toque, y generar la imagen tarda unos segundos. -->
+    <Transition name="fade">
+      <div v-if="imagenOrden" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="cerrarImagen">
+        <div class="absolute inset-0 bg-black/40" @click="cerrarImagen" />
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3 max-h-[92dvh] flex flex-col">
+          <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2">
+            <PhotoIcon class="w-5 h-5 text-blue-600" />
+            {{ imagenOrden.titulo ?? `Orden ${orden?.referencia} en imagen` }}
+          </h3>
+          <div class="min-h-0 overflow-y-auto rounded-lg border border-gray-200">
+            <img :src="imagenOrden.url" alt="Imagen de la orden" class="w-full block bg-white" />
+          </div>
+          <div class="flex gap-2">
+            <button
+              v-if="imagenOrden.compartible"
+              @click="compartirImagenOrden"
+              class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700"
+            >Compartir</button>
+            <button
+              @click="descargarImagenOrden"
+              :class="imagenOrden.compartible
+                ? 'flex-1 border border-gray-300 text-gray-700 rounded-lg py-2.5 text-sm font-semibold hover:bg-gray-50'
+                : 'flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700'"
+            >Descargar</button>
+          </div>
+          <button @click="cerrarImagen" class="w-full text-sm text-gray-500 py-1">Cerrar</button>
         </div>
       </div>
     </Transition>
@@ -3861,60 +4815,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       </div>
     </Transition>
 
-    <!-- Lightbox boceto -->
-    <Transition name="fade">
-      <div
-        v-if="bocetoModal"
-        class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-        @click.self="bocetoModal = ''"
-      >
-        <div class="absolute inset-0 bg-black/85" @click="bocetoModal = ''" />
-        <div class="relative w-full max-w-lg">
-          <button
-            @click="bocetoModal = ''"
-            class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg"
-          >
-            <XMarkIcon class="w-5 h-5 text-gray-700" />
-          </button>
-          <div class="bg-white rounded-2xl overflow-hidden shadow-2xl p-2">
-            <img :src="cloudinaryOpt(bocetoModal, 1200)" alt="Boceto" class="w-full object-contain max-h-[70vh] rounded-xl" />
-            <button
-              @click="descargarBoceto(bocetoModal)"
-              class="mt-2 w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl py-2 text-sm font-semibold transition-colors"
-            >
-              <ArrowDownTrayIcon class="w-4 h-4" />
-              Descargar boceto
-            </button>
-          </div>
-        </div>
-      </div>
-    </Transition>
 
-    <!-- Lightbox foto factura -->
-    <Transition name="fade">
-      <div
-        v-if="verFactura"
-        class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-        @click.self="verFactura = false"
-      >
-        <div class="absolute inset-0 bg-black/85" @click="verFactura = false" />
-        <div class="relative w-full max-w-lg">
-          <button
-            @click="verFactura = false"
-            class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg"
-          >
-            <XMarkIcon class="w-5 h-5 text-gray-700" />
-          </button>
-          <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
-            <img
-              :src="verFactura"
-              alt="Foto"
-              class="w-full object-contain max-h-96"
-            />
-          </div>
-        </div>
-      </div>
-    </Transition>
 
     <!-- Confirmación: descartar borrador -->
     <Transition name="fade">
@@ -3946,6 +4847,58 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       </div>
     </Transition>
 
+    <!-- Devolver plata: lo que el cliente tiene a favor -->
+    <Transition name="fade">
+      <div v-if="showDevolverPlata" class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+        <div class="absolute inset-0 bg-black/40" @click="showDevolverPlata = false" />
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div>
+            <p class="text-sm font-bold text-gray-900">Devolver plata — {{ orden?.referencia }}</p>
+            <p class="text-xs text-gray-500 mt-1">
+              Tiene a favor <MoneyDisplay :amount="Number(orden?.saldo_a_favor)" />. Queda como un reembolso en los pagos de la orden.
+            </p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cuánto se le devuelve? *</label>
+            <InputPesos v-model="dpMonto" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cómo se le devolvió? *</label>
+            <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+              <button v-for="m in [['efectivo','Efectivo'],['transferencia','Transferencia'],['otro','Otro']]" :key="m[0]"
+                type="button" @click="dpMetodo = m[0]"
+                :class="['flex-1 text-xs font-semibold rounded-lg py-2', dpMetodo === m[0] ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+                {{ m[1] }}
+              </button>
+            </div>
+          </div>
+          <CajaDeSalida v-if="dpMetodo === 'efectivo'" v-model="dpCaja" :tienda-orden-id="orden?.tienda_id" />
+          <div v-if="dpMetodo !== 'efectivo'">
+            <label class="block text-xs font-semibold text-gray-500 mb-1.5">Referencia</label>
+            <input v-model="dpReferencia" maxlength="100" placeholder="N.º de la transferencia (opcional)"
+              class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-500 mb-1.5">Motivo *</label>
+            <input v-model="dpMotivo" maxlength="500" placeholder="Por qué se le devuelve"
+              class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+          </div>
+          <p class="text-xs text-gray-500">
+            {{ dpMetodo === 'efectivo' ? 'Sale de esa caja y queda ahí como "Devolución".' : 'No toca la caja de la tienda.' }}
+            Se avisa a facturación.
+          </p>
+          <div class="flex gap-3">
+            <button @click="showDevolverPlata = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+            <button @click="confirmarDevolverPlata"
+              :disabled="dpGuardando || !(Number(dpMonto) > 0) || dpMotivo.trim().length < 3"
+              class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
+              {{ dpGuardando ? 'Guardando...' : 'Devolver' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
     <!-- Cancelar (anular) la orden: qué pasa con el número -->
     <Transition name="fade">
       <div v-if="showCancelar" class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-6">
@@ -3962,6 +4915,24 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           </div>
 
           <div v-if="cargandoCancelar" class="text-xs text-gray-400 text-center py-2">Revisando la numeración...</div>
+
+          <!-- Ya se le entregó algo: se cancela solo lo que falta y la orden
+               queda entregada con lo que tiene (no se anula la venta). -->
+          <div v-else-if="cancelarPreview?.lo_que_falta" class="space-y-2 text-xs">
+            <p class="text-gray-700">
+              El cliente ya recibió parte de esta orden, así que no se anula la venta: se cancela
+              <strong>lo que falta</strong> y la orden queda entregada con lo que ya tiene.
+            </p>
+            <div v-if="cancelarPreview.lo_que_falta.sale.length" class="rounded-lg border border-gray-200 px-3 py-2">
+              <p class="font-semibold text-gray-500 mb-1">Sale de la orden (deja de cobrarse)</p>
+              <p v-for="(x, i) in cancelarPreview.lo_que_falta.sale" :key="'s' + i" class="text-gray-800">{{ x.cantidad }} × {{ x.nombre }}</p>
+            </div>
+            <div class="rounded-lg border border-gray-200 px-3 py-2">
+              <p class="font-semibold text-gray-500 mb-1">Se queda (ya lo tiene)</p>
+              <p v-for="(x, i) in cancelarPreview.lo_que_falta.se_queda" :key="'q' + i" class="text-gray-800">{{ x.cantidad }} × {{ x.nombre }}</p>
+            </div>
+            <p class="text-gray-500">Si pagó de más, le queda a favor: se le devuelve con "Devolver plata".</p>
+          </div>
 
           <template v-else-if="cancelarPreview">
             <div class="space-y-2">
@@ -4017,7 +4988,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               :disabled="changingEstado || cargandoCancelar"
               class="flex-1 bg-red-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-red-700 disabled:opacity-50 transition-colors"
             >
-              {{ changingEstado ? 'Cancelando...' : (cancelarModo === 'correr' ? 'Anular y correr' : 'Sí, cancelar') }}
+              {{ changingEstado ? 'Cancelando...' : (cancelarPreview?.lo_que_falta ? 'Cancelar lo que falta' : (cancelarModo === 'correr' ? 'Anular y correr' : 'Sí, cancelar')) }}
             </button>
           </div>
         </div>
@@ -4034,7 +5005,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             <div>
               <p class="text-sm font-bold text-gray-900">Eliminar la orden {{ orden?.referencia }}</p>
               <p class="text-xs text-gray-600 mt-1">
-                Desaparece de órdenes, reportes y comisiones. No se puede deshacer.
+                Desaparece de órdenes, reportes y bonificaciones. No se puede deshacer.
               </p>
             </div>
           </div>
@@ -4207,7 +5178,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </div>
 
             <div v-else-if="numCargando" class="flex justify-center py-4">
-              <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              <IconoS class="w-8 h-8 text-blue-500" />
             </div>
 
             <div v-else-if="numPrevia" class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">
@@ -4239,16 +5210,16 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 No se corre ninguna otra orden<span v-if="numPrevia.hueco">: queda libre el {{ numPrefijoActual }}{{ numPrevia.hueco }}</span>.
               </p>
 
-              <!-- Lo que mueve plata, no solo el número: comisiones y reportes
+              <!-- Lo que mueve plata, no solo el número: bonificaciones y reportes
                    no miran la serie, miran si los muebles son del cliente. -->
               <p v-if="numPrevia.items_a_tocar" class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
                 <template v-if="numSerie === 'R'">
                   {{ numPrevia.items_a_tocar }} mueble(s) pasan a ser del cliente: la orden se cobra
-                  como restauración —5% aparte— y deja de sumarle a la meta de la tienda.
+                  como restauración —{{ num(reglasCom.pct_restauracion) }}% aparte— y deja de sumarle a la meta de la tienda.
                 </template>
                 <template v-else>
                   {{ numPrevia.items_a_tocar }} mueble(s) dejan de estar marcados como restauración:
-                  la orden pasa a comisionar como venta normal, le suma a la meta de la tienda y en el
+                  la orden pasa a bonificar como venta normal, le suma a la meta de la tienda y en el
                   taller entra por la línea de mueble nuevo.
                 </template>
               </p>

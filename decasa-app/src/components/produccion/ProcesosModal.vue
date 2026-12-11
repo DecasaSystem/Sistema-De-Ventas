@@ -12,6 +12,7 @@ import { useTiposProceso } from '@/composables/useTiposProceso'
 import IconoS from '@/components/common/IconoS.vue'
 import EncargadosProceso from '@/components/produccion/EncargadosProceso.vue'
 import { XMarkIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
+import { confirmar } from '@/composables/useConfirmar'
 
 const props = defineProps({ show: Boolean })
 const emit  = defineEmits(['close', 'cambiado'])
@@ -175,7 +176,7 @@ function faltaEncargado(obj) {
 }
 
 async function quitar(t) {
-  if (!confirm(`¿Quitar "${t.nombre}"?\n\nSi ya se usó en algún paso no se borra: queda desactivado y deja de ofrecerse, pero el trabajo hecho se conserva.`)) return
+  if (!await confirmar(`¿Quitar "${t.nombre}"?\n\nSi ya se usó en algún paso no se borra: queda desactivado y deja de ofrecerse, pero el trabajo hecho se conserva.`, { boton: 'Quitar', tono: 'peligro' })) return
   guardando.value = t.id
   try {
     const { data } = await api.delete(`/tipos-proceso/${t.id}`)

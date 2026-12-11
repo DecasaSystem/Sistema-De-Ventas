@@ -18,13 +18,17 @@ use App\Models\Produccion;
 use App\Models\Usuario;
 use App\Services\DescuentoCondicionadoService;
 use App\Services\EntregaService;
+use App\Services\FleteDeViaje;
 use App\Services\NotificacionService;
 use App\Support\ConvierteImagenesPdf;
+use App\Support\PlantillasDocumento;
 use App\Support\StockVariantes;
+use App\Support\VideosCloudinary;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class DespachoController extends Controller
 {
@@ -57,6 +61,10 @@ class DespachoController extends Controller
             $o->saldo_pendiente = (float) $o->valor_total - $o->total_pagado;
             unset($o->pagos_sum_monto);
             self::anotarEntregables($o);
+            // Con lo que arranca el flete del viaje: 0 en el primero (ya va
+            // en la orden), el de la orden desde el segundo. Solo consulta
+            // en las que ya tuvieron un viaje.
+            $o->flete_sugerido = FleteDeViaje::sugerido($o);
             return $o;
         });
 
@@ -110,11 +118,12 @@ class DespachoController extends Controller
     {
         return Orden::query()
             ->whereIn('estado', ['listo_entrega', 'en_produccion', 'pendiente_anticipo'])
-            ->whereDoesntHave('despachoItem', fn($q) =>
-                $q->whereHas('despacho', fn($q2) =>
-                    $q2->whereIn('estado', ['borrador', 'asignado', 'en_ruta'])
-                )
-            );
+            // Una parada ya entregada de una ruta que sigue andando no la
+            // tiene tomada: lo que falta vuelve a la cola (DespachoItem::scopeVivas).
+            ->whereDoesntHave('entregas', fn($q) => $q->vivas())
+            // El cliente la recoge en la tienda: el camión no la lleva.
+            ->when(\App\Support\Esquema::columna('ordenes', 'recoge_en_tienda'),
+                fn ($q) => $q->where('recoge_en_tienda', false));
     }
 
     /** Deja en cada producto cuánto falta por entregar y si ya se puede. */
@@ -147,7 +156,7 @@ class DespachoController extends Controller
 
         if (! $crudo) {
             $todo = EntregaService::entregablesDe($orden);
-            return $todo ?: 'Esta orden no tiene nada que se pueda entregar todavía.';
+            return $todo ?: (EntregaService::faltaDefinirTela($orden) ?? 'Esta orden no tiene nada que se pueda entregar todavía.');
         }
 
         $lista = is_array($crudo) ? $crudo : json_decode($crudo, true);
@@ -166,6 +175,8 @@ class DespachoController extends Controller
      */
     private static function cabeEnRuta(Orden $orden): bool
     {
+        // El cliente la recoge en la tienda (ver Orden::porQueNoRecogeEnTienda).
+        if ($orden->recoge_en_tienda) return false;
         if ($orden->estado === 'listo_entrega') return true;
         if (! in_array($orden->estado, ['en_produccion', 'pendiente_anticipo'], true)) return false;
 
@@ -307,6 +318,9 @@ class DespachoController extends Controller
             // Qué productos van en el camión: [{orden_item_id, cantidad}].
             // Sin lista, todo lo que se pueda entregar hoy.
             'lineas'   => 'nullable',
+            // El flete de este viaje si es el segundo o uno posterior (ver
+            // FleteDeViaje). Sin él, el de la orden.
+            'flete'    => 'nullable|numeric|min:0|max:100000000',
         ]);
         $ruta  = Despacho::where('estado', 'borrador')->findOrFail($id);
         $orden = Orden::with('items.produccion')->findOrFail($data['orden_id']);
@@ -315,9 +329,7 @@ class DespachoController extends Controller
             return response()->json(['message' => 'La orden no está en cola de entrega.'], 422);
         }
 
-        $yaEnRuta = DespachoItem::where('orden_id', $data['orden_id'])
-            ->whereHas('despacho', fn($q) => $q->whereIn('estado', ['borrador', 'asignado', 'en_ruta']))
-            ->exists();
+        $yaEnRuta = DespachoItem::where('orden_id', $data['orden_id'])->vivas()->exists();
 
         if ($yaEnRuta) {
             return response()->json(['message' => 'Esta orden ya está en una ruta activa.'], 422);
@@ -335,6 +347,7 @@ class DespachoController extends Controller
             'orden_id'    => $data['orden_id'],
             'posicion'    => $posicion,
             'estado'      => 'pendiente',
+            ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($data['flete'] ?? null, $orden)] : []),
         ]);
         EntregaService::fijarLineas($item, $lineas);
 
@@ -369,6 +382,34 @@ class DespachoController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * PATCH /api/despacho/entregas/{despachoItemId}/flete  { flete }
+     *
+     * Cambia el flete de un viaje extra ya programado (ver FleteDeViaje):
+     * Despacho lo escribe; $0 si el viaje extra fue culpa de la fábrica. Solo
+     * mientras la entrega no se ha hecho, y nunca en el primer viaje, que ya
+     * lo cubre el flete de Nueva orden.
+     */
+    public function fijarFlete(Request $request, int $despachoItemId)
+    {
+        $data = $request->validate(['flete' => 'required|numeric|min:0|max:100000000']);
+        $item = DespachoItem::with('orden.items')->findOrFail($despachoItemId);
+
+        if (! FleteDeViaje::hayColumnas()) {
+            return response()->json(['message' => 'El servidor todavía no tiene el flete por viaje.'], 422);
+        }
+        if ($item->estado !== 'pendiente' || (float) $item->flete_cobrado > 0) {
+            return response()->json(['message' => 'Esa entrega ya se hizo: su flete ya quedó en la orden.'], 422);
+        }
+        if (! FleteDeViaje::esViajeExtra($item->orden)) {
+            return response()->json(['message' => 'Es el primer viaje de la orden: ya lo cubre el flete de Nueva orden.'], 422);
+        }
+
+        $item->update(['flete' => round((float) $data['flete'], 2)]);
+
+        return response()->json(['id' => $item->id, 'flete' => (float) $item->flete]);
     }
 
     /**
@@ -512,6 +553,8 @@ class DespachoController extends Controller
             'ordenes.*.posicion' => 'required|integer|min:1',
             // Qué va de cada orden; sin lista, todo lo que se pueda entregar.
             'ordenes.*.lineas'   => 'nullable|array',
+            // El flete del viaje si es el segundo o uno posterior (FleteDeViaje).
+            'ordenes.*.flete'    => 'nullable|numeric|min:0|max:100000000',
             'nombre_ruta'        => 'nullable|string|max:120',
             'instrucciones'      => 'nullable|string|max:2000',
             'notas'              => 'nullable|string|max:1000',
@@ -558,11 +601,9 @@ class DespachoController extends Controller
                     ? EntregaService::validarLineas($orden, $item['lineas'])
                     : EntregaService::entregablesDe($orden);
                 if (is_string($lineas)) abort(422, $lineas);
-                if (! $lineas) abort(422, "La orden {$orden->referencia} no tiene nada listo para entregar.");
+                if (! $lineas) abort(422, EntregaService::faltaDefinirTela($orden) ?? "La orden {$orden->referencia} no tiene nada listo para entregar.");
 
-                $yaAsignada = DespachoItem::where('orden_id', $item['orden_id'])
-                    ->whereHas('despacho', fn($q) => $q->whereIn('estado', ['borrador', 'asignado', 'en_ruta']))
-                    ->exists();
+                $yaAsignada = DespachoItem::where('orden_id', $item['orden_id'])->vivas()->exists();
 
                 if ($yaAsignada) {
                     abort(422, "La orden {$orden->referencia} ya está en un despacho activo.");
@@ -573,6 +614,7 @@ class DespachoController extends Controller
                     'orden_id'    => $item['orden_id'],
                     'posicion'    => $item['posicion'],
                     'estado'      => 'pendiente',
+                    ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($item['flete'] ?? null, $orden)] : []),
                 ]);
                 EntregaService::fijarLineas($entrega, $lineas);
 
@@ -677,11 +719,11 @@ class DespachoController extends Controller
      */
     public function porOrden(Request $request, int $ordenId)
     {
-        // La misma puerta que entregasDe: antes cualquiera con sesión veía el
-        // despacho de cualquier orden (conductor, quién entregó, notas). H17.
-        $usuario = $request->user();
-        $orden   = Orden::findOrFail($ordenId);
-        if (! $orden->laPuedeVer($usuario) && ! $usuario->acceso_despacho && ! $usuario->facturacion) {
+        // El despacho de una orden lo ve quien puede ver la orden (regla 5).
+        // Antes cualquier sesión lo pedía por número (revisión de seguridad,
+        // 2026-11-14).
+        $orden = Orden::find($ordenId);
+        if (! $orden || ! $orden->laPuedeVer($request->user())) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
@@ -769,6 +811,15 @@ class DespachoController extends Controller
             ], 422);
         }
 
+        // Lo mismo con una garantía: el cliente ya reclamó por un mueble de
+        // esa entrega, y la garantía cuenta con que se le entregó. Deshacerla
+        // devolvería al inventario una pieza que está en su casa (o en el taller).
+        if (\App\Services\GarantiaService::bloqueaDeshacer($entrega)) {
+            return response()->json([
+                'message' => 'El cliente ya pidió garantía por algo de esa entrega. Resuelve la garantía primero.',
+            ], 422);
+        }
+
         $data = $request->validate(['motivo' => 'required|string|min:3|max:300'], [
             'motivo.required' => 'Escribe por qué se deshace la entrega.',
             'motivo.min'      => 'Escribe por qué se deshace la entrega.',
@@ -796,6 +847,9 @@ class DespachoController extends Controller
             : 0.0;
 
         DB::transaction(function () use ($entrega, $usuario, $data, $orden, $antes, $resumen, $evidencia) {
+            // El viaje no cuenta: su flete sale de la orden (antes de que
+            // revertir borre la entrega, que es la que dice cuánto fue).
+            FleteDeViaje::devolver($entrega, $usuario);
             EntregaService::revertir($entrega, $usuario, $data['motivo']);
 
             // El estado que le toca con lo que de verdad lleva entregado.
@@ -928,7 +982,7 @@ class DespachoController extends Controller
             // que duplicarle el despacho.
             $yaActiva = DespachoItem::with('despacho')
                 ->where('orden_id', $orden->id)
-                ->whereHas('despacho', fn ($q) => $q->whereIn('estado', ['borrador', 'asignado', 'en_ruta']))
+                ->vivas()
                 ->first();
 
             if ($yaActiva) {
@@ -1013,7 +1067,7 @@ class DespachoController extends Controller
         }
 
         // Solo puede iniciar si ya llegó o pasó la fecha de despacho
-        if ($despacho->fecha_despacho && $despacho->fecha_despacho->gt(now()->startOfDay())) {
+        if ($despacho->fecha_despacho && $despacho->fecha_despacho->gt(\App\Services\RangoFechas::hoy())) {
             $fechaFmt = $despacho->fecha_despacho->locale('es')->isoFormat('dddd D [de] MMMM');
             return response()->json([
                 'message' => "Esta ruta está programada para el {$fechaFmt}. Aún no puedes iniciarla.",
@@ -1124,7 +1178,9 @@ class DespachoController extends Controller
         }
 
         $item->orden->total_pagado    = $item->orden->totalPagado();
-        $item->orden->saldo_pendiente = $item->orden->saldoPendiente();
+        // Con el flete de este viaje extra, que se suma al entregar.
+        $item->flete_sin_cobrar       = FleteDeViaje::sinCobrar($item);
+        $item->orden->saldo_pendiente = $item->orden->saldoPendiente() + $item->flete_sin_cobrar;
 
         // Qué se puede entregar hoy y cuánto falta de cada cosa: el
         // formulario deja escoger qué va en ESTA entrega. Lo que ya se
@@ -1204,7 +1260,10 @@ class DespachoController extends Controller
             return response()->json(['message' => 'Esta entrega ya fue completada.'], 422);
         }
 
-        $saldoPendiente = $item->orden->saldoPendiente();
+        // Con el flete de este viaje si es uno extra: se le suma a la orden al
+        // guardar la entrega, pero el saldo que se cobra hoy ya lo incluye.
+        $fleteViaje     = FleteDeViaje::sinCobrar($item);
+        $saldoPendiente = $item->orden->saldoPendiente() + $fleteViaje;
 
         // ── Qué va en esta entrega ───────────────────────────────────────────
         // Por producto: el reloj hoy, el mueble cuando salga. Sin lista, va
@@ -1231,13 +1290,43 @@ class DespachoController extends Controller
         // El saldo se cobra cuando el cliente queda con TODO lo que compró.
         // En una entrega parcial todavía le falta recibir algo, así que el
         // pago es opcional: puede abonar, no se le exige.
+        // ── Con qué paga: uno o varios medios ────────────────────────────────
+        // Debe $1.000.000 y paga $500.000 con tarjeta y $500.000 en efectivo:
+        // llega `pagos` (JSON [{monto, metodo, referencia}]) y se guarda un
+        // pago por cada medio, igual que el anticipo partido de Nueva orden.
+        // Así comisiones le resta la franquicia solo a lo de tarjeta/Addi (lo
+        // suma pago por pago) y la caja ve cada medio por su lado. `monto` +
+        // `metodo` sueltos siguen sirviendo (un teléfono con la pantalla vieja).
+        $conLista = $request->filled('pagos');
+        $pagosLista = [];
+        if ($conLista) {
+            $pagosLista = $this->leerPagos($request);
+            if ($pagosLista instanceof \Illuminate\Http\JsonResponse) {
+                return $pagosLista;
+            }
+        }
+
         $esLaUltima   = $this->completaLaOrden($item->orden, $lineas, $devueltoPorItem);
         $requierePago = $saldoPendiente > 0.01 && $esLaUltima && ! $devuelveTodo;
-        $traePago     = $requierePago || ((float) $request->input('monto', 0) > 0);
+        $traePago     = $requierePago || ($conLista
+            ? count($pagosLista) > 0
+            : (float) $request->input('monto', 0) > 0);
+
+        if ($requierePago && $conLista && ! $pagosLista) {
+            return response()->json([
+                'message' => 'Falta el pago: es la última entrega y el cliente tiene saldo pendiente.',
+                'errors'  => ['pagos' => ['Escribe cuánto paga y con qué.']],
+            ], 422);
+        }
 
         $data = $request->validate([
-            'monto'         => $requierePago ? 'required|numeric|min:1'                         : 'nullable|numeric|min:0',
-            'metodo'        => $traePago     ? 'required|in:efectivo,transferencia,tarjeta,addi,otro' : 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
+            'monto'         => ($requierePago && ! $conLista) ? 'required|numeric|min:1'                         : 'nullable|numeric|min:0',
+            // Con la lista, la pantalla manda `metodo=varios`: un servidor viejo
+            // lo rechaza (422) en vez de guardar todo con un solo medio. Aquí
+            // se ignora: mandan los de la lista.
+            'metodo'        => $conLista ? 'nullable|string'
+                : ($traePago ? 'required|in:efectivo,transferencia,tarjeta,addi,otro' : 'nullable|in:efectivo,transferencia,tarjeta,addi,otro'),
+            'pagos'         => 'nullable|string',
             'referencia'    => 'nullable|string|max:100',
             // Fotos por producto: `fotos_producto[{orden_item_id}][]`, hasta 3
             // de cada uno. `foto_producto` (una sola para todo) queda para un
@@ -1247,11 +1336,27 @@ class DespachoController extends Controller
             'fotos_producto.*'   => 'array|max:3',
             'fotos_producto.*.*' => 'image|max:10240',
             // Una o varias fotos del comprobante: `foto_pago` (una) o
-            // `fotos_pago[]` (lista). Obligatoria si hay pago.
-            'foto_pago'     => 'nullable|image|max:10240',
+            // `fotos_pago[]` (lista). Obligatoria si hay pago. El comprobante
+            // y el anexo también pueden ser PDF (pedido del usuario, 2026-10-28).
+            'foto_pago'     => 'nullable|file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
             'fotos_pago'    => 'nullable|array|max:6',
-            'fotos_pago.*'  => 'image|max:10240',
-            'foto_anexo'    => 'nullable|image|max:10240',
+            'fotos_pago.*'  => 'file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
+            // Los de cada pago cuando son varios: `fotos_pago_por_pago[i][]`.
+            'fotos_pago_por_pago'     => 'nullable|array|max:4',
+            'fotos_pago_por_pago.*'   => 'array|max:6',
+            'fotos_pago_por_pago.*.*' => 'file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
+            // Videos cortos (máx. 30 s), ya subidos directo a Cloudinary desde
+            // el celular: llegan como enlace, con el producto o el pago al que
+            // son (usuario, 2026-12-03). Cuentan como su foto o su comprobante.
+            'videos_producto'         => 'nullable|array|max:15',
+            'videos_producto.*'       => 'array|max:3',
+            'videos_producto.*.*'     => 'string|max:500',
+            'videos_pago'             => 'nullable|array|max:6',
+            'videos_pago.*'           => 'string|max:500',
+            'videos_pago_por_pago'    => 'nullable|array|max:4',
+            'videos_pago_por_pago.*'  => 'array|max:6',
+            'videos_pago_por_pago.*.*'=> 'string|max:500',
+            'foto_anexo'    => 'nullable|file|mimes:jpg,jpeg,png,gif,bmp,webp,pdf|max:10240',
 
             // ── Acta de satisfacción ─────────────────────────────────────────
             // La firma es obligatoria salvo que se explique por qué no se pudo
@@ -1273,13 +1378,30 @@ class DespachoController extends Controller
 
         $conforme = $request->has('conforme') ? $request->boolean('conforme') : null;
 
+        // Un solo medio a la manera de antes: se vuelve una lista de uno.
+        if (! $conLista && $traePago && (float) ($data['monto'] ?? 0) > 0) {
+            $pagosLista = [[
+                'monto'      => round((float) $data['monto'], 2),
+                'metodo'     => $data['metodo'],
+                'referencia' => $data['referencia'] ?? null,
+            ]];
+        }
+        $montoCobrado = round(array_sum(array_column($pagosLista, 'monto')), 2);
+
         // ── Fotos de lo que se entrega, producto por producto ────────────────
         // Cada producto que se queda el cliente necesita al menos una foto: es
         // la evidencia de que llegó, y si después reclama una silla, tiene que
         // haber foto de esa silla. Lo que vuelve en el camión no la necesita.
+        // Un video del producto (enlace de Cloudinary) vale como su foto: va en
+        // la misma lista y no se vuelve a subir.
+        $soloVideos = fn ($lista) => array_values(array_filter((array) $lista, [VideosCloudinary::class, 'esVideoSubido']));
+        $videosProducto = (array) $request->input('videos_producto', []);
         $fotosPorProducto = collect((array) $request->file('fotos_producto', []))
-            ->map(fn ($fs) => array_values(array_filter((array) $fs)))
-            ->filter(fn ($fs) => count($fs) > 0);
+            ->map(fn ($fs) => array_values(array_filter((array) $fs)));
+        foreach ($videosProducto as $id => $vs) {
+            $fotosPorProducto[$id] = array_merge($fotosPorProducto[$id] ?? [], $soloVideos($vs));
+        }
+        $fotosPorProducto = $fotosPorProducto->filter(fn ($fs) => count($fs) > 0);
         $fotoUnica = $request->file('foto_producto');
 
         $ajenas = $fotosPorProducto->keys()->reject(fn ($id) => isset($lineas[(int) $id]));
@@ -1313,8 +1435,32 @@ class DespachoController extends Controller
         $archivosPago = $request->hasFile('fotos_pago')
             ? array_values((array) $request->file('fotos_pago'))
             : ($request->hasFile('foto_pago') ? [$request->file('foto_pago')] : []);
+        $archivosPago = array_merge($archivosPago, $soloVideos($request->input('videos_pago', [])));
 
-        if ($traePago && ! $archivosPago) {
+        // ── Comprobantes de cada pago ────────────────────────────────────────
+        // Con varios medios cada uno trae el suyo (`fotos_pago_por_pago[i][]`,
+        // i = el renglón de `pagos`): el voucher del datáfono va con el pago
+        // de tarjeta y el pantallazo con el de transferencia, y si después
+        // corrigen uno se sabe cuál es cuál (usuario, 2026-11-17). Los
+        // `fotos_pago[]` sueltos siguen valiendo para todos (pantalla vieja).
+        $porPago   = (array) $request->file('fotos_pago_por_pago', []);
+        foreach ((array) $request->input('videos_pago_por_pago', []) as $i => $vs) {
+            $porPago[$i] = array_merge(array_values(array_filter((array) ($porPago[$i] ?? []))), $soloVideos($vs));
+        }
+        $archivosDe = [];
+        foreach ($pagosLista as $k => $p) {
+            $suyos = array_values(array_filter((array) ($porPago[$p['i'] ?? $k] ?? [])));
+            $archivosDe[$k] = $suyos ?: $archivosPago;
+        }
+        $faltan = collect($pagosLista)->keys()->filter(fn ($k) => ! $archivosDe[$k]);
+        if ($traePago && $pagosLista && $faltan->isNotEmpty()) {
+            $cuales = $faltan->map(fn ($k) => $pagosLista[$k]['metodo'] . ' $' . number_format($pagosLista[$k]['monto'], 0, ',', '.'))->join(', ', ' y ');
+            return response()->json([
+                'message' => count($pagosLista) > 1 ? "Falta el comprobante de: {$cuales}." : 'Falta la foto del comprobante de pago.',
+                'errors'  => ['foto_pago' => ['Sube la foto o el pantallazo del comprobante de cada pago.']],
+            ], 422);
+        }
+        if ($traePago && ! $pagosLista && ! $archivosPago) {
             return response()->json([
                 'message' => 'Falta la foto del comprobante de pago.',
                 'errors'  => ['foto_pago' => ['Sube la foto o el pantallazo del comprobante.']],
@@ -1348,20 +1494,27 @@ class DespachoController extends Controller
         // Si el cliente paga con tarjeta pierde el descuento por efectivo o
         // transferencia: hay que quitarlo ANTES de validar el monto, porque el
         // saldo a cobrar sube y con el saldo viejo se rechazaría el pago correcto.
+        // Con varios medios basta con que UNO sea tarjeta/Addi/otro para que el
+        // descuento se pierda: es la misma regla del anticipo partido en Nueva
+        // orden (la condición era pagar todo en efectivo o transferencia).
         $orden = $item->orden;
+        $metodoQueLoPierde = collect($pagosLista)->pluck('metodo')
+            ->first(fn ($m) => Orden::metodoPierdeDescuento($m));
         $pierdeDescuento = $traePago
             && $orden->tieneDescuentoCondicionadoVivo()
-            && Orden::metodoPierdeDescuento($data['metodo']);
+            && $metodoQueLoPierde !== null;
 
         if ($pierdeDescuento) {
-            $saldoExigido = round($orden->valorSinDescuentoCondicionado() - $orden->totalPagado(), 2);
+            $saldoExigido = round($orden->valorSinDescuentoCondicionado() - $orden->totalPagado() + $fleteViaje, 2);
 
             // Con tarjeta no se puede cobrar menos: el descuento ya no aplica.
             // Solo en la última entrega: en una parcial es un abono y el
             // descuento se pierde igual, pero el saldo se cobra al final.
-            if ($requierePago && $data['monto'] < $saldoExigido - 0.01) {
+            if ($requierePago && $montoCobrado < $saldoExigido - 0.01) {
                 return response()->json([
-                    'message' => 'Al pagar con ' . $data['metodo'] . ' el descuento no aplica: debes cobrar '
+                    'message' => (count($pagosLista) > 1
+                            ? 'Una parte se paga con ' . $metodoQueLoPierde . ' y el descuento no aplica: entre todos los pagos debes cobrar '
+                            : 'Al pagar con ' . $metodoQueLoPierde . ' el descuento no aplica: debes cobrar ')
                         . '$' . number_format($saldoExigido, 0, ',', '.') . '.',
                     'descuento_condicionado' => [
                         'monto'               => (float) $orden->descuento_condicionado,
@@ -1371,28 +1524,47 @@ class DespachoController extends Controller
                 ], 422);
             }
 
-            DescuentoCondicionadoService::quitar($orden, $usuario, $data['metodo']);
+            DescuentoCondicionadoService::quitar($orden, $usuario, $metodoQueLoPierde);
             $orden->refresh();
             $item->setRelation('orden', $orden);
-            $saldoPendiente = $orden->saldoPendiente();
+            $saldoPendiente = $orden->saldoPendiente() + $fleteViaje;
         }
 
-        if ($traePago && $data['monto'] > $saldoPendiente + 0.01) {
+        if ($traePago && $montoCobrado > $saldoPendiente + 0.01) {
             return response()->json([
-                'message' => "El monto ({$data['monto']}) supera el saldo pendiente (" . round($saldoPendiente, 2) . ").",
+                'message' => 'Lo cobrado ($' . number_format($montoCobrado, 0, ',', '.') . ') supera el saldo pendiente ($'
+                    . number_format(round($saldoPendiente, 2), 0, ',', '.') . ').',
             ], 422);
         }
 
         $fotosProducto = [];
         foreach ($fotosPorProducto as $ordenItemId => $archivos) {
             foreach ($archivos as $archivo) {
-                $fotosProducto[] = ['orden_item_id' => (int) $ordenItemId, 'url' => $this->subirCloudinary($archivo)];
+                $fotosProducto[] = [
+                    'orden_item_id' => (int) $ordenItemId,
+                    'url'           => is_string($archivo) ? $archivo : $this->subirCloudinary($archivo),
+                ];
             }
         }
         if ($fotoUnica) {
             $fotosProducto[] = ['orden_item_id' => null, 'url' => $this->subirCloudinary($fotoUnica)];
         }
-        $fotosPago    = array_map(fn ($f) => $this->subirCloudinary($f), $archivosPago);
+        // Cada archivo se sube una sola vez aunque lo usen varios pagos (los
+        // sueltos de la pantalla vieja).
+        $subidos = [];
+        $subir = function ($f) use (&$subidos) {
+            if (is_string($f)) return $f;   // un video: ya está en Cloudinary
+            $clave = spl_object_id($f);
+            return $subidos[$clave] ??= $this->subirCloudinary($f);
+        };
+        $fotosDePago = [];
+        foreach ($archivosDe as $k => $archivos) {
+            $fotosDePago[$k] = array_map($subir, $archivos);
+        }
+        // La entrega guarda todos los comprobantes juntos (miniaturas y acta).
+        $fotosPago    = $fotosDePago
+            ? array_values(array_unique(array_merge(...array_values($fotosDePago))))
+            : array_map($subir, $archivosPago);
         $fotoPago     = $fotosPago[0] ?? null;
         $fotoAnexo    = $request->hasFile('foto_anexo')
             ? $this->subirCloudinary($request->file('foto_anexo'))
@@ -1410,7 +1582,10 @@ class DespachoController extends Controller
         // regla de cierre). Si todo volvió en el camión, la de la devolución.
         $fotoProducto = $fotosProducto[0]['url'] ?? $fotoDevolucion;
 
-        DB::transaction(function () use ($item, $data, $usuario, $fotoProducto, $fotosProducto, $fotoPago, $fotosPago, $fotoAnexo, $traePago, $esLaUltima, $firmaRecibido, $fotoNovedad, $conforme, $devoluciones, $fotoDevolucion, $lineas, $devueltoPorItem) {
+        DB::transaction(function () use ($item, $data, $usuario, $fotoProducto, $fotosProducto, $fotoPago, $fotosPago, $fotoAnexo, $traePago, $pagosLista, $fotosDePago, $esLaUltima, $firmaRecibido, $fotoNovedad, $conforme, $devoluciones, $fotoDevolucion, $lineas, $devueltoPorItem) {
+            // El flete del viaje extra entra a la orden con la entrega.
+            FleteDeViaje::cobrar($item, $usuario);
+
             $item->update([
                 'foto_producto'  => $fotoProducto,
                 'fotos_producto' => $fotosProducto ?: null,
@@ -1434,7 +1609,9 @@ class DespachoController extends Controller
             // Qué se llevó el cliente en esta entrega, y qué volvió.
             EntregaService::fijarLineas($item, $lineas, $devueltoPorItem);
 
-            if ($traePago && (float) $data['monto'] > 0) {
+            // Un pago por cada medio, cada uno con su comprobante.
+            foreach ($traePago ? $pagosLista : [] as $k => $p) {
+                $suyas = $fotosDePago[$k] ?? $fotosPago;
                 Pago::create([
                     'orden_id'    => $item->orden_id,
                     'vendedor_id' => $usuario->id,
@@ -1442,11 +1619,11 @@ class DespachoController extends Controller
                     'despacho_item_id' => $item->id,
                     // En la última entrega es el saldo; en una parcial, un abono.
                     'tipo'        => $esLaUltima ? 'saldo_final' : 'abono',
-                    'monto'       => $data['monto'],
-                    'metodo'      => $data['metodo'],
-                    'referencia'  => $data['referencia'] ?? null,
-                    'comprobante_url'   => $fotoPago,
-                    'comprobante_fotos' => $fotosPago ?: null,
+                    'monto'       => $p['monto'],
+                    'metodo'      => $p['metodo'],
+                    'referencia'  => $p['referencia'] ?? null,
+                    'comprobante_url'   => $suyas[0] ?? null,
+                    'comprobante_fotos' => $suyas ?: null,
                 ]);
             }
 
@@ -1462,7 +1639,7 @@ class DespachoController extends Controller
                     'motivo'           => $d['motivo'],
                     'preferencia_cliente' => $d['preferencia'] ?? null,
                     'foto_url'         => $fotoDevolucion,
-                    'fecha'            => now()->toDateString(),
+                    'fecha'            => \App\Services\RangoFechas::hoyTexto(),
                     'reportado_por_id' => $usuario->id,
                     'estado'           => 'pendiente',
                 ]);
@@ -1508,6 +1685,47 @@ class DespachoController extends Controller
     }
 
     /**
+     * Los medios con que paga el cliente en la entrega, ya comprobados.
+     *
+     * Llega como JSON dentro del multipart (el formulario sube fotos):
+     * [{monto, metodo, referencia}]. Los renglones en $0 se ignoran; hasta 4
+     * medios (tarjeta + efectivo + transferencia… más no se ha visto).
+     *
+     * @return array<int, array{monto: float, metodo: string, referencia: ?string}>|\Illuminate\Http\JsonResponse
+     */
+    private function leerPagos(Request $request)
+    {
+        $crudo = $request->input('pagos');
+        $lista = is_array($crudo) ? $crudo : json_decode((string) $crudo, true);
+        if (! is_array($lista)) {
+            return response()->json(['message' => 'No se entendió con qué paga el cliente.'], 422);
+        }
+
+        $metodos = ['efectivo', 'transferencia', 'tarjeta', 'addi', 'otro'];
+        $limpios = [];
+        foreach (array_values($lista) as $i => $p) {
+            $monto =is_array($p) && is_numeric($p['monto'] ?? null) ? round((float) $p['monto'], 2) : null;
+            if ($monto === null || $monto < 0) {
+                return response()->json(['message' => 'Uno de los pagos no tiene un monto válido.', 'errors' => ['pagos' => ['Revisa los montos.']]], 422);
+            }
+            if ($monto < 0.01) continue;
+            if (! in_array($p['metodo'] ?? null, $metodos, true)) {
+                return response()->json(['message' => 'Escoge con qué se paga cada parte.', 'errors' => ['pagos' => ['Falta el método de un pago.']]], 422);
+            }
+            $ref = trim((string) ($p['referencia'] ?? ''));
+            // `i`: el renglón como llegó, para casar sus comprobantes
+            // (`fotos_pago_por_pago[i][]`) aunque se salten los de $0.
+            $limpios[] = ['i' => $i, 'monto' => $monto, 'metodo' => $p['metodo'], 'referencia' => $ref !== '' ? mb_substr($ref, 0, 100) : null];
+        }
+
+        if (count($limpios) > 4) {
+            return response()->json(['message' => 'Máximo 4 formas de pago en una entrega.', 'errors' => ['pagos' => ['Máximo 4.']]], 422);
+        }
+
+        return $limpios;
+    }
+
+    /**
      * Qué productos van en esta entrega, ya comprobados.
      *
      * Llega como JSON dentro del multipart: [{orden_item_id, cantidad}]. Sin
@@ -1533,7 +1751,8 @@ class DespachoController extends Controller
             if (! $todo) $todo = $entregables;
             if (! $todo) {
                 return response()->json([
-                    'message' => 'No hay nada que entregar: lo de catálogo ya se entregó y lo demás sigue en el taller.',
+                    'message' => EntregaService::faltaDefinirTela($orden)
+                        ?? 'No hay nada que entregar: lo de catálogo ya se entregó y lo demás sigue en el taller.',
                 ], 422);
             }
             return $todo;
@@ -1653,19 +1872,25 @@ class DespachoController extends Controller
      * Datos del cliente, lo que va, el total, lo abonado y lo que hay que
      * cobrar contra entrega, y espacio para la firma de quien recibe.
      *
-     * Lista lo que FALTA por entregar. Si se pide con `?entrega=` (id de una
-     * entrega abierta), lista lo que se cargó en esa.
+     * Qué lista (de lo más preciso a lo más general):
+     *  - `?entrega=` (id de una entrega de esta orden): lo que se cargó en
+     *    ese viaje. Si la entrega sigue abierta, solo lo que de verdad se
+     *    puede entregar hoy (igual que al registrarla: si una pieza volvió al
+     *    taller después de armar la ruta, no sale en la hoja).
+     *  - `?lineas=` ([{orden_item_id, cantidad}], lo marcado en la cola de
+     *    Despacho antes de subirla al camión): eso, revisado contra lo que se
+     *    puede entregar.
+     *  - Nada: lo que ya está listo para entregar. Antes era todo lo que
+     *    faltaba, también lo del taller: en una orden de 3 cosas con 1 en
+     *    producción la hoja decía 3 (pedido del usuario, 2026-12-07).
+     *
+     * `?formato=json` devuelve lo mismo que imprime, para la vista previa.
      */
     public function ordenEntrega(Request $request, int $ordenId)
     {
         $usuario = $request->user();
 
-        $orden = Orden::with([
-            'cliente:id,nombre,telefono,direccion,cedula', 'vendedor:id,nombre', 'tienda:id,nombre',
-            'items.producto:id,nombre', 'items.produccion:id,orden_item_id,estado',
-            'items.variante', 'items.comboConfig.tipo', 'items.comboConfig.opcion',
-            'pagos',
-        ])->findOrFail($ordenId);
+        $orden = Orden::with(self::RELACIONES_HOJA_ENTREGA)->findOrFail($ordenId);
 
         if (! $orden->laPuedeVer($usuario) && ! $usuario->acceso_despacho && ! $usuario->facturacion) {
             return response()->json(['message' => 'No autorizado.'], 403);
@@ -1677,49 +1902,231 @@ class DespachoController extends Controller
                 ->where('orden_id', $orden->id)->find($request->query('entrega'));
         }
 
-        [$lineas, $yaEntregado] = $this->lineasParaHoja($orden, $entrega);
-        $pendientes = $this->pendientesTras($orden, $lineas);
-        $parcial    = $lineas->isNotEmpty() && $pendientes->isNotEmpty();
+        $pedidas = null;
+        if (! $entrega && $request->filled('lineas')) {
+            $crudo = $request->input('lineas');
+            $lista = is_array($crudo) ? $crudo : json_decode((string) $crudo, true);
+            if (! is_array($lista)) {
+                return response()->json(['message' => 'No se entendió qué va en la entrega.'], 422);
+            }
+            $pedidas = EntregaService::validarLineas($orden, $lista);
+            if (is_string($pedidas)) {
+                return response()->json(['message' => $pedidas], 422);
+            }
+        }
 
-        $abonos = $orden->totalPagado();
-        $pdf = Pdf::loadView('pdf.orden_entrega', [
-            'orden'       => $orden,
-            'lineas'      => $lineas,
-            'yaEntregado' => $yaEntregado,
-            // Lo que NO va en esta hoja y sigue debiéndosele al cliente: en
-            // una parcial es lo primero que pregunta quien recibe.
-            'pendientes'  => $pendientes,
-            'parcial'     => $parcial,
-            'valorEntrega' => (float) $lineas->sum('valor'),
-            'totalPedido' => (float) $orden->valor_total,
-            'abonos'      => $abonos,
-            'saldo'       => max(0, (float) $orden->valor_total - $abonos),
-            'entregador'  => $entrega?->despacho?->quienEntrega(),
-            'logoBase64'  => $this->avifToPngBase64(public_path('img/logo.avif')),
+        $hoja = $this->datosHojaEntrega($orden, $entrega, $pedidas);
+
+        if ($request->query('formato') === 'json') {
+            return response()->json($this->hojaParaVistaPrevia($hoja));
+        }
+
+        $pdf = \App\Support\TextoPdf::vista('pdf.orden_entrega', $hoja + [
+            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
         ]);
         $pdf->setPaper('letter');
 
-        return $pdf->download('orden-entrega-' . strtolower(str_replace('#', '', $orden->referencia)) . '.pdf');
+        return $pdf->download(self::nombreHojaEntrega($orden));
+    }
+
+    /**
+     * GET /api/despacho/{id}/ordenes-entrega
+     *
+     * Las órdenes de entrega de TODAS las paradas de una ruta, una por hoja y
+     * en el orden de la ruta, en un solo PDF: se imprimen de una vez antes de
+     * que el camión salga, en vez de abrir orden por orden.
+     */
+    public function ordenesEntregaDeRuta(Request $request, int $id)
+    {
+        $usuario  = $request->user();
+        $despacho = Despacho::with([
+            'conductor:id,nombre', 'entregadoPor:id,nombre',
+            'items' => fn ($q) => $q->orderBy('posicion'),
+            'items.lineas',
+        ])->findOrFail($id);
+
+        $esSuya = (int) $despacho->conductor_id === (int) $usuario->id;
+        if (! $esSuya && ! $usuario->acceso_despacho && $usuario->rol !== 'supervisor') {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+        if ($despacho->items->isEmpty()) {
+            return response()->json(['message' => 'La ruta no tiene órdenes.'], 422);
+        }
+
+        $ordenes = Orden::with(self::RELACIONES_HOJA_ENTREGA)
+            ->whereIn('id', $despacho->items->pluck('orden_id'))->get()->keyBy('id');
+
+        $hojas = $despacho->items
+            ->filter(fn (DespachoItem $item) => $ordenes->has($item->orden_id))
+            ->map(function (DespachoItem $item) use ($ordenes, $despacho) {
+                $item->setRelation('despacho', $despacho);
+                return $this->datosHojaEntrega($ordenes[$item->orden_id], $item, null);
+            })->values();
+
+        $pdf = \App\Support\TextoPdf::vista('pdf.ordenes_entrega_ruta', [
+            'hojas'      => $hojas,
+            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
+        ]);
+        $pdf->setPaper('letter');
+
+        $nombre = $despacho->nombre_ruta ? \Illuminate\Support\Str::slug($despacho->nombre_ruta) : 'ruta-' . $despacho->id;
+
+        return $pdf->download("ordenes-entrega-{$nombre}.pdf");
+    }
+
+    /** Lo que la hoja de entrega necesita de la orden. */
+    private const RELACIONES_HOJA_ENTREGA = [
+        'cliente:id,nombre,telefono,direccion,cedula', 'vendedor:id,nombre', 'tienda:id,nombre',
+        'items.producto:id,nombre', 'items.produccion:id,orden_item_id,estado',
+        'items.variante', 'items.comboConfig.tipo', 'items.comboConfig.opcion',
+        'pagos',
+    ];
+
+    private static function nombreHojaEntrega(Orden $orden): string
+    {
+        return 'orden-entrega-' . strtolower(str_replace(['#', ' '], ['', '-'], (string) $orden->referencia)) . '.pdf';
+    }
+
+    /**
+     * Todo lo que lleva una orden de entrega: lo usan el PDF de una orden, el
+     * de toda la ruta y la vista previa, así los tres dicen lo mismo.
+     *
+     * @param array<int,int>|null $pedidas  [orden_item_id => cantidad] ya revisadas
+     */
+    private function datosHojaEntrega(Orden $orden, ?DespachoItem $entrega, ?array $pedidas): array
+    {
+        [$lineas, $yaEntregado, $sinNadaListo] = $this->lineasParaHoja($orden, $entrega, $pedidas);
+        $pendientes = $this->pendientesTras($orden, $lineas);
+        $parcial    = $lineas->isNotEmpty() && $pendientes->isNotEmpty();
+        $abonos     = $orden->totalPagado();
+        // El flete de este viaje extra todavía no está en la orden (se suma
+        // al entregar), pero la hoja ya tiene que cobrarlo.
+        $fleteViaje = $entrega ? FleteDeViaje::sinCobrar($entrega) : 0.0;
+
+        // La fecha de la hoja es la del viaje si ya tiene ruta con fecha (se
+        // imprime la víspera para salir temprano); si no, hoy. En hora de
+        // Bogotá: con now() en UTC, después de las 7 p. m. decía mañana.
+        $abierta = $entrega && $entrega->estado === 'pendiente';
+        $fecha   = $abierta && $entrega->despacho?->fecha_despacho
+            ? \Carbon\Carbon::parse($entrega->despacho->fecha_despacho, 'America/Bogota')
+            : now('America/Bogota');
+
+        return [
+            // La redacción (título, condiciones, rótulos, pie) es la que se
+            // guardó en Gestión → Documentos; los datos salen de la orden.
+            'plantilla'    => self::plantillaDeEntrega($orden),
+            'orden'        => $orden,
+            'lineas'       => $lineas,
+            'yaEntregado'  => $yaEntregado,
+            // Lo que NO va en esta hoja y sigue debiéndosele al cliente: en
+            // una parcial es lo primero que pregunta quien recibe.
+            'pendientes'   => $pendientes,
+            'parcial'      => $parcial,
+            'sinNadaListo' => $sinNadaListo,
+            'valorEntrega' => (float) $lineas->sum('valor'),
+            // Lo que explica por qué la suma de los renglones no da el total
+            // del pedido: el descuento de la orden y el flete.
+            'descuentoPedido' => round((float) $orden->descuento_total + (float) $orden->descuento_condicionado, 2),
+            'flete'        => $orden->costoEnvio() + $fleteViaje,
+            'totalPedido'  => (float) $orden->valor_total + $fleteViaje,
+            'abonos'       => $abonos,
+            'saldo'        => max(0, (float) $orden->valor_total + $fleteViaje - $abonos),
+            'entregador'   => $entrega?->despacho?->quienEntrega(),
+            'fechaHoja'    => $fecha->locale('es')->isoFormat('D [de] MMMM [de] YYYY'),
+            'generado'     => now('America/Bogota')->format('d/m/Y H:i'),
+        ];
+    }
+
+    /** La hoja en JSON, para pintarla en la app antes de descargarla. */
+    private function hojaParaVistaPrevia(array $h): array
+    {
+        $o = $h['orden'];
+
+        return [
+            'referencia'  => $o->referencia,
+            'titulo'      => $h['plantilla']['titulo'],
+            'etiqueta_saldo' => $h['plantilla']['etiqueta_saldo'],
+            'fecha'       => $h['fechaHoja'],
+            'cliente'     => [
+                'nombre'    => $o->cliente->nombre ?? null,
+                'cedula'    => $o->cliente->cedula ?? null,
+                'telefono'  => $o->cliente->telefono ?? null,
+                'direccion' => $o->direccion_envio ?: ($o->cliente->direccion ?? null),
+                'ciudad'    => trim(($o->ciudad_envio ?: '') . ($o->departamento_envio ? ', ' . $o->departamento_envio : '')) ?: null,
+            ],
+            'asesor'      => $o->vendedor->nombre ?? null,
+            'tienda'      => $o->tienda->nombre ?? null,
+            'lineas'      => $h['lineas']->values()->all(),
+            'pendientes'  => $h['pendientes']->values()->all(),
+            'ya_entregado' => $h['yaEntregado']->values()->all(),
+            'parcial'     => $h['parcial'],
+            'sin_nada_listo' => $h['sinNadaListo'],
+            'valor_entrega' => $h['valorEntrega'],
+            'descuento_pedido' => $h['descuentoPedido'],
+            'flete'       => $h['flete'],
+            'total_pedido' => $h['totalPedido'],
+            'abonos'      => $h['abonos'],
+            'saldo'       => $h['saldo'],
+            'notas'       => $o->notas,
+            'entregador'  => $h['entregador'],
+            'archivo'     => self::nombreHojaEntrega($o),
+        ];
+    }
+
+    /**
+     * El texto vigente de la orden de entrega con los datos de esta orden
+     * puestos donde dice {referencia}, {cliente}, {tienda} o {asesor}.
+     */
+    public static function plantillaDeEntrega(Orden $orden): array
+    {
+        $p = PlantillasDocumento::vigente(PlantillasDocumento::ORDEN_ENTREGA)['contenido'];
+        $datos = [
+            'referencia' => $orden->referencia,
+            'cliente'    => $orden->cliente->nombre ?? '',
+            'tienda'     => $orden->tienda->nombre ?? '',
+            'asesor'     => $orden->vendedor->nombre ?? '',
+        ];
+
+        foreach (['titulo', 'etiqueta_saldo', 'firma_recibe', 'firma_recibe_ayuda', 'firma_entrega', 'pie'] as $campo) {
+            $p[$campo] = PlantillasDocumento::conDatos((string) $p[$campo], $datos);
+        }
+        $p['condiciones'] = array_map(fn ($c) => PlantillasDocumento::conDatos($c, $datos), $p['condiciones']);
+
+        return $p;
     }
 
     /**
      * Qué renglones van en una hoja de entrega, y qué ya se entregó antes.
      *
-     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection}
+     * Mismo criterio que la entrega de verdad (`leerLineas`): una entrega
+     * abierta lleva lo cargado que todavía se puede entregar, y sin nada
+     * cargado, todo lo que esté listo. Lo del taller nunca va en la lista: va
+     * abajo, en "queda pendiente".
+     *
+     * @param array<int,int>|null $pedidas  lo marcado en la cola, ya revisado
+     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection, 2: bool}
+     *         [lo que va, lo ya entregado antes, ¿se listó lo pendiente porque no había nada listo?]
      */
-    private function lineasParaHoja(Orden $orden, ?DespachoItem $entrega): array
+    private function lineasParaHoja(Orden $orden, ?DespachoItem $entrega, ?array $pedidas = null): array
     {
         $nombre = fn ($i) => $i->producto->nombre ?? $i->nombre_custom ?? 'Producto';
 
-        // Lo cargado en la entrega, si la hay y trae líneas.
-        $cargado = $entrega
-            ? $entrega->lineas->whereIn('resultado', EntregaLinea::SE_QUEDO)
-                ->groupBy('orden_item_id')->map(fn ($g) => (int) $g->sum('cantidad'))
-            : collect();
+        $cantidades = $this->cantidadesParaHoja($orden, $entrega, $pedidas);
+        $sinNadaListo = false;
+
+        // Nada listo ni cargado pero el cliente todavía espera algo: la hoja
+        // lista lo que falta (como antes) y lo dice, para que no se cargue
+        // un mueble que sigue en el taller.
+        if (! $cantidades) {
+            $cantidades = $orden->items->filter->estaVivo()
+                ->mapWithKeys(fn ($i) => [$i->id => $i->pendienteEntregar()])
+                ->filter(fn ($c) => $c > 0)->all();
+            $sinNadaListo = (bool) $cantidades;
+        }
 
         $lineas = $orden->items->filter->estaVivo()
-            ->map(function ($i) use ($cargado, $nombre) {
-                $cant = $cargado->isNotEmpty() ? (int) ($cargado[$i->id] ?? 0) : $i->pendienteEntregar();
+            ->map(function ($i) use ($cantidades, $nombre) {
+                $cant = (int) ($cantidades[$i->id] ?? 0);
                 return [
                     'id' => $i->id, 'nombre' => $nombre($i), 'variante' => $i->variante_texto,
                     'cantidad' => $cant, 'valor' => $cant * (float) $i->precio_unitario,
@@ -1727,18 +2134,56 @@ class DespachoController extends Controller
             })
             ->filter(fn ($l) => $l['cantidad'] > 0)->values();
 
-        // Orden sin nada pendiente (ya entregada, o lista sin líneas): va todo.
-        if ($lineas->isEmpty()) {
+        // Orden sin nada pendiente (ya entregada): se reimprime con todo.
+        $reimpresion = $lineas->isEmpty();
+        if ($reimpresion) {
             $lineas = $orden->items->filter->estaVivo()->map(fn ($i) => [
                 'id' => $i->id, 'nombre' => $nombre($i), 'variante' => $i->variante_texto,
                 'cantidad' => (int) $i->cantidad, 'valor' => (int) $i->cantidad * (float) $i->precio_unitario,
             ])->values();
         }
 
-        $yaEntregado = $orden->items->filter(fn ($i) => (int) $i->cantidad_entregada > 0)
-            ->map(fn ($i) => ['nombre' => $nombre($i), 'cantidad' => (int) $i->cantidad_entregada])->values();
+        // En la reimpresión todo va en la lista: anotarlo además como "ya
+        // entregado antes" lo contaría dos veces en el papel.
+        $yaEntregado = $reimpresion ? collect() : $orden->items->filter(fn ($i) => (int) $i->cantidad_entregada > 0)
+            ->map(fn ($i) => ['nombre' => $nombre($i), 'variante' => $i->variante_texto, 'cantidad' => (int) $i->cantidad_entregada])->values();
 
-        return [$lineas, $yaEntregado];
+        return [$lineas, $yaEntregado, $sinNadaListo];
+    }
+
+    /**
+     * Cuántas unidades de cada producto van en la hoja, antes de los
+     * respaldos de `lineasParaHoja`.
+     *
+     * @return array<int,int>  [orden_item_id => cantidad]
+     */
+    private function cantidadesParaHoja(Orden $orden, ?DespachoItem $entrega, ?array $pedidas): array
+    {
+        if ($pedidas !== null) {
+            return $pedidas;
+        }
+
+        if ($entrega) {
+            $cargado = $entrega->lineas->whereIn('resultado', EntregaLinea::SE_QUEDO)
+                ->groupBy('orden_item_id')->map(fn ($g) => (int) $g->sum('cantidad'));
+
+            // Ya cerrada: lo que se llevó, tal cual (es historia).
+            if ($entrega->estado !== 'pendiente') {
+                return $cargado->filter(fn ($c) => $c > 0)->all();
+            }
+
+            // Abierta: lo cargado que todavía se puede entregar; sin nada
+            // cargado (ruta de antes de las parciales), todo lo listo.
+            $entregables = EntregaService::entregablesDe($orden);
+            $va = [];
+            foreach ($cargado as $itemId => $cant) {
+                if (isset($entregables[$itemId])) $va[$itemId] = min($cant, $entregables[$itemId]);
+            }
+
+            return $va ?: $entregables;
+        }
+
+        return EntregaService::entregablesDe($orden);
     }
 
     /**
@@ -1765,7 +2210,8 @@ class DespachoController extends Controller
                     'nombre'   => $nombre($i),
                     'variante' => $i->variante_texto,
                     'cantidad' => $queda,
-                    'motivo'   => $i->estaListoParaEntregar() ? 'no va en esta entrega' : 'en el taller',
+                    'motivo'   => ! $i->estaListoParaEntregar() ? 'en el taller'
+                        : ($i->esperaTela() ? 'falta definir la tela' : 'no va en esta entrega'),
                 ];
             })
             ->filter()->values();
@@ -1802,6 +2248,8 @@ class DespachoController extends Controller
             $pendientes = $this->pendientesTras($orden, $lineas);
             $parcial    = $pendientes->isNotEmpty();
             $abonado = $orden->totalPagado();
+            // El flete de este viaje extra se suma al entregar; la hoja ya lo cobra.
+            $total   = (float) $orden->valor_total + FleteDeViaje::sinCobrar($item);
 
             return [
                 'posicion'   => $item->posicion,
@@ -1815,14 +2263,14 @@ class DespachoController extends Controller
                 'lineas'     => $lineas->all(),
                 'parcial'    => $parcial,
                 'pendientes' => $pendientes->all(),
-                'total'      => (float) $orden->valor_total,
+                'total'      => $total,
                 'abonado'    => $abonado,
-                'saldo'      => max(0, (float) $orden->valor_total - $abonado),
+                'saldo'      => max(0, $total - $abonado),
                 'notas'      => $orden->notas,
             ];
         })->values();
 
-        $pdf = Pdf::loadView('pdf.hoja_ruta', [
+        $pdf = \App\Support\TextoPdf::vista('pdf.hoja_ruta', [
             'despacho'    => $despacho,
             'paradas'     => $paradas,
             // Solo lo que se cobra hoy: en una parcial el saldo espera.
@@ -1882,8 +2330,16 @@ class DespachoController extends Controller
         $firmaBase64 = $this->urlToBase64($item->firma_recibido_url);
         $logoBase64  = $this->avifToPngBase64(public_path('img/logo.avif'));
 
-        $pdf = Pdf::loadView('pdf.acta_entrega', compact(
-            'orden', 'item', 'entregados', 'devueltos', 'pendientes', 'firmaBase64', 'logoBase64'
+        // El texto del acta (Gestión → Documentos) que estaba vigente el día de
+        // la entrega: lo que firmó quien recibió, aunque después se cambie.
+        $acta = PlantillasDocumento::vigenteEn(\App\Support\EsquemasPlantillas::ACTA,
+            $item->entregado_at ? \Carbon\Carbon::parse($item->entregado_at) : null)['contenido'];
+        foreach ($acta as $k => $v) {
+            if (is_string($v)) $acta[$k] = PlantillasDocumento::conDatos($v, ['referencia' => $orden->referencia]);
+        }
+
+        $pdf = \App\Support\TextoPdf::vista('pdf.acta_entrega', compact(
+            'orden', 'item', 'entregados', 'devueltos', 'pendientes', 'firmaBase64', 'logoBase64', 'acta'
         ));
         $pdf->setPaper('letter');
 
@@ -1968,6 +2424,7 @@ class DespachoController extends Controller
         $quienEntrega   = $item->despacho->quienEntrega() ?? $usuario->nombre;
         $etiquetaCanal  = $esDirecta ? 'entrega directa' : 'conductor';
 
+        FleteDeViaje::cobrar($item, $usuario);
         $resultado = EntregaService::entregar($item, (int) $quienEntregaId, $etiquetaCanal);
 
         $item->refresh()->load('orden.cliente:id,nombre', 'orden.items', 'lineas');
@@ -1996,19 +2453,38 @@ class DespachoController extends Controller
         );
 
         // Facturar cuando el cliente ya tiene todo: una entrega parcial no
-        // cierra la venta.
-        if (! $parcial && $resultado['estado_orden'] === 'entregado') {
-            $facturacionVendedores = Usuario::where('rol', 'vendedor')
-                ->where('facturacion', true)
-                ->where('tienda_default_id', $orden->tienda_id)
-                ->get();
+        // cierra la venta. Tampoco la que solo le devuelve el mueble arreglado
+        // por garantía: esa venta ya se facturó la primera vez. Si hubo un
+        // cambio por otro producto con diferencia de valor, sí hay algo que
+        // revisar en la factura, y se avisa así.
+        $garantias = ! empty($resultado['garantias'])
+            ? \App\Models\Garantia::whereIn('id', $resultado['garantias'])->get()
+            : collect();
+        $difGarantia = (float) $garantias->sum('diferencia_valor');
+        if ($garantias->isNotEmpty() && abs($difGarantia) >= 0.01) {
+            foreach (Usuario::facturadoresDe($orden->tienda_id)->get() as $vendedor) {
+                NotificacionService::crear(
+                    'facturar',
+                    'Cambio por garantía: revisar la factura',
+                    "Orden {$orden->referencia} de {$orden->cliente->nombre}: se entregó un cambio por garantía con diferencia de $"
+                        . number_format($difGarantia, 0, ',', '.') . '.',
+                    ['orden_id' => $item->orden_id],
+                    $vendedor->id,
+                );
+            }
+        }
+        if (! $parcial && $resultado['estado_orden'] === 'entregado' && $garantias->isEmpty()) {
+            $facturacionVendedores = Usuario::facturadoresDe($orden->tienda_id)->get();
 
             foreach ($facturacionVendedores as $vendedor) {
                 NotificacionService::crear(
                     'facturar',
                     'Orden pendiente de facturación',
                     "Orden {$orden->referencia} de {$orden->cliente->nombre} fue entregada — pendiente de facturación",
-                    ['orden_id' => $item->orden_id],
+                    // Con la facturación electrónica prendida, el aviso abre la
+                    // revisión de la factura en vez del detalle de la orden.
+                    ['orden_id' => $item->orden_id]
+                        + (\App\Support\ReglasFacturacion::activo() ? ['factura_electronica' => true] : []),
                     $vendedor->id,
                 );
             }
@@ -2025,17 +2501,24 @@ class DespachoController extends Controller
         $timestamp = time();
         $folder    = 'decasa/entregas';
 
-        $signature = sha1("folder={$folder}&timestamp={$timestamp}{$apiSecret}");
+        // El comprobante y el anexo pueden llegar en PDF: va como "raw" y con
+        // ".pdf" en el nombre, igual que en UploadController (la app sabe por
+        // el enlace que es un PDF).
+        $params = ['folder' => $folder, 'timestamp' => $timestamp];
+        $esPdf  = strtolower((string) $file->guessExtension()) === 'pdf';
+        if ($esPdf) {
+            $params['public_id'] = Str::lower(Str::random(20)) . '.pdf';
+        }
+        ksort($params);
+        $signature = sha1(collect($params)->map(fn ($v, $k) => "{$k}={$v}")->implode('&') . $apiSecret);
 
         $response = Http::attach(
             'file',
             file_get_contents($file->getRealPath()),
             $file->getClientOriginalName()
-        )->post("https://api.cloudinary.com/v1_1/{$cloudName}/image/upload", [
+        )->post("https://api.cloudinary.com/v1_1/{$cloudName}/" . ($esPdf ? 'raw' : 'image') . '/upload', $params + [
             'api_key'   => $apiKey,
-            'timestamp' => $timestamp,
             'signature' => $signature,
-            'folder'    => $folder,
         ]);
 
         if (! $response->ok()) {

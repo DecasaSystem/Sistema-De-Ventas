@@ -1,9 +1,12 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { getTiendasAdmin, crearTienda, actualizarTienda, eliminarTienda } from '@/api/tiendas'
 import { getRoles, crearRol, actualizarRol, eliminarRol } from '@/api/roles'
+import { useAuthStore } from '@/stores/auth'
+import { MODULOS_DE_VENTA, modulosDelRol } from '@/utils/modulosDeVenta'
 import {
   Cog6ToothIcon,
   BuildingStorefrontIcon,
@@ -19,6 +22,11 @@ import {
 import ModulosPanel from '@/components/gestion/ModulosPanel.vue'
 import HerramientasPanel from '@/components/gestion/HerramientasPanel.vue'
 import CatalogosPanel from '@/components/gestion/CatalogosPanel.vue'
+import DocumentosPanel from '@/components/gestion/DocumentosPanel.vue'
+import AjustesPanel from '@/components/gestion/AjustesPanel.vue'
+import EditorHorario from '@/components/gestion/EditorHorario.vue'
+import { copiaHorario, horarioParaGuardar, horarioValido } from '@/utils/horario'
+import { confirmar } from '@/composables/useConfirmar'
 
 const router = useRouter()
 const toast  = useToast()
@@ -26,18 +34,22 @@ const toast  = useToast()
 const tab = ref('roles')
 
 // Roles y Tiendas son quién trabaja y dónde; Módulos y Herramientas son cómo
-// se llama y qué dice el programa en esta empresa.
+// se llama y qué dice el programa en esta empresa; Documentos, qué dicen los
+// papeles que se firman o se entregan; Ajustes, interruptores de cómo trabaja
+// el sistema (p. ej. si se califica al taller).
 const TABS = [
   { valor: 'roles',        label: 'Roles' },
   { valor: 'tiendas',      label: 'Tiendas' },
   { valor: 'modulos',      label: 'Módulos' },
   { valor: 'herramientas', label: 'Herram.' },
   { valor: 'catalogos',    label: 'Catálogos' },
+  { valor: 'documentos',   label: 'Docs.' },
+  { valor: 'ajustes',      label: 'Ajustes' },
 ]
 
 // ── Roles (puestos de trabajo) ────────────────────────────────────────────
 const ARQUETIPOS = [
-  { valor: 'vendedor',    etiqueta: 'Vende y genera comisión' },
+  { valor: 'vendedor',    etiqueta: 'Vende y genera bonificación' },
   { valor: 'supervisor',  etiqueta: 'Administra el negocio' },
   { valor: 'conductor',   etiqueta: 'Conduce y entrega' },
   { valor: 'taller',      etiqueta: 'Fabrica y lleva caja propia' },
@@ -48,7 +60,16 @@ const roles         = ref([])
 const cargandoRoles = ref(true)
 const mostrarFormRol = ref(false)
 const editandoRol    = ref(null)
-const formRol         = ref({ nombre: '', arquetipo: 'vendedor' })
+const formRol         = ref({ nombre: '', arquetipo: 'vendedor', modulos_venta: modulosDelRol({ arquetipo: 'vendedor' }) })
+// Rangos: con super admin, los roles los crea y los cambia solo él (el
+// servidor lo vuelve a mirar). Sin super admin, como antes.
+const auth = useAuthStore()
+const puedeTocarRoles = computed(() => !auth.usuario?.hay_super_admin || !!auth.usuario?.es_super_admin)
+const nombreModulo = (c) => MODULOS_DE_VENTA.find(m => m.campo === c)?.nombre ?? c
+function alternarModuloRol(c) {
+  const l = formRol.value.modulos_venta
+  formRol.value.modulos_venta = l.includes(c) ? l.filter(x => x !== c) : [...l, c]
+}
 const guardandoRol    = ref(false)
 
 async function cargarRoles() {
@@ -70,13 +91,13 @@ function etiquetaArquetipo(valor) {
 
 function abrirNuevoRol() {
   editandoRol.value = null
-  formRol.value = { nombre: '', arquetipo: 'vendedor' }
+  formRol.value = { nombre: '', arquetipo: 'vendedor', modulos_venta: modulosDelRol({ arquetipo: 'vendedor' }) }
   mostrarFormRol.value = true
 }
 
 function abrirEditarRol(r) {
   editandoRol.value = r.id
-  formRol.value = { nombre: r.nombre, arquetipo: r.arquetipo }
+  formRol.value = { nombre: r.nombre, arquetipo: r.arquetipo, modulos_venta: [...modulosDelRol(r)] }
   mostrarFormRol.value = true
 }
 
@@ -89,10 +110,10 @@ async function guardarRol() {
   try {
     if (editandoRol.value) {
       // El arquetipo no se puede cambiar después de creado.
-      await actualizarRol(editandoRol.value, { nombre: formRol.value.nombre.trim() })
+      await actualizarRol(editandoRol.value, { nombre: formRol.value.nombre.trim(), modulos_venta: formRol.value.modulos_venta })
       toast.success('Rol actualizado')
     } else {
-      await crearRol({ nombre: formRol.value.nombre.trim(), arquetipo: formRol.value.arquetipo })
+      await crearRol({ nombre: formRol.value.nombre.trim(), arquetipo: formRol.value.arquetipo, modulos_venta: formRol.value.modulos_venta })
       toast.success('Rol creado')
     }
     mostrarFormRol.value = false
@@ -105,7 +126,7 @@ async function guardarRol() {
 }
 
 async function eliminarRolItem(r) {
-  if (!confirm(`¿Eliminar el rol "${r.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar el rol "${r.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarRol(r.id)
     toast.success(data?.message ?? 'Rol eliminado')
@@ -132,7 +153,13 @@ const rolesInactivos = computed(() => roles.value.filter(r => !r.activo))
 const tiendas   = ref([])
 const cargando  = ref(true)
 
-const vacio = () => ({ nombre: '', ciudad: '', direccion: '', telefono: '', es_fabrica: false, es_independientes: false })
+// Lo público (visible_publico, nombre_publico, maps_url, horario) es lo que
+// copian los asesores en Herramientas y lo que dice Elena (usuario,
+// 2026-12-09). Una tienda nueva arranca visible: casi siempre es una sede.
+const vacio = () => ({
+  nombre: '', ciudad: '', direccion: '', telefono: '', es_fabrica: false, es_independientes: false,
+  visible_publico: true, nombre_publico: '', maps_url: '', horario: null,
+})
 const mostrarForm = ref(false)
 const editando     = ref(null)
 const form          = ref(vacio())
@@ -162,6 +189,8 @@ function abrirEditar(t) {
   form.value = {
     nombre: t.nombre, ciudad: t.ciudad ?? '', direccion: t.direccion ?? '', telefono: t.telefono ?? '',
     es_fabrica: !!t.es_fabrica, es_independientes: !!t.es_independientes,
+    visible_publico: !!t.visible_publico, nombre_publico: t.nombre_publico ?? '', maps_url: t.maps_url ?? '',
+    horario: t.horario ? copiaHorario(t.horario) : null,
   }
   mostrarForm.value = true
 }
@@ -175,6 +204,10 @@ async function guardar() {
     toast.error('El nombre es obligatorio')
     return
   }
+  if (form.value.horario && !horarioValido(form.value.horario)) {
+    toast.error('Revisa el horario propio de la sede.')
+    return
+  }
   guardando.value = true
   try {
     const payload = {
@@ -184,6 +217,10 @@ async function guardar() {
       telefono: form.value.telefono.trim() || null,
       es_fabrica: form.value.es_fabrica,
       es_independientes: form.value.es_independientes,
+      visible_publico: form.value.visible_publico,
+      nombre_publico: form.value.nombre_publico.trim() || null,
+      maps_url: form.value.maps_url.trim() || null,
+      horario: form.value.horario ? horarioParaGuardar(form.value.horario) : null,
     }
     if (editando.value) {
       await actualizarTienda(editando.value, payload)
@@ -202,7 +239,7 @@ async function guardar() {
 }
 
 async function eliminar(t) {
-  if (!confirm(`¿Eliminar "${t.nombre}"? Si tiene datos asociados, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar "${t.nombre}"? Si tiene datos asociados, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarTienda(t.id)
     toast.success(data?.message ?? 'Tienda eliminada')
@@ -259,10 +296,18 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
     <!-- Catálogos visuales: el PDF de diseño hoja por hoja, dentro del sistema -->
     <CatalogosPanel v-if="tab === 'catalogos'" />
 
+    <!-- Lo que dicen los papeles que se firman o se entregan: anexo de
+         garantías y orden de entrega -->
+    <DocumentosPanel v-if="tab === 'documentos'" />
+
+    <!-- Interruptores: cómo trabaja el sistema -->
+    <AjustesPanel v-if="tab === 'ajustes'" />
+
     <template v-if="tab === 'roles'">
       <div class="flex items-center justify-between mb-3">
         <p class="text-xs text-gray-400">Los puestos de trabajo del negocio. Cada uno determina qué pantalla y qué permisos trae por defecto.</p>
         <button
+          v-if="puedeTocarRoles"
           @click="abrirNuevoRol"
           class="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-xl hover:bg-blue-700 transition-colors shadow-sm shrink-0"
         >
@@ -270,8 +315,10 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         </button>
       </div>
 
+      <p v-if="!puedeTocarRoles" class="text-xs text-gray-500 bg-gray-100 rounded-xl px-3 py-2 mb-3">Los roles los crea y los cambia el super admin.</p>
+
       <div v-if="cargandoRoles" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -280,8 +327,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
             <div class="min-w-0">
               <p class="font-semibold text-sm text-gray-800 truncate">{{ r.nombre }}</p>
               <p class="text-xs text-gray-500 mt-0.5">{{ etiquetaArquetipo(r.arquetipo) }}</p>
+              <p v-if="modulosDelRol(r).length" class="text-[11px] text-gray-400 mt-1">Trae: {{ modulosDelRol(r).map(nombreModulo).join(' · ') }}</p>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
+            <div v-if="puedeTocarRoles" class="flex items-center gap-1 shrink-0">
               <button @click="abrirEditarRol(r)" class="p-1.5 text-gray-300 hover:text-blue-600 transition-colors" aria-label="Editar">
                 <PencilSquareIcon class="w-4 h-4" />
               </button>
@@ -296,7 +344,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
           <p class="text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
           <div v-for="r in rolesInactivos" :key="r.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-500 truncate">{{ r.nombre }}</p>
-            <button @click="reactivarRol(r)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>
+            <button v-if="puedeTocarRoles" @click="reactivarRol(r)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>
           </div>
         </template>
       </div>
@@ -309,7 +357,8 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         >
           <div v-if="mostrarFormRol" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="mostrarFormRol = false">
             <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto shadow-2xl">
-              <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 sticky top-0 bg-white/95 backdrop-blur-sm rounded-t-3xl sm:rounded-t-2xl">
+              <!-- bg-white sólido: bg-white/95 no tiene versión en modo oscuro. -->
+              <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 sticky top-0 bg-white rounded-t-3xl sm:rounded-t-2xl">
                 <div class="flex items-center gap-2.5">
                   <div class="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center shrink-0">
                     <UserGroupIcon class="w-5 h-5 text-blue-600" />
@@ -336,7 +385,20 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                     <option v-for="a in ARQUETIPOS" :key="a.valor" :value="a.valor">{{ a.etiqueta }}</option>
                   </select>
                   <p class="text-[11px] text-gray-400 mt-1">
-                    {{ editandoRol ? 'No se puede cambiar después de creado.' : 'Define el cálculo de comisiones, caja y demás — elige el que más se parezca al puesto real.' }}
+                    {{ editandoRol ? 'No se puede cambiar después de creado.' : 'Define el cálculo de bonificaciones, caja y demás — elige el que más se parezca al puesto real.' }}
+                  </p>
+                </div>
+                <div>
+                  <p class="block text-xs font-semibold text-gray-500 mb-1.5">Módulos de venta que trae</p>
+                  <div class="space-y-1">
+                    <label v-for="m in MODULOS_DE_VENTA" :key="m.campo" class="flex items-center gap-2.5 py-1 cursor-pointer">
+                      <input type="checkbox" :checked="formRol.modulos_venta.includes(m.campo)" @change="alternarModuloRol(m.campo)" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                      <span class="text-sm text-gray-700">{{ m.nombre }}</span>
+                    </label>
+                  </div>
+                  <p class="text-[11px] text-gray-400 mt-1">
+                    Le salen a todos los que tienen este rol. A cada persona se le puede agregar o quitar
+                    en su ficha; lo que no se le cambió sigue al rol.
                   </p>
                 </div>
               </div>
@@ -348,7 +410,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   :disabled="guardandoRol"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 active:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoRol" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoRol" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoRol ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -370,7 +432,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
       </div>
 
       <div v-if="cargando" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -381,6 +443,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                 {{ t.nombre }}
                 <span v-if="t.es_fabrica" class="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">FÁBRICA</span>
                 <span v-if="t.es_independientes" class="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-full">INDEPENDIENTES</span>
+              </p>
+              <p v-if="t.visible_publico && !t.es_fabrica && !t.es_independientes" class="text-xs text-blue-600 mt-0.5">
+                Al cliente: {{ t.nombre_publico || t.nombre }}<template v-if="t.horario"> · horario propio</template>
               </p>
               <p v-if="t.ciudad" class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
                 <MapPinIcon class="w-3.5 h-3.5 text-gray-300" /> {{ t.ciudad }}
@@ -449,6 +514,39 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   <input v-model="form.direccion" placeholder="Opcional" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
                 </div>
 
+                <!-- Lo que se le dice al cliente: Herramientas y los agentes de
+                     chat lo leen de aquí. El teléfono es interno: no sale. -->
+                <div class="rounded-xl border border-gray-200 p-3 space-y-3">
+                  <div class="flex items-start gap-3">
+                    <input id="visible_publico" type="checkbox" v-model="form.visible_publico" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                    <div>
+                      <label for="visible_publico" class="text-sm font-medium text-gray-800 cursor-pointer">El cliente la puede visitar</label>
+                      <p class="text-xs text-gray-500 mt-0.5">Sale en Herramientas → Sedes y los agentes de chat la ofrecen. Apágalo en la fábrica, la tienda virtual, ferias e independientes. El teléfono no se le da al cliente.</p>
+                    </div>
+                  </div>
+
+                  <template v-if="form.visible_publico">
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1.5">Cómo se le dice al cliente</label>
+                      <input v-model="form.nombre_publico" maxlength="80" :placeholder="form.nombre || 'Av. Bolívar'" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1.5">Enlace de Google Maps</label>
+                      <input v-model="form.maps_url" type="url" inputmode="url" placeholder="https://maps.app.goo.gl/… (opcional)" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                      <p class="text-xs text-gray-400 mt-1">Sin enlace, se busca la dirección en el mapa.</p>
+                    </div>
+
+                    <div class="space-y-2">
+                      <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                        <input type="checkbox" :checked="!!form.horario" @change="form.horario = $event.target.checked ? copiaHorario(null) : null" class="rounded border-gray-300 text-blue-600" />
+                        Abre con un horario distinto del general
+                      </label>
+                      <p v-if="!form.horario" class="text-xs text-gray-400">Usa el horario de Gestión → Ajustes.</p>
+                      <EditorHorario v-else v-model="form.horario" />
+                    </div>
+                  </template>
+                </div>
+
                 <div class="flex items-start gap-3 py-1 px-3 bg-amber-50 border border-amber-200 rounded-xl">
                   <input id="es_fabrica" type="checkbox" v-model="form.es_fabrica" class="mt-0.5 rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
                   <div>
@@ -473,7 +571,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   :disabled="guardando"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 active:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardando" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardando" class="w-3.5 h-3.5 text-white" />
                   {{ guardando ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>

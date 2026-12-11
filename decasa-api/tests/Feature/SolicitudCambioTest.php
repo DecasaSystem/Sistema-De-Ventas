@@ -91,6 +91,8 @@ class SolicitudCambioTest extends TestCase
             $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('vendedor_id')->nullable();
             $t->unsignedBigInteger('tienda_id')->nullable(); $t->string('tipo')->nullable();
             $t->decimal('monto', 12, 2); $t->string('metodo')->nullable(); $t->string('referencia')->nullable();
+            $t->string('notas')->nullable(); $t->string('comprobante_url')->nullable(); $t->json('comprobante_fotos')->nullable();
+            $t->unsignedBigInteger('despacho_item_id')->nullable();
             $t->timestamps();
         });
         Schema::create('produccion', function (Blueprint $t) {
@@ -325,6 +327,284 @@ class SolicitudCambioTest extends TestCase
         $this->assertContains("item_{$mesa->id}_precio", $campos);
     }
 
+    // ── Corregir un abono (no solo el anticipo) ──────────────────────────────
+
+    /** Un abono de $200.000 en efectivo, después del anticipo. */
+    private function abono(Orden $orden): Pago
+    {
+        return Pago::create(['orden_id' => $orden->id, 'vendedor_id' => $this->paola->id, 'tienda_id' => 1,
+                             'tipo' => 'abono', 'monto' => 200000, 'metodo' => 'efectivo']);
+    }
+
+    public function test_el_supervisor_corrige_el_monto_de_un_abono_directo_y_queda_en_el_historial(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abono($orden);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 150000, 'metodo' => 'transferencia'])
+            ->assertOk()->assertJsonPath('saldo_pendiente', 250000);
+
+        $this->assertEquals(150000, $abono->fresh()->monto);
+        $this->assertSame('transferencia', $abono->fresh()->metodo);
+        $campos = collect(\App\Models\OrdenEdicion::where('orden_id', $orden->id)->first()->cambios)->pluck('campo')->all();
+        $this->assertSame(["pago_{$abono->id}_monto", "pago_{$abono->id}_metodo"], $campos);
+    }
+
+    public function test_el_vendedor_no_corrige_el_monto_de_un_abono_directo_lo_pide_y_al_aprobarse_se_aplica(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abono($orden);
+
+        $this->actingAs($this->paola)->patchJson("/api/pagos/{$abono->id}", ['monto' => 250000])
+            ->assertStatus(403)->assertJsonPath('requiere_aprobacion', true);
+        $this->assertEquals(200000, $abono->fresh()->monto);
+
+        $id = $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 250000]])
+            ->assertCreated()->assertJsonPath('resumen.0.label', 'Abono del ' . $abono->created_at->format('d/m/Y') . ' — monto')
+            ->json('id');
+        $this->assertEquals(200000, $abono->fresh()->monto, 'hasta que no lo aprueben no cambia');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+
+        $this->assertEquals(250000, $abono->fresh()->monto);
+        $entrada = \App\Models\OrdenEdicion::where('orden_id', $orden->id)->sole()->cambios[0];
+        $this->assertSame('aprobacion_dinero', $entrada['tipo']);
+        $this->assertSame("pago_{$abono->id}_monto", $entrada['cambios'][0]['campo']);
+    }
+
+    public function test_lo_que_no_se_podria_aplicar_se_dice_al_pedirlo_no_al_aprobarlo(): void
+    {
+        [$orden, , $pago] = $this->orden();
+        $abono = $this->abono($orden);
+
+        // Con los demás pagos se pasaría del total ($400.000 + $500.000 > $800.000)
+        $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 500000]])
+            ->assertStatus(422)->assertJsonValidationErrors('pago.monto');
+
+        // Con la orden ya entregada, el monto no se toca; el medio sí
+        $orden->update(['estado' => 'entregado']);
+        $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 150000]])
+            ->assertStatus(422)->assertJsonValidationErrors('pago.monto');
+        $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 200000, 'metodo' => 'tarjeta']])
+            ->assertCreated();
+
+        // El reembolso de una garantía no se corrige como un abono
+        SolicitudCambio::query()->update(['estado' => SolicitudCambio::CANCELADA]);
+        $reembolso = Pago::create(['orden_id' => $orden->id, 'tipo' => 'reembolso', 'monto' => -100000, 'metodo' => 'efectivo']);
+        $this->pedir($orden, ['pago' => ['id' => $reembolso->id, 'monto' => 50000]])->assertStatus(422);
+
+        $this->assertEquals(400000, $pago->fresh()->monto);
+        $this->assertEquals(200000, $abono->fresh()->monto);
+    }
+
+    public function test_el_supervisor_tampoco_cambia_el_monto_en_una_orden_que_ya_salio_pero_si_el_medio(): void
+    {
+        [$orden] = $this->orden('entregado');
+        $abono = $this->abono($orden);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 150000])
+            ->assertStatus(422)->assertJsonValidationErrors('monto');
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'transferencia'])
+            ->assertOk();
+
+        $this->assertEquals(200000, $abono->fresh()->monto);
+        $this->assertSame('transferencia', $abono->fresh()->metodo);
+    }
+
+    public function test_lista_para_entregar_o_en_camino_el_monto_todavia_se_corrige(): void
+    {
+        [$orden] = $this->orden('listo_entrega');
+        $abono = $this->abono($orden);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 150000])->assertOk();
+        $orden->update(['estado' => 'en_camino']);
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 180000])->assertOk();
+        $this->assertEquals(180000, $abono->fresh()->monto);
+
+        // El vendedor, igual: lo pide
+        $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 200000]])->assertCreated();
+    }
+
+    // ── Pasar un pago a tarjeta hace perder el descuento por efectivo ────────
+
+    /** La mesa con $50.000 de descuento por pagar en efectivo: el total quedó en $750.000. */
+    private function conDescuentoEnEfectivo(Orden $orden): void
+    {
+        $orden->update(['valor_total' => 750000, 'descuento_condicionado' => 50000, 'descuento_condicionado_pct' => 6.25]);
+    }
+
+    public function test_el_supervisor_pasa_un_abono_a_tarjeta_avisa_y_al_aceptar_se_pierde_el_descuento(): void
+    {
+        [$orden] = $this->orden();
+        $this->conDescuentoEnEfectivo($orden);
+        $abono = $this->abono($orden);
+
+        // Primero avisa, sin tocar nada
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'tarjeta'])
+            ->assertStatus(409)->assertJsonPath('descuento_en_riesgo.valor_sin_descuento', 800000);
+        $this->assertSame('efectivo', $abono->fresh()->metodo);
+        $this->assertNull($orden->fresh()->descuento_condicionado_revertido_at);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", [
+            'monto' => 200000, 'metodo' => 'tarjeta', 'aceptar_perdida_descuento' => true,
+        ])->assertOk()->assertJsonPath('descuento_revertido', true)->assertJsonPath('saldo_pendiente', 200000);
+
+        $this->assertSame('tarjeta', $abono->fresh()->metodo);
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+        $this->assertNotNull($orden->fresh()->descuento_condicionado_revertido_at);
+        $campos = \App\Models\OrdenEdicion::where('orden_id', $orden->id)->get()
+            ->flatMap(fn ($e) => collect($e->cambios)->pluck('campo'))->all();
+        $this->assertContains('descuento_condicionado', $campos, 'queda en el historial');
+        $this->assertContains("pago_{$abono->id}_metodo", $campos);
+    }
+
+    public function test_registrar_un_abono_con_tarjeta_quita_el_descuento_y_corregirlo_a_efectivo_lo_devuelve(): void
+    {
+        [$orden] = $this->orden();
+        $this->conDescuentoEnEfectivo($orden);
+        $datos = ['monto' => 100000, 'metodo' => 'tarjeta', 'comprobante_url' => 'https://x.example/voucher.jpg'];
+
+        // Al cobrar: avisa primero, y al aceptar se pierde
+        $this->actingAs($this->paola)->postJson("/api/ordenes/{$orden->id}/pagos", $datos)->assertStatus(409);
+        $this->assertEquals(750000, $orden->fresh()->valor_total);
+        $pagoId = $this->actingAs($this->paola)->postJson("/api/ordenes/{$orden->id}/pagos", $datos + ['aceptar_perdida_descuento' => true])
+            ->assertCreated()->assertJsonPath('descuento_revertido', true)->json('pago.id');
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+
+        // Era en efectivo: al corregirlo, vuelve
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$pagoId}", ['monto' => 100000, 'metodo' => 'efectivo'])
+            ->assertOk()->assertJsonPath('descuento_devuelto', true);
+        $this->assertEquals(750000, $orden->fresh()->valor_total);
+        $this->assertTrue($orden->fresh()->tieneDescuentoCondicionadoVivo());
+    }
+
+    public function test_entre_efectivo_y_transferencia_el_descuento_sigue(): void
+    {
+        [$orden] = $this->orden();
+        $this->conDescuentoEnEfectivo($orden);
+        $abono = $this->abono($orden);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'transferencia'])
+            ->assertOk()->assertJsonPath('descuento_revertido', false);
+        $this->assertEquals(750000, $orden->fresh()->valor_total);
+    }
+
+    public function test_con_el_total_sin_descuento_el_monto_puede_subir_al_pasar_a_tarjeta(): void
+    {
+        [$orden] = $this->orden();
+        $this->conDescuentoEnEfectivo($orden);
+        $abono = $this->abono($orden);
+
+        // $400.000 + $400.000 = $800.000: se pasa de $750.000, pero no del total sin descuento
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 400000])->assertStatus(422);
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", [
+            'monto' => 400000, 'metodo' => 'tarjeta', 'aceptar_perdida_descuento' => true,
+        ])->assertOk()->assertJsonPath('saldo_pendiente', 0);
+    }
+
+    public function test_la_solicitud_del_vendedor_dice_que_se_pierde_el_descuento_y_al_aprobarla_se_pierde(): void
+    {
+        [$orden] = $this->orden();
+        $this->conDescuentoEnEfectivo($orden);
+        $abono = $this->abono($orden);
+
+        $resp = $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 200000, 'metodo' => 'tarjeta']])->assertCreated();
+        $labels = collect($resp->json('resumen'))->pluck('label')->all();
+        $this->assertTrue(collect($labels)->contains(fn ($l) => str_starts_with($l, 'Se pierde el descuento')));
+        $this->assertEquals(750000, $orden->fresh()->valor_total, 'pedirlo no cambia nada');
+
+        $this->actingAs($this->jefa)->postJson('/api/solicitudes-cambio/' . $resp->json('id') . '/aprobar')->assertOk();
+
+        $this->assertSame('tarjeta', $abono->fresh()->metodo);
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+        $entrada = \App\Models\OrdenEdicion::where('orden_id', $orden->id)->sole()->cambios[0];
+        $this->assertContains('descuento_condicionado', collect($entrada['cambios'])->pluck('campo')->all());
+    }
+
+    // ── Si el pago con tarjeta fue en efectivo, el descuento vuelve ──────────
+
+    /** El abono quedó con tarjeta y la orden perdió el descuento: $800.000. */
+    private function abonoConTarjetaQueQuitoElDescuento(Orden $orden): Pago
+    {
+        $this->conDescuentoEnEfectivo($orden);
+        $abono = $this->abono($orden);
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", [
+            'monto' => 200000, 'metodo' => 'tarjeta', 'aceptar_perdida_descuento' => true,
+        ])->assertOk();
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+
+        return $abono;
+    }
+
+    public function test_corregir_la_tarjeta_a_efectivo_devuelve_el_descuento(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abonoConTarjetaQueQuitoElDescuento($orden);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'efectivo'])
+            ->assertOk()->assertJsonPath('descuento_devuelto', true)->assertJsonPath('saldo_pendiente', 150000);
+
+        $o = $orden->fresh();
+        $this->assertEquals(750000, $o->valor_total);
+        $this->assertNull($o->descuento_condicionado_revertido_at);
+        $this->assertTrue($o->tieneDescuentoCondicionadoVivo());
+        $labels = \App\Models\OrdenEdicion::where('orden_id', $orden->id)->get()
+            ->flatMap(fn ($e) => collect($e->cambios)->pluck('label'))->all();
+        $this->assertTrue(collect($labels)->contains(fn ($l) => str_contains($l, 'devuelto')), 'queda en el historial');
+    }
+
+    public function test_si_queda_otro_pago_con_tarjeta_el_descuento_no_vuelve(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abonoConTarjetaQueQuitoElDescuento($orden);
+        Pago::create(['orden_id' => $orden->id, 'tipo' => 'abono', 'monto' => 50000, 'metodo' => 'addi']);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'efectivo'])
+            ->assertOk()->assertJsonPath('descuento_devuelto', false);
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+    }
+
+    public function test_si_ya_pago_el_precio_completo_se_corrige_el_medio_y_el_descuento_no_vuelve(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abonoConTarjetaQueQuitoElDescuento($orden);
+        // Pagó los $800.000 completos: con el descuento quedaría pagado de más
+        Pago::create(['orden_id' => $orden->id, 'tipo' => 'saldo_final', 'monto' => 200000, 'metodo' => 'efectivo']);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'efectivo'])
+            ->assertOk()->assertJsonPath('descuento_devuelto', false);
+        $this->assertSame('efectivo', $abono->fresh()->metodo);
+        $this->assertEquals(800000, $orden->fresh()->valor_total);
+    }
+
+    public function test_vuelve_aunque_editar_la_orden_le_haya_borrado_la_cifra(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abonoConTarjetaQueQuitoElDescuento($orden);
+        // Editar la orden con el descuento perdido lo deja en 0: la cifra sale del historial
+        $orden->update(['descuento_condicionado' => 0]);
+
+        $this->actingAs($this->jefa)->patchJson("/api/pagos/{$abono->id}", ['monto' => 200000, 'metodo' => 'transferencia'])
+            ->assertOk()->assertJsonPath('descuento_devuelto', true);
+        $this->assertEquals(750000, $orden->fresh()->valor_total);
+        $this->assertEquals(50000, $orden->fresh()->descuento_condicionado);
+    }
+
+    public function test_la_solicitud_del_vendedor_dice_que_vuelve_el_descuento_y_al_aprobarla_vuelve(): void
+    {
+        [$orden] = $this->orden();
+        $abono = $this->abonoConTarjetaQueQuitoElDescuento($orden);
+        \App\Models\OrdenEdicion::query()->delete();
+
+        $resp = $this->pedir($orden, ['pago' => ['id' => $abono->id, 'monto' => 200000, 'metodo' => 'efectivo']])->assertCreated();
+        $this->assertTrue(collect($resp->json('resumen'))->pluck('label')
+            ->contains(fn ($l) => str_starts_with($l, 'Vuelve el descuento')));
+
+        $this->actingAs($this->jefa)->postJson('/api/solicitudes-cambio/' . $resp->json('id') . '/aprobar')->assertOk();
+        $this->assertEquals(750000, $orden->fresh()->valor_total);
+        $this->assertSame('efectivo', $abono->fresh()->metodo);
+    }
+
     public function test_al_rechazarla_no_se_toca_nada_y_se_dice_por_que(): void
     {
         [$orden, $mesa] = $this->orden();
@@ -445,5 +725,67 @@ class SolicitudCambioTest extends TestCase
         $this->assertSame('cancelada', SolicitudCambio::find($id)->estado);
         // Y ya no se puede aprobar.
         $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertStatus(422);
+    }
+
+    // ── El vendedor pide cancelar su orden (usuario, 2026-11-17) ───────────
+
+    private function pedirCancelar(Orden $orden, ?Usuario $quien = null, array $extra = [])
+    {
+        return $this->actingAs($quien ?? $this->paola)->postJson("/api/ordenes/{$orden->id}/solicitudes-cambio", array_merge([
+            'cancelar' => true,
+            'motivo'   => 'El cliente llamó y ya no quiere la mesa.',
+            'supervisor_id' => $this->jefa->id,
+        ], $extra));
+    }
+
+    public function test_el_vendedor_pide_cancelar_sin_soporte_y_no_se_cancela_hasta_aprobarla(): void
+    {
+        [$orden] = $this->orden();
+
+        $this->pedirCancelar($orden)->assertCreated()
+            ->assertJsonPath('cambios_orden.cancelar', true)
+            ->assertJsonPath('resumen.0.despues', 'Cancelada');
+
+        $this->assertSame('en_produccion', $orden->fresh()->estado, 'hasta que la aprueben sigue igual');
+        $this->assertTrue(DB::table('notificaciones')->where('usuario_id', $this->jefa->id)
+            ->where('tipo', 'solicitud_cambio')->where('titulo', 'like', '%cancelación%')->exists());
+    }
+
+    public function test_al_aprobarla_la_orden_queda_cancelada(): void
+    {
+        $this->completarEsquemaDeEntregas();
+        [$orden] = $this->orden();
+        $id = $this->pedirCancelar($orden)->json('id');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+
+        $this->assertSame('cancelado', $orden->fresh()->estado);
+        $this->assertSame('aprobada', SolicitudCambio::find($id)->estado);
+        $this->assertTrue(DB::table('notificaciones')->where('usuario_id', $this->paola->id)
+            ->where('titulo', 'Cancelación aprobada')->exists());
+    }
+
+    public function test_solo_quien_la_subio_pide_cancelarla(): void
+    {
+        [$orden] = $this->orden();
+        $otra = Usuario::create(['nombre' => 'Martha', 'email' => 'm@d.com', 'password' => 'x', 'rol' => 'vendedor', 'created_at' => now()]);
+
+        $this->pedirCancelar($orden, $otra)->assertForbidden();
+        $this->assertSame(0, SolicitudCambio::count());
+
+        // El covendedor sí.
+        $orden->update(['covendedor_id' => $otra->id]);
+        $this->pedirCancelar($orden, $otra)->assertCreated();
+    }
+
+    public function test_no_se_pide_cancelar_una_orden_entregada_ni_sin_motivo(): void
+    {
+        [$orden] = $this->orden();
+
+        $this->pedirCancelar($orden, null, ['motivo' => ''])->assertStatus(422);
+
+        $orden->update(['estado' => 'entregado']);
+        $this->pedirCancelar($orden)->assertStatus(422);
+        $this->assertSame(0, SolicitudCambio::count());
     }
 }

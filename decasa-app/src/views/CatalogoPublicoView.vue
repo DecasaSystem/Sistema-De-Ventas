@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * La página que abre el cliente cuando le mandas el link.
  *
@@ -16,6 +17,8 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { useVisorFoto } from '@/composables/useVisorFoto'
+import { descargarFoto } from '@/utils/fotos'
 
 const route  = useRoute()
 const router = useRouter()
@@ -62,6 +65,14 @@ const ordenados  = computed(() => [
 const destacado  = computed(() => (ordenados.value[0]?.foto_url ? ordenados.value[0] : null))
 const resto      = computed(() => (destacado.value ? ordenados.value.slice(1) : ordenados.value))
 const fotosDe    = (p) => [p?.foto_url, p?.foto_url_2].filter(Boolean)
+// El mueble completo, nunca recortado. Las fotos de inventario vienen de todas
+// las formas (cuadradas, 2:3, 9:16) y las cajas son 4:5: con object-cover a un
+// reloj redondo le cortaban los lados del aro y a uno vertical casi un tercio.
+// Van "contain" sobre una caja blanca: las fotos de estudio tienen fondo
+// blanco y se funden con ella. (Con multiply sobre el marfil se teñía de beige
+// lo blanco del mueble, como la esfera de un reloj.) Se piden con calidad
+// alta: es lo único del sistema que ve el cliente.
+const foto = (url, ancho) => cloudinaryOpt(url, ancho, { calidad: 'best' })
 
 // ── Ficha del producto ───────────────────────────────────────────────────────
 // Vive en la dirección (?p=<id>): el botón "atrás" del celular la cierra en
@@ -89,10 +100,25 @@ function cerrar() {
 }
 // Al cerrar la ficha (con el botón o con el "atrás" del celular) no puede
 // quedar una foto ampliada encima de la lista.
-watch(() => route.query.p, () => { fotoAmpliada.value = null; fotoIdx.value = 0 })
+watch(() => route.query.p, () => { cerrarFoto(); fotoIdx.value = 0 })
 
-// Foto a pantalla completa: en el celular la miniatura no deja ver el mueble.
-const fotoAmpliada = ref(null)
+// Foto a pantalla completa (visor único, con Descargar y Compartir): en el
+// celular la miniatura no deja ver el mueble.
+const { abrirFoto, cerrarFoto } = useVisorFoto()
+
+// Descargar la foto que está a la vista, sin tener que ampliarla primero.
+const descargando = ref(false)
+async function descargarActual() {
+  const url = fotosDe(abierto.value)[fotoIdx.value]
+  if (!url || descargando.value) return
+  descargando.value = true
+  try {
+    const n = fotosDe(abierto.value).length > 1 ? ` ${fotoIdx.value + 1}` : ''
+    await descargarFoto(url, `${abierto.value.nombre}${n}`)
+  } finally {
+    descargando.value = false
+  }
+}
 </script>
 
 <template>
@@ -117,7 +143,7 @@ const fotoAmpliada = ref(null)
 
     <!-- ── Cargando ───────────────────────────────────────────────────── -->
     <div v-if="cargando" class="flex justify-center py-24">
-      <div class="w-7 h-7 border-2 border-[#9A5A30] border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-[#9A5A30]" />
     </div>
 
     <!-- ── Enlace que ya no sirve ─────────────────────────────────────── -->
@@ -134,12 +160,23 @@ const fotoAmpliada = ref(null)
     <!-- ── Ficha de un producto ───────────────────────────────────────── -->
     <main v-else-if="abierto" class="max-w-5xl mx-auto sm:px-10 sm:py-10 pb-10">
       <div class="sm:grid sm:grid-cols-2 sm:gap-12">
-        <div>
+        <div class="relative">
+          <!-- Descargar la foto que se está viendo (JPG del original). Va aparte
+               del botón de ampliar: tocarlo no abre el visor. -->
           <button v-if="fotosDe(abierto).length" type="button"
-            @click="fotoAmpliada = fotosDe(abierto)[fotoIdx]"
-            class="relative block w-full aspect-[4/5] bg-[#E7DDCF] sm:rounded-[20px] overflow-hidden"
+            @click="descargarActual"
+            :disabled="descargando"
+            class="absolute top-3.5 right-3.5 z-10 flex items-center gap-1.5 text-xs font-semibold bg-[#F6F1E9] rounded-full px-3 py-1.5 disabled:opacity-60"
+            :aria-label="`Descargar la foto de ${abierto.nombre}`">
+            <IconoS v-if="descargando" class="w-3.5 h-3.5 text-[#231C17]" />
+            <svg v-else class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
+            Descargar
+          </button>
+          <button v-if="fotosDe(abierto).length" type="button"
+            @click="abrirFoto(fotosDe(abierto), { indice: fotoIdx, nombre: abierto.nombre })"
+            class="relative block w-full aspect-[4/5] bg-white sm:rounded-[20px] overflow-hidden"
             :aria-label="`Ampliar la foto de ${abierto.nombre}`">
-            <img :src="cloudinaryOpt(fotosDe(abierto)[fotoIdx], 900)" :alt="abierto.nombre" class="w-full h-full object-cover" />
+            <img :src="foto(fotosDe(abierto)[fotoIdx], 1200)" :alt="abierto.nombre" class="w-full h-full object-contain p-4 sm:p-6" />
             <span class="absolute bottom-3.5 left-3.5 flex items-center gap-1.5 text-xs font-semibold bg-[#F6F1E9] rounded-full px-3 py-1.5">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
               Ampliar
@@ -157,9 +194,9 @@ const fotoAmpliada = ref(null)
           <div v-if="fotosDe(abierto).length > 1" class="flex gap-2.5 px-5 sm:px-0 pt-3">
             <button v-for="(f, i) in fotosDe(abierto)" :key="f" type="button" @click="fotoIdx = i"
               :aria-label="`Ver foto ${i + 1}`"
-              :class="['w-16 h-20 rounded-xl overflow-hidden bg-[#E7DDCF]',
+              :class="['w-16 h-20 rounded-xl overflow-hidden bg-white',
                 i === fotoIdx ? 'ring-2 ring-[#231C17] ring-offset-2 ring-offset-[#F6F1E9]' : 'opacity-70']">
-              <img :src="cloudinaryOpt(f, 160)" alt="" class="w-full h-full object-cover" />
+              <img :src="foto(f, 200)" alt="" class="w-full h-full object-contain p-1" />
             </button>
           </div>
         </div>
@@ -193,8 +230,8 @@ const fotoAmpliada = ref(null)
            va en la cuadrícula con su etiqueta. -->
       <button v-if="destacado" type="button" @click="abrir(destacado)"
         class="sm:hidden mx-5 w-[calc(100%-2.5rem)] flex flex-col gap-3.5 text-left">
-        <div class="relative w-full aspect-[4/5] rounded-[20px] overflow-hidden bg-[#E7DDCF]">
-          <img :src="cloudinaryOpt(destacado.foto_url, 800)" :alt="destacado.nombre" class="w-full h-full object-cover" />
+        <div class="relative w-full aspect-[4/5] rounded-[20px] overflow-hidden bg-white">
+          <img :src="foto(destacado.foto_url, 1200)" :alt="destacado.nombre" class="w-full h-full object-contain p-5" />
           <span class="absolute top-3.5 left-3.5 text-[11px] font-bold tracking-[0.08em] uppercase text-white bg-[#9A5A30] rounded-full px-3 py-1.5">Destacado</span>
           <span v-if="destacado.foto_url_2" class="absolute top-3.5 right-3.5 text-[11px] font-semibold bg-[#F6F1E9] rounded-full px-2.5 py-1.5">2 fotos</span>
         </div>
@@ -209,8 +246,8 @@ const fotoAmpliada = ref(null)
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-6 sm:gap-x-7 sm:gap-y-12 px-5 sm:px-10">
         <button v-for="(p, i) in [...(destacado ? [destacado] : []), ...resto]" :key="p.id" type="button" @click="abrir(p)"
           :class="['flex-col gap-2.5 sm:gap-4 text-left', destacado && i === 0 ? 'hidden sm:flex' : 'flex']">
-          <div class="relative w-full aspect-[4/5] rounded-2xl sm:rounded-[20px] overflow-hidden bg-[#E7DDCF]">
-            <img v-if="p.foto_url" :src="cloudinaryOpt(p.foto_url, 600)" :alt="p.nombre" loading="lazy" class="w-full h-full object-cover" />
+          <div :class="['relative w-full aspect-[4/5] rounded-2xl sm:rounded-[20px] overflow-hidden', p.foto_url ? 'bg-white' : 'bg-[#E7DDCF]']">
+            <img v-if="p.foto_url" :src="foto(p.foto_url, 700)" :alt="p.nombre" loading="lazy" decoding="async" class="w-full h-full object-contain p-3 sm:p-5" />
             <div v-else class="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#A8977F]">
               <svg class="w-10 h-10 sm:w-14 sm:h-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3" /><path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v4H3z" /><path d="M5 17v2M19 17v2" /></svg>
               <span class="text-[10px] tracking-[0.16em] uppercase text-[#8C7B69]">Sin foto</span>
@@ -230,15 +267,6 @@ const fotoAmpliada = ref(null)
       </footer>
     </main>
 
-    <!-- ── Foto a pantalla completa ───────────────────────────────────── -->
-    <div v-if="fotoAmpliada" class="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-      @click="fotoAmpliada = null">
-      <button type="button" @click.stop="fotoAmpliada = null" aria-label="Cerrar foto"
-        class="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 text-white flex items-center justify-center">
-        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-      </button>
-      <img :src="cloudinaryOpt(fotoAmpliada, 1400)" class="max-w-full max-h-full object-contain rounded-lg" alt="" />
-    </div>
   </div>
 </template>
 

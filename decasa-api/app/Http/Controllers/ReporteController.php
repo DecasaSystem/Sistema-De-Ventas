@@ -153,15 +153,8 @@ class ReporteController extends Controller
             'tipo' => 'required|in:ventas,vendedores,productos-top,pendientes,retrasos',
         ]);
 
-        // El ranking de vendedores (lo cobrado por cada uno) es del supervisor,
-        // igual que /reportes/vendedores. H11.
-        if ($data['tipo'] === 'vendedores' && $user->rol !== 'supervisor') {
-            return response()->json(['message' => 'No autorizado.'], 403);
-        }
-
-        // Todo el que no es supervisor exporta solo lo suyo (antes solo el rol
-        // 'vendedor'; un conductor o un rol de Gestión sacaba toda la empresa). H11.
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        // Vendedores solo exportan sus propios datos
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
 
         [$rows, $headings, $filename, $title, $totals, $meta] = match ($data['tipo']) {
             'ventas'        => $this->rowsVentas($request, $vendedorId),
@@ -191,7 +184,7 @@ class ReporteController extends Controller
             ->selectRaw('
                 COALESCE(o.canal, "otro")  AS canal,
                 COUNT(*)                   AS total_ordenes,
-                SUM(o.valor_total)         AS valor_bruto
+                SUM(' . Orden::sqlValorSinEnvio('o') . ') AS valor_bruto
             ')
             ->groupBy('o.canal')
             ->orderByDesc('total_ordenes')
@@ -224,7 +217,7 @@ class ReporteController extends Controller
         $desde = $hoy->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
         $hasta = $hoy->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
 
-        $general = DB::table('orden_items as oi')
+        $general = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
@@ -241,7 +234,7 @@ class ReporteController extends Controller
             ->limit(20)
             ->get();
 
-        $rawPorTienda = DB::table('orden_items as oi')
+        $rawPorTienda = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
@@ -293,7 +286,7 @@ class ReporteController extends Controller
         $desde = $hoy->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
         $hasta = $hoy->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
 
-        $general = DB::table('orden_items as oi')
+        $general = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
@@ -308,7 +301,7 @@ class ReporteController extends Controller
             ->limit(20)
             ->get();
 
-        $porTiendaRaw = DB::table('orden_items as oi')
+        $porTiendaRaw = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
@@ -365,14 +358,19 @@ class ReporteController extends Controller
         [$desde, $hasta] = $this->rango($r);
         $tiendaId = $r->query('tienda_id');
 
+        // La plata cuenta con las canceladas (Orden::ESTADOS_FUERA_DE_LO_COBRADO):
+        // el anticipo el día que entró y la devolución el día que salió. Lo
+        // de las ÓRDENES (cuántas, valor, ticket) sigue sin ellas: no son venta.
         $base = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('p.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId));
+        $baseVentas = (clone $base)->where('o.estado', '!=', 'cancelado');
 
         $resumen = (clone $base)
             ->selectRaw('
-                COUNT(DISTINCT o.id)  AS total_ordenes,
+                COUNT(DISTINCT CASE WHEN o.estado <> \'cancelado\' THEN o.id END) AS total_ordenes,
                 SUM(p.monto)          AS total_cobrado,
             ' . self::selectPorTipo('p.monto'))
             ->first();
@@ -381,8 +379,8 @@ class ReporteController extends Controller
         // join con pagos, así que una orden con tres abonos sumaba su valor
         // tres veces: el "valor bruto" y el ticket promedio salían inflados.
         $valores = DB::table('ordenes as o')
-            ->whereIn('o.id', (clone $base)->select('o.id')->distinct())
-            ->selectRaw('SUM(o.valor_total) AS valor_bruto, AVG(o.valor_total) AS ticket_promedio')
+            ->whereIn('o.id', (clone $baseVentas)->select('o.id')->distinct())
+            ->selectRaw('SUM(' . Orden::sqlValorSinEnvio('o') . ') AS valor_bruto, AVG(' . Orden::sqlValorSinEnvio('o') . ') AS ticket_promedio')
             ->first();
 
         $resumen->valor_bruto     = $valores->valor_bruto ?? 0;
@@ -397,7 +395,7 @@ class ReporteController extends Controller
         // DISTINCT sigue haciendo falta porque el join con pagos repite la
         // orden una vez por abono.
         $tipo = Orden::sqlTipo();
-        $ordenesPorTipo = (clone $base)->selectRaw("
+        $ordenesPorTipo = (clone $baseVentas)->selectRaw("
             COUNT(DISTINCT CASE WHEN ($tipo) = 'venta'        THEN o.id END) AS venta,
             COUNT(DISTINCT CASE WHEN ($tipo) = 'restauracion' THEN o.id END) AS restauracion,
             COUNT(DISTINCT CASE WHEN ($tipo) = 'fv2'          THEN o.id END) AS fv2
@@ -430,9 +428,12 @@ class ReporteController extends Controller
         $rango = [$desde . ' 00:00:00', $hasta . ' 23:59:59'];
 
         return DB::table('usuarios as u')
+            // Las canceladas se quedan fuera del join: ni cuentan como orden
+            // ni lo abonado a ellas como cobrado.
             ->leftJoin('ordenes as o', fn($j) => $j
                 ->on('o.vendedor_id', '=', 'u.id')
                 ->whereBetween('o.created_at', $rango)
+                ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             )
             ->leftJoin('pagos as p', 'p.orden_id', '=', 'o.id')
             ->whereIn('u.rol', ['vendedor', 'supervisor'])
@@ -451,7 +452,8 @@ class ReporteController extends Controller
                 DB::table('ordenes as o2')
                     ->whereColumn('o2.vendedor_id', 'u.id')
                     ->whereBetween('o2.created_at', $rango)
-                    ->selectRaw('COALESCE(AVG(o2.valor_total), 0)'),
+                    ->whereNotIn('o2.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
+                    ->selectRaw('COALESCE(AVG(' . Orden::sqlValorSinEnvio('o2') . '), 0)'),
                 'ticket_promedio'
             )
             ->groupBy('u.id', 'u.nombre', 'u.rol')
@@ -466,7 +468,7 @@ class ReporteController extends Controller
         $tiendaId = $r->query('tienda_id');
         $limit    = min((int) ($r->query('limit', 10)), 50);
 
-        return DB::table('orden_items as oi')
+        return \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o', 'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
@@ -516,12 +518,36 @@ class ReporteController extends Controller
             ->toArray();
     }
 
+    /**
+     * Las órdenes atrasadas hoy (no dependen del período).
+     *
+     * Además de cuánto llevan de atraso, cada fila dice de qué tipo es (venta,
+     * restauración o FV2, con Orden::sqlTipo), cuánto vale, por qué cuenta
+     * como atrasada y en qué van sus piezas en el taller: con eso Reportes →
+     * Producción pinta sus gráficas. Con `tienda_id` (no vendedor) y
+     * `tipo_orden` se filtra igual la pantalla y el Excel.
+     */
     private function buildRetrasos(Request $request): array
     {
         $user = $request->user();
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $tiendaId   = $vendedorId ? null : $request->query('tienda_id');
+        $tipoOrden  = $request->query('tipo_orden');
+        $sqlTipo    = Orden::sqlTipo('o');
 
-        return DB::table('ordenes as o')
+        // Solo cuenta lo que al cliente todavía le falta (Orden::estaAtrasada):
+        // en una entrega parcial, la base y las sillas que ya salieron no dejan
+        // atrasada la orden por el sofá que quedó para enero (#1328, 2026-12-07).
+        // Antes se tomaba la fecha más vieja de TODOS los productos y piezas.
+        // "Hoy" en Bogotá: CURDATE() de la base es UTC y desde las 7 p. m. ya
+        // era mañana.
+        $hoy       = DB::getPdo()->quote(\App\Services\RangoFechas::hoyTexto());
+        $falta     = 'oi.devuelto_en IS NULL AND oi.cantidad > COALESCE(oi.cantidad_entregada, 0)';
+        $fechaItem = "MIN(CASE WHEN {$falta} THEN oi.fecha_entrega_prom END)";
+        $fechaPza  = "MIN(CASE WHEN {$falta} AND pr.estado NOT IN ('entregado', 'cancelado') THEN pr.fecha_compromiso END)";
+        $retrasada = "MAX(CASE WHEN {$falta} AND pr.estado = 'retrasado' THEN 1 ELSE 0 END)";
+
+        $filas = DB::table('ordenes as o')
             ->join('clientes as c',         'c.id',            '=', 'o.cliente_id')
             ->join('usuarios as u',         'u.id',            '=', 'o.vendedor_id')
             ->join('tiendas as t',          't.id',            '=', 'o.tienda_id')
@@ -529,14 +555,18 @@ class ReporteController extends Controller
             ->leftJoin('produccion as pr',  'pr.orden_item_id','=', 'oi.id')
             ->whereNotIn('o.estado', array_merge(['entregado', 'cancelado'], Orden::ESTADOS_NO_COMERCIALES))
             ->when($vendedorId, fn($q) => $q->where('o.vendedor_id', $vendedorId))
-            ->groupBy('o.id', 'o.numero_orden', 'o.serie', 'o.serie_numero', 'c.nombre', 'c.telefono', 'u.nombre', 't.nombre', 'o.estado', 'o.created_at')
-            ->havingRaw('
-                (MIN(pr.fecha_compromiso) IS NOT NULL AND MIN(pr.fecha_compromiso) < CURDATE())
-                OR MAX(pr.estado = "retrasado") = 1
-                OR (MIN(oi.fecha_entrega_prom) IS NOT NULL AND MIN(oi.fecha_entrega_prom) < CURDATE())
-                OR (COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) IS NULL
-                    AND o.created_at < DATE_SUB(CURDATE(), INTERVAL 30 DAY))
-            ')
+            ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
+            ->when(in_array($tipoOrden, ['venta', 'restauracion', 'fv2'], true),
+                fn($q) => $q->whereRaw("({$sqlTipo}) = ?", [$tipoOrden]))
+            ->groupBy('o.id', 'o.numero_orden', 'o.serie', 'o.serie_numero', 'o.numero_anulado', 'o.cotizacion_numero',
+                      'o.valor_total', 'c.nombre', 'c.telefono', 'u.nombre', 't.nombre', 'o.estado', 'o.created_at')
+            ->havingRaw("
+                ({$fechaPza} IS NOT NULL AND {$fechaPza} < {$hoy})
+                OR {$retrasada} = 1
+                OR ({$fechaItem} IS NOT NULL AND {$fechaItem} < {$hoy})
+                OR (COALESCE({$fechaPza}, {$fechaItem}) IS NULL
+                    AND o.created_at < DATE_SUB({$hoy}, INTERVAL 30 DAY))
+            ")
             ->selectRaw('
                 o.id                  AS orden_id,
                 o.numero_orden,
@@ -548,17 +578,46 @@ class ReporteController extends Controller
                 t.nombre              AS tienda,
                 o.estado,
                 o.created_at,
-                COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) AS fecha_compromiso,
+                COALESCE(' . $fechaPza . ', ' . $fechaItem . ') AS fecha_compromiso,
                 CASE
-                    WHEN COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)) IS NOT NULL
-                    THEN DATEDIFF(CURDATE(), COALESCE(MIN(pr.fecha_compromiso), MIN(oi.fecha_entrega_prom)))
-                    ELSE DATEDIFF(CURDATE(), DATE_ADD(DATE(o.created_at), INTERVAL 30 DAY))
+                    WHEN COALESCE(' . $fechaPza . ', ' . $fechaItem . ') IS NOT NULL
+                    THEN DATEDIFF(' . $hoy . ', COALESCE(' . $fechaPza . ', ' . $fechaItem . '))
+                    ELSE DATEDIFF(' . $hoy . ', DATE_ADD(DATE(o.created_at), INTERVAL 30 DAY))
                 END                   AS dias_retraso,
-                COUNT(DISTINCT oi.id) AS items_count
+                COUNT(DISTINCT oi.id) AS items_count,
+                o.numero_anulado,
+                o.cotizacion_numero,
+                o.valor_total,
+                (' . $sqlTipo . ') AS tipo,
+                ' . $retrasada . ' AS marcada_retrasada,
+                COUNT(DISTINCT CASE WHEN pr.estado = "pendiente" THEN pr.id END) AS piezas_sin_empezar,
+                COUNT(DISTINCT CASE WHEN pr.estado IN ("en_proceso", "retrasado") THEN pr.id END) AS piezas_en_proceso,
+                COUNT(DISTINCT CASE WHEN pr.estado IN ("listo", "pendiente_despachador", "entregado") THEN pr.id END) AS piezas_listas
             ')
             ->orderByDesc('dias_retraso')
-            ->get()
-            ->toArray();
+            ->get();
+
+        // El número que tiene en papel (#2567, R-1098, FV2-45), como en la cartera.
+        foreach ($filas as $f) {
+            $f->referencia = (new Orden)->forceFill([
+                'estado'            => $f->estado,
+                'numero_orden'      => $f->numero_orden,
+                'serie'             => $f->serie,
+                'serie_numero'      => $f->serie_numero,
+                'numero_anulado'    => $f->numero_anulado,
+                'cotizacion_numero' => $f->cotizacion_numero,
+            ])->referencia;
+            $f->tipo              = $f->tipo ?: 'venta';
+            $f->valor_total       = (float) $f->valor_total;
+            $f->dias_retraso      = (int) $f->dias_retraso;
+            $f->items_count       = (int) $f->items_count;
+            $f->marcada_retrasada = (bool) $f->marcada_retrasada;
+            foreach (['piezas_sin_empezar', 'piezas_en_proceso', 'piezas_listas'] as $k) {
+                $f->{$k} = (int) $f->{$k};
+            }
+        }
+
+        return $filas->toArray();
     }
 
     // ─── Row builders (Excel flat arrays) ────────────────────────────────────
@@ -574,6 +633,9 @@ class ReporteController extends Controller
             ->join('tiendas as t',  't.id', '=', 'o.tienda_id')
             ->join('usuarios as u', 'u.id', '=', 'p.vendedor_id')
             ->whereBetween('p.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            // Igual que buildVentas: el Excel tiene que cuadrar con la
+            // pantalla. Lo de una persona, sin canceladas (no es venta suya).
+            ->whereNotIn('o.estado', $vendedorId ? Orden::ESTADOS_FUERA_DE_REPORTES : Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
             ->when($vendedorId, fn($q) => $q->where('o.vendedor_id', $vendedorId))
             ->select(
@@ -670,7 +732,7 @@ class ReporteController extends Controller
         ];
         $filtroClase = $r->query('clase');
 
-        $rows = DB::table('orden_items as oi')
+        $rows = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
@@ -715,10 +777,13 @@ class ReporteController extends Controller
     private function rowsPendientes(Request $r): array
     {
         $tiendaId = $r->query('tienda_id');
-        $filas    = \App\Services\Cartera::de($r->user(), $tiendaId ? (int) $tiendaId : null);
+        // `tipo_orden` y no `tipo`: `tipo` ya dice qué Excel es (pendientes).
+        $tipoOrden = $r->query('tipo_orden');
+        $filas     = \App\Services\Cartera::de($r->user(), $tiendaId ? (int) $tiendaId : null, $tipoOrden ?: null);
+        $nombreTipo = ['venta' => 'Venta', 'restauracion' => 'Restauración', 'fv2' => 'FV2'];
 
         $rows = $filas->map(fn ($o) => [
-            $o['referencia'], $o['cliente'], $o['telefono'], $o['vendedor'], $o['tienda'],
+            $o['referencia'], $nombreTipo[$o['tipo']] ?? 'Venta', $o['cliente'], $o['telefono'], $o['vendedor'], $o['tienda'],
             $this->estadoLabel($o['estado']), $o['valor_total'], $o['total_pagado'], $o['saldo_pendiente'],
             $o['dias_sin_pagar'],
             $o['created_at'] ? \Illuminate\Support\Carbon::parse($o['created_at'])->format('Y-m-d') : '',
@@ -727,39 +792,54 @@ class ReporteController extends Controller
         // Al vendedor se le dice de dónde es la lista: la de su tienda, no la
         // de todas, aunque no haya elegido ninguna.
         $usuario = $r->user();
-        $meta = $usuario->rol !== 'supervisor'
+        $meta = $usuario->rol === 'vendedor'
             ? ($usuario->independiente || ! $usuario->tienda_default_id
                 ? 'Mis ventas'
                 : 'Tienda: ' . (DB::table('tiendas')->where('id', $usuario->tienda_default_id)->value('nombre') ?? ''))
             : $this->metaStr(null, null, $tiendaId);
+        if (isset($nombreTipo[$tipoOrden])) {
+            $meta = trim($meta . ' · Solo ' . ['venta' => 'ventas', 'restauracion' => 'restauraciones', 'fv2' => 'FV2'][$tipoOrden], ' ·');
+        }
 
         return [
             $rows,
-            ['Orden', 'Cliente', 'Teléfono', 'Vendedor', 'Tienda', 'Estado',
+            ['Orden', 'Tipo', 'Cliente', 'Teléfono', 'Vendedor', 'Tienda', 'Estado',
              'Valor Total', 'Total Pagado', 'Saldo Pendiente', 'Días', 'Fecha'],
-            'cartera_por_cobrar_' . now()->toDateString() . '.xlsx',
+            'cartera_por_cobrar_' . \App\Services\RangoFechas::hoyTexto() . '.xlsx',
             'Cartera por cobrar',
-            ['', '', '', '', '', 'TOTAL', $filas->sum('valor_total'), $filas->sum('total_pagado'), $filas->sum('saldo_pendiente'), '', ''],
+            ['', '', '', '', '', '', 'TOTAL', $filas->sum('valor_total'), $filas->sum('total_pagado'), $filas->sum('saldo_pendiente'), '', ''],
             $meta,
         ];
     }
 
     private function rowsRetrasos(Request $request): array
     {
-        $rows = collect($this->buildRetrasos($request))->map(fn($r) => [
-            $r->orden_id, $r->cliente, $r->telefono, $r->vendedor, $r->tienda,
-            $r->estado, $r->items_count, $r->fecha_compromiso ?? 'Sin fecha',
-            $r->dias_retraso, $r->created_at,
+        // Lo mismo que la pantalla, con su filtro de tienda y de tipo.
+        $nombreTipo = ['venta' => 'Venta', 'restauracion' => 'Restauración', 'fv2' => 'FV2'];
+        $filas = collect($this->buildRetrasos($request));
+        $rows = $filas->map(fn($r) => [
+            $r->referencia, $nombreTipo[$r->tipo] ?? 'Venta', $r->cliente, $r->telefono, $r->vendedor, $r->tienda,
+            $this->estadoLabel($r->estado), $r->items_count,
+            $r->piezas_sin_empezar, $r->piezas_en_proceso, $r->piezas_listas,
+            $r->valor_total, $r->fecha_compromiso ?? 'Sin fecha',
+            $r->dias_retraso, $r->created_at ? \Illuminate\Support\Carbon::parse($r->created_at)->format('Y-m-d') : '',
         ]);
+
+        $tipoOrden = $request->query('tipo_orden');
+        $meta = $this->metaStr(null, null, $request->user()->rol === 'vendedor' ? null : $request->query('tienda_id'));
+        if (isset($nombreTipo[$tipoOrden])) {
+            $meta = trim($meta . ' · Solo ' . ['venta' => 'ventas', 'restauracion' => 'restauraciones', 'fv2' => 'FV2'][$tipoOrden], ' ·');
+        }
 
         return [
             $rows,
-            ['Orden ID', 'Cliente', 'Teléfono', 'Vendedor', 'Tienda',
-             'Estado', 'Items', 'Fecha Compromiso', 'Días Retraso', 'Fecha Creación'],
-            'ordenes_atrasadas_' . now()->toDateString() . '.xlsx',
+            ['Orden', 'Tipo', 'Cliente', 'Teléfono', 'Vendedor', 'Tienda',
+             'Estado', 'Items', 'Piezas sin empezar', 'Piezas en proceso', 'Piezas listas',
+             'Valor', 'Fecha Compromiso', 'Días Retraso', 'Fecha Creación'],
+            'ordenes_atrasadas_' . \App\Services\RangoFechas::hoyTexto() . '.xlsx',
             'Órdenes Atrasadas',
-            [],
-            $this->metaStr(null, null),
+            ['', '', '', '', '', '', '', '', '', '', 'TOTAL', $filas->sum('valor_total'), '', '', ''],
+            $meta,
         ];
     }
 

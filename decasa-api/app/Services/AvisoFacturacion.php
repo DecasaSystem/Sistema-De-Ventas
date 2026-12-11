@@ -22,6 +22,7 @@ class AvisoFacturacion
         'valor_total',
         'descuento_total',
         'descuento_condicionado',
+        'costo_envio',
         // Cambia cuánto se le pide al cliente por adelantado: facturación
         // cuadra contra eso aunque el precio final no se mueva.
         'anticipo_pct',
@@ -95,6 +96,15 @@ class AvisoFacturacion
             . ($contexto ? " ({$contexto})" : '')
             . ' Saldo pendiente: ' . self::pesos($orden->saldoPendiente()) . '.';
 
+        // Ya tiene factura electrónica: la factura no se edita, hay que hacer
+        // nota crédito (si bajó) o factura por la diferencia (si subió). Se dice
+        // en el mismo aviso y la factura sale en "Con diferencias".
+        $fe = self::facturaElectronicaHecha($orden);
+        if ($fe) {
+            $mensaje .= " OJO: ya tiene la factura electrónica {$fe->numero}; la factura no cambia sola,"
+                . ' revisa en Facturación electrónica → Con diferencias si hace falta nota crédito.';
+        }
+
         foreach (self::destinatarios($autor->id) as $d) {
             NotificacionService::crear(
                 tipo:      'cambio_dinero',
@@ -114,12 +124,30 @@ class AvisoFacturacion
     public static function ordenCanceladaConPagos(Orden $orden, Usuario $autor): void
     {
         $pagado = $orden->totalPagado();
-        if ($pagado <= 0) {
+        // Ya tiene factura electrónica: aunque no haya plata recibida, la
+        // factura sigue valiendo ante la DIAN y hay que anularla con nota crédito.
+        $fe = self::facturaElectronicaHecha($orden);
+        if ($pagado <= 0 && ! $fe) {
             return;
         }
 
         $orden->loadMissing('cliente');
         $cliente = $orden->cliente?->nombre ?? 'cliente';
+
+        if ($fe) {
+            foreach (self::destinatarios($autor->id) as $d) {
+                NotificacionService::crear(
+                    tipo:      'factura_electronica',
+                    titulo:    "Se canceló una orden facturada — {$orden->referencia}",
+                    mensaje:   "Orden {$orden->referencia} de {$cliente} se canceló ({$autor->nombre}) y ya tiene la factura electrónica "
+                             . ($fe->numero ?: '') . '. Hay que anularla con nota crédito en Alegra (sale en Facturación electrónica → Diferencias).',
+                    datos:     ['orden_id' => $orden->id, 'factura_id' => $fe->id, 'factura_electronica' => true],
+                    usuarioId: $d->id,
+                    urgente:   true,
+                );
+            }
+            if ($pagado <= 0) return;
+        }
 
         foreach (self::destinatarios($autor->id) as $d) {
             NotificacionService::crear(
@@ -131,6 +159,70 @@ class AvisoFacturacion
                 usuarioId: $d->id,
                 urgente:   true,
             );
+        }
+    }
+
+    /**
+     * Se le devolvió plata al cliente por algo que dejó de venderse: la venta
+     * bajó y, si ya estaba facturada, hay que hacer la nota crédito.
+     */
+    public static function reembolso(Orden $orden, float $monto, Usuario $autor, string $origen): void
+    {
+        if ($monto <= 0) return;
+
+        $orden->loadMissing('cliente');
+        $cliente = $orden->cliente?->nombre ?? 'cliente';
+        $fe      = self::facturaElectronicaHecha($orden);
+
+        foreach (self::destinatarios($autor->id) as $d) {
+            NotificacionService::crear(
+                tipo:      'cambio_dinero',
+                titulo:    "{$origen}: se devolvió plata — {$orden->referencia}",
+                mensaje:   "Orden {$orden->referencia} de {$cliente}: {$autor->nombre} registró un reembolso de " . self::pesos($monto)
+                         . ' y lo devuelto ya no se cobra.'
+                         . ($fe ? ' Tiene factura electrónica ' . ($fe->numero ?: '') . ': revisa la nota crédito en Alegra.' : ''),
+                datos:     ['orden_id' => $orden->id, 'reembolso' => $monto, 'factura_electronica' => (bool) $fe],
+                usuarioId: $d->id,
+                urgente:   (bool) $fe,
+            );
+        }
+    }
+
+    /**
+     * A la orden le quedó plata a favor del cliente (se quitó algo que ya
+     * estaba pago): hay que decidir si se le devuelve ("Devolver plata") o se
+     * le abona a otra compra.
+     */
+    public static function saldoAFavor(Orden $orden, Usuario $autor, float $aFavor, string $porque): void
+    {
+        if ($aFavor <= 0.5) return;
+
+        $orden->loadMissing('cliente');
+        $fe = self::facturaElectronicaHecha($orden);
+
+        foreach (self::destinatarios($autor->id) as $d) {
+            NotificacionService::crear(
+                tipo:      'cambio_dinero',
+                titulo:    "Saldo a favor del cliente — {$orden->referencia}",
+                mensaje:   "Orden {$orden->referencia} de " . ($orden->cliente?->nombre ?? 'cliente') . ": {$porque} ({$autor->nombre}). "
+                         . 'Le quedan ' . self::pesos($aFavor) . ' a favor: devuélveselos con "Devolver plata" en la orden o abónalos a otra compra.'
+                         . ($fe ? ' Tiene factura electrónica: revisa la nota crédito.' : ''),
+                datos:     ['orden_id' => $orden->id, 'a_favor' => $aFavor],
+                usuarioId: $d->id,
+            );
+        }
+    }
+
+    /** La factura electrónica ya hecha de la orden completa, si tiene. */
+    public static function facturaElectronicaHecha(Orden $orden): ?\App\Models\FacturaElectronica
+    {
+        try {
+            if (! \App\Support\Esquema::tabla('facturas_electronicas')) return null;
+
+            return \App\Models\FacturaElectronica::where('clave', "orden:{$orden->id}")
+                ->whereIn('estado', \App\Models\FacturaElectronica::ESTADOS_HECHOS)->first();
+        } catch (\Throwable) {
+            return null;
         }
     }
 

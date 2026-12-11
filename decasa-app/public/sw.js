@@ -1,6 +1,6 @@
 // Subir este número en cada cambio del service worker: al activarse borra los
 // caches con otro nombre, y así no queda nada de la versión anterior.
-const CACHE_NAME = 'decasa-v18'
+const CACHE_NAME = 'decasa-v21'
 
 // ── Push notifications ────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
@@ -14,9 +14,19 @@ self.addEventListener('push', (event) => {
     icon: '/logo_192x192.png',
     badge: '/logo_192x192.png',
     data: { datos: payload.datos ?? {}, tipo: payload.tipo ?? null },
-    vibrate: [200, 100, 200],
+    vibrate: payload.urgente ? [300, 100, 300, 100, 300] : [200, 100, 200],
+    // Urgente (lo arrobaron, cambio de plata, lo que la persona escogió): se
+    // queda en la pantalla hasta que la toquen o la quiten.
+    requireInteraction: !!payload.urgente,
   }
-  event.waitUntil(self.registration.showNotification(title, options))
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),
+    // Si la app está abierta, que la campana lo traiga ya: con el WebSocket
+    // caído (pasa en segundo plano) el aviso solo estaba en el push.
+    clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((list) => list.forEach((c) => c.postMessage({ type: 'push-recibido' })))
+      .catch(() => {}),
+  ]))
 })
 
 self.addEventListener('notificationclick', (event) => {
@@ -101,6 +111,9 @@ self.addEventListener('fetch', (event) => {
 
   if (request.method !== 'GET') return
   if (url.pathname.startsWith('/api')) return
+  // Dice qué versión está publicada: servida del cache, la app nunca se
+  // enteraría de que hay una nueva (AvisoVersionNueva.vue).
+  if (url.pathname === '/version.json') return
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {

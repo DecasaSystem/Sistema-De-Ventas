@@ -160,10 +160,16 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   tarjetas `bg-white rounded-xl shadow-sm`, chips `rounded-full text-xs font-semibold`,
   botón primario `bg-blue-600 rounded-lg text-xs font-semibold`, modales como hoja
   inferior (`fixed inset-0 bg-black/40 … rounded-t-2xl sm:rounded-2xl`),
-  carga con `AppSpinner`, avisos con `useToast` (no `alert`), `confirm()` solo
-  para borrar/descartar.
-- **Modo oscuro:** no hay variantes `dark:`; son overrides en `src/assets/main.css`
-  (solo grises y blanco). Evita rellenos grandes de color claro (`*-50`).
+  carga con `AppSpinner`, avisos con `useToast` (no `alert`). **Nunca `confirm()`
+  del navegador**: `await confirmar('¿Eliminar X? Explicación.', { boton: 'Eliminar',
+  tono: 'peligro' })` de `@/composables/useConfirmar` (hoja propia; tono `peligro`
+  para borrar o quitar, `aviso` para plata o lo que no se deshace, `normal` lo demás).
+- **Modo oscuro:** no hay variantes `dark:`; las clases de siempre se vuelven a
+  pintar. Los colores (grises, blanco, tintes `*-50…300`, textos de color) salen de
+  `src/assets/modo-oscuro.css`, **generado** con `node scripts/generar-modo-oscuro.mjs`
+  (se cambia el script, no el .css); lo demás (logo, cajas, pestaña activa, sombras,
+  "papel" de las firmas) en `main.css`. No escribas colores oscuros a mano en una
+  pantalla: usa las clases normales o las variables `--oscuro-*`.
 - **Mobile first:** se usa en celulares (390 px). Revisa ahí y en oscuro.
 - Muchas peticiones a la vez → `src/utils/colaPeticiones.js` (`crearCola`,
   `conReintento`). Peticiones de fondo con `{ silencioso: true }`.
@@ -195,7 +201,9 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
 |---|---|---|
 | Crear/editar órdenes | `OrdenController` (store/update/updateEstado) | `NuevaOrdenView`, `OrdenDetalleView`, `components/ordenes/*` |
 | Entregas / rutas | `DespachoController`, `EntregaService` | `DespachoView`, `MisEntregasView`, `components/despacho/*` |
+| Garantías (daño después de entregado) | `GarantiaController`, `GarantiaService` | `components/garantias/*` (en `OrdenDetalleView`, `ProduccionView`, `EbanistaView`) |
 | Taller | `ProduccionController`, `TipoProcesoController`, `RetornoAlTaller` | `ProduccionView`, `EbanistaView` (Mis pasos) |
+| Carga de trabajo (cuánto hay en órdenes y en cada paso) | `CargaTrabajoController`, `Services/CargaDeTrabajo` | `CargaTrabajoView` |
 | Inventario | `InventarioController`, `VarianteController`, `ProductoVarianteConfigController`, `Support/StockVariantes` | `InventarioView`, `components/inventario/*` |
 | Surtir / traslados / reserva | `SurtidoController`, `TrasladoController`, `ReservaController` | `SurtirView`, `ReservaView` |
 | Comisiones | `ComisionController`, `ComisionIndependientes`, `AnticiposComision` | `ComisionesView`, `components/comisiones/*` |
@@ -246,19 +254,6 @@ Instaladas el 2026-10-08. Se cargan al **abrir una sesión nueva**.
 - **Revisión de seguridad:** plugin `claude-security` (Anthropic, a nivel de usuario).
   Hace escaneo de vulnerabilidades con hallazgos verificados y parches que **el usuario**
   decide aplicar.
-- **Skills de seguridad** (instaladas el 2026-12-10, revisadas antes de instalar):
-  `security-review` (Sentry, revisión con hallazgos confirmados, pocos falsos positivos),
-  `security-best-practices` y `security-threat-model` (OpenAI; trae guía de Vue),
-  `differential-review`, `variant-analysis` y `sharp-edges` (Trail of Bits; esta última
-  tiene referencia de PHP), y de OWASP `web-security-review`, `api-security-review`,
-  `secrets-scan`, `prompt-injection-test` y `llm-risk-assess` (estas dos para el cotizador
-  IA y los agentes de chat). Las de OWASP citan `plays/*.md` que no vienen con la skill:
-  sirven como lista de chequeo. **Pruebas activas (inyección, prompt injection, escáneres)
-  solo contra local o un entorno de prueba, nunca contra Render/Vercel/Aiven de producción
-  ni contra los bots en vivo** sin que el usuario lo pida en ese momento.
-  Descartadas: las que traen scripts de Python (`supply-chain-risk-auditor`,
-  `security-model`; aquí no hay Python) y las de pentest "gestionado" que mandan el código
-  a un servicio externo (`usestrix/*`), por la misma razón que OmniRoute.
 - **Buscar más skills:** `npx skills find <tema>`. Antes de instalar, revisar
   instalaciones, estrellas del repo y el contenido (ver lo que se hizo en `MEMORY.md`).
   **No instalar OmniRoute** ni gateways que reenvíen el código a proveedores de

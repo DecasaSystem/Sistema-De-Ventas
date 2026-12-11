@@ -2,17 +2,21 @@
 /** Catálogo de materiales: lo que se compra para fabricar, a qué precio y en cuántas fichas se usa. */
 import { ref, computed, onMounted } from 'vue'
 import * as XLSX from 'xlsx'
-import { MagnifyingGlassIcon, PlusIcon, ArrowDownTrayIcon, TrashIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
+import { MagnifyingGlassIcon, PlusIcon, ArrowDownTrayIcon, TrashIcon, ChevronRightIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline'
 import { getMateriales } from '@/api/materiales'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import MaterialForm from './MaterialForm.vue'
 import MaterialEliminar from './MaterialEliminar.vue'
+import MaterialReemplazar from './MaterialReemplazar.vue'
+import MaterialColores from './MaterialColores.vue'
+import { useColoresMaterial } from './coloresMaterial'
 import { useCostos } from './useCostos'
 
 // Cuando cambian precios, cambian los costos de las fichas
-const emit = defineEmits(['fichas-cambiaron'])
+// `abrir`: abrir una ficha desde "Dónde se usa" del material
+const emit = defineEmits(['fichas-cambiaron', 'abrir', 'archivados'])
 
 const auth  = useAuthStore()
 const toast = useToast()
@@ -42,7 +46,21 @@ function onBuscar() {
 }
 
 const sinUso = computed(() => materiales.value.filter(m => !Number(m.usos)).length)
-const lista  = computed(() => filtro.value === 'sin_uso' ? materiales.value.filter(m => !Number(m.usos)) : materiales.value)
+
+// Marcas de color ("falta actualizar el precio"…): filtrar por una y editar qué significa cada una
+const { COLORES, color, significado, cargarLeyenda } = useColoresMaterial()
+const filtroColor   = ref(null)
+const editandoColores = ref(false)
+const colorUsados = computed(() => COLORES
+  .map(c => ({ ...c, n: materiales.value.filter(m => m.color === c.id).length }))
+  // El del filtro activo sale aunque ya no lo tenga nadie, para poder quitarlo
+  .filter(c => c.n || c.id === filtroColor.value))
+
+const lista  = computed(() => {
+  let l = filtro.value === 'sin_uso' ? materiales.value.filter(m => !Number(m.usos)) : materiales.value
+  if (filtroColor.value) l = l.filter(m => m.color === filtroColor.value)
+  return l
+})
 
 // ── Formularios ──────────────────────────────────────────────────────────────
 const editando   = ref(undefined)   // undefined = cerrado, null = nuevo, objeto = editar
@@ -50,6 +68,15 @@ const eliminando = ref(null)
 
 function onGuardado({ afectados }) {
   editando.value = undefined
+  cargar()
+  if (afectados) emit('fichas-cambiaron')
+}
+
+// Pasar el material a otro solo en algunas fichas (el material se queda)
+const reemplazando = ref(null)
+
+function onReemplazado({ afectados }) {
+  reemplazando.value = null
   cargar()
   if (afectados) emit('fichas-cambiaron')
 }
@@ -66,16 +93,17 @@ function exportarExcel() {
     'Se compra por':   m.unidad ?? '',
     'Precio unitario': Math.round(Number(m.precio_unitario) || 0),
     'Fichas que lo usan': Number(m.usos) || 0,
+    'Color':           m.color ? significado(m.color) : '',
     'Descripción':     m.descripcion ?? '',
   }))
   const hoja  = XLSX.utils.json_to_sheet(filas)
-  hoja['!cols'] = [{ wch: 40 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 40 }]
+  hoja['!cols'] = [{ wch: 40 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 40 }]
   const libro = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(libro, hoja, 'Materiales')
   XLSX.writeFile(libro, 'materiales_decasa.xlsx')
 }
 
-onMounted(cargar)
+onMounted(() => { cargar(); cargarLeyenda() })
 </script>
 
 <template>
@@ -97,7 +125,9 @@ onMounted(cargar)
     </div>
 
     <div class="flex items-center justify-between gap-2">
-      <p class="text-xs text-gray-400">{{ lista.length }} materiales. Toca uno para cambiar su precio.</p>
+      <p class="text-xs text-gray-400">{{ lista.length }} materiales. Toca uno para cambiar su precio.
+        <button @click="emit('archivados')" class="ml-1 font-semibold text-blue-600 hover:text-blue-800">Archivados</button>
+      </p>
       <div v-if="sinUso" class="flex gap-1 bg-gray-100 rounded-lg p-0.5 flex-shrink-0">
         <button @click="filtro = 'todos'"
           :class="['px-2 py-1 rounded-md text-xs font-semibold', filtro === 'todos' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500']">Todos</button>
@@ -106,17 +136,36 @@ onMounted(cargar)
       </div>
     </div>
 
+    <!-- Colores: tocar uno muestra solo los de ese color -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <button v-for="c in colorUsados" :key="c.id" @click="filtroColor = filtroColor === c.id ? null : c.id"
+        :aria-pressed="filtroColor === c.id"
+        :class="['flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border max-w-full',
+          filtroColor === c.id ? 'border-gray-800 text-gray-800 bg-white' : 'border-gray-200 text-gray-600 bg-white']">
+        <span :class="['w-2.5 h-2.5 rounded-full flex-shrink-0', c.punto]" aria-hidden="true" />
+        <span class="truncate">{{ significado(c.id) }}</span>
+        <span class="text-gray-400 tabular-nums">{{ c.n }}</span>
+      </button>
+      <button @click="editandoColores = true" class="px-2 py-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
+        {{ colorUsados.length ? 'Editar colores' : 'Colores para marcar materiales' }}
+      </button>
+    </div>
+
     <AppSpinner v-if="cargando && !materiales.length" />
 
     <p v-else-if="!lista.length" class="text-center py-12 text-sm text-gray-400">
-      {{ busqueda ? 'Ningún material coincide con la búsqueda.' : 'El catálogo está vacío. Crea el primer material.' }}
+      {{ busqueda || filtroColor ? 'Ningún material coincide.' : 'El catálogo está vacío. Crea el primer material.' }}
     </p>
 
     <div v-else class="bg-white rounded-xl shadow-sm divide-y divide-gray-100 overflow-hidden">
       <div v-for="m in lista" :key="m.id" class="flex items-center">
         <button @click="editando = m" class="flex-1 min-w-0 flex items-center gap-3 px-3 py-3 hover:bg-gray-50 text-left">
           <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium text-gray-800 truncate">{{ m.nombre }}</p>
+            <p class="text-sm font-medium text-gray-800 truncate flex items-center gap-1.5">
+              <span v-if="color(m.color)" :class="['w-2.5 h-2.5 rounded-full flex-shrink-0', color(m.color).punto]"
+                :title="significado(m.color)" role="img" :aria-label="significado(m.color)" />
+              <span class="truncate">{{ m.nombre }}</span>
+            </p>
             <p class="text-xs text-gray-400 truncate">
               <span :class="Number(m.usos) ? '' : 'text-amber-700'">{{ Number(m.usos) ? `En ${m.usos} ${Number(m.usos) === 1 ? 'ficha' : 'fichas'}` : 'Sin uso' }}</span>
               <template v-if="m.descripcion"> · {{ m.descripcion }}</template>
@@ -128,7 +177,11 @@ onMounted(cargar)
           </div>
           <ChevronRightIcon class="w-4 h-4 text-gray-300 flex-shrink-0" />
         </button>
-        <button v-if="auth.isSupervisor" @click="eliminando = m" title="Eliminar material" :aria-label="`Eliminar ${m.nombre}`"
+        <button v-if="Number(m.usos)" @click="reemplazando = m" title="Reemplazar en fichas" :aria-label="`Reemplazar ${m.nombre} en fichas`"
+          class="self-stretch px-3 text-gray-300 hover:text-blue-600 hover:bg-gray-50">
+          <ArrowsRightLeftIcon class="w-4 h-4" />
+        </button>
+        <button v-if="auth.isSupervisor" @click="eliminando = m" title="Archivar material" :aria-label="`Archivar ${m.nombre}`"
           class="self-stretch px-3 text-gray-300 hover:text-red-600 hover:bg-gray-50">
           <TrashIcon class="w-4 h-4" />
         </button>
@@ -136,6 +189,10 @@ onMounted(cargar)
     </div>
   </div>
 
-  <MaterialForm v-if="editando !== undefined" :material="editando" @cerrar="editando = undefined" @guardado="onGuardado" />
+  <MaterialForm v-if="editando !== undefined" :material="editando" @cerrar="editando = undefined" @guardado="onGuardado"
+    @reemplazar="m => { editando = undefined; reemplazando = m }"
+    @abrir="id => { editando = undefined; emit('abrir', id) }" />
+  <MaterialColores v-if="editandoColores" @cerrar="editandoColores = false" />
+  <MaterialReemplazar v-if="reemplazando" :material="reemplazando" @cerrar="reemplazando = null" @reemplazado="onReemplazado" />
   <MaterialEliminar v-if="eliminando" :material="eliminando" @cerrar="eliminando = null" @eliminado="onEliminado" />
 </template>

@@ -9,6 +9,8 @@ export const getInventario  = (tiendaId, search = '', page = 1, categoria = '', 
     ...(perPage ? { per_page: perPage } : {}),
     ...(filtros.orden && filtros.orden !== 'stock_desc' ? { orden: filtros.orden } : {}),
     ...(filtros.existencia ? { existencia: filtros.existencia } : {}),
+    // El Excel pide lo que vale cada producto con sus variantes.
+    ...(filtros.conValor ? { con_valor: 1 } : {}),
   } })
 
 export const getDesgloseVariantes = (tiendaId) =>
@@ -17,8 +19,16 @@ export const getDesgloseVariantes = (tiendaId) =>
 // El total de una categoría (y, en "todas las tiendas", cuánto hay en cada
 // una). Va aparte del listado porque este llega paginado y sumarlo en el
 // front daría un total incompleto mientras no se haya cargado todo.
+// Sin categoría = todo el inventario, con el reparto por categoría. Al
+// supervisor le llega además la plata (valor, valor_apartado, valor_libre).
 export const getResumenCategoria = (tiendaId, categoria) =>
-  api.get('/inventario/resumen-categoria', { params: { tienda_id: tiendaId, categoria } })
+  api.get('/inventario/resumen-categoria', { params: { tienda_id: tiendaId, ...(categoria ? { categoria } : {}) } })
+
+// Categorías (supervisor): el nombre real con cuántos productos tiene, y
+// renombrar/juntar. 409 con `existe` = ya hay otra con ese nombre; se manda
+// otra vez con `juntar: true` si la persona confirma.
+export const getGestionCategorias = () => api.get('/productos/categorias/gestion')
+export const renombrarCategoria   = (data) => api.post('/productos/categorias/renombrar', data)
 
 export const addStock    = (data) => api.post('/inventario/entrada', data)
 export const removeStock = (data) => api.post('/inventario/salida',  data)
@@ -26,8 +36,13 @@ export const removeStock = (data) => api.post('/inventario/salida',  data)
 // `silencioso` para cuando se pide una por cada tarjeta ya pintada: cada tarjeta
 // muestra su propio aviso, y encender además la S global hacía que la pantalla
 // pareciera cargar dos veces seguidas.
-export const getVariantes = (productoId, tiendaId, silencioso = false) =>
-  api.get(`/productos/${productoId}/variantes`, { params: { tienda_id: tiendaId }, silencioso })
+// `paraVenta`: lo que se puede vender —la medida aparte de la tela, con filas
+// "tela por definir"—. Inventario no lo pide y ve el desglose de siempre.
+export const getVariantes = (productoId, tiendaId, silencioso = false, paraVenta = false) =>
+  api.get(`/productos/${productoId}/variantes`, {
+    params: { tienda_id: tiendaId, ...(paraVenta ? { para_venta: 1 } : {}) },
+    silencioso,
+  })
 
 export const crearVariante  = (productoId, data) =>
   api.post(`/productos/${productoId}/variantes`, data)
@@ -35,8 +50,8 @@ export const crearVariante  = (productoId, data) =>
 export const getVarianteUso = (productoId, varianteId) =>
   api.get(`/productos/${productoId}/variantes/${varianteId}/uso`)
 
-export const eliminarVariante = (productoId, varianteId) =>
-  api.delete(`/productos/${productoId}/variantes/${varianteId}`)
+export const eliminarVariante = (productoId, varianteId, reemplazarConId = null) =>
+  api.delete(`/productos/${productoId}/variantes/${varianteId}`, { data: { reemplazar_con_id: reemplazarConId } })
 
 export const addStockVariante = (data) => api.post('/inventario/variantes/entrada', data)
 

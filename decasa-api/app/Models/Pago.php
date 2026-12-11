@@ -23,6 +23,53 @@ class Pago extends Model
                 $pago->tienda_id = Orden::where('id', $pago->orden_id)->value('tienda_id');
             }
         });
+
+        // La caja se suma con los pagos de cada momento: corregir o borrar uno
+        // viejo cambia el saldo. Queda anotado en la caja (CajaBitacora) para
+        // que siempre se sepa por qué subió o bajó.
+        static::updated(function (Pago $pago) {
+            if ($pago->wasChanged(['monto', 'metodo', 'tienda_id', 'vendedor_id', 'despacho_item_id'])) {
+                CajaBitacora::anotarCambio($pago);
+            }
+        });
+        static::deleted(function (Pago $pago) {
+            CajaBitacora::anotarBorrado($pago, self::$motivoDelBorrado);
+        });
+    }
+
+    /**
+     * Por qué se están borrando pagos (lo pone quien borra la orden o el
+     * borrador, para que la caja lo diga). Se limpia al terminar.
+     */
+    public static ?string $motivoDelBorrado = null;
+
+    /**
+     * A nombre de quién y de qué caja sale una devolución de plata (pago
+     * negativo `tipo = reembolso`).
+     *
+     * Antes quedaba a nombre del vendedor de la orden y en la tienda de la
+     * orden: si un supervisor devolvía en El Edén la plata de una orden de
+     * Norte, bajaba la caja de Norte con el nombre de la vendedora, y si la
+     * orden era de un independiente, bajaba su caja propia. Ahora es de quien
+     * la entregó y de la caja que él dice (o la de la orden si no dice).
+     */
+    public static function salidaDeCaja(Orden $orden, Usuario $quien, ?int $cajaTiendaId = null): array
+    {
+        return [
+            'vendedor_id' => $quien->id,
+            'tienda_id'   => $cajaTiendaId ?: $orden->tienda_id,
+        ];
+    }
+
+    /** Borra los pagos uno a uno (así cada uno deja su rastro en la caja). */
+    public static function borrarDeLaOrden(int $ordenId, ?string $motivo = null): void
+    {
+        self::$motivoDelBorrado = $motivo;
+        try {
+            self::where('orden_id', $ordenId)->get()->each->delete();
+        } finally {
+            self::$motivoDelBorrado = null;
+        }
     }
 
     protected $fillable = [
@@ -68,6 +115,54 @@ class Pago extends Model
     public function orden()
     {
         return $this->belongsTo(Orden::class, 'orden_id');
+    }
+
+    /**
+     * ¿Corregir este pago a ese medio le quita a la orden el descuento por
+     * pagar en efectivo o transferencia? Igual que al registrarlo: si una
+     * parte se pagó con tarjeta, Addi u otro, el descuento se pierde. Solo
+     * cuenta si el medio de verdad cambia (dejarlo en tarjeta no lo quita de
+     * nuevo) y si la orden todavía tiene el descuento.
+     */
+    public function pierdeDescuentoSiPasaA(?string $metodo): bool
+    {
+        return $metodo !== null
+            && $metodo !== $this->metodo
+            && Orden::metodoPierdeDescuento($metodo)
+            && $this->orden?->tieneDescuentoCondicionadoVivo();
+    }
+
+    /**
+     * Lo contrario: ¿corregir este pago a efectivo o transferencia le devuelve
+     * el descuento a la orden? Solo si la orden lo perdió y, con la corrección,
+     * ya no queda ningún pago con tarjeta, Addi u otro (si queda uno, el
+     * descuento sigue perdido por ese). El reembolso de una garantía no cuenta:
+     * es plata que sale, no un pago del cliente.
+     *
+     * Y solo si con el total rebajado no queda pagado de más: si el cliente ya
+     * pagó el precio completo, no hay descuento que devolverle sin sacarle
+     * plata de vuelta (eso es otra cosa). Ahí se corrige el medio y ya.
+     * `$monto` es el monto con el que queda este pago (por si también se corrige).
+     */
+    public function recuperaDescuentoSiPasaA(?string $metodo, ?float $monto = null): bool
+    {
+        if ($metodo === null || $metodo === $this->metodo || Orden::metodoPierdeDescuento($metodo)) return false;
+
+        $orden = $this->orden;
+        if (! $orden || $orden->descuento_condicionado_revertido_at === null) return false;
+
+        $quedaOtroConTarjeta = self::where('orden_id', $orden->id)
+            ->where('id', '!=', $this->id)
+            ->where(fn ($q) => $q->whereNull('tipo')->orWhere('tipo', '!=', 'reembolso'))
+            ->whereNotIn('metodo', Orden::METODOS_CON_DESCUENTO)
+            ->exists();
+        if ($quedaOtroConTarjeta) return false;
+
+        $perdido = \App\Services\DescuentoCondicionadoService::montoPerdido($orden);
+        if ($perdido <= 0) return false;
+
+        $otros = (float) self::where('orden_id', $orden->id)->where('id', '!=', $this->id)->sum('monto');
+        return $otros + ($monto ?? (float) $this->monto) <= (float) $orden->valor_total - $perdido + 0.01;
     }
 
     public function vendedor()

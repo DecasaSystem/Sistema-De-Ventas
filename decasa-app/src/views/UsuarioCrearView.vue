@@ -1,9 +1,10 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createUsuario } from '@/api/usuarios'
 import { getTiendas } from '@/api/ordenes'
 import { getRoles } from '@/api/roles'
+import { MODULOS_DE_VENTA, PERMISOS_ESPECIALES, modulosDeVentaDeArranque } from '@/utils/modulosDeVenta'
 
 const router = useRouter()
 
@@ -20,6 +21,7 @@ const form = ref({
   no_usa_programa: false,
   cedula: '',
   apto_comisiones: false,
+  apto_compartir_ventas: false,
   apto_produccion: false,
   email: '',
   password: '',
@@ -39,13 +41,19 @@ const form = ref({
   // de fábrica. Costos/Despacho/Métricas/Producción sí arrancan apagados
   // aunque el rol sea supervisor: dejaron de ser automáticos, así que quien
   // crea la cuenta los prende a propósito si corresponde.
-  acceso_surtir: true,
+  // Surtir y Traslado aparte (fase 7): Traslado arranca prendido (lo hacen
+  // los vendedores); Surtir, solo para supervisor (ver el watch del rol).
+  acceso_surtir: false,
+  acceso_traslado: true,
   acceso_proveedores: true,
   acceso_reserva: true,
   // Compras nació abierta a cualquiera con sesión, sin importar el rol: se
   // arranca encendida por la misma razón que Surtir, para no dejar a nadie
   // nuevo sin algo que el módulo ya daba por hecho.
   acceso_compras: true,
+  // Vender como módulos: arrancan según el rol escogido (ver el watch de abajo).
+  ...modulosDeVentaDeArranque(null),
+  asigna_fechas: false, edita_catalogo: false,
   // Encargos: responder por herramientas es una cosa y administrar el módulo
   // es otra. Ambas arrancan apagadas — a la mayoría no se le entrega nada.
   lleva_encargos: false,
@@ -57,6 +65,7 @@ const form = ref({
   acceso_produccion: false,
   gestiona_produccion: false,
   acceso_nomina: false,
+  acceso_finanzas: false,
   ve_todas_ordenes: false,
   puede_fv2_sin_iva: false,
   tienda_default_id: '',
@@ -72,7 +81,22 @@ const mostrarConfirm = ref(false)
 // en sí puede ser cualquier nombre que la empresa haya inventado.
 const rolSeleccionado = computed(() => roles.value.find(r => r.id === form.value.rol_id))
 const arquetipo = computed(() => rolSeleccionado.value?.arquetipo ?? '')
+// Al escoger el rol, los módulos de venta arrancan con lo de ese rol.
+// El supervisor arranca con los permisos especiales (como antes); los demás, no.
+watch(rolSeleccionado, (r) => Object.assign(form.value, modulosDeVentaDeArranque(r), {
+  asigna_fechas: r?.arquetipo === 'supervisor', edita_catalogo: r?.arquetipo === 'supervisor',
+  acceso_surtir: r?.arquetipo === 'supervisor',
+}))
 const claveSeleccionada = computed(() => rolSeleccionado.value?.clave ?? '')
+// Vendedores y supervisores ya venden y comparten: las marcas de "apto" son
+// para los demás (conductor, taller…).
+const esDeVentas = computed(() => ['vendedor', 'supervisor'].includes(arquetipo.value))
+// Al volverlo apto para ventas se le abren Nueva orden y Órdenes (se pueden quitar).
+function alPrenderAptoVentas() {
+  if (!form.value.apto_comisiones || form.value.no_usa_programa) return
+  form.value.acceso_nueva_orden = true
+  form.value.acceso_ordenes = true
+}
 
 const arquetiposSinTienda = ['conductor', 'despachador', 'taller']
 // Un independiente no pertenece a ninguna tienda: vende por su cuenta y saca
@@ -137,6 +161,7 @@ async function submit() {
       password: form.value.no_usa_programa ? null : form.value.password,
       password_confirmation: form.value.no_usa_programa ? null : form.value.password_confirmation,
       apto_comisiones: !form.value.no_usa_programa && form.value.apto_comisiones,
+      apto_compartir_ventas: !esDeVentas.value && !!form.value.apto_compartir_ventas,
       apto_produccion: form.value.no_usa_programa || form.value.apto_produccion,
       // Se le entregan herramientas: vale igual para el que no usa el programa.
       lleva_encargos: form.value.lleva_encargos,
@@ -153,6 +178,7 @@ async function submit() {
       recarga_telas: form.value.recarga_telas,
       acceso_telas: form.value.acceso_telas,
       acceso_surtir: form.value.acceso_surtir,
+      acceso_traslado: form.value.acceso_traslado,
       acceso_costos: form.value.acceso_costos,
       acceso_proveedores: form.value.acceso_proveedores,
       acceso_despacho: arquetipo.value === 'supervisor' ? form.value.acceso_despacho : false,
@@ -160,7 +186,10 @@ async function submit() {
       acceso_produccion: form.value.acceso_produccion,
       gestiona_produccion: form.value.acceso_produccion && form.value.gestiona_produccion,
       acceso_nomina: arquetipo.value === 'supervisor' ? form.value.acceso_nomina : false,
+      acceso_finanzas: arquetipo.value === 'supervisor' ? form.value.acceso_finanzas : false,
       acceso_compras: form.value.acceso_compras,
+      ...Object.fromEntries(MODULOS_DE_VENTA.map(m => [m.campo, !form.value.no_usa_programa && form.value[m.campo]])),
+      ...Object.fromEntries(PERMISOS_ESPECIALES.map(p => [p.campo, !form.value.no_usa_programa && form.value[p.campo]])),
       acceso_reserva: form.value.acceso_reserva,
       ve_todas_ordenes: arquetipo.value === 'vendedor' ? form.value.ve_todas_ordenes : false,
       puede_fv2_sin_iva: ['vendedor', 'supervisor'].includes(arquetipo.value) ? form.value.puede_fv2_sin_iva : false,
@@ -312,17 +341,38 @@ async function submit() {
         </select>
       </div>
 
-      <!-- Apto para comisiones. Quien no usa el programa no hace ventas. -->
+      <!-- Apto para ventas. Quien no usa el programa no hace ventas. -->
       <div v-if="!form.no_usa_programa" class="flex items-start gap-3 py-2">
         <input
           id="apto_comisiones"
           type="checkbox"
           v-model="form.apto_comisiones"
+          @change="alPrenderAptoVentas"
           class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
         />
         <div>
-          <label for="apto_comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Apto para comisiones</label>
-          <p class="text-xs text-gray-500 mt-0.5">Marca que esta persona hace ventas y por lo tanto le corresponde comisión.</p>
+          <label for="apto_comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Apto para ventas</label>
+          <p class="text-xs text-gray-500 mt-0.5">
+            Marca que esta persona hace ventas y por lo tanto le corresponde bonificación.
+            <template v-if="!esDeVentas">Puede quedar como el vendedor de una orden. Al prenderlo se le abren Nueva orden y Órdenes.</template>
+          </p>
+        </div>
+      </div>
+
+      <!-- Quien no es de ventas pero ayuda a cerrar alguna (un conductor). -->
+      <div v-if="!esDeVentas" class="flex items-start gap-3 py-2">
+        <input
+          id="apto_compartir_ventas"
+          type="checkbox"
+          v-model="form.apto_compartir_ventas"
+          class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
+        />
+        <div>
+          <label for="apto_compartir_ventas" class="text-sm font-medium text-gray-700 cursor-pointer">Apto para compartir ventas</label>
+          <p class="text-xs text-gray-500 mt-0.5">
+            Sale de co-vendedor en Nueva orden y Editar orden. No es de una tienda: cobra su bonificación
+            sobre su mitad y esa mitad no suma a ninguna meta.
+          </p>
         </div>
       </div>
 
@@ -394,7 +444,9 @@ async function submit() {
       </div>
 
       <!-- Facturación (solo vendedores) -->
-      <div v-if="arquetipo === 'vendedor'" class="flex items-start gap-3 py-2">
+      <!-- Facturación y Redes, para cualquier rol (fase 5): el contador que
+           solo factura puede no ser vendedor. -->
+      <div v-if="!form.no_usa_programa" class="flex items-start gap-3 py-2">
         <input
           id="facturacion"
           type="checkbox"
@@ -403,7 +455,7 @@ async function submit() {
         />
         <div>
           <label for="facturacion" class="text-sm font-medium text-gray-700 cursor-pointer">Facturación</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá ver órdenes entregadas de toda la tienda para facturación externa.</p>
+          <p class="text-xs text-gray-500 mt-0.5">Entra a Facturación electrónica (Alegra): revisa y factura lo entregado, y cambia los Ajustes del módulo.</p>
         </div>
       </div>
 
@@ -436,7 +488,7 @@ async function submit() {
       </template>
 
       <!-- Acceso redes (vendedor y supervisor) -->
-      <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
+      <div v-if="!form.no_usa_programa" class="flex items-start gap-3 py-2">
         <input
           id="acceso_redes"
           type="checkbox"
@@ -449,7 +501,7 @@ async function submit() {
         </div>
       </div>
 
-      <!-- Acceso comisiones (solo supervisor) -->
+      <!-- Acceso bonificaciones (solo supervisor) -->
       <div v-if="arquetipo === 'supervisor'" class="flex items-start gap-3 py-2">
         <input
           id="acceso_comisiones"
@@ -458,8 +510,8 @@ async function submit() {
           class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
         />
         <div>
-          <label for="acceso_comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de comisiones</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá ver, gestionar y marcar como pagadas las comisiones de los vendedores.</p>
+          <label for="acceso_comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de bonificaciones</label>
+          <p class="text-xs text-gray-500 mt-0.5">Podrá ver, gestionar y marcar como pagadas las bonificaciones de los vendedores.</p>
         </div>
       </div>
 
@@ -499,8 +551,15 @@ async function submit() {
           class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
         />
         <div>
-          <label for="acceso_surtir" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de Surtir</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá enviar surtidos desde fábrica y hacer traslados entre tiendas.</p>
+          <label for="acceso_surtir" class="text-sm font-medium text-gray-700 cursor-pointer">Surtir tiendas desde la fábrica</label>
+          <p class="text-xs text-gray-500 mt-0.5">Podrá mandar mercancía de la fábrica (Reserva) a las tiendas.</p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3 py-1">
+        <input id="acceso_traslado" type="checkbox" v-model="form.acceso_traslado" class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500" />
+        <div>
+          <label for="acceso_traslado" class="text-sm font-medium text-gray-700 cursor-pointer">Traslados entre tiendas</label>
+          <p class="text-xs text-gray-500 mt-0.5">Podrá mover mercancía de su tienda a otra (la recibe otra persona).</p>
         </div>
       </div>
 
@@ -596,6 +655,32 @@ async function submit() {
         </div>
       </div>
 
+      <!-- Vender como módulos (ModulosDeVenta): arrancan prendidos para
+           vendedor y supervisor, y se pueden cambiar para cualquiera. -->
+      <div v-if="!form.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
+        <p class="text-sm font-semibold text-gray-800">Ventas</p>
+        <p class="text-xs text-gray-500">Lo que puede usar para vender. Se prende o se apaga por persona, sea cual sea su rol.</p>
+        <label v-for="m in MODULOS_DE_VENTA" :key="m.campo" class="flex items-start gap-3 py-1 cursor-pointer">
+          <input type="checkbox" v-model="form[m.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+          <span>
+            <span class="text-sm font-medium text-gray-700">{{ m.nombre }}</span>
+            <span class="block text-xs text-gray-500">{{ m.ayuda }}</span>
+          </span>
+        </label>
+      </div>
+
+      <!-- Permisos especiales (fase 6): antes solo del supervisor. -->
+      <div v-if="!form.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
+        <p class="text-sm font-semibold text-gray-800">Permisos especiales</p>
+        <label v-for="p in PERMISOS_ESPECIALES" :key="p.campo" class="flex items-start gap-3 py-1 cursor-pointer">
+          <input type="checkbox" v-model="form[p.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+          <span>
+            <span class="text-sm font-medium text-gray-700">{{ p.nombre }}</span>
+            <span class="block text-xs text-gray-500">{{ p.ayuda }}</span>
+          </span>
+        </label>
+      </div>
+
       <!-- Reserva / Fábrica (vendedor y supervisor) -->
       <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
         <input
@@ -634,7 +719,7 @@ async function submit() {
         />
         <div>
           <label for="puede_fv2_sin_iva" class="text-sm font-medium text-gray-700 cursor-pointer">FV2 sin restar el IVA</label>
-          <p class="text-xs text-gray-500 mt-0.5">Al crear una FV2 le aparece el switch "No se resta el IVA": la comisión de esa orden se saca sobre el valor completo.</p>
+          <p class="text-xs text-gray-500 mt-0.5">Al crear una FV2 le aparece el switch "No se resta el IVA": la bonificación de esa orden se saca sobre el valor completo.</p>
         </div>
       </div>
 
@@ -702,6 +787,18 @@ async function submit() {
             <p class="text-xs text-gray-500 mt-0.5">Podrá gestionar el pago quincenal de los trabajadores del taller.</p>
           </div>
         </div>
+        <div class="flex items-start gap-3 py-2">
+          <input
+            id="acceso_finanzas"
+            type="checkbox"
+            v-model="form.acceso_finanzas"
+            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+          />
+          <div>
+            <label for="acceso_finanzas" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Finanzas</label>
+            <p class="text-xs text-gray-500 mt-0.5">Verá cuánto gana o pierde la empresa, los gastos y las proyecciones, y podrá registrar gastos.</p>
+          </div>
+        </div>
       </template>
 
       <!-- Tienda -->
@@ -717,7 +814,7 @@ async function submit() {
         </select>
         <p v-if="errores.tienda_default_id" class="text-xs text-red-600 mt-1">{{ errMsg(errores.tienda_default_id) }}</p>
         <p v-else-if="arquetipo === 'supervisor'" class="text-xs text-gray-500 mt-1">
-          Déjalo en "Sin tienda" si es un jefe que no pertenece a ninguna en particular — no le tocará el reparto de comisiones de ninguna tienda.
+          Déjalo en "Sin tienda" si es un jefe que no pertenece a ninguna en particular — no le tocará el reparto de bonificaciones de ninguna tienda.
         </p>
       </div>
       <p v-else-if="esIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">

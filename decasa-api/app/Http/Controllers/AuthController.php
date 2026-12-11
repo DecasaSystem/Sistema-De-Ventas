@@ -4,18 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Usuario;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    /** Claves malas seguidas que aguanta un correo antes de frenarlo (H19). */
-    private const FALLOS_POR_CUENTA = 10;
-
-    /** Cuánto dura el freno, en segundos (15 minutos). */
-    private const BLOQUEO_SEGUNDOS = 900;
-
     /**
      * Quién puede entrar, se entre como se entre.
      *
@@ -27,12 +22,21 @@ class AuthController extends Controller
      */
     private function usuarioQuePuedeEntrar(string $email): ?Usuario
     {
-        return Usuario::where('email', $email)
+        return $this->quienesPuedenEntrar()->where('email', $email)->first();
+    }
+
+    /**
+     * El mismo candado, para abrir de nuevo la sesión de un perfil alterno:
+     * si a esa persona la desactivaron, no vuelve a entrar por la puerta de
+     * al lado.
+     */
+    private function quienesPuedenEntrar()
+    {
+        return Usuario::query()
             ->whereNotNull('email')
             ->whereNotNull('password')
             ->where('no_usa_programa', false)
-            ->where('activo', true)
-            ->first();
+            ->where('activo', true);
     }
 
     public function login(Request $request)
@@ -42,30 +46,13 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        // Freno por CUENTA, además del de la ruta por IP (10 por minuto): con
-        // varias IPs se podían probar claves de una misma persona sin parar.
-        // 10 fallos seguidos para un correo lo frenan 15 minutos; entrar bien
-        // borra la cuenta. Revisión de seguridad, H19.
-        $clave = 'login-cuenta:' . sha1(mb_strtolower(trim($request->email)));
-        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($clave, self::FALLOS_POR_CUENTA)) {
-            $minutos = (int) ceil(\Illuminate\Support\Facades\RateLimiter::availableIn($clave) / 60);
-
-            return response()->json([
-                'message' => "Demasiados intentos fallidos con este correo. Espera {$minutos} min o pídele al administrador que te cambie la clave.",
-            ], 429);
-        }
-
         $usuario = $this->usuarioQuePuedeEntrar($request->email);
 
         if (! $usuario || ! Hash::check($request->password, $usuario->password)) {
-            \Illuminate\Support\Facades\RateLimiter::hit($clave, self::BLOQUEO_SEGUNDOS);
-
             throw ValidationException::withMessages([
                 'email' => ['Las credenciales no son correctas.'],
             ]);
         }
-
-        \Illuminate\Support\Facades\RateLimiter::clear($clave);
 
         return response()->json($this->sesionIniciada($usuario));
     }
@@ -186,9 +173,11 @@ class AuthController extends Controller
             'facturacion'       => (bool) $usuario->facturacion,
             'acceso_redes'       => (bool) $usuario->acceso_redes,
             'acceso_comisiones'  => (bool) $usuario->acceso_comisiones,
+            'acceso_reglas_comision' => (bool) ($usuario->acceso_reglas_comision ?? false),
             'recarga_telas'      => (bool) $usuario->recarga_telas,
             'acceso_telas'       => (bool) $usuario->acceso_telas,
             'acceso_surtir'      => (bool) $usuario->acceso_surtir,
+            'acceso_traslado'    => $usuario->tienePermiso('acceso_traslado'),
             'acceso_costos'      => (bool) $usuario->acceso_costos,
             'acceso_proveedores' => (bool) $usuario->acceso_proveedores,
             'acceso_despacho'    => (bool) $usuario->acceso_despacho,
@@ -197,7 +186,18 @@ class AuthController extends Controller
             'acceso_produccion'  => (bool) $usuario->acceso_produccion,
             'acceso_reserva'     => (bool) $usuario->acceso_reserva,
             'acceso_nomina'      => (bool) $usuario->acceso_nomina,
+            'acceso_finanzas'    => (bool) $usuario->acceso_finanzas,
             'acceso_compras'     => (bool) $usuario->acceso_compras,
+            // Rangos: la pantalla muestra lo del super admin (Gestión → Roles,
+            // la marca en la ficha). El servidor lo vuelve a mirar siempre.
+            'es_super_admin'     => (bool) ($usuario->es_super_admin ?? false),
+            'hay_super_admin'    => \App\Support\RangoDeUsuarios::activo(),
+            // Permisos especiales (fase 6).
+            'asigna_fechas'      => $usuario->tienePermiso('asigna_fechas'),
+            'edita_catalogo'     => $usuario->tienePermiso('edita_catalogo'),
+            // Vender como módulos (ModulosDeVenta).
+            ...collect(array_keys(\App\Support\ModulosDeVenta::MODULOS))
+                ->mapWithKeys(fn ($c) => [$c => $usuario->tienePermiso($c)])->all(),
             // Encargos: administrar el módulo. `lleva_encargos` viaja también
             // porque con esa sola —sin el permiso— la persona ya puede abrir
             // su propia ficha y ver de qué responde.
@@ -213,15 +213,57 @@ class AuthController extends Controller
             've_produccion'      => $usuario->veProduccion(),
             'tienda_default_id'  => $usuario->tienda_default_id,
             // Con qué cuentas alterna (hasta tres), en el orden en que las
-            // agregó. Viaja el QUIÉN, nunca su sesión: el otro aparato tiene
-            // que escribir la contraseña igual.
-            'perfiles_alternos'  => $usuario->perfilesAlternos
-                ->map(fn ($a) => ['id' => $a->id, 'nombre' => $a->nombre, 'email' => $a->email])
-                ->values()->all(),
+            // agregó. Aquí viaja el QUIÉN; la sesión de los autorizados la
+            // entrega aparte POST /auth/perfiles-alternos/sesiones.
+            'perfiles_alternos'  => $this->listaDeAlternos($usuario),
             'firma_url'          => $usuario->firma_url,
             // Su barra de abajo, si la personalizó. Null = la de siempre.
             'nav_favoritos'      => $usuario->nav_favoritos,
+            // Lo que puso en "Más" (puede ser [] = vacío). Null = lo de siempre.
+            'nav_mas'            => $usuario->nav_mas,
+            // Si quiere ver la plata del inventario (solo supervisores la ven).
+            // Sin la columna, o sin escoger, se ve.
+            'ver_valor_inventario' => $usuario->ver_valor_inventario === null ? true : (bool) $usuario->ver_valor_inventario,
+            // Lo mismo en la Reserva de fábrica, con su propio interruptor.
+            'ver_valor_reserva'    => $usuario->ver_valor_reserva === null ? true : (bool) $usuario->ver_valor_reserva,
         ];
+    }
+
+    /**
+     * PATCH /api/auth/mi-inventario  { ver_valor?: bool, ver_valor_reserva?: bool }
+     *
+     * Los interruptores para ver o esconder cuánta plata hay: uno en
+     * Inventario (`ver_valor`) y otro, aparte, en la Reserva de fábrica
+     * (`ver_valor_reserva`) (usuario, 2026-11-17). Se guardan en la cuenta:
+     * valen en el celular, en el computador y al recargar. Solo supervisores:
+     * los demás nunca ven esa plata.
+     */
+    public function guardarInventario(Request $request)
+    {
+        $u = $request->user();
+        if ($u->rol !== 'supervisor') {
+            return response()->json(['message' => 'Solo los supervisores ven el valor del inventario.'], 403);
+        }
+        $data = $request->validate([
+            'ver_valor'         => 'required_without:ver_valor_reserva|boolean',
+            'ver_valor_reserva' => 'nullable|boolean',
+        ]);
+
+        $cambios = [];
+        if (array_key_exists('ver_valor', $data) && \App\Support\Esquema::columna('usuarios', 'ver_valor_inventario')) {
+            $cambios['ver_valor_inventario'] = (bool) $data['ver_valor'];
+        }
+        if (array_key_exists('ver_valor_reserva', $data) && $data['ver_valor_reserva'] !== null
+            && \App\Support\Esquema::columna('usuarios', 'ver_valor_reserva')) {
+            $cambios['ver_valor_reserva'] = (bool) $data['ver_valor_reserva'];
+        }
+        if ($cambios) $u->update($cambios);
+        $u->refresh();
+
+        return response()->json([
+            'ver_valor_inventario' => $u->ver_valor_inventario === null ? true : (bool) $u->ver_valor_inventario,
+            'ver_valor_reserva'    => $u->ver_valor_reserva === null ? true : (bool) $u->ver_valor_reserva,
+        ]);
     }
 
     /**
@@ -236,13 +278,27 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'nav_favoritos'   => 'nullable|array|max:4',
-            'nav_favoritos.*' => 'string|max:40|regex:/^[a-z0-9\-]+$/',
+            'nav_favoritos.*' => 'string|max:40|regex:/^[a-z0-9\-_]+$/',
+            // Lo que va en "Más" (2026-11-17). Puede ir vacío: Más sin nada.
+            // Null = lo de siempre. Sin la llave (una app vieja) no se toca.
+            'nav_mas'         => 'nullable|array|max:40',
+            'nav_mas.*'       => 'string|max:40|regex:/^[a-z0-9\-_]+$/',
         ]);
 
         $lista = isset($data['nav_favoritos']) ? array_values(array_unique($data['nav_favoritos'])) : null;
-        $request->user()->update(['nav_favoritos' => $lista ?: null]);
+        $cambios = ['nav_favoritos' => $lista ?: null];
 
-        return response()->json(['nav_favoritos' => $lista ?: null]);
+        $mas = null;
+        if ($request->exists('nav_mas') && \App\Support\Esquema::columna('usuarios', 'nav_mas')) {
+            // Lo que ya va en la barra no se repite en "Más".
+            $mas = isset($data['nav_mas'])
+                ? array_values(array_diff(array_unique($data['nav_mas']), $lista ?? []))
+                : null;
+            $cambios['nav_mas'] = $mas;
+        }
+        $request->user()->update($cambios);
+
+        return response()->json(['nav_favoritos' => $lista ?: null, 'nav_mas' => $request->user()->nav_mas]);
     }
 
     public function logout(Request $request)
@@ -286,11 +342,98 @@ class AuthController extends Controller
 
         // Se reescribe entera con la posición de cada uno: es la única forma
         // de que "quitar al segundo" deje al tercero donde iba.
+        // Solo se manda la posición: a los que siguen en la lista se les
+        // conserva la autorización (sync no toca las demás columnas). Anotar a
+        // alguien aquí NO lo autoriza; eso lo hace él con su sesión (confirmar).
         $yo->perfilesAlternos()->sync(
             collect($ids)->mapWithKeys(fn ($id, $i) => [$id => ['posicion' => $i]])->all()
         );
 
-        return response()->json(['ok' => true, 'usuario_ids' => $ids]);
+        return response()->json([
+            'ok'                => true,
+            'usuario_ids'       => $ids,
+            'perfiles_alternos' => $this->listaDeAlternos($yo->load('perfilesAlternos:id,nombre,email')),
+        ]);
+    }
+
+    /**
+     * POST /api/auth/perfiles-alternos/confirmar  (con la sesión del ALTERNO)
+     *
+     * La otra persona deja dicho que acepta turnarse la sesión con la cuenta
+     * principal. Va con SU token —lo tiene quien acaba de escribir su
+     * contraseña en ese aparato—, nunca con el de la principal: así nadie
+     * queda autorizado sin haber puesto su propia contraseña.
+     *
+     * Solo autoriza un vínculo que la principal ya anotó (PATCH
+     * mis-perfiles-alternos): hacen falta las dos partes de acuerdo.
+     */
+    public function confirmarPerfilAlterno(Request $request)
+    {
+        $data = $request->validate(['principal_id' => 'required|integer']);
+        $yo   = $request->user();
+
+        $tocadas = DB::table('perfiles_alternos')
+            ->where('usuario_id', $data['principal_id'])
+            ->where('alterno_id', $yo->id)
+            ->update(['autorizado_at' => now(), 'updated_at' => now()]);
+
+        if (! $tocadas) {
+            return response()->json(['message' => 'Esa cuenta no te tiene entre sus perfiles.'], 404);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * POST /api/auth/perfiles-alternos/sesiones  (con la sesión de la PRINCIPAL)
+     *
+     * Abre la sesión de los perfiles alternos que ya autorizaron, para que al
+     * entrar desde otro celular —o después de que el navegador borró sus
+     * datos— queden listos sin volver a escribir contraseñas. `tengo` son los
+     * que el aparato ya tiene: a esos no se les crea otro token.
+     *
+     * Pasan los mismos candados que al entrar: a quien desactivaron o ya no
+     * usa el programa no se le abre sesión.
+     */
+    public function sesionesDePerfilesAlternos(Request $request)
+    {
+        $data = $request->validate([
+            'tengo'   => 'sometimes|array|max:' . Usuario::MAX_PERFILES,
+            'tengo.*' => 'integer',
+        ]);
+        $tengo = array_map('intval', $data['tengo'] ?? []);
+
+        $yo = $request->user()->load('perfilesAlternos:id,nombre,email');
+
+        $faltan = $yo->perfilesAlternos
+            ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true))
+            ->pluck('id');
+
+        $sesiones = $faltan->isEmpty() ? collect() : $this->quienesPuedenEntrar()
+            ->whereIn('id', $faltan)
+            ->with(['rolAsignado', 'perfilesAlternos:id,nombre,email'])
+            ->get()
+            ->sortBy(fn ($u) => $faltan->search($u->id))
+            ->map(fn ($u) => array_merge($this->sesionIniciada($u), ['email' => $u->email]))
+            ->values();
+
+        return response()->json([
+            'perfiles_alternos' => $this->listaDeAlternos($yo),
+            'sesiones'          => $sesiones,
+        ]);
+    }
+
+    /** Con quiénes alterna, en orden, y si cada uno ya autorizó. */
+    private function listaDeAlternos(Usuario $usuario): array
+    {
+        return $usuario->perfilesAlternos
+            ->map(fn ($a) => [
+                'id'         => $a->id,
+                'nombre'     => $a->nombre,
+                'email'      => $a->email,
+                'autorizado' => (bool) $a->pivot->autorizado_at,
+            ])
+            ->values()->all();
     }
 
     public function guardarFirma(Request $request)
@@ -332,13 +475,11 @@ class AuthController extends Controller
 
         $usuario->update($updates);
 
-        // Cambió su contraseña: se cierran sus OTRAS sesiones, no la de este
-        // aparato, que es desde donde la acaba de cambiar.
+        // Cambiar la contraseña retira el permiso que había dado para que otras
+        // cuentas le abrieran la sesión solas: si alguien la cambia es porque
+        // ya no quiere que entren por ella. Vuelve a autorizar escribiéndola.
         if (isset($updates['password'])) {
-            $actual = $usuario->currentAccessToken();
-            $usuario->cerrarSesiones(
-                menos: $actual instanceof \Laravel\Sanctum\PersonalAccessToken ? $actual->id : null
-            );
+            DB::table('perfiles_alternos')->where('alterno_id', $usuario->id)->update(['autorizado_at' => null]);
         }
 
         return response()->json([

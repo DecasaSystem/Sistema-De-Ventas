@@ -42,6 +42,13 @@ class CostoCalculator
 
         $cargos = DB::table('salarios_cargo')->get(['cargo', 'tarifa_hora'])->keyBy('cargo');
 
+        // Trabajos por tipo (mejora 8): el precio sale de lo que cuesta ese trabajo en las
+        // recetas reales, nunca del modelo
+        $hayTrabajos = collect($componentes)->contains(fn ($c) => ! empty($c['trabajos']));
+        $preciosTrabajo = $opciones['precios_trabajo'] ?? ($hayTrabajos ? self::preciosDeTrabajos() : []);
+        $tiposNombre = $hayTrabajos && \App\Support\Esquema::tabla('tipos_mano_obra')
+            ? DB::table('tipos_mano_obra')->pluck('nombre', 'id') : collect();
+
         $desgloseMat = [];
         $desgloseMo  = [];
         $descartes   = [];
@@ -105,10 +112,55 @@ class CostoCalculator
                     'precio_unitario' => $tarifaHora,
                 ];
             }
+
+            foreach (($comp['trabajos'] ?? []) as $tr) {
+                $tipoId = (int) ($tr['tipo_mano_obra_id'] ?? 0);
+                $cant   = (float) ($tr['cantidad'] ?? 0);
+                $nombre = $tiposNombre[$tipoId] ?? "trabajo {$tipoId}";
+                $precio = $preciosTrabajo[$tipoId] ?? null;
+
+                if ($precio === null || $precio <= 0) {
+                    $descartes[] = "{$nombre}: ninguna receta tiene su costo todavía — trabajo omitido.";
+                    continue;
+                }
+                if ($cant <= 0) {
+                    $descartes[] = "Cantidad inválida para {$nombre} — línea omitida.";
+                    continue;
+                }
+
+                $desgloseMo[] = [
+                    'descripcion'       => $prefijo . $nombre . ': ' . $this->num($cant) . ' × ' . $this->cop($precio)
+                                         . ' (promedio de las recetas)',
+                    'subtotal'          => round($cant * $precio, 2),
+                    'tipo_mano_obra_id' => $tipoId,
+                    'cantidad'          => $cant,
+                    'precio_unitario'   => $precio,
+                ];
+            }
         }
 
         $totalMateriales = round(array_sum(array_column($desgloseMat, 'subtotal')), 2);
         $totalManoObra   = round(array_sum(array_column($desgloseMo,  'subtotal')), 2);
+
+        // Desperdicio e indirectos generales (mejora 6): la misma cuenta de las recetas, así
+        // un estimado se compara parejo con una ficha. En 0 % (de fábrica) no agregan nada.
+        $extras = \App\Support\AjustesCostos::extras($totalMateriales, $totalManoObra);
+        if ($extras['desperdicio'] > 0) {
+            $desgloseMat[] = [
+                'descripcion' => 'Desperdicio de materiales (' . $this->num(\App\Support\AjustesCostos::pctDesperdicio()) . ' %)',
+                'subtotal'    => $extras['desperdicio'],
+                'es_extra'    => true,
+            ];
+            $totalMateriales = round($totalMateriales + $extras['desperdicio'], 2);
+        }
+        if ($extras['indirectos'] > 0) {
+            $desgloseMo[] = [
+                'descripcion' => 'Costos indirectos (' . $this->num(\App\Support\AjustesCostos::pctIndirectos()) . ' %)',
+                'subtotal'    => $extras['indirectos'],
+                'es_extra'    => true,
+            ];
+            $totalManoObra = round($totalManoObra + $extras['indirectos'], 2);
+        }
 
         // El desglose es por unidad; la cantidad multiplica el total
         $precioFabricacion = (int) round(($totalMateriales + $totalManoObra) * $cantidad);
@@ -139,6 +191,27 @@ class CostoCalculator
             'multiplicador_usado'   => $reglaVenta === 'multiplicador' ? $multiplicador : null,
             'regla_venta'           => $reglaVenta,
         ];
+    }
+
+    /**
+     * Lo que cuesta cada trabajo (tipo_mano_obra) en las recetas vigentes: el promedio del
+     * costo escrito por trabajo. id => precio. Un solo viaje a la base.
+     */
+    public static function preciosDeTrabajos(): array
+    {
+        if (! \App\Support\Esquema::columna('ficha_tecnica_items', 'tipo_mano_obra_id')) return [];
+
+        $q = DB::table('ficha_tecnica_items as i')
+            ->join('fichas_tecnicas as ft', 'ft.id', '=', 'i.ficha_tecnica_id')
+            ->whereNotNull('i.tipo_mano_obra_id')
+            ->where('i.precio_unitario', '>', 0);
+        \App\Models\FichaTecnica::vigentes($q, 'ft');
+
+        return $q->groupBy('i.tipo_mano_obra_id')
+            ->selectRaw('i.tipo_mano_obra_id as id, AVG(i.precio_unitario) as precio')
+            ->pluck('precio', 'id')
+            ->mapWithKeys(fn ($p, $id) => [(int) $id => round((float) $p, 2)])
+            ->all();
     }
 
     /**

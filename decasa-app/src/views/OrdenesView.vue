@@ -5,10 +5,12 @@ import { seVolvioAtras } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { MagnifyingGlassIcon, Cog6ToothIcon, ArrowDownTrayIcon, MapPinIcon, CalendarIcon } from '@heroicons/vue/24/outline'
 import { XMarkIcon, MapPinIcon as MapPinSolid } from '@heroicons/vue/24/solid'
-import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getSugerenciasOrdenes } from '@/api/ordenes'
+import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getSugerenciasOrdenes, getChatsSinLeer, getVendedoresOrdenes } from '@/api/ordenes'
+import { useNotificacionesStore } from '@/stores/notificaciones'
+import { ChatBubbleLeftRightIcon } from '@heroicons/vue/24/solid'
 import { useRealtime } from '@/composables/useRealtime'
 import { useToast } from '@/composables/useToast'
 import { exportarExcel } from '@/utils/exportarExcel'
@@ -19,6 +21,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { restauracionCompartidaCon } from '@/utils/ordenCompartida'
 
 const router = useRouter()
+const route  = useRoute()
 const toast = useToast()
 const auth = useAuthStore()
 
@@ -58,6 +61,7 @@ const busqueda = ref('')
 const filtros = ref({
   estado: '',
   tienda_id: '',
+  vendedor_id: '',    // las que vendió o le compartieron
   desde: '',
   hasta: '',
   serie: '',          // '' todas · 'normales' · 'FV2' descuentos especiales
@@ -67,11 +71,31 @@ const filtros = ref({
 // Al volver del detalle (o entrar otra vez por el menú) siguen puestos.
 useFiltrosRecordados('ordenes', { filtros, busqueda, porEntregar })
 
+// Desde Carga de trabajo se llega con el filtro en la dirección (?estado=,
+// ?retrasadas=1, ?tienda_id=). Manda sobre lo recordado: se tocó un número y
+// la lista tiene que mostrar exactamente eso. Se limpia la dirección para que
+// recargar no vuelva a imponerlo.
+{
+  const q = route.query
+  if (q.estado || q.retrasadas || q.tienda_id) {
+    filtros.value = {
+      estado: q.retrasadas ? '' : String(q.estado ?? ''),
+      tienda_id: q.tienda_id ? Number(q.tienda_id) : '',
+      vendedor_id: '',
+      desde: '', hasta: '', serie: '',
+      atrasados: !!q.retrasadas,
+    }
+    busqueda.value = ''
+    porEntregar.value = false
+    router.replace({ query: {} })
+  }
+}
+
 // Como ahora se quedan puestos, el botón avisa: si no, una lista corta parece
 // que le faltan órdenes. La serie no cuenta, ya se ve en los apartados.
 const hayFiltros = computed(() => {
   const f = filtros.value
-  return !!(f.estado || f.tienda_id || f.desde || f.hasta || f.atrasados)
+  return !!(f.estado || f.tienda_id || f.vendedor_id || f.desde || f.hasta || f.atrasados)
 })
 
 // Apartados: lo que lleva serie propia no gasta consecutivo de venta.
@@ -103,6 +127,9 @@ const estadosOpts = [
   { value: 'en_produccion', label: 'En producción' },
   { value: 'listo_entrega', label: 'Listo entrega' },
   { value: 'en_camino', label: 'En camino' },
+  // Volvió algo en el camión y espera decisión. Carga de trabajo las cuenta
+  // y lleva aquí; sin la opción, el menú quedaba en blanco al llegar.
+  { value: 'devuelto', label: 'Devuelto' },
   { value: 'entregado', label: 'Entregado' },
   { value: 'cancelado', label: 'Cancelado' },
   // No es un estado: son las que tienen la entrega vencida, estén en el
@@ -121,6 +148,16 @@ const estadoElegido = computed({
   },
 })
 
+// Vendedores para el filtro. Salen de las órdenes que uno ve: al supervisor
+// todos, al vendedor los de su tienda y con quienes compartió.
+const vendedores = ref([])
+async function loadVendedores() {
+  try {
+    const { data } = await getVendedoresOrdenes()
+    vendedores.value = data ?? []
+  } catch {}
+}
+
 const sentinel = ref(null)
 let observer = null
 
@@ -135,7 +172,14 @@ async function loadTiendas() {
  * @param {number}  porPagina  Cuántas traer; más de 20 sirve para rehacer de
  *   una vez lo que el usuario ya había bajado con el scroll.
  */
+// Cada búsqueda nueva lleva su número. Si una respuesta vieja llega después
+// de la nueva (se escribió rápido, o la red tardó), se bota: antes pisaba la
+// lista y salían las órdenes de lo que se había escrito antes (usuario,
+// 2026-12-01: "a veces es raro"). Bajar más páginas no abre búsqueda nueva.
+let pedidoLista = 0
+
 async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
+  const este = append ? pedidoLista : ++pedidoLista
   // Sin lista que mostrar, el spinner. Con lista, se recarga por debajo: si se
   // ocultara, la página se quedaría sin altura y el navegador devolvería el
   // scroll a cero.
@@ -150,6 +194,7 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     if (porPagina !== 20) params.per_page = porPagina
     if (filtros.value.estado) params.estado = filtros.value.estado
     if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
+    if (filtros.value.vendedor_id) params.vendedor_id = filtros.value.vendedor_id
     if (filtros.value.desde) params.desde = filtros.value.desde
     if (filtros.value.hasta) params.hasta = filtros.value.hasta
     if (filtros.value.serie) params.serie = filtros.value.serie
@@ -160,6 +205,7 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     if (porEntregar.value) params.orden = 'entrega'
 
     const { data } = await getOrdenes(params)
+    if (este !== pedidoLista) return
 
     const list = data.data ?? []
     if (append) {
@@ -175,10 +221,13 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     // no, el scroll infinito volvería a pedir las que acaba de traer.
     currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
   } catch (e) {
-    if (page === 1 && ! ordenes.value.length) ordenes.value = []
+    if (este === pedidoLista && page === 1 && ! ordenes.value.length) ordenes.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    // La que se botó no apaga la carga de la que sigue en camino.
+    if (este === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -202,7 +251,7 @@ function applyFilters() {
 }
 
 function clearFilters() {
-  filtros.value = { estado: '', tienda_id: '', desde: '', hasta: '', serie: '', atrasados: false }
+  filtros.value = { estado: '', tienda_id: '', vendedor_id: '', desde: '', hasta: '', serie: '', atrasados: false }
   busqueda.value = ''
   showFilters.value = false
   currentPage.value = 1
@@ -268,6 +317,7 @@ async function exportarExcelOrdenes() {
     const baseParams = {}
     if (filtros.value.estado)    baseParams.estado    = filtros.value.estado
     if (filtros.value.tienda_id) baseParams.tienda_id = filtros.value.tienda_id
+    if (filtros.value.vendedor_id) baseParams.vendedor_id = filtros.value.vendedor_id
     if (filtros.value.desde)     baseParams.desde     = filtros.value.desde
     if (filtros.value.hasta)     baseParams.hasta     = filtros.value.hasta
     if (filtros.value.serie)     baseParams.serie     = filtros.value.serie
@@ -385,8 +435,28 @@ function pasoInfo(paso) {
 
 const { listen } = useRealtime()
 
+// ── Mensajes sin leer del chat de cada orden ────────────────────────────────
+// Sale de los avisos sin leer de la persona (los de la campana): así se ve en
+// la lista qué órdenes tienen algo por leer, sin abrir una por una. Se pone al
+// día cuando cambia la campana (llegó un aviso o se marcó como visto).
+const notif = useNotificacionesStore()
+const chatsSinLeer = ref({})
+let pidiendoChats = false
+async function cargarChatsSinLeer() {
+  if (pidiendoChats) return
+  pidiendoChats = true
+  try {
+    const { data } = await getChatsSinLeer()
+    chatsSinLeer.value = data?.ordenes ?? {}
+  } catch { /* la marca es una ayuda: si falla, la lista sigue igual */ }
+  finally { pidiendoChats = false }
+}
+watch(() => notif.noLeidas, () => cargarChatsSinLeer())
+
 onMounted(async () => {
+  cargarChatsSinLeer()
   cargarTipos()   // nombres y colores de los procesos
+  loadVendedores()
   await loadTiendas()
 
   if (seVolvioAtras() && dondeIba) {
@@ -485,7 +555,7 @@ onUnmounted(() => {
       <input
         v-model="busqueda"
         @keyup.enter="buscar"
-        placeholder="Cliente, 2567, R-1098, FV2-45..."
+        placeholder="Cliente, celular, 2567, R-1098, FV2-45..."
         class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
     </div>
@@ -565,6 +635,19 @@ onUnmounted(() => {
           <option value="">Todas</option>
           <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
         </select>
+      </div>
+
+      <!-- Vendedor: solo si hay de quién escoger (un independiente solo se ve a sí mismo) -->
+      <div v-if="vendedores.length > 1">
+        <label class="block text-xs font-medium text-gray-500 mb-1">Vendedor</label>
+        <select
+          v-model="filtros.vendedor_id"
+          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="">Todos</option>
+          <option v-for="v in vendedores" :key="v.id" :value="v.id">{{ v.nombre }}{{ v.activo ? '' : ' (inactivo)' }}</option>
+        </select>
+        <p class="text-[11px] text-gray-400 mt-1">Incluye las ventas que comparte con otro asesor.</p>
       </div>
 
       <!-- Fechas -->
@@ -661,6 +744,16 @@ onUnmounted(() => {
                   class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
                 >Descuento</span>
                 <BadgeEstado :estado="o.estado" :entrega="o.entrega" />
+                <!-- Mensajes del chat sin leer: rojo si me arrobaron -->
+                <span
+                  v-if="chatsSinLeer[o.id]"
+                  :class="['text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1',
+                    chatsSinLeer[o.id].mencion ? 'bg-red-600 text-white' : 'bg-blue-600 text-white']"
+                  :title="chatsSinLeer[o.id].mencion ? 'Te preguntaron en el chat' : 'Mensajes sin leer en el chat'"
+                >
+                  <ChatBubbleLeftRightIcon class="w-3 h-3" />
+                  {{ chatsSinLeer[o.id].total }}
+                </span>
                 <span
                   v-if="o.atrasado"
                   class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"

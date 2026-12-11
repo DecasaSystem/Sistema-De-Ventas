@@ -16,6 +16,8 @@ export const actualizarRuta          = (id, d)  => api.patch(`/despacho/rutas/${
 export const eliminarRuta            = (id)     => api.delete(`/despacho/rutas/${id}`)
 export const agregarOrdenARuta       = (id, d)  => api.post(`/despacho/rutas/${id}/ordenes`, d)
 export const quitarOrdenDeRuta       = (id, iid) => api.delete(`/despacho/rutas/${id}/ordenes/${iid}`)
+// El flete de un viaje extra ya programado (entrega por partes).
+export const fijarFleteViaje         = (entregaId, flete) => api.patch(`/despacho/entregas/${entregaId}/flete`, { flete })
 export const reordenarRuta           = (id, d)  => api.patch(`/despacho/rutas/${id}/reordenar`, d)
 export const enviarRuta              = (id, d)  => api.patch(`/despacho/rutas/${id}/enviar`, d)
 export const historialDespacho       = (params) => api.get('/despacho/historial', { params })
@@ -31,6 +33,8 @@ export const iniciarRuta             = (id)     => api.patch(`/despacho/mis-entr
 export const reprogramarRuta         = (id, d)  => api.patch(`/despacho/${id}/reprogramar`, d)
 // La hoja de ruta para imprimir: paradas, productos y cobros.
 export const descargarHojaRuta       = (id)     => api.get(`/despacho/${id}/hoja-ruta`, { responseType: 'blob' })
+// Las órdenes de entrega de todas las paradas de la ruta, una por hoja, en un PDF.
+export const descargarOrdenesEntregaRuta = (id)  => api.get(`/despacho/${id}/ordenes-entrega`, { responseType: 'blob' })
 export const despachoPorOrden        = (id)     => api.get(`/despacho/por-orden/${id}`)
 // Todas las entregas ya hechas de una orden (puede haber varias, por partes).
 export const entregasDeOrden         = (id)     => api.get(`/despacho/entregas-de/${id}`)

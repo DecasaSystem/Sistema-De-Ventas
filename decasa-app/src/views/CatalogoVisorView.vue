@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * El visor tipo revista de un catálogo visual. Público, sin sesión.
  *
@@ -19,7 +20,8 @@
  *    y la página no cambiaba ("solo pasa la animación").
  *  - Saltar lejos desde las miniaturas muestra al instante la miniatura (ya
  *    bajada) mientras llega la imagen grande.
- *  - La imagen grande se pide del tamaño de la pantalla, no siempre a 1600.
+ *  - La imagen grande se pide del tamaño en que de verdad se pinta la hoja,
+ *    no siempre a 1600 (ver `anchoImg`).
  */
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -27,8 +29,9 @@ import { catalogoPublico } from '@/api/catalogos'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import {
   ChevronLeftIcon, ChevronRightIcon, XMarkIcon,
-  ArrowsPointingOutIcon, ArrowsPointingInIcon, ShareIcon,
+  ArrowsPointingOutIcon, ArrowsPointingInIcon, ShareIcon, ArrowDownTrayIcon,
 } from '@heroicons/vue/24/outline'
+import { descargarFoto } from '@/utils/fotos'
 
 const route  = useRoute()
 const router = useRouter()
@@ -50,17 +53,28 @@ const miniRef    = ref(null)
 
 const total = computed(() => paginas.value.length)
 
-// Del tamaño de la pantalla (hasta 2x de densidad): un iPhone no necesita
-// 1600 px para una hoja que ocupa 390 de ancho. Se fija una vez para que un
-// giro de pantalla no vuelva a bajar todo.
-const ANCHO_IMG = (() => {
-  if (typeof window === 'undefined') return 1200
-  const dpr  = Math.min(window.devicePixelRatio || 1, 2)
-  const base = Math.min(window.innerWidth, window.innerHeight * 0.75)
-  return Math.min(1600, Math.max(600, Math.ceil((base * dpr) / 200) * 200))
-})()
-const grande = (url) => cloudinaryOpt(url, ANCHO_IMG)
+// La imagen grande se pide del ancho en que se pinta la hoja × la densidad de
+// la pantalla. Antes se sacaba de la ventana suponiendo una hoja vertical y con
+// densidad máxima 2: una hoja horizontal en el computador (1.250 px de ancho)
+// llegaba a 1.000 y el navegador la estiraba, y en un celular de densidad 3
+// llegaba a 800 para 1.160 puntos reales. Por eso se veía "con zoom", borrosa.
+// Va en escalones de 400 y solo sube (un giro de pantalla o salir de pantalla
+// completa no vuelve a bajar todo); c_limit nunca la agranda más que el original.
+const DPR = typeof window === 'undefined' ? 2 : Math.min(window.devicePixelRatio || 1, 3)
+const anchoImg = ref(0)
+const grande = (url) => cloudinaryOpt(url, anchoImg.value, { calidad: 'best' })
 const mini   = (url) => cloudinaryOpt(url, 120)
+
+// Las hojas se montan cuando ya se sabe su proporción (la da la miniatura, que
+// es liviana): así la grande se pide una sola vez, ya del tamaño correcto.
+const medida = ref(false)
+// Hojas cuya imagen grande ya llegó: se quita la miniatura de atrás (en un PNG
+// con partes transparentes se veía borrosa por detrás de la buena).
+const cargadas = ref(new Set())
+function alCargar(idx) {
+  if (cargadas.value.has(idx)) return
+  cargadas.value = new Set(cargadas.value).add(idx)
+}
 
 const reducirMovimiento = typeof window !== 'undefined'
   && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -79,6 +93,10 @@ function medir() {
   const H = s.clientHeight - parseFloat(cs.paddingTop)  - parseFloat(cs.paddingBottom)
   const w = Math.max(0, Math.min(W, H * proporcion.value))
   caja.value = { w: Math.floor(w), h: Math.floor(w / proporcion.value) }
+  if (medida.value && caja.value.w) {
+    const pedir = Math.min(3200, Math.max(800, Math.ceil((caja.value.w * DPR) / 400) * 400))
+    if (pedir > anchoImg.value) anchoImg.value = pedir
+  }
 }
 
 let ro = null
@@ -101,16 +119,28 @@ onMounted(async () => {
     paginas.value = data.paginas ?? []
     document.title = `${data.nombre} — Decasa Muebles`
 
-    const primera = paginas.value[0]
+    // /c/<slug>?hoja=<id>: abre directo en esa hoja (Elena manda así una hoja
+    // puntual; también el botón de enlace de cada hoja en Gestión). Va por id y
+    // no por posición porque la portada se adelanta y el orden cambia. Si la
+    // hoja ya no está, abre en la portada como siempre.
+    const hoja = Number(route.query.hoja)
+    const desde = hoja ? paginas.value.findIndex(p => p.id === hoja) : -1
+    if (desde > 0) i.value = desde
+
+    const primera = paginas.value[i.value]
     if (primera) {
       const img = new Image()
-      img.onload = () => {
-        if (img.naturalWidth && img.naturalHeight) {
-          proporcion.value = img.naturalWidth / img.naturalHeight
-          medir()
-        }
+      const listo = () => {
+        if (medida.value) return
+        if (img.naturalWidth && img.naturalHeight) proporcion.value = img.naturalWidth / img.naturalHeight
+        medida.value = true
+        medir()
       }
-      img.src = grande(primera.imagen_url)
+      img.onload = listo
+      img.onerror = listo
+      // Si la miniatura se demora, no dejar la pantalla vacía
+      setTimeout(listo, 2500)
+      img.src = mini(primera.imagen_url)
     }
   } catch {
     noExiste.value = true
@@ -130,12 +160,15 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFsChange)
 })
 
-// Se bajan las que siguen, para que al llegar ya estén. Una sola vez cada una.
+// Se bajan las que siguen, para que al llegar ya estén. Una sola vez cada una
+// (por tamaño: si la pantalla crece, se piden otra vez más grandes).
 const yaPedidas = new Set()
-watch([i, total], () => {
+watch([i, total, anchoImg], () => {
+  if (!anchoImg.value) return
   for (const idx of [i.value + 1, i.value - 1, i.value + 2, i.value + 3]) {
-    if (idx < 0 || idx >= total.value || yaPedidas.has(idx)) continue
-    yaPedidas.add(idx)
+    const clave = `${idx}:${anchoImg.value}`
+    if (idx < 0 || idx >= total.value || yaPedidas.has(clave)) continue
+    yaPedidas.add(clave)
     const img = new Image()
     img.decoding = 'async'
     img.src = grande(paginas.value[idx].imagen_url)
@@ -369,6 +402,23 @@ async function compartir() {
   }
 }
 
+// ── Descargar la hoja ────────────────────────────────────────────────────────
+// La hoja que se está viendo, en JPG y del original (no la versión achicada de
+// la pantalla), en el celular y en el computador. El archivo lleva el nombre del
+// catálogo y el número de hoja; nunca el nombre interno de la hoja (ese es para
+// Elena, el cliente no lo ve).
+const descargando = ref(false)
+async function descargarHoja() {
+  const pg = paginas.value[i.value]
+  if (!pg?.imagen_url || descargando.value) return
+  descargando.value = true
+  try {
+    await descargarFoto(pg.imagen_url, `${nombre.value || 'catalogo'} hoja ${i.value + 1}`)
+  } finally {
+    descargando.value = false
+  }
+}
+
 async function scrollMiniActiva() {
   await nextTick()
   const cont = miniRef.value
@@ -386,7 +436,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
 
     <!-- Cargando -->
     <div v-if="cargando" class="flex-1 flex items-center justify-center">
-      <div class="w-8 h-8 border-2 border-white/40 border-t-transparent rounded-full animate-spin" />
+      <IconoS class="w-8 h-8 text-white" />
     </div>
 
     <!-- No existe -->
@@ -416,6 +466,16 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
           <p v-if="descrip" class="text-white/50 text-[11px] truncate">{{ descrip }}</p>
         </div>
         <button
+          @click="descargarHoja"
+          :disabled="descargando"
+          class="w-9 h-9 rounded-full bg-black/50 flex items-center justify-center text-white hover:bg-black/70 disabled:opacity-60"
+          title="Descargar esta hoja"
+          aria-label="Descargar esta hoja"
+        >
+          <IconoS v-if="descargando" class="w-4 h-4 text-white" />
+          <ArrowDownTrayIcon v-else class="w-5 h-5" />
+        </button>
+        <button
           @click="compartir"
           class="relative w-9 h-9 rounded-full bg-black/50 flex items-center justify-center text-white hover:bg-black/70"
           :title="esCelular ? 'Compartir' : 'Copiar link'"
@@ -441,7 +501,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
       <div class="flex-1 relative overflow-hidden">
         <div
           ref="stageRef"
-          class="absolute inset-0 flex items-center justify-center px-2 sm:px-16 py-14"
+          class="absolute inset-0 flex items-center justify-center px-2 sm:px-16 py-14 cursor-pointer"
           style="touch-action: pan-y;"
           @click="onClickStage"
           @touchstart.passive="onTouchStart"
@@ -453,6 +513,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
             class="relative pointer-events-none"
             :style="{ width: caja.w + 'px', height: caja.h + 'px', perspective: '2200px' }"
           >
+            <template v-if="anchoImg">
             <div
               v-for="idx in ventana"
               :key="idx"
@@ -462,6 +523,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
             >
               <!-- La miniatura (ya bajada) mientras llega la grande -->
               <div
+                v-if="!cargadas.has(idx)"
                 class="absolute inset-0 bg-center bg-no-repeat bg-contain"
                 :style="{ backgroundImage: `url(${mini(paginas[idx].imagen_url)})` }"
               />
@@ -471,6 +533,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
                 class="absolute inset-0 w-full h-full object-contain"
                 decoding="async"
                 draggable="false"
+                @load="alCargar(idx)"
               />
               <div data-sombra class="absolute inset-0 bg-black" style="opacity: 0" />
               <div data-reverso class="absolute inset-0" style="background: #e9e7e1; opacity: 0" />
@@ -480,6 +543,7 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
                 style="background: linear-gradient(to right, rgba(0,0,0,0.28), transparent); opacity: 0"
               />
             </div>
+            </template>
           </div>
         </div>
 
@@ -531,10 +595,12 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
             :class="idx === i ? 'ring-emerald-400' : 'ring-transparent opacity-50'"
             :aria-label="`Ir a la página ${idx + 1}`"
           >
+            <!-- La hoja entera, con su forma (una horizontal sale más ancha):
+                 recortada al centro no se reconocía cuál era. -->
             <img
               :src="mini(pg.imagen_url)"
               alt=""
-              class="h-12 w-9 object-cover bg-[#222]"
+              class="block h-12 w-auto max-w-[5rem] object-contain bg-[#222]"
               loading="lazy"
               decoding="async"
               width="36"

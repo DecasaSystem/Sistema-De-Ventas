@@ -140,12 +140,6 @@ de respuesta se mantiene compatible en todas las fases.
 materiales (telas) viven en otras tablas (`catalogo_telas` / `inventario_telas`), así que migrarla
 al BOM requiere ampliar los candidatos a esas tablas. Queda para una Fase 1b.
 
-**Fase 1b hecha (2026-12-11):** `calcularPrecioRestauracion()` pide la receta con
-`BomBuilder::construirRestauracion()` (candidatos de `materiales`) y `CostoCalculator` pone los
-precios; venta sugerida = costo × 1,8 (`AgentService::FACTOR_VENTA_RESTAURACION`, el mismo factor
-que usaba el camino viejo). Falta sumar `catalogo_telas` / `inventario_telas` a los candidatos:
-mientras tanto la IA deja la tela en "consultar". Test: `CotizadorRestauracionTest`.
-
 **Aceptación**
 - `sum(desglose_materiales) + sum(desglose_mano_obra) == precio_fabricacion`, exacto, siempre.
 - Todo `precio_unitario` del desglose existe en `materiales` o `salarios_cargo`.

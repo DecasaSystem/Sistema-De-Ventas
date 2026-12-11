@@ -7,6 +7,8 @@ use App\Models\Inventario;
 use App\Models\InventarioMovimiento;
 use App\Models\InventarioVariante;
 use App\Models\ProductoVariante;
+use App\Support\QuienMueveStock;
+use App\Support\StockMedida;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -41,7 +43,7 @@ class VarianteController extends Controller
                     ->join('tipo_variante_opciones as tvo', 'pvc.opcion_id', '=', 'tvo.id')
                     ->join('tipos_variante as tv', 'pvc.tipo_variante_id', '=', 'tv.id')
                     ->where('pvc.producto_id', $productoId)
-                    ->select(['pvc.id as config_id', 'tvo.nombre as opcion_nombre', 'tv.nombre as tipo_nombre'])
+                    ->select(['pvc.id as config_id', 'tvo.nombre as opcion_nombre', 'tv.nombre as tipo_nombre', 'pvc.precio_adicional'])
                     ->get();
 
                 if ($customConfigs->isNotEmpty()) {
@@ -52,6 +54,18 @@ class VarianteController extends Controller
                         ->whereIn('variante_id', $varianteIds)
                         ->get()
                         ->groupBy('variante_id');
+
+                    // Para vender (Nueva orden): la medida se mira aparte de la
+                    // tela. Con `para_venta` cada combinación no ofrece más de
+                    // lo que queda libre de su medida, y cada medida trae una
+                    // fila "tela por definir": se sabe que es la 1.40 aunque no
+                    // de qué tela. Inventario no lo pide y ve lo de siempre.
+                    $paraVenta   = $request->boolean('para_venta');
+                    $libreMedida = $paraVenta
+                        ? $customConfigs->mapWithKeys(fn ($c) => [
+                            $c->config_id => StockMedida::libre((int) $c->config_id, (int) $tiendaId),
+                        ])
+                        : collect();
 
                     $result = collect();
                     foreach ($variantes as $v) {
@@ -66,6 +80,9 @@ class VarianteController extends Controller
                             $entry['stock_disponible'] = $combo?->cantidad_disponible ?? 0;
                             $entry['stock_reservado']  = $combo?->cantidad_reservada  ?? 0;
                             $entry['stock_libre']      = max(0, ($combo?->cantidad_disponible ?? 0) - ($combo?->cantidad_reservada ?? 0));
+                            if ($paraVenta && $libreMedida[$config->config_id] !== null) {
+                                $entry['stock_libre'] = min($entry['stock_libre'], $libreMedida[$config->config_id]);
+                            }
                             $result->push($entry);
                         }
 
@@ -93,6 +110,34 @@ class VarianteController extends Controller
                             $result->push($entry);
                         }
                     }
+
+                    // La medida sin tela: van primero, es lo que más se busca
+                    // ("la cama de 1.40") cuando la tela no se sabe todavía.
+                    if ($paraVenta) {
+                        $sinTela = collect();
+                        foreach ($customConfigs as $config) {
+                            $libre = $libreMedida[$config->config_id];
+                            if (! $libre) continue;   // null (no se lleva por medida) o 0
+                            $sinTela->push([
+                                'id'                => null,
+                                'producto_id'       => $productoId,
+                                'marca'             => null,
+                                'marca_tela'        => null,
+                                'nombre_color'      => null,
+                                'medida'            => null,
+                                // El precio completo de esa medida (en 0 = el del producto).
+                                'precio_variante'   => (float) $config->precio_adicional > 0 ? (float) $config->precio_adicional : null,
+                                '_combo_id'         => null,
+                                '_config_id'        => $config->config_id,
+                                '_config_label'     => $config->opcion_nombre,
+                                '_tipo_nombre'      => $config->tipo_nombre,
+                                '_tela_por_definir' => true,
+                                'stock_libre'       => $libre,
+                            ]);
+                        }
+                        $result = $sinTela->concat($result);
+                    }
+
                     return response()->json($result->values());
                 }
 
@@ -195,10 +240,7 @@ class VarianteController extends Controller
 
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes quitar stock de tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         $inv = InventarioVariante::where('variante_id', $data['variante_id'])
             ->where('tienda_id', $data['tienda_id'])
@@ -274,7 +316,8 @@ class VarianteController extends Controller
         ]);
 
         $user = $request->user();
-        if ($user->rol === 'vendedor') {
+        // Quien maneja la Reserva crea variantes para la fábrica, que no es su tienda.
+        if ($user->rol === 'vendedor' && ! $user->tienePermiso('acceso_reserva')) {
             $existeEnTienda = Inventario::where('producto_id', $productoId)
                 ->where('tienda_id', $user->tienda_default_id)
                 ->exists();
@@ -363,8 +406,23 @@ class VarianteController extends Controller
             ->limit(30)
             ->get(['ordenes.id', 'ordenes.numero_orden', 'ordenes.serie', 'ordenes.serie_numero', 'ordenes.estado']);
 
+        // Con qué se puede reemplazar: las otras variantes activas del mismo producto.
+        $otras = ProductoVariante::where('producto_id', $productoId)
+            ->where('activo', true)->where('id', '!=', $variante->id)
+            ->orderBy('medida')->orderBy('marca')->orderBy('marca_tela')->orderBy('nombre_color')
+            ->get(['id', 'marca', 'marca_tela', 'nombre_color', 'medida', 'foto_url']);
+
+        // Cuántas tiene cada una, para que la lista de reemplazo lo muestre
+        // (escoger a ciegas entre "Gris" y "Gris oscuro" no ayuda).
+        $stockDeOtras = InventarioVariante::whereIn('variante_id', $otras->pluck('id'))
+            ->groupBy('variante_id')
+            ->selectRaw('variante_id, SUM(cantidad_disponible) as total')
+            ->pluck('total', 'variante_id');
+        $otras->each(fn ($o) => $o->setAttribute('stock', (int) ($stockDeOtras[$o->id] ?? 0)));
+
         return response()->json([
             'variante'      => $variante,
+            'otras'         => $otras,
             'stock_total'   => $stockTotal,
             'stock'         => $stock,
             'combos'        => $combos,
@@ -379,13 +437,109 @@ class VarianteController extends Controller
      * Desactiva la variante (soft-delete): la oculta del inventario y del selector
      * de órdenes, pero la conserva para no romper el historial de órdenes que la
      * usan. Se puede recrear con el mismo tela+color para reactivarla.
+     *
+     * Body: { reemplazar_con_id?: int|null } — otra variante activa del mismo
+     * producto (usuario, 2026-12-07: "que me pregunte si lo voy a reemplazar por
+     * otro que ya existe", como los materiales de Costos). Con reemplazo:
+     *   - El stock se junta: lo disponible y lo apartado de cada tienda (y de
+     *     cada combinación tela × medida) pasa a la otra.
+     *   - Lo que sigue vivo pasa a la otra: productos de órdenes sin entregar ni
+     *     cancelar (lo apartado es de ellos, así la entrega baja la buena),
+     *     surtidos, traslados, producción y promociones.
+     *   - Lo ya entregado, las órdenes cerradas y los movimientos de inventario
+     *     se quedan con la vieja: es historial (y la orden guarda el texto).
      */
-    public function destroy(int $productoId, int $varianteId)
+    public function destroy(Request $request, int $productoId, int $varianteId)
     {
         $variante = ProductoVariante::where('producto_id', $productoId)->findOrFail($varianteId);
-        $variante->update(['activo' => false]);
+
+        $data = $request->validate([
+            'reemplazar_con_id' => ['nullable', 'integer', 'not_in:' . $variante->id,
+                \Illuminate\Validation\Rule::exists('producto_variantes', 'id')
+                    ->where('producto_id', $productoId)->where('activo', true)],
+        ], [
+            'reemplazar_con_id.not_in' => 'Escoge una variante distinta a la que se elimina.',
+            'reemplazar_con_id.exists' => 'La variante para reemplazar tiene que ser del mismo producto y estar en uso.',
+        ]);
+
+        // Reemplazar mueve stock de todas las tiendas: solo un supervisor.
+        if (! empty($data['reemplazar_con_id']) && $request->user()->rol !== 'supervisor') {
+            abort(403, 'Solo un supervisor reemplaza una variante.');
+        }
+
+        $tiendas = DB::transaction(function () use ($variante, $data) {
+            $tiendas = [];
+            if (! empty($data['reemplazar_con_id'])) {
+                $tiendas = $this->pasarA($variante, (int) $data['reemplazar_con_id']);
+            }
+            $variante->update(['activo' => false]);
+            return $tiendas;
+        });
+
+        foreach ($tiendas as $tiendaId) {
+            event(new InventarioActualizado((int) $tiendaId, (int) $productoId, 'ajuste'));
+        }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Junta el stock de la variante en la otra y le pasa lo que sigue vivo. Devuelve las tiendas tocadas. */
+    private function pasarA(ProductoVariante $vieja, int $nuevaId): array
+    {
+        $tiendas = [];
+
+        // Stock por tienda
+        $filas = InventarioVariante::where('variante_id', $vieja->id)->lockForUpdate()->get();
+        foreach ($filas as $fila) {
+            if (! $fila->cantidad_disponible && ! $fila->cantidad_reservada) continue;
+            $destino = InventarioVariante::where('variante_id', $nuevaId)->where('tienda_id', $fila->tienda_id)->lockForUpdate()->first()
+                ?? InventarioVariante::create(['variante_id' => $nuevaId, 'tienda_id' => $fila->tienda_id,
+                    'cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]);
+            $destino->increment('cantidad_disponible', (int) $fila->cantidad_disponible);
+            $destino->increment('cantidad_reservada', (int) $fila->cantidad_reservada);
+            $fila->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0]);
+            $tiendas[] = (int) $fila->tienda_id;
+        }
+
+        // Combinaciones tela × medida
+        if (\App\Support\Esquema::tabla('inventario_variante_combinaciones')) {
+            $combos = DB::table('inventario_variante_combinaciones')->where('variante_id', $vieja->id)->lockForUpdate()->get();
+            foreach ($combos as $c) {
+                if (! $c->cantidad_disponible && ! $c->cantidad_reservada) continue;
+                $donde = ['variante_id' => $nuevaId, 'config_id' => $c->config_id, 'tienda_id' => $c->tienda_id];
+                $existe = DB::table('inventario_variante_combinaciones')->where($donde)->lockForUpdate()->first();
+                if ($existe) {
+                    DB::table('inventario_variante_combinaciones')->where('id', $existe->id)->update([
+                        'cantidad_disponible' => $existe->cantidad_disponible + $c->cantidad_disponible,
+                        'cantidad_reservada'  => $existe->cantidad_reservada + $c->cantidad_reservada,
+                        'updated_at'          => now(),
+                    ]);
+                } else {
+                    DB::table('inventario_variante_combinaciones')->insert($donde + [
+                        'cantidad_disponible' => $c->cantidad_disponible,
+                        'cantidad_reservada'  => $c->cantidad_reservada,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
+                DB::table('inventario_variante_combinaciones')->where('id', $c->id)
+                    ->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'updated_at' => now()]);
+                $tiendas[] = (int) $c->tienda_id;
+            }
+        }
+
+        // Productos de órdenes que siguen abiertas (lo apartado es de ellos).
+        DB::table('orden_items')->where('variante_id', $vieja->id)
+            ->whereIn('orden_id', DB::table('ordenes')->whereNotIn('estado', ['entregado', 'cancelado'])->select('id'))
+            ->update(['variante_id' => $nuevaId]);
+
+        // Lo demás que apunta a la variante y no es historial de una venta.
+        foreach (['surtido_items', 'traslado_items', 'produccion', 'promociones', 'promocion_productos'] as $tabla) {
+            if (\App\Support\Esquema::columna($tabla, 'variante_id')) {
+                DB::table($tabla)->where('variante_id', $vieja->id)->update(['variante_id' => $nuevaId]);
+            }
+        }
+
+        return array_values(array_unique($tiendas));
     }
 
     /**
@@ -405,10 +559,7 @@ class VarianteController extends Controller
         $variante = ProductoVariante::findOrFail($data['variante_id']);
 
         // Verificar que solo supervisor puede agregar stock en tienda ajena
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
-            abort(403, 'Solo puedes agregar stock en tu propia tienda.');
-        }
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         // Validar que las variantes no superen el stock base del producto en esta tienda
         $baseInv = Inventario::where('producto_id', $variante->producto_id)
@@ -445,7 +596,7 @@ class VarianteController extends Controller
             'tipo'         => 'entrada',
             'cantidad'     => $data['cantidad'],
             'motivo'       => $data['motivo'] ?? "Entrada variante: " . implode(' · ', array_filter([$variante->medida, $variante->marca, $variante->marca_tela, $variante->nombre_color])),
-            'usuario_id'   => $user->id,
+            'usuario_id'   => $request->user()->id,
         ]);
 
         return response()->json($inv->fresh(), 201);

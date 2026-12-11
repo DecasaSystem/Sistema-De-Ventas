@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import api from '@/api'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -9,6 +9,7 @@ import { useDespachoStore } from '@/stores/despacho'
 import { useSurtidosStore } from '@/stores/surtidos'
 import { usePasosStore } from '@/stores/pasos'
 import { useConsultasStore } from '@/stores/consultas'
+import { useVisitasStore } from '@/stores/visitas'
 import { useModulosStore } from '@/stores/modulos'
 import { useSurtidosSocket } from '@/composables/useSurtidosSocket'
 import { useCargaGlobal } from '@/composables/useCargaGlobal'
@@ -17,8 +18,23 @@ import { registrarPush, cancelarPush } from '@/composables/usePushNotifications'
 import CargandoS from '@/components/common/CargandoS.vue'
 import ScrollToTop from '@/components/common/ScrollToTop.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
+import VisorFoto from '@/components/common/VisorFoto.vue'
+import HojaConfirmar from '@/components/common/HojaConfirmar.vue'
+import { confirmar } from '@/composables/useConfirmar'
+import { useVisorFoto } from '@/composables/useVisorFoto'
+import { esUrlDeFoto } from '@/utils/fotos'
+import { esVideo } from '@/utils/video'
+import { esFotoTocable, fotosDelGrupo } from '@/utils/fotoTocable'
+
+// Fotos y los videos cortos de Cloudinary (bocetos, garantías) van al visor.
+const vaAlVisor = (url) => esUrlDeFoto(url) || (esVideo(url) && url.includes('res.cloudinary.com'))
 import AppInstallPrompt from '@/components/common/AppInstallPrompt.vue'
-import AgentChat from '@/components/AgentChat.vue'
+import ResumenNotificacion from '@/components/common/ResumenNotificacion.vue'
+import AvisoVersionNueva from '@/components/common/AvisoVersionNueva.vue'
+// El asistente de IA va en su propio archivo: solo lo usan supervisores y
+// vendedores, y meterlo en el paquete inicial lo bajaba también el conductor
+// y el taller (~45 KB + DOMPurify) antes de pintar la primera pantalla.
+const AgentChat = defineAsyncComponent(() => import('@/components/AgentChat.vue'))
 import {
   HomeIcon,
   ClipboardDocumentListIcon,
@@ -49,6 +65,7 @@ import {
   CalculatorIcon,
   BanknotesIcon,
   DocumentCurrencyDollarIcon,
+  DocumentCheckIcon,
   DocumentTextIcon,
   ChatBubbleLeftRightIcon,
   ArrowPathIcon,
@@ -59,7 +76,16 @@ import {
   Cog6ToothIcon,
   ArrowsRightLeftIcon,
   AdjustmentsHorizontalIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  XMarkIcon,
+  PlusIcon,
+  QueueListIcon,
+  ChartPieIcon,
+  PresentationChartBarIcon,
+  BriefcaseIcon,
 } from '@heroicons/vue/24/outline'
+import { puedeAbrir } from '@/router'
 
 const route  = useRoute()
 const router = useRouter()
@@ -71,6 +97,7 @@ const despacho = useDespachoStore()
 const surtidos = useSurtidosStore()
 const pasos    = usePasosStore()
 const consultasStore = useConsultasStore()
+const visitasStore = useVisitasStore()
 // Cómo llama esta empresa a cada módulo. Se pide una vez y queda guardado.
 const modulos = useModulosStore()
 const { conectar: conectarSurtidos } = useSurtidosSocket()
@@ -79,7 +106,14 @@ const { conectar: conectarSurtidos } = useSurtidosSocket()
 // programa aunque quien la abra tenga sesión iniciada.
 const SIN_MENU = ['login', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
 const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(route.name))
+// Las páginas que se le mandan al cliente (catálogos, firma). Ahí no se ofrece
+// instalar el programa: el cliente quedaba con un ícono "SODEGE" que abre el
+// inicio de sesión. En el login sí, para que el personal lo instale.
+const PAGINAS_DEL_CLIENTE = ['catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
+const esPaginaDelCliente  = computed(() => PAGINAS_DEL_CLIENTE.includes(route.name))
 const abrirNotif    = ref(false)
+// El resumen del día desplegado en la campana ("5 órdenes atrasadas" → la lista)
+const resumenAbierto = ref(null)
 const abrirMas      = ref(false)
 const navCargando   = ref(false)
 
@@ -114,8 +148,29 @@ function refrescarPermisos() {
   auth.fetchMe()
 }
 
+/**
+ * La campana se pone al día al volver a la app (una vez cada 30 s como mucho)
+ * y cada 2 min mientras se mira. El WebSocket se cae con la app en segundo
+ * plano y lo que llegó en ese rato solo estaba en el push: al abrir la app
+ * desde el push, la campana no lo tenía y parecía que se había borrado.
+ */
+let ultimaCampana = 0
+function refrescarCampana(forzar = false) {
+  if (!auth.isAuthenticated || document.visibilityState !== 'visible') return
+  const ahora = Date.now()
+  if (!forzar && ahora - ultimaCampana < 30_000) return
+  ultimaCampana = ahora
+  notif.cargar().catch(() => {})
+}
+let relojCampana = null
+
 function onSwMessage(e) {
+  // Llegó un push con la app abierta: la campana lo trae ya (por si el
+  // WebSocket está caído).
+  if (e.data?.type === 'push-recibido') { refrescarCampana(true); return }
   if (e.data?.type === 'push-click') {
+    refrescarCampana(true)
+    if (e.data.datos?.resumen) { abrirResumen(e.data.datos.notificacion_id); return }
     const destino = destinoNotificacion(e.data.tipo, e.data.datos)
     router.push(destino ?? { name: 'dashboard' })
   }
@@ -135,12 +190,48 @@ function abrirDesdeNotificacionInicial() {
   window.history.replaceState({}, '', window.location.pathname)
   try {
     const info = JSON.parse(crudo)
+    if (info.datos?.resumen) { abrirResumen(info.datos.notificacion_id); return }
     const destino = destinoNotificacion(info.tipo, info.datos)
     if (destino) router.push(destino)
   } catch { /* dirección manipulada: se queda en el inicio */ }
 }
 
+// Toda foto de la app que se abría en otra pestaña (<a href="…jpg" target="_blank">:
+// facturas, soportes, chat, garantías…) se abre en el visor, que trae Descargar
+// (en JPG, no el WebP "raro" de Cloudinary) y Compartir. Ctrl/clic medio sigue
+// abriendo pestaña; `data-sin-visor` deja un enlace como estaba.
+const { abrirFoto, visor: visorAbierto } = useVisorFoto()
+function abrirEnlaceDeFoto(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+  const a = e.target.closest?.('a[href]')
+  if (!a || a.hasAttribute('download') || a.hasAttribute('data-sin-visor')) return
+  const url = a.getAttribute('href')
+  if (!vaAlVisor(url)) return
+  e.preventDefault()
+  // Si el enlace está en una fila de fotos (soportes, chat), se pueden pasar todas.
+  const grupo = a.parentElement
+    ? [...a.parentElement.querySelectorAll(':scope > a[href]')].map(x => x.getAttribute('href')).filter(vaAlVisor)
+    : [url]
+  const fotos = grupo.length > 1 ? grupo : [url]
+  abrirFoto(fotos, { indice: Math.max(fotos.indexOf(url), 0), nombre: a.getAttribute('data-nombre-foto') || '' })
+}
+
+// Y toda <img> suelta (miniaturas de productos, entregas, surtidos, telas…) que no
+// tenga otra tarea al tocarla también se abre en grande. La regla de cuál sí y cuál
+// no está en utils/fotoTocable.js. El catálogo del cliente tiene su propio visor.
+function abrirImagenSuelta(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+  if (visorAbierto.value) return // otra parte de la pantalla ya la abrió con este toque
+  if (route.name === 'catalogo-visor') return
+  const img = e.target
+  if (!esFotoTocable(img)) return
+  const { fotos, indice } = fotosDelGrupo(img)
+  abrirFoto(fotos, { indice, nombre: img.getAttribute('alt') || '' })
+}
+
 onMounted(() => {
+  document.addEventListener('click', abrirEnlaceDeFoto)
+  document.addEventListener('click', abrirImagenSuelta)
   // Los módulos no se piden aquí: ya los pide el watch de isAuthenticated de
   // abajo (immediate), y pedirlos en los dos sitios eran dos llamadas iguales
   // al abrir la app.
@@ -148,11 +239,23 @@ onMounted(() => {
   // ventana, que llega en el mismo instante, volvía a pedir /me.
   ultimoRefresco = Date.now()
   auth.fetchMe().finally(abrirDesdeNotificacionInicial)
+  // Los perfiles alternos que la cuenta tiene autorizados y a este aparato
+  // le faltan (otro celular, o el navegador borró sus datos).
+  auth.sincronizarPerfiles()
   document.addEventListener('visibilitychange', refrescarPermisos)
   window.addEventListener('focus', refrescarPermisos)
   navigator.serviceWorker?.addEventListener('message', onSwMessage)
+  // La carga del inicio ya la hace el watch de isAuthenticated.
+  ultimaCampana = Date.now()
+  document.addEventListener('visibilitychange', alVolverCampana)
+  relojCampana = setInterval(() => refrescarCampana(), 120_000)
 })
+function alVolverCampana() { refrescarCampana() }
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', alVolverCampana)
+  clearInterval(relojCampana)
+  document.removeEventListener('click', abrirEnlaceDeFoto)
+  document.removeEventListener('click', abrirImagenSuelta)
   navigator.serviceWorker?.removeEventListener('message', onSwMessage)
   document.removeEventListener('visibilitychange', refrescarPermisos)
   window.removeEventListener('focus', refrescarPermisos)
@@ -185,6 +288,8 @@ watch(() => auth.isAuthenticated, (isAuth) => {
   if (auth.isSupervisor || auth.usuario?.rol === 'vendedor') {
     consultasStore.cargar()
   }
+  // Visitas asignadas (Citas): a cualquiera se le puede asignar una.
+  visitasStore.cargar()
 }, { immediate: true })
 
 
@@ -206,6 +311,7 @@ watch(() => auth.usuario?.id, (id, oldId) => {
       if (['consulta_costo_nueva', 'consulta_costo_respondida', 'consulta_costo_mensaje'].includes(n.tipo)) {
         if (auth.isSupervisor || auth.usuario?.rol === 'vendedor') consultasStore.cargar()
       }
+      if (n.tipo?.startsWith('visita_')) visitasStore.cargar()
       if (n.tipo === 'despacho_asignado' && auth.usuario?.rol === 'conductor') {
         despacho.cargarMisEntregas()
       }
@@ -220,7 +326,8 @@ const abonosNoLeidos = computed(() =>
   notif.items.filter(n => !n.leida && n.tipo === 'abono_registrado').length
 )
 
-// Las urgentes son cambios de plata: van primero y en rojo, para que no queden
+// Las urgentes (cambios de plata, cuando a uno lo arroban en un chat y lo que cada
+// quien escogió en su Perfil) van primero y en rojo, para que no queden
 // enterradas debajo de veinte avisos de "asignar fecha de entrega".
 const urgentesNoLeidas = computed(() =>
   notif.items.filter(n => !n.leida && n.urgente).length
@@ -264,7 +371,12 @@ const navCopiasDeTelas = computed(() => modulos.instancias('telas').map(m => ({
  * lo apagó, el acceso no aparece. Lo que NO cambia es quién ve qué: eso lo
  * siguen decidiendo los permisos, no la personalización.
  */
-const navItems = computed(() => {
+const navItems = computed(() => navSugerida.value.filter(sePuedeAbrir))
+
+// El orden en que salen de entrada, según el puesto (lo que nadie ha
+// personalizado). Qué sale lo deciden los permisos: navItems filtra con la
+// regla del router, así un vendedor sin Cotizaciones no la ve en la barra.
+const navSugerida = computed(() => {
   if (auth.isSupervisor) {
     const items = [
       { name: 'dashboard',  modulo: 'dashboard',    label: 'Inicio',       icon: HomeIcon },
@@ -286,12 +398,16 @@ const navItems = computed(() => {
       items.push({ name: 'redes', modulo: 'redes', label: 'Redes', icon: ChatBubbleLeftRightIcon, badge: redesPendientes.value })
     }
     if (auth.tieneAccesoComisiones) {
-      items.push({ name: 'comisiones', modulo: 'comisiones', label: 'Comisiones', icon: ReceiptPercentIcon })
+      items.push({ name: 'comisiones', modulo: 'comisiones', label: 'Bonificaciones', icon: ReceiptPercentIcon })
     }
+    // El supervisor la ve siempre: es quien la prende y la configura en Ajustes.
+    items.push({ name: 'facturacion-electronica', label: 'Fact. electrónica', icon: DocumentCheckIcon })
     // Telas y Métricas se movieron a módulos del home (Dashboard) para aligerar el nav.
     return modulos.soloVisibles(items)
   }
-  if (auth.puedeUsarTelas && !auth.isSupervisor) {
+  // Quien solo trabaja Telas (no vende): su barra es esa. Antes le pasaba a
+  // cualquiera con "descontar telas", aunque vendiera.
+  if (auth.puedeUsarTelas && !auth.isSupervisor && !auth.puedeNuevaOrden && !auth.puedeOrdenes) {
     return modulos.soloVisibles([
       { name: 'telas', modulo: 'telas', label: 'Telas', icon: SwatchIcon },
       ...navCopiasDeTelas.value,
@@ -306,7 +422,9 @@ const navItems = computed(() => {
   if (auth.isFacturador) {
     return modulos.soloVisibles([
       { name: 'dashboard',    modulo: 'dashboard',    label: 'Inicio',       icon: HomeIcon },
-      { name: 'facturacion',  modulo: 'facturacion',  label: 'Facturación',  icon: DocumentCurrencyDollarIcon, badge: abonosNoLeidos.value },
+      // La "Facturación" vieja (lista de órdenes con saldo) se quitó el 2026-11-14:
+      // la reemplaza Facturación electrónica. El aviso de abonos va ahí.
+      { name: 'facturacion-electronica', label: 'Fact. electrónica', icon: DocumentCheckIcon, badge: abonosNoLeidos.value },
       { name: 'ordenes',      modulo: 'ordenes',      label: 'Órdenes',      icon: ClipboardDocumentListIcon },
       { name: 'clientes',     modulo: 'clientes',     label: 'Clientes',     icon: UserGroupIcon },
       { name: 'cotizaciones', modulo: 'cotizaciones', label: 'Cotizaciones', icon: DocumentTextIcon },
@@ -338,9 +456,76 @@ const navItems = computed(() => {
 // texto de "Consultar costo" ya no cabe en un celular angosto.
 const NAV_MAX_FIJOS = 4
 
+/**
+ * Todos los módulos que se pueden poner en la barra o en "Más" (2026-11-17,
+ * pedido del usuario: que "Más" también se pueda armar, quitando o con otros
+ * módulos). Son los de la barra del rol y, además, los del Inicio. Cada uno
+ * se ofrece solo si la persona lo puede abrir: la misma regla del router
+ * (`puedeAbrir`) y los módulos apagados o renombrados por la empresa
+ * (`soloVisibles`). Al conductor y a quien solo ve Telas no se les agregan
+ * otros: su barra es la suya y nada más.
+ */
+const NAV_EXTRAS = [
+  { name: 'nueva-orden',  modulo: 'nueva-orden',  label: 'Nueva orden',      icon: PlusIcon },
+  { name: 'ordenes',      modulo: 'ordenes',      label: 'Órdenes',          icon: ClipboardDocumentListIcon },
+  { name: 'clientes',     modulo: 'clientes',     label: 'Clientes',         icon: UserGroupIcon },
+  { name: 'inventario',   modulo: 'inventario',   label: 'Inventario',       icon: ArchiveBoxIcon },
+  { name: 'reserva',      modulo: 'reserva',      label: 'Reserva',          icon: BuildingOffice2Icon },
+  { name: 'surtir',       modulo: 'surtir',       label: 'Surtir',           icon: ArrowPathIcon },
+  { name: 'produccion',   modulo: 'produccion',   label: 'Producción',       icon: WrenchScrewdriverIcon },
+  { name: 'carga-trabajo',                        label: 'Carga de trabajo', icon: QueueListIcon },
+  { name: 'despacho',     modulo: 'despacho',     label: 'Despacho',         icon: TruckIcon },
+  { name: 'cotizaciones', modulo: 'cotizaciones', label: 'Cotizaciones',     icon: DocumentTextIcon },
+  { name: 'consultas',    modulo: 'consultas',    label: 'Consultar costo',  icon: CurrencyDollarIcon },
+  { name: 'costos',       modulo: 'costos',       label: 'Costos',           icon: CalculatorIcon },
+  { name: 'telas',        modulo: 'telas',        label: 'Telas',            icon: SwatchIcon },
+  { name: 'caja',         modulo: 'caja',         label: 'Caja',             icon: BanknotesIcon },
+  { name: 'citas',        modulo: 'citas',        label: 'Citas',            icon: CalendarDaysIcon },
+  { name: 'mis-stats',    modulo: 'mis-stats',    label: 'Estadísticas',     icon: PresentationChartLineIcon },
+  { name: 'reportes',     modulo: 'reportes',     label: 'Reportes',         icon: ChartBarIcon },
+  { name: 'redes',        modulo: 'redes',        label: 'Redes',            icon: ChatBubbleLeftRightIcon },
+  { name: 'metricas-redes', modulo: 'metricas-redes', label: 'Métricas',     icon: ChartPieIcon },
+  { name: 'comisiones',   modulo: 'comisiones',   label: 'Bonificaciones',   icon: ReceiptPercentIcon },
+  { name: 'usuarios',     modulo: 'usuarios',     label: 'Trabajadores',     icon: UsersIcon },
+  { name: 'nomina',       modulo: 'nomina',       label: 'Nómina',           icon: BanknotesIcon },
+  { name: 'finanzas',     modulo: 'finanzas',     label: 'Finanzas',         icon: PresentationChartBarIcon },
+  { name: 'proveedores',  modulo: 'proveedores',  label: 'Proveedores',      icon: BuildingStorefrontIcon },
+  { name: 'compras',      modulo: 'compras',      label: 'Compras',          icon: ShoppingCartIcon },
+  { name: 'encargos',     modulo: 'encargos',     label: 'Encargos',         icon: BriefcaseIcon },
+  { name: 'facturacion-electronica',              label: 'Fact. electrónica', icon: DocumentCheckIcon },
+  { name: 'gestion',                              label: 'Gestión',          icon: Cog6ToothIcon },
+]
+
+// Los módulos que la empresa creó de Telas (Espumas…) no son rutas con nombre:
+// van a /m/:clave con el permiso de Telas.
+function sePuedeAbrir(i) {
+  if (modulos.plantilla(i.name)) return auth.puedeUsarTelas || auth.puedeRecargarTelas
+  return seAbre(i.name)
+}
+
+function seAbre(name) {
+  try {
+    const r = router.resolve({ name })
+    return !!r.matched.length && puedeAbrir(r, auth)
+  } catch {
+    return false
+  }
+}
+
+const navCatalogo = computed(() => {
+  const base = navItems.value
+  // Cualquiera puede poner en la barra o en "Más" lo que tenga permiso de
+  // abrir (fase 4: por módulos, no por rol). Antes el conductor y quien solo
+  // veía Telas no recibían nada más, aunque tuvieran otros módulos.
+  const ya = new Set(base.map(i => i.name))
+  const extras = modulos.soloVisibles(NAV_EXTRAS.filter(i => !ya.has(i.name) && seAbre(i.name)))
+  return [...base, ...extras]
+})
+const navItem = (name) => navCatalogo.value.find(i => i.name === name)
+
 // La barra se puede personalizar solo cuando hay más módulos de los que
 // caben: al conductor, con dos, no hay nada que elegir.
-const navPersonalizable = computed(() => navItems.value.length > NAV_MAX_FIJOS)
+const navPersonalizable = computed(() => navCatalogo.value.length > NAV_MAX_FIJOS)
 
 /**
  * Los que van fijos en la barra. Si la persona eligió los suyos, van esos en
@@ -349,55 +534,106 @@ const navPersonalizable = computed(() => navItems.value.length > NAV_MAX_FIJOS)
  * lista del rol, como siempre.
  */
 const navPrimarios = computed(() => {
-  const items = navItems.value
-  if (!navPersonalizable.value) return items
+  if (!navPersonalizable.value) return navItems.value
 
   const elegidos = Array.isArray(auth.usuario?.nav_favoritos) ? auth.usuario.nav_favoritos : null
   if (elegidos?.length) {
-    const propios = elegidos
-      .map(name => items.find(i => i.name === name))
-      .filter(Boolean)
-      .slice(0, NAV_MAX_FIJOS)
+    const propios = elegidos.map(navItem).filter(Boolean).slice(0, NAV_MAX_FIJOS)
     if (propios.length) return propios
   }
-  return items.slice(0, NAV_MAX_FIJOS)
+  return navItems.value.slice(0, NAV_MAX_FIJOS)
 })
+
+/**
+ * Lo que sale en "Más". Si la persona lo armó (`nav_mas`, puede ser vacío),
+ * eso en su orden; si no, lo de siempre: lo del rol que no cupo en la barra.
+ */
 const navSecundarios = computed(() => {
   if (!navPersonalizable.value) return []
   const fijos = new Set(navPrimarios.value.map(i => i.name))
-  return navItems.value.filter(i => !fijos.has(i.name))
+  const elegidos = Array.isArray(auth.usuario?.nav_mas) ? auth.usuario.nav_mas : null
+  const lista = elegidos ? elegidos.map(navItem).filter(Boolean) : navItems.value
+  return lista.filter(i => !fijos.has(i.name))
 })
 
-// ── Personalizar la barra ────────────────────────────────────────────────────
+// ── Personalizar la barra y "Más" ────────────────────────────────────────────
 const abrirPersonalizarNav = ref(false)
-const navSeleccion         = ref([])   // nombres de ruta, en el orden elegido
+const navSeleccion         = ref([])   // la barra: nombres de ruta, en orden
+const masSeleccion         = ref([])   // "Más": nombres de ruta, en orden
 const guardandoNav         = ref(false)
 
 function abrirPersonalizar() {
   navSeleccion.value = navPrimarios.value.map(i => i.name)
+  masSeleccion.value = navSecundarios.value.map(i => i.name)
+  cambiandoNav.value = null
   abrirMas.value = false
   abrirPersonalizarNav.value = true
 }
 
-function toggleNavItem(name) {
-  const i = navSeleccion.value.indexOf(name)
-  if (i !== -1) {
-    navSeleccion.value.splice(i, 1)
-  } else if (navSeleccion.value.length < NAV_MAX_FIJOS) {
+/*
+ * Tres partes: "En la barra" (subir, bajar, quitar), "En Más" (subir, bajar,
+ * pasar a la barra, quitar) y "Otros módulos" (los que no salen en ningún
+ * lado: se agregan a Más o a la barra). Antes era una sola lista y con la
+ * barra llena todo lo demás salía apagado (usuario, 2026-11-17). Con la barra
+ * llena, pasar uno a la barra pregunta cuál sale; el que sale queda en Más.
+ */
+const cambiandoNav = ref(null)   // el que va a entrar a la barra por otro
+const navEnBarra   = computed(() => navSeleccion.value.map(navItem).filter(Boolean))
+const navEnMas     = computed(() => masSeleccion.value.map(navItem).filter(Boolean))
+const navOtros     = computed(() => navCatalogo.value.filter(i =>
+  !navSeleccion.value.includes(i.name) && !masSeleccion.value.includes(i.name)))
+
+function sacarDeMas(name) {
+  const k = masSeleccion.value.indexOf(name)
+  if (k !== -1) masSeleccion.value.splice(k, 1)
+  return k
+}
+function alaBarra(name) {
+  if (navSeleccion.value.length < NAV_MAX_FIJOS) {
+    sacarDeMas(name)
     navSeleccion.value.push(name)
+    cambiandoNav.value = null
+  } else {
+    // Llena: que escoja cuál sale (tocar el mismo otra vez lo cancela).
+    cambiandoNav.value = cambiandoNav.value === name ? null : name
   }
 }
-const posicionNav = (name) => {
-  const i = navSeleccion.value.indexOf(name)
-  return i === -1 ? null : i + 1
+function tocarEnBarra(i) {
+  if (!cambiandoNav.value) return
+  const entra = cambiandoNav.value
+  const sale  = navSeleccion.value[i]
+  const k = sacarDeMas(entra)
+  navSeleccion.value.splice(i, 1, entra)
+  // El que sale de la barra queda en Más, donde estaba el que entró.
+  masSeleccion.value.splice(k === -1 ? 0 : k, 0, sale)
+  cambiandoNav.value = null
+}
+function quitarDeBarra(i) {
+  const [sale] = navSeleccion.value.splice(i, 1)
+  masSeleccion.value.unshift(sale)
+  cambiandoNav.value = null
+}
+function alMas(name) {
+  if (!masSeleccion.value.includes(name)) masSeleccion.value.push(name)
+  cambiandoNav.value = null
+}
+function quitarDeMas(i) {
+  masSeleccion.value.splice(i, 1)
+  cambiandoNav.value = null
+}
+function mover(lista, i, paso) {
+  const j = i + paso
+  if (j < 0 || j >= lista.length) return
+  ;[lista[i], lista[j]] = [lista[j], lista[i]]
 }
 
 async function guardarNav(restablecer = false) {
   guardandoNav.value = true
   try {
     const lista = restablecer ? null : navSeleccion.value
-    await api.patch('/auth/mi-nav', { nav_favoritos: lista })
-    auth.setNavFavoritos(lista)
+    const mas   = restablecer ? null : masSeleccion.value
+    await api.patch('/auth/mi-nav', { nav_favoritos: lista, nav_mas: mas })
+    auth.setNavFavoritos(lista, mas)
     abrirPersonalizarNav.value = false
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo guardar la barra.')
@@ -451,6 +687,8 @@ async function doLogout() {
  */
 function destinoNotificacion(tipo, datos) {
   datos = datos ?? {}
+  // Un resumen del día no lleva a una sola parte: se abre su lista en la campana.
+  if (datos.resumen) return null
 
   // Si el precio ya quedó puesto en una cotización, lo que sigue es mandársela
   // al cliente: se abre la cotización, no el detalle de la consulta.
@@ -459,6 +697,17 @@ function destinoNotificacion(tipo, datos) {
   }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
+  // "Quedan N entregas sin facturar" (recordatorio del final del día): a la lista.
+  if (tipo === 'factura_electronica' && datos.sin_facturar && auth.puedeFacturarElectronica) {
+    return { name: 'facturacion-electronica' }
+  }
+  // Chat de la orden: directo al chat, para todos. Antes un conductor que
+  // comparte la venta caía en "Mis entregas" (la regla de abajo) y nunca
+  // veía la pregunta. `chat` cambia con cada mensaje: si ya estaba en esa
+  // orden, el chat se actualiza y baja hasta él.
+  if (tipo === 'orden_mensaje' && datos.orden_id) {
+    return { name: 'orden-detalle', params: { id: datos.orden_id }, query: { chat: String(datos.mensaje_id ?? 1) } }
+  }
   // Conductor: cualquier aviso con orden_id lo lleva a sus entregas.
   if (tipo === 'despacho_asignado' || (auth.usuario?.rol === 'conductor' && datos.orden_id)) {
     return { name: 'mis-entregas' }
@@ -469,8 +718,16 @@ function destinoNotificacion(tipo, datos) {
       return { name: 'inventario', query: ids?.length ? { abrir: ids.join(',') } : {} }
     }
     if (tipo === 'paso_produccion' && auth.tieneAccesoPasos) return { name: 'mis-pasos' }
+    // "Orden pendiente de facturación" con la facturación electrónica prendida,
+    // o una factura electrónica que no salió: a la revisión de la factura.
+    if ((datos.factura_electronica || tipo === 'factura_electronica') && auth.puedeFacturarElectronica) {
+      return { name: 'factura-orden', params: { id: datos.orden_id }, query: datos.pago_id ? { pago: datos.pago_id } : {} }
+    }
     return { name: 'orden-detalle', params: { id: datos.orden_id } }
   }
+  // El cliente firmó el enlace de una orden que todavía no se ha creado: a
+  // Nueva orden, donde se retoma la que se dejó a medias con su firma.
+  if (tipo === 'anexo_firmado' && datos.anexo_id) return { name: 'nueva-orden' }
   // Un surtido por validar se acepta en Inventario, sea quien sea.
   if (datos.surtido_id)       return { name: 'inventario' }
   if (tipo === 'stock_agotado') return { name: auth.isSupervisor ? 'surtir' : 'inventario' }
@@ -483,9 +740,11 @@ function destinoNotificacion(tipo, datos) {
     return { name: 'inventario', query: ids?.length ? { abrir: ids.join(',') } : {} }
   }
   if (datos.compra_id)        return { name: 'compras' }
+  if (datos.visita_id)        return { name: 'citas', query: { visita: datos.visita_id } }
   if (datos.cita_id)          return { name: 'citas' }
   if (datos.conversacion_id || tipo === 'redes')     return { name: 'redes' }
   if (datos.comision_id || tipo === 'comisiones')    return { name: 'comisiones' }
+  if (tipo === 'finanzas')    return { name: 'finanzas', query: datos.pestana ? { pestana: datos.pestana } : {} }
   if (datos.produccion_id)    return { name: auth.tieneAccesoPasos ? 'mis-pasos' : 'produccion' }
   // Encargos: el descuento le llega al trabajador y lo lleva a su propia
   // ficha, donde puede ver qué se contó ese día; el aviso de "toca revisar"
@@ -498,12 +757,30 @@ function destinoNotificacion(tipo, datos) {
 
 // Borra todas, también las que no se han cargado: un toque sin querer no puede
 // dejar a nadie sin sus avisos.
-function limpiarNotificaciones() {
-  if (!confirm('¿Borrar todas tus notificaciones? No se pueden recuperar.')) return
+async function limpiarNotificaciones() {
+  if (!await confirmar('¿Borrar todas tus notificaciones? No se pueden recuperar.', { boton: 'Borrar todas', tono: 'peligro' })) return
   notif.eliminarTodas()
 }
 
+/** Abre la campana con un resumen del día desplegado (al tocarlo en el celular). */
+function abrirResumen(id) {
+  abrirNotif.value = true
+  resumenAbierto.value = id ?? null
+}
+
+/** Desde la lista de un resumen: a la orden (o a lo que sea), cerrando la campana. */
+function irDesdeResumen(destino) {
+  abrirNotif.value = false
+  router.push(destino)
+}
+
 async function abrirNotificacion(n) {
+  // El resumen del día se despliega ahí mismo en vez de llevar a una pantalla.
+  if (n.datos?.resumen) {
+    if (!n.leida) notif.leer(n.id)
+    resumenAbierto.value = resumenAbierto.value === n.id ? null : n.id
+    return
+  }
   notif.leer(n.id)
   abrirNotif.value = false
   const destino = destinoNotificacion(n.tipo, n.datos ?? {})
@@ -540,7 +817,8 @@ function tipoIcono(tipo) {
     stock_agotado:      ArchiveBoxArrowDownIcon,
     redes:              ChatBubbleLeftRightIcon,
     comisiones:         ReceiptPercentIcon,
-    cita_recordatorio:          CalendarDaysIcon,
+    finanzas:           PresentationChartLineIcon,
+    cita_recordatorio:         CalendarDaysIcon,
     despacho_asignado:          TruckIcon,
     ruta_atrasada:              ExclamationTriangleIcon,
     consulta_costo_nueva:       CurrencyDollarIcon,
@@ -572,10 +850,12 @@ function formatFecha(iso) {
     <header v-if="showNav" class="sticky top-0 z-10 bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
       <!-- En pantallas angostas el chip de perfil crecia hasta comerse el
            nombre. El logo solo ya identifica: el texto vuelve desde `sm`. -->
-      <div class="flex items-center gap-2 min-w-0">
-        <img src="/sodege_logo.png" alt="SODEGE" class="h-8 w-auto object-contain shrink-0" />
+      <!-- Logo y nombre llevan al Inicio, como en cualquier página (usuario, 2026-12-03). -->
+      <RouterLink :to="{ name: 'dashboard' }" title="Ir al inicio" aria-label="Ir al inicio"
+        class="flex items-center gap-2 min-w-0 rounded-lg">
+        <img src="/sodege_logo.png" alt="SODEGE" class="logo-app h-8 w-auto object-contain shrink-0" />
         <span class="hidden sm:inline font-bold text-blue-600 text-lg">SODEGE</span>
-      </div>
+      </RouterLink>
       <div class="flex items-center gap-2 min-w-0 shrink-0">
         <!-- Chip de perfil activo / cambio rápido. Con más de dos perfiles
              va en rueda: pasa al siguiente, y el nombre gris dice a cuál.
@@ -636,6 +916,7 @@ function formatFecha(iso) {
                     v-if="notif.noLeidas > 0"
                     @click="notif.leerTodas()"
                     class="text-xs text-blue-600 hover:underline whitespace-nowrap"
+                    title="Las urgentes se quedan hasta que las abras o las borres"
                   >
                     Leer todas
                   </button>
@@ -659,9 +940,9 @@ function formatFecha(iso) {
                 v-for="n in notificacionesOrdenadas"
                 :key="n.id"
                 :class="[
-                  'flex items-start border-b transition-colors',
+                  'flex flex-wrap items-start border-b transition-colors',
                   n.urgente && !n.leida
-                    ? 'bg-red-50 border-red-100'
+                    ? 'aviso-urgente'
                     : (!n.leida ? 'bg-blue-50 border-gray-50' : 'border-gray-50 hover:bg-gray-50'),
                 ]"
               >
@@ -682,8 +963,13 @@ function formatFecha(iso) {
                         >URGENTE</span>
                         {{ n.titulo }}
                       </p>
-                      <p class="text-xs text-gray-500 leading-snug mt-0.5 break-words">{{ n.mensaje }}</p>
-                      <p class="text-[11px] text-gray-400 mt-1">{{ formatFecha(n.created_at) }}</p>
+                      <p v-if="!(n.datos?.resumen && resumenAbierto === n.id)" class="text-xs text-gray-500 leading-snug mt-0.5 break-words">{{ n.mensaje }}</p>
+                      <p class="text-[11px] text-gray-400 mt-1">
+                        {{ formatFecha(n.created_at) }}
+                        <span v-if="n.datos?.resumen" class="text-blue-600 font-semibold">
+                          · {{ resumenAbierto === n.id ? 'Ocultar lista' : 'Ver la lista' }}
+                        </span>
+                      </p>
                     </div>
                     <span
                       v-if="!n.leida"
@@ -698,6 +984,14 @@ function formatFecha(iso) {
                 >
                   <TrashIcon class="w-3.5 h-3.5" />
                 </button>
+                <!-- Resumen del día: la lista de órdenes, cada una desplegable y con su enlace -->
+                <ResumenNotificacion
+                  v-if="n.datos?.resumen && resumenAbierto === n.id"
+                  class="basis-full"
+                  :n="n"
+                  :destino="destinoNotificacion"
+                  @ir="irDesdeResumen"
+                />
               </div>
 
               <!-- Las anteriores no se borran: se piden de a 50 -->
@@ -740,7 +1034,7 @@ function formatFecha(iso) {
            seis o siete ítems quedaban a 50px, donde "Consultar costo" no cabe. -->
       <Transition name="slide-up">
         <div
-          v-if="abrirMas && navSecundarios.length"
+          v-if="abrirMas && (navSecundarios.length || navPersonalizable)"
           class="grid grid-cols-4 sm:grid-cols-6 border-b border-gray-100 bg-white"
         >
           <button
@@ -803,7 +1097,7 @@ function formatFecha(iso) {
 
         <!-- Botón "Más" -->
         <button
-          v-if="navSecundarios.length"
+          v-if="navSecundarios.length || navPersonalizable"
           @click="abrirMas = !abrirMas"
           :class="[
             'flex-1 min-w-0 flex flex-col items-center justify-start py-2 px-0.5 gap-1 transition-colors',
@@ -841,7 +1135,7 @@ function formatFecha(iso) {
             <div>
               <h3 class="text-lg font-bold text-gray-800">Personalizar barra</h3>
               <p class="text-xs text-gray-500 mt-0.5">
-                Toca hasta <strong>{{ NAV_MAX_FIJOS }}</strong> módulos en el orden en que los quieres abajo. El resto queda en "Más".
+                Escoge hasta <strong>{{ NAV_MAX_FIJOS }}</strong> módulos para la barra de abajo y qué sale en "Más". Lo que no pongas sigue en Inicio.
               </p>
             </div>
             <button @click="abrirPersonalizarNav = false" class="text-gray-400 text-2xl leading-none">&times;</button>
@@ -854,8 +1148,8 @@ function formatFecha(iso) {
                 v-for="name in navSeleccion" :key="name"
                 class="flex-1 min-w-0 flex flex-col items-center gap-1 py-1 text-blue-600"
               >
-                <component :is="navItems.find(i => i.name === name)?.icon" class="w-5 h-5" />
-                <span class="w-full text-[10px] leading-tight text-center line-clamp-2">{{ navItems.find(i => i.name === name)?.label }}</span>
+                <component :is="navItem(name)?.icon" class="w-5 h-5" />
+                <span class="w-full text-[10px] leading-tight text-center line-clamp-2">{{ navItem(name)?.label }}</span>
               </div>
               <div v-for="n in (NAV_MAX_FIJOS - navSeleccion.length)" :key="'vacio-' + n" class="flex-1 min-w-0 flex flex-col items-center gap-1 py-1 text-gray-300">
                 <div class="w-5 h-5 rounded-full border-2 border-dashed border-gray-300" />
@@ -868,21 +1162,82 @@ function formatFecha(iso) {
             </div>
           </div>
 
+          <!-- Con la barra llena: escoger cuál sale para que entre el otro -->
+          <div v-if="cambiandoNav" class="flex items-center gap-2 rounded-lg border border-amber-300 px-3 py-2 text-xs text-amber-800">
+            <span class="flex-1">
+              La barra está llena. Toca en <strong>En la barra</strong> el módulo que quieres cambiar por
+              <strong>{{ navItem(cambiandoNav)?.label }}</strong> (el que sale queda en "Más").
+            </span>
+            <button type="button" @click="cambiandoNav = null" class="font-semibold text-amber-700">Cancelar</button>
+          </div>
+
+          <!-- 1. La barra: en orden, se mueve y se quita (se va a "Más") -->
           <div class="space-y-1.5">
-            <button
-              v-for="item in navItems" :key="item.name" type="button"
-              @click="toggleNavItem(item.name)"
-              :disabled="!posicionNav(item.name) && navSeleccion.length >= NAV_MAX_FIJOS"
-              :class="['w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 text-left transition-all disabled:opacity-40',
-                posicionNav(item.name) ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:border-gray-300']"
+            <p class="text-xs font-semibold text-gray-500">En la barra ({{ navSeleccion.length }}/{{ NAV_MAX_FIJOS }})</p>
+            <p v-if="!navEnBarra.length" class="text-xs text-gray-400">Vacía: pasa un módulo de "Más" o de "Otros módulos".</p>
+            <div
+              v-for="(item, i) in navEnBarra" :key="item.name"
+              @click="tocarEnBarra(i)"
+              :class="['flex items-center gap-2 px-3 py-2 rounded-xl border-2 transition-all',
+                cambiandoNav ? 'border-amber-400 bg-white cursor-pointer hover:bg-amber-50' : 'border-blue-500 bg-white']"
             >
-              <span :class="['w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0',
-                posicionNav(item.name) ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-400']">
-                {{ posicionNav(item.name) ?? '+' }}
-              </span>
+              <span class="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">{{ i + 1 }}</span>
               <component :is="item.icon" class="w-5 h-5 text-gray-500 flex-shrink-0" />
-              <span class="text-sm font-medium text-gray-800">{{ item.label }}</span>
-            </button>
+              <span class="flex-1 min-w-0 truncate text-sm font-medium text-gray-800">{{ item.label }}</span>
+              <template v-if="!cambiandoNav">
+                <button type="button" @click.stop="mover(navSeleccion, i, -1)" :disabled="i === 0" aria-label="Subir"
+                  class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ChevronUpIcon class="w-4 h-4" /></button>
+                <button type="button" @click.stop="mover(navSeleccion, i, 1)" :disabled="i === navEnBarra.length - 1" aria-label="Bajar"
+                  class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ChevronDownIcon class="w-4 h-4" /></button>
+                <button type="button" @click.stop="quitarDeBarra(i)" aria-label="Quitar de la barra (pasa a Más)"
+                  class="p-1.5 rounded-lg text-red-500 hover:bg-gray-100"><XMarkIcon class="w-4 h-4" /></button>
+              </template>
+              <span v-else class="text-xs font-semibold text-amber-700 flex-shrink-0">Cambiar</span>
+            </div>
+          </div>
+
+          <!-- 2. "Más": en orden; se pasa a la barra o se quita (queda en Otros) -->
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-gray-500">En "Más" ({{ navEnMas.length }})</p>
+            <p v-if="!navEnMas.length" class="text-xs text-gray-400">Vacío: en "Más" solo saldrá "Personalizar barra".</p>
+            <div
+              v-for="(item, i) in navEnMas" :key="item.name"
+              :class="['flex items-center gap-2 px-3 py-2 rounded-xl border-2 transition-all',
+                cambiandoNav === item.name ? 'border-amber-400 bg-white' : 'border-gray-200 bg-white']"
+            >
+              <component :is="item.icon" class="w-5 h-5 text-gray-500 flex-shrink-0" />
+              <span class="flex-1 min-w-0 truncate text-sm font-medium text-gray-800">{{ item.label }}</span>
+              <button type="button" @click="alaBarra(item.name)"
+                class="px-2 py-1 rounded-lg text-xs font-semibold text-blue-600 hover:bg-gray-100 flex-shrink-0">
+                {{ cambiandoNav === item.name ? 'Escoge cuál sale' : 'A la barra' }}
+              </button>
+              <button type="button" @click="mover(masSeleccion, i, -1)" :disabled="i === 0" aria-label="Subir"
+                class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ChevronUpIcon class="w-4 h-4" /></button>
+              <button type="button" @click="mover(masSeleccion, i, 1)" :disabled="i === navEnMas.length - 1" aria-label="Bajar"
+                class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ChevronDownIcon class="w-4 h-4" /></button>
+              <button type="button" @click="quitarDeMas(i)" aria-label="Quitar de Más"
+                class="p-1.5 rounded-lg text-red-500 hover:bg-gray-100"><XMarkIcon class="w-4 h-4" /></button>
+            </div>
+          </div>
+
+          <!-- 3. Lo que no sale en ningún lado (siguen en Inicio) -->
+          <div v-if="navOtros.length" class="space-y-1.5">
+            <p class="text-xs font-semibold text-gray-500">Otros módulos</p>
+            <p class="text-[11px] text-gray-400 -mt-1">No salen abajo; siguen en Inicio.</p>
+            <div
+              v-for="item in navOtros" :key="item.name"
+              :class="['flex items-center gap-2 px-3 py-2 rounded-xl border-2 border-dashed transition-all',
+                cambiandoNav === item.name ? 'border-amber-400 bg-white' : 'border-gray-200 bg-white']"
+            >
+              <component :is="item.icon" class="w-5 h-5 text-gray-400 flex-shrink-0" />
+              <span class="flex-1 min-w-0 truncate text-sm text-gray-600">{{ item.label }}</span>
+              <button type="button" @click="alMas(item.name)"
+                class="px-2 py-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-100 flex-shrink-0">+ Más</button>
+              <button type="button" @click="alaBarra(item.name)"
+                class="px-2 py-1 rounded-lg text-xs font-semibold text-blue-600 hover:bg-gray-100 flex-shrink-0">
+                {{ cambiandoNav === item.name ? 'Escoge cuál sale' : '+ Barra' }}
+              </button>
+            </div>
           </div>
 
           <div class="flex gap-3">
@@ -903,10 +1258,20 @@ function formatFecha(iso) {
     <ScrollToTop />
 
     <!-- PWA install prompt -->
-    <AppInstallPrompt />
+    <AppInstallPrompt :oculto="esPaginaDelCliente" />
+
+    <!-- Se subió algo nuevo y esta pestaña sigue con lo viejo: que recargue.
+         Solo con sesión: en la página del cliente (catálogo, firma) no. -->
+    <AvisoVersionNueva v-if="showNav" />
 
     <!-- Toasts globales -->
     <ToastContainer />
+
+    <!-- Foto en grande con Descargar y Compartir (useVisorFoto) -->
+    <VisorFoto />
+
+    <!-- Confirmar con una hoja propia, no con el confirm() del navegador (useConfirmar) -->
+    <HojaConfirmar />
 
     <!-- Agente de IA — solo supervisor, vendedor y ebanista -->
     <!-- Tampoco en las páginas para el cliente (catálogos): aunque quien las

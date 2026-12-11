@@ -10,25 +10,36 @@ import api from '@/api'
 import { crearFicha } from '@/api/fichas'
 import { useToast } from '@/composables/useToast'
 import { comprimirImagen } from '@/utils/comprimirImagen'
+import { cloudinaryOpt } from '@/utils/cloudinary'
 import IconoS from '@/components/common/IconoS.vue'
 import PanelCostos from './PanelCostos.vue'
 import CostoBarra from './CostoBarra.vue'
 import FichaItemFila from './FichaItemFila.vue'
 import PickerMaterial from './PickerMaterial.vue'
 import PickerTarifa from './PickerTarifa.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useCostos } from './useCostos'
 
-defineProps({ categorias: { type: Array, default: () => [] } })
+const props = defineProps({
+  categorias: { type: Array, default: () => [] },
+  // Receta de un producto de Inventario: { producto, version, categoria_ficha }.
+  // El nombre, la categoría y la foto salen de allá (no hay que escribirlos dos veces).
+  destino:    { type: Object, default: null },
+})
 const emit = defineEmits(['cerrar', 'creada'])
 
 const toast = useToast()
 const { formatPeso, tarifaHoraDe, nombreProceso } = useCostos()
 
-const nombre     = ref('')
-const categoria  = ref('')
+const producto   = props.destino?.producto ?? null
+const version    = props.destino?.version ?? null
+const nombre     = ref(producto ? [producto.nombre, version?.opcion].filter(Boolean).join(' ').toUpperCase() : '')
+const categoria  = ref(producto ? (props.destino.categoria_ficha || producto.categoria || '') : '')
 const items      = ref([])
 const foto       = ref(null)
+// Sin foto propia se muestra la del producto (no se copia: sigue a la de Inventario)
 const fotoUrl    = ref('')
+const fotoProducto = producto?.foto_url ? cloudinaryOpt(producto.foto_url, 160) : ''
 const creando    = ref(false)
 const pickerMaterial = ref(false)
 const pickerTarifa   = ref(false)
@@ -36,7 +47,8 @@ let tmp = 0
 
 const totalMat = computed(() => items.value.filter(i => !i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0))
 const totalMO  = computed(() => items.value.filter(i =>  i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0))
-const hayAlgo  = computed(() => nombre.value.trim() || items.value.length)
+// Lo que vino del producto no cuenta como "algo escrito"
+const hayAlgo  = computed(() => items.value.length || foto.value || (!producto && nombre.value.trim()))
 
 function agregar(campos) {
   const item = { _tmp: ++tmp, cantidad: 1, unidad: null, precio_unitario: 0, subtotal: 0, es_mano_obra: false, material_id: null, tarifa_proceso_id: null, ...campos }
@@ -50,7 +62,8 @@ function cambiar(item, campos) {
 }
 
 function elegirMaterial(m) {
-  agregar({ descripcion: m.nombre, unidad: m.unidad, precio_unitario: parseFloat(m.precio_unitario) || 0, material_id: m.id })
+  agregar({ descripcion: m.nombre, unidad: m.unidad, precio_unitario: parseFloat(m.precio_unitario) || 0, material_id: m.id,
+    material: { id: m.id, color: m.color ?? null } })
   pickerMaterial.value = false
 }
 
@@ -62,6 +75,12 @@ function elegirTarifa(p) {
   pickerTarifa.value = false
 }
 
+// Mano de obra por trabajo (Esqueletería…): el costo es el que se escribió, nadie lo recalcula
+function elegirTipo({ tipo, costo }) {
+  agregar({ descripcion: tipo.nombre, unidad: 'trabajo', cantidad: 1, precio_unitario: costo, es_mano_obra: true, tipo_mano_obra_id: tipo.id })
+  pickerTarifa.value = false
+}
+
 function onFoto(e) {
   const file = e.target.files?.[0]
   if (!file) return
@@ -69,8 +88,8 @@ function onFoto(e) {
   fotoUrl.value = URL.createObjectURL(file)
 }
 
-function cerrar() {
-  if (hayAlgo.value && !confirm('¿Descartar la ficha nueva?')) return
+async function cerrar() {
+  if (hayAlgo.value && !await confirmar('¿Descartar la ficha nueva?', { boton: 'Descartar', tono: 'peligro' })) return
   emit('cerrar')
 }
 
@@ -92,6 +111,8 @@ async function crear() {
       nombre:    nombre.value.trim().toUpperCase(),
       categoria: categoria.value.trim().toUpperCase(),
       foto_url:  urlFoto,
+      producto_id:        producto?.id ?? null,
+      variante_config_id: version?.config_id ?? null,
       items: items.value.map((i, orden) => ({
         seccion:           null,
         descripcion:       i.descripcion,
@@ -101,6 +122,7 @@ async function crear() {
         es_mano_obra:      i.es_mano_obra,
         material_id:       i.material_id,
         tarifa_proceso_id: i.tarifa_proceso_id,
+        tipo_mano_obra_id: i.tipo_mano_obra_id ?? null,
         orden,
       })),
     })
@@ -115,13 +137,15 @@ async function crear() {
 </script>
 
 <template>
-  <PanelCostos titulo="Nueva ficha técnica" subtitulo="Lo que cuesta fabricar un mueble" @cerrar="cerrar">
+  <PanelCostos :titulo="producto ? 'Receta del producto' : 'Nueva ficha técnica'"
+    :subtitulo="producto ? [producto.nombre, version?.opcion].filter(Boolean).join(' · ') : 'Lo que cuesta fabricar un mueble'"
+    @cerrar="cerrar">
     <template #acciones>
       <button @click="crear" :disabled="creando"
         class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">
         <IconoS v-if="creando" class="w-3.5 h-3.5" />
         <CheckIcon v-else class="w-3.5 h-3.5" />
-        {{ creando ? 'Creando…' : 'Crear ficha' }}
+        {{ creando ? 'Creando…' : producto ? 'Crear receta' : 'Crear ficha' }}
       </button>
     </template>
 
@@ -130,7 +154,7 @@ async function crear() {
       <div class="flex gap-3">
         <label class="relative w-20 h-20 flex-shrink-0 rounded-xl border border-dashed border-gray-300 bg-gray-50 flex items-center justify-center cursor-pointer overflow-hidden hover:bg-gray-100"
           title="Foto del mueble (opcional)">
-          <img v-if="fotoUrl" :src="fotoUrl" alt="" class="absolute inset-0 w-full h-full object-cover" />
+          <img v-if="fotoUrl || fotoProducto" :src="fotoUrl || fotoProducto" alt="" class="absolute inset-0 w-full h-full object-cover" />
           <span v-else class="flex flex-col items-center text-gray-400">
             <PhotoIcon class="w-6 h-6" /><span class="text-[11px] mt-0.5">Foto</span>
           </span>
@@ -184,5 +208,5 @@ async function crear() {
 
   <PickerMaterial v-if="pickerMaterial" titulo="Agregar material" permite-libre
     @elegir="elegirMaterial" @cerrar="pickerMaterial = false" />
-  <PickerTarifa v-if="pickerTarifa" @elegir="elegirTarifa" @cerrar="pickerTarifa = false" />
+  <PickerTarifa v-if="pickerTarifa" @elegir="elegirTarifa" @elegir-tipo="elegirTipo" @cerrar="pickerTarifa = false" />
 </template>

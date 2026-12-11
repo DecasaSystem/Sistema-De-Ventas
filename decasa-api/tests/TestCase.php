@@ -50,10 +50,13 @@ abstract class TestCase extends BaseTestCase
         $agregar('ordenes',        'factura_fotos',      fn ($t) => $t->json('factura_fotos')->nullable());
         $agregar('orden_items',    'cantidad_entregada', fn ($t) => $t->unsignedInteger('cantidad_entregada')->default(0));
         $agregar('orden_items',    'llevar_ahora',       fn ($t) => $t->boolean('llevar_ahora')->default(false));
+        $agregar('orden_items',    'tela_por_definir',   fn ($t) => $t->boolean('tela_por_definir')->default(false));
         $agregar('orden_items',    'devuelto_en',        fn ($t) => $t->date('devuelto_en')->nullable());
         $agregar('orden_items',    'motivo_devolucion',  fn ($t) => $t->text('motivo_devolucion')->nullable());
+        $agregar('orden_items',    'cantidad_cancelada', fn ($t) => $t->unsignedInteger('cantidad_cancelada')->default(0));
         $agregar('ordenes',        'descuento_total',    fn ($t) => $t->decimal('descuento_total', 15, 2)->default(0));
         $agregar('ordenes',        'descuento_condicionado', fn ($t) => $t->decimal('descuento_condicionado', 15, 2)->default(0));
+        $agregar('ordenes',        'costo_envio',        fn ($t) => $t->decimal('costo_envio', 15, 2)->default(0));
         $agregar('ordenes',        'descuento_condicionado_pct', fn ($t) => $t->decimal('descuento_condicionado_pct', 5, 2)->nullable());
         $agregar('ordenes',        'tienda_abonada_id',  fn ($t) => $t->unsignedBigInteger('tienda_abonada_id')->nullable());
         $agregar('ordenes',        'covendedor_id',      fn ($t) => $t->unsignedBigInteger('covendedor_id')->nullable());
@@ -65,7 +68,24 @@ abstract class TestCase extends BaseTestCase
         $agregar('devoluciones',   'preferencia_cliente', fn ($t) => $t->string('preferencia_cliente')->nullable());
         $agregar('despacho_items', 'firma_omitida_motivo', fn ($t) => $t->string('firma_omitida_motivo')->nullable());
         $agregar('despacho_items', 'fotos_producto',     fn ($t) => $t->json('fotos_producto')->nullable());
+        // Flete de cada viaje extra (2026_12_10_000003).
+        $agregar('despacho_items', 'flete',              fn ($t) => $t->decimal('flete', 15, 2)->default(0));
+        $agregar('despacho_items', 'flete_cobrado',      fn ($t) => $t->decimal('flete_cobrado', 15, 2)->default(0));
         $agregar('orden_items',    'retapizar',          fn ($t) => $t->boolean('retapizar')->default(false));
+        // Declaración de diseños especiales (2026_10_25_000001).
+        $agregar('orden_items',    'ficha_especial',     fn ($t) => $t->json('ficha_especial')->nullable());
+        $agregar('ordenes',        'declaracion_foto_url', fn ($t) => $t->string('declaracion_foto_url', 500)->nullable());
+        $agregar('ordenes',        'anticipo_borrador',  fn ($t) => $t->json('anticipo_borrador')->nullable());
+        // "Lo recoge en la tienda" (2026_11_28_000001).
+        $agregar('ordenes',        'recoge_en_tienda',   fn ($t) => $t->boolean('recoge_en_tienda')->default(false));
+        // El descuento propio de cada producto (2026_12_04_000001).
+        $agregar('orden_items',    'descuento_unitario', fn ($t) => $t->decimal('descuento_unitario', 12, 2)->default(0));
+        $agregar('orden_items',    'descuento_pct',      fn ($t) => $t->decimal('descuento_pct', 5, 2)->nullable());
+        // El costo de fabricación congelado el día de la venta (2026_12_05_000001).
+        $agregar('orden_items',    'costo_unitario',            fn ($t) => $t->decimal('costo_unitario', 12, 2)->nullable());
+        $agregar('orden_items',    'costo_materiales_unitario', fn ($t) => $t->decimal('costo_materiales_unitario', 12, 2)->nullable());
+        $agregar('orden_items',    'costo_ficha_id',            fn ($t) => $t->unsignedBigInteger('costo_ficha_id')->nullable());
+        $agregar('orden_items',    'costo_congelado_at',        fn ($t) => $t->timestamp('costo_congelado_at')->nullable());
 
         // Vender con "se lo lleva ahora" abre una entrega de mostrador, así
         // que hasta una prueba que solo crea órdenes necesita dónde escribirla.
@@ -87,6 +107,7 @@ abstract class TestCase extends BaseTestCase
                 $t->string('recibido_por_cedula')->nullable(); $t->boolean('conforme')->nullable();
                 $t->string('observaciones_entrega')->nullable(); $t->string('foto_novedad_url')->nullable();
                 $t->string('firma_omitida_motivo')->nullable(); $t->timestamp('entregado_at')->nullable();
+                $t->decimal('flete', 15, 2)->default(0); $t->decimal('flete_cobrado', 15, 2)->default(0);
             });
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('inventario_movimientos')) {
@@ -156,6 +177,10 @@ abstract class TestCase extends BaseTestCase
                 $t->timestamp('created_at')->nullable();
             });
         }
+        // Garantías: lo arreglado que vuelve a la casa no mueve inventario.
+        $agregar('orden_items',    'cantidad_en_garantia', fn ($t) => $t->unsignedInteger('cantidad_en_garantia')->default(0));
+        $agregar('entrega_lineas', 'unidades_garantia',    fn ($t) => $t->unsignedInteger('unidades_garantia')->default(0));
+
         if (! \Illuminate\Support\Facades\Schema::hasTable('produccion')) {
             \Illuminate\Support\Facades\Schema::create('produccion', function ($t) {
                 $t->id(); $t->unsignedBigInteger('orden_item_id')->nullable(); $t->string('estado')->default('pendiente');
@@ -173,6 +198,29 @@ abstract class TestCase extends BaseTestCase
                 $t->unsignedBigInteger('decidido_por_id')->nullable(); $t->timestamp('decidido_at')->nullable();
                 $t->text('notas_decision')->nullable(); $t->decimal('monto_devuelto', 12, 2)->nullable();
                 $t->unsignedBigInteger('caja_movimiento_id')->nullable(); $t->timestamps();
+            });
+        }
+        // Cambio de producto: a dónde va lo devuelto y cuándo se recoge.
+        $agregar('devoluciones',   'destino',            fn ($t) => $t->string('destino', 20)->nullable());
+        $agregar('devoluciones',   'tienda_destino_id',  fn ($t) => $t->unsignedBigInteger('tienda_destino_id')->nullable());
+        $agregar('devoluciones',   'recoger_el',         fn ($t) => $t->date('recoger_el')->nullable());
+        $agregar('devoluciones',   'recoger_con_entrega', fn ($t) => $t->boolean('recoger_con_entrega')->default(false));
+        $agregar('devoluciones',   'recibido_at',        fn ($t) => $t->timestamp('recibido_at')->nullable());
+        $agregar('devoluciones',   'recibido_por_id',    fn ($t) => $t->unsignedBigInteger('recibido_por_id')->nullable());
+
+        // Cancelar una orden por cualquier camino (CancelacionDeOrden): cierra
+        // los pasos del taller y las consultas de costo pendientes.
+        if (! \Illuminate\Support\Facades\Schema::hasTable('produccion_pasos')) {
+            \Illuminate\Support\Facades\Schema::create('produccion_pasos', function ($t) {
+                $t->id(); $t->unsignedBigInteger('produccion_id'); $t->string('estado')->default('pendiente');
+                $t->string('nombre')->nullable(); $t->timestamps();
+            });
+        }
+        if (! \Illuminate\Support\Facades\Schema::hasTable('consultas_costo')) {
+            \Illuminate\Support\Facades\Schema::create('consultas_costo', function ($t) {
+                $t->id(); $t->unsignedBigInteger('orden_id')->nullable(); $t->string('estado')->nullable();
+                $t->unsignedBigInteger('asignado_a_id')->nullable(); $t->timestamp('respondido_at')->nullable();
+                $t->timestamps();
             });
         }
     }

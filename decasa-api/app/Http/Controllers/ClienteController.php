@@ -55,7 +55,8 @@ class ClienteController extends Controller
             'categorias_interes' => 'nullable|array',
             'categorias_interes.*' => 'string|max:50',
             'notas_interes'    => 'nullable|string|max:1000',
-        ]);
+        ] + self::REGLAS_FISCALES);
+        $data = self::datosFiscales($data);
 
         // Auto-asignar tienda del vendedor si no se proporcionó
         if (empty($data['tienda_id']) && $request->user()?->tienda_default_id) {
@@ -73,6 +74,14 @@ class ClienteController extends Controller
      */
     public function update(Request $request, int $id)
     {
+        // Los datos del cliente los corrigen quienes le venden o le facturan.
+        // Antes cualquier sesión (taller, conductor) podía cambiarle el
+        // teléfono o la cédula a cualquiera (revisión de seguridad, 2026-11-14).
+        $u = $request->user();
+        if (! in_array($u->rol, ['supervisor', 'vendedor'], true) && ! $u->facturacion) {
+            return response()->json(['message' => 'Tu cuenta no puede editar clientes.'], 403);
+        }
+
         $cliente = Cliente::findOrFail($id);
 
         $data = $request->validate([
@@ -86,7 +95,8 @@ class ClienteController extends Controller
             'categorias_interes' => 'sometimes|nullable|array',
             'categorias_interes.*' => 'string|max:50',
             'notas_interes'     => 'sometimes|nullable|string|max:1000',
-        ]);
+        ] + self::REGLAS_FISCALES);
+        $data = self::datosFiscales($data, $cliente);
 
         $cliente->update($data);
 
@@ -94,27 +104,55 @@ class ClienteController extends Controller
     }
 
     /**
+     * Si es persona o empresa (NIT y su dígito), desde Nueva orden (usuario,
+     * 2026-11-13: "para no tener que estar corrigiendo" al facturar). Los
+     * mismos valores que guarda Facturación electrónica.
+     */
+    private const REGLAS_FISCALES = [
+        'tipo_documento' => 'sometimes|nullable|in:CC,NIT,CE,PP,TI,PEP,DIE,NUIP,TE,RC,FOREIGN_NIT',
+        'dv'             => 'sometimes|nullable|string|max:2',
+        'tipo_persona'   => 'sometimes|nullable|in:natural,juridica',
+    ];
+
+    /**
+     * Lo fiscal, limpio: solo las columnas que existen; con NIT y sin dígito,
+     * el dígito se calcula; si cambió la identidad, el contacto de Alegra
+     * guardado ya no es este cliente.
+     */
+    private static function datosFiscales(array $data, ?Cliente $antes = null): array
+    {
+        foreach (['tipo_documento', 'dv', 'tipo_persona'] as $k) {
+            if (array_key_exists($k, $data) && ! \App\Support\Esquema::columna('clientes', $k)) unset($data[$k]);
+        }
+        $tipo = $data['tipo_documento'] ?? $antes?->tipo_documento;
+        $doc  = $data['cedula'] ?? $antes?->cedula;
+        // Sin dígito escrito: se calcula si no tenía o si cambió el número (el viejo ya no sirve).
+        $cambioDoc = $antes && array_key_exists('cedula', $data) && $data['cedula'] !== $antes->cedula;
+        if ($tipo === 'NIT' && $doc && ctype_digit((string) $doc) && empty($data['dv'])
+            && ($cambioDoc || empty($antes?->dv)) && \App\Support\Esquema::columna('clientes', 'dv')) {
+            $data['dv'] = (string) \App\Services\Facturacion\ArmarFactura::digitoVerificacion((string) $doc);
+        }
+        if ($antes && \App\Support\Esquema::columna('clientes', 'alegra_contacto_id')
+            && ((array_key_exists('cedula', $data) && $data['cedula'] !== $antes->cedula)
+                || (array_key_exists('tipo_documento', $data) && $data['tipo_documento'] !== $antes->tipo_documento))) {
+            $data['alegra_contacto_id'] = null;
+        }
+
+        return $data;
+    }
+
+    /**
      * GET /api/clientes/{id}
      * Retorna el cliente con sus estadísticas.
      */
-    public function show(Request $request, int $id)
+    public function show(int $id)
     {
         $cliente = Cliente::findOrFail($id);
-
-        // Los clientes son compartidos (cualquiera los busca para atenderlos),
-        // pero sus órdenes no: las cuentas salen solo de las que esta persona
-        // puede ver (Orden::visiblesPara, regla 5 de AGENT.md). Antes sumaban
-        // también las de otras tiendas. Revisión de seguridad, H9.
-        $usuario  = $request->user();
-        $visibles = $usuario->veTodasLasOrdenes()
-            ? null
-            : Orden::visiblesPara($usuario)->where('cliente_id', $id)->select('id');
 
         // Estadísticas en una sola query
         $stats = DB::table('ordenes as o')
             ->leftJoin('pagos as p', 'p.orden_id', '=', 'o.id')
             ->where('o.cliente_id', $id)
-            ->when($visibles, fn ($q) => $q->whereIn('o.id', $visibles))
             ->selectRaw('
                 COUNT(DISTINCT o.id)                          AS total_ordenes,
                 MAX(o.created_at)                             AS ultima_compra,
@@ -125,7 +163,6 @@ class ClienteController extends Controller
         // Canal más usado
         $canalFrec = DB::table('ordenes')
             ->where('cliente_id', $id)
-            ->when($visibles, fn ($q) => $q->whereIn('id', $visibles))
             ->whereNotNull('canal')
             ->select('canal', DB::raw('COUNT(*) as total'))
             ->groupBy('canal')
@@ -373,15 +410,16 @@ class ClienteController extends Controller
     {
         Cliente::findOrFail($id);
 
+        // Con la regla de siempre de qué órdenes ve cada quien (AGENT.md,
+        // regla 5): antes salían todas las del cliente, con su plata, a
+        // cualquier sesión (revisión de seguridad, 2026-11-14).
         $ordenes = Orden::with([
             'tienda:id,nombre',
             'vendedor:id,nombre',
         ])
+            ->visiblesPara($request->user())
             ->withSum('pagos', 'monto')
             ->where('cliente_id', $id)
-            // Solo las que esta persona puede abrir; GET /ordenes/{id} le
-            // negaba las mismas que aquí le salían con montos y saldo (H9).
-            ->visiblesPara($request->user())
             ->orderByDesc('created_at')
             ->paginate(15);
 

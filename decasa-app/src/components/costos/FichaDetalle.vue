@@ -9,14 +9,17 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import {
-  PencilSquareIcon, DocumentDuplicateIcon, TrashIcon, PhotoIcon, PlusIcon,
+  PencilSquareIcon, DocumentDuplicateIcon, PhotoIcon, PlusIcon,
   LinkIcon, ExclamationTriangleIcon, CheckIcon, ArrowsRightLeftIcon,
+  ArchiveBoxIcon, ArrowDownTrayIcon, PrinterIcon, ClockIcon, ArrowUpTrayIcon,
 } from '@heroicons/vue/24/outline'
 import api from '@/api'
-import { getFicha, actualizarFicha, eliminarFicha, duplicarFicha, vincularProducto } from '@/api/fichas'
+import { getFicha, actualizarFicha, eliminarFicha, duplicarFicha, vincularProducto, getHistorialFicha } from '@/api/fichas'
+import { excelReceta, imprimirReceta } from './exportarReceta'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { useVisorFoto } from '@/composables/useVisorFoto'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import IconoS from '@/components/common/IconoS.vue'
@@ -26,6 +29,8 @@ import FichaItemFila from './FichaItemFila.vue'
 import PickerMaterial from './PickerMaterial.vue'
 import PickerProducto from './PickerProducto.vue'
 import PickerTarifa from './PickerTarifa.vue'
+import PasarAInventario from './PasarAInventario.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useCostos } from './useCostos'
 
 const props = defineProps({
@@ -87,8 +92,8 @@ function empezarEdicion() {
   editando.value   = true
 }
 
-function cancelarEdicion() {
-  if (hayCambios.value && !confirm('¿Descartar los cambios sin guardar?')) return
+async function cancelarEdicion() {
+  if (hayCambios.value && !await confirmar('¿Descartar los cambios sin guardar?', { boton: 'Descartar', tono: 'peligro' })) return
   editando.value = false
   borrador.value = null
 }
@@ -103,8 +108,21 @@ function recalcular() {
   for (const i of b.items) i.subtotal = Math.round((parseFloat(i.cantidad) || 0) * (parseFloat(i.precio_unitario) || 0) * 100) / 100
   b.costo_materiales = b.items.filter(i => !i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0)
   b.costo_mano_obra  = b.items.filter(i =>  i.es_mano_obra).reduce((s, i) => s + i.subtotal, 0)
-  b.costo_total      = b.costo_materiales + b.costo_mano_obra
+  // La misma cuenta del servidor (AjustesCostos::extras): el desperdicio es % de los
+  // materiales; los indirectos, % de todo lo demás. En 0 % no suman nada.
+  const pd = pctDesperdicioDe(b)
+  const pi = Number(b.pct_indirectos) || 0
+  b.costo_desperdicio = Math.round(b.costo_materiales * pd) / 100
+  b.costo_indirectos  = Math.round((b.costo_materiales + b.costo_desperdicio + b.costo_mano_obra) * pi) / 100
+  b.costo_total      = b.costo_materiales + b.costo_desperdicio + b.costo_mano_obra + b.costo_indirectos
 }
+
+// Desperdicio de la receta: el suyo o, vacío, el general de Tarifas
+function pctDesperdicioDe(f) {
+  const propio = f?.pct_desperdicio
+  return propio === null || propio === undefined || propio === '' ? (Number(f?.pct_desperdicio_general) || 0) : Number(propio) || 0
+}
+const pctDesperdicioVista = computed(() => pctDesperdicioDe(vista.value))
 
 function cambiarItem(item, campos) {
   Object.assign(item, campos)
@@ -170,7 +188,9 @@ async function guardar() {
 
     const { data } = await actualizarFicha(b.id, {
       nombre:    b.nombre,
+      descripcion: b.descripcion ?? null,
       categoria: b.categoria,
+      pct_desperdicio: b.pct_desperdicio === '' || b.pct_desperdicio === undefined ? null : b.pct_desperdicio,
       ...(fotoUrl !== undefined ? { foto_url: fotoUrl } : {}),
       eliminar:  eliminados.value,
       items: b.items.map(i => ({
@@ -183,6 +203,7 @@ async function guardar() {
         es_mano_obra:      !!i.es_mano_obra,
         material_id:       i.material_id ?? null,
         tarifa_proceso_id: i.tarifa_proceso_id ?? null,
+        tipo_mano_obra_id: i.tipo_mano_obra_id ?? null,
       })),
     })
     ficha.value    = normalizar(data)
@@ -197,8 +218,8 @@ async function guardar() {
   }
 }
 
-function cerrar() {
-  if (editando.value && hayCambios.value && !confirm('Hay cambios sin guardar. ¿Cerrar de todas formas?')) return
+async function cerrar() {
+  if (editando.value && hayCambios.value && !await confirmar('Hay cambios sin guardar. ¿Cerrar de todas formas?', { titulo: '¿Cerrar sin guardar?', boton: 'Cerrar sin guardar', tono: 'peligro' })) return
   emit('cerrar')
 }
 
@@ -226,6 +247,8 @@ const revisar = computed(() => {
   return {
     sinPrecio:     items.filter(i => !(i.precio_unitario > 0) || !String(i.descripcion ?? '').trim()).length,
     fueraCatalogo: items.filter(i => !i.es_mano_obra && !i.material_id && String(i.descripcion ?? '').trim()).length,
+    // Contado en una unidad distinta a la que vende el catálogo (metro vs. lámina…): no se convierte
+    unidadDistinta: items.filter(i => i.unidad_distinta).length,
   }
 })
 
@@ -236,7 +259,9 @@ const pickerProducto = ref(false)
 
 function elegirMaterial(m) {
   const p = pickerMaterial.value
-  const campos = { descripcion: m.nombre, unidad: m.unidad, precio_unitario: parseFloat(m.precio_unitario) || 0, material_id: m.id }
+  // `material`: para pintar su color de Materiales desde ya (lo demás lo guarda el servidor)
+  const campos = { descripcion: m.nombre, unidad: m.unidad, precio_unitario: parseFloat(m.precio_unitario) || 0, material_id: m.id,
+    material: { id: m.id, color: m.color ?? null } }
   if (p.item) cambiarItem(p.item, campos)
   else agregarItem({ seccion: p.seccion, ...campos })
   pickerMaterial.value = null
@@ -255,24 +280,69 @@ function elegirTarifa(p) {
   pickerTarifa.value = null
 }
 
+// Mano de obra por trabajo (Esqueletería…): el costo es el que se escribió, nadie lo recalcula
+function elegirTipo({ tipo, costo }) {
+  agregarItem({
+    seccion:           pickerTarifa.value.seccion,
+    descripcion:       tipo.nombre,
+    unidad:            'trabajo',
+    cantidad:          1,
+    precio_unitario:   costo,
+    es_mano_obra:      true,
+    tipo_mano_obra_id: tipo.id,
+  })
+  pickerTarifa.value = null
+}
+
 // ── Producto y margen ────────────────────────────────────────────────────────
 const vinculando = ref(false)
-const margen = computed(() => ficha.value?.producto ? margenDe(ficha.value.costo_total, ficha.value.producto.precio_base) : null)
+// La receta de una versión (la cama de 1.40) se compara con el precio de esa versión:
+// `precio_adicional` es su precio completo (0 = el del producto).
+const version     = computed(() => ficha.value?.variante_config ?? null)
+// Receta general de un producto con medidas: no es el costo de ninguna, no hay un precio con qué compararla
+const esGeneral   = computed(() => !!ficha.value?.producto_con_medidas && !version.value)
+const precioVenta = computed(() => {
+  if (!ficha.value?.producto || esGeneral.value) return null
+  const pv = Number(version.value?.precio_adicional) || 0
+  return pv > 0 ? pv : Number(ficha.value.producto.precio_base) || 0
+})
+const margen = computed(() => ficha.value?.producto && precioVenta.value ? margenDe(ficha.value.costo_total, precioVenta.value) : null)
+// Sin foto propia se ve la del producto de Inventario (no se copia: sigue a la de allá)
+const fotoVista   = computed(() => vista.value?.foto_url || (!editando.value ? ficha.value?.producto?.foto_url : null) || null)
 
-async function vincular(productoId) {
+// `sel` = { producto, version } del buscador, o null para quitar el producto.
+// Al vincular, el servidor le pone a la ficha el nombre y la foto del producto y deja el
+// nombre de antes como descripción: se toma todo de la respuesta.
+async function vincular(sel) {
   vinculando.value = true
   try {
-    const { data } = await vincularProducto(ficha.value.id, productoId)
-    ficha.value.producto_id = data.producto_id
-    ficha.value.producto    = data.producto
-    pickerProducto.value    = false
-    toast.success(productoId ? 'Producto vinculado' : 'Producto desvinculado')
+    const { data } = await vincularProducto(ficha.value.id, sel?.producto.id ?? null, sel?.version?.config_id ?? null)
+    const antes = ficha.value.nombre
+    Object.assign(ficha.value, {
+      producto_id:     data.producto_id,
+      producto:        data.producto,
+      variante_config: data.variante_config ?? null,
+      nombre:          data.nombre,
+      descripcion:     data.descripcion ?? null,
+      foto_url:        data.foto_url,
+    })
+    pickerProducto.value = false
+    toast.success(!sel ? 'Producto desvinculado'
+      : data.nombre !== antes ? `Vinculada: ahora se llama ${data.nombre}` : 'Producto vinculado')
     emit('actualizada', ficha.value)
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo vincular el producto.')
   } finally {
     vinculando.value = false
   }
+}
+
+// ── Pasar a Inventario: de esta receta nace el producto (usuario, 2026-12-04) ──
+const pasando = ref(false)
+async function pasadaAInventario() {
+  pasando.value = false
+  await cargar()
+  emit('actualizada', ficha.value)
 }
 
 // ── Duplicar / eliminar ──────────────────────────────────────────────────────
@@ -294,20 +364,45 @@ async function duplicar() {
 }
 
 async function eliminar() {
-  if (!confirm(`¿Eliminar la ficha "${ficha.value.nombre}"? El cotizador dejará de usarla como referencia. No se puede deshacer.`)) return
+  if (!await confirmar(`¿Archivar la receta "${ficha.value.nombre}"? Deja de contar en Costos, Finanzas y el cotizador. Se puede devolver desde "Archivadas".`, { boton: 'Archivar', tono: 'aviso' })) return
   ocupado.value = true
   try {
     await eliminarFicha(ficha.value.id)
-    toast.success('Ficha eliminada')
+    toast.success('Receta archivada')
     emit('eliminada', ficha.value.id)
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo eliminar la ficha.')
+    toast.error(e.response?.data?.message ?? 'No se pudo archivar la receta.')
   } finally {
     ocupado.value = false
   }
 }
 
-const fotoGrande = ref('')
+// ── Historial del costo ──────────────────────────────────────────────────────
+const historial       = ref(null)   // null = sin pedir
+const verHistorial    = ref(false)
+const cargandoHistorial = ref(false)
+
+async function abrirHistorial() {
+  verHistorial.value = !verHistorial.value
+  if (!verHistorial.value || historial.value) return
+  cargandoHistorial.value = true
+  try {
+    const { data } = await getHistorialFicha(ficha.value.id)
+    historial.value = data
+  } catch {
+    toast.error('No se pudo cargar el historial.')
+    verHistorial.value = false
+  } finally {
+    cargandoHistorial.value = false
+  }
+}
+const fechaCorta = (iso) => new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+// ── Excel e impresión ────────────────────────────────────────────────────────
+function sacarExcel() { excelReceta(ficha.value, precioVenta.value) }
+function imprimir() { if (!imprimirReceta(ficha.value)) toast.error('El navegador bloqueó la ventana de impresión.') }
+
+const { abrirFoto } = useVisorFoto()
 </script>
 
 <template>
@@ -329,10 +424,18 @@ const fotoGrande = ref('')
           title="Duplicar ficha" aria-label="Duplicar ficha">
           <DocumentDuplicateIcon class="w-5 h-5" />
         </button>
+        <button @click="sacarExcel" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+          title="Descargar en Excel" aria-label="Descargar la receta en Excel">
+          <ArrowDownTrayIcon class="w-5 h-5" />
+        </button>
+        <button @click="imprimir" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+          title="Imprimir" aria-label="Imprimir la receta">
+          <PrinterIcon class="w-5 h-5" />
+        </button>
         <button v-if="auth.isSupervisor" @click="eliminar" :disabled="ocupado"
           class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-gray-100 disabled:opacity-40"
-          title="Eliminar ficha" aria-label="Eliminar ficha">
-          <TrashIcon class="w-5 h-5" />
+          title="Archivar receta" aria-label="Archivar receta">
+          <ArchiveBoxIcon class="w-5 h-5" />
         </button>
         <button @click="empezarEdicion"
           class="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">
@@ -353,12 +456,16 @@ const fotoGrande = ref('')
     <AppSpinner v-if="cargando" />
 
     <div v-else-if="vista" class="p-4 space-y-4 pb-10">
-      <!-- Nombre y categoría, editables -->
+      <!-- Nombre y categoría, editables. Vinculada a un producto, el nombre es el de
+           Inventario: se cambia allá y aquí se sigue solo. -->
       <div v-if="editando" class="grid grid-cols-3 gap-3">
         <div class="col-span-2">
           <label for="ficha-nombre-ed" class="block text-xs font-medium text-gray-600 mb-1">Nombre</label>
           <input id="ficha-nombre-ed" v-model="borrador.nombre" @input="hayCambios = true" type="text"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            :readonly="!!ficha.producto_id" :title="ficha.producto_id ? 'Es el nombre del producto en Inventario' : undefined"
+            :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500',
+              ficha.producto_id ? 'bg-gray-100 text-gray-500' : '']" />
+          <p v-if="ficha.producto_id" class="text-[11px] text-gray-400 mt-0.5">El de Inventario: se cambia allá</p>
         </div>
         <div>
           <label for="ficha-cat-ed" class="block text-xs font-medium text-gray-600 mb-1">Categoría</label>
@@ -366,15 +473,31 @@ const fotoGrande = ref('')
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <datalist id="costos-categorias"><option v-for="c in categorias" :key="c" :value="c" /></datalist>
         </div>
+        <div class="col-span-3">
+          <label for="ficha-desp-ed" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio de materiales <span class="font-normal text-gray-400">(%, vacío = el general: {{ Number(ficha.pct_desperdicio_general) || 0 }} %)</span></label>
+          <input id="ficha-desp-ed" v-model="borrador.pct_desperdicio" @input="marcar" type="number" min="0" max="100" step="0.5" inputmode="decimal"
+            :placeholder="String(Number(ficha.pct_desperdicio_general) || 0)"
+            class="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="col-span-3">
+          <label for="ficha-desc-ed" class="block text-xs font-medium text-gray-600 mb-1">Descripción <span class="font-normal text-gray-400">(opcional)</span></label>
+          <textarea id="ficha-desc-ed" v-model="borrador.descripcion" @input="hayCambios = true" rows="2"
+            placeholder="Medidas, madera, acabado… (al vincularla queda aquí el nombre que tenía)"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
       </div>
+      <!-- La descripción: casi siempre el nombre que tenía en el Excel antes de vincularla -->
+      <p v-else-if="vista.descripcion" class="text-sm text-gray-600 bg-gray-50 rounded-xl px-3 py-2">
+        <span class="block text-xs text-gray-400">Descripción</span>{{ vista.descripcion }}
+      </p>
 
       <!-- Resumen: costo, de qué está hecho y contra qué precio se vende -->
       <section class="space-y-3">
         <div class="flex items-start gap-3">
           <div class="relative flex-shrink-0">
-            <button v-if="vista.foto_url" @click="!editando && (fotoGrande = vista.foto_url)" :disabled="editando"
+            <button v-if="fotoVista" @click="!editando && abrirFoto(fotoVista, { nombre: vista.nombre })" :disabled="editando"
               class="block" aria-label="Ver foto en grande">
-              <img :src="fotoArchivo ? vista.foto_url : cloudinaryOpt(vista.foto_url, 160)" alt=""
+              <img :src="fotoArchivo ? fotoVista : cloudinaryOpt(fotoVista, 160)" alt=""
                 class="w-16 h-16 rounded-xl object-cover border border-gray-200" />
             </button>
             <div v-else class="w-16 h-16 rounded-xl bg-gray-100 flex items-center justify-center text-gray-300">
@@ -386,7 +509,7 @@ const fotoGrande = ref('')
             <p class="text-2xl font-bold text-gray-900 tabular-nums leading-tight">{{ formatPeso(vista.costo_total) }}</p>
             <div v-if="editando" class="flex items-center gap-3 mt-1">
               <label class="text-xs font-medium text-blue-600 cursor-pointer hover:text-blue-800">
-                {{ vista.foto_url ? 'Cambiar foto' : 'Agregar foto' }}
+                {{ vista.foto_url ? 'Cambiar foto' : ficha.producto?.foto_url ? 'Usar otra foto' : 'Agregar foto' }}
                 <input type="file" accept="image/*" class="hidden" @change="onFoto" />
               </label>
               <button v-if="vista.foto_url" @click="quitarFoto" class="text-xs font-medium text-gray-400 hover:text-red-600">Quitar foto</button>
@@ -394,16 +517,29 @@ const fotoGrande = ref('')
           </div>
         </div>
 
-        <CostoBarra :materiales="vista.costo_materiales" :mano-obra="vista.costo_mano_obra"
-          :precio="ficha.producto?.precio_base ?? null" />
+        <CostoBarra :materiales="(Number(vista.costo_materiales) || 0) + (Number(vista.costo_desperdicio) || 0)"
+          :mano-obra="(Number(vista.costo_mano_obra) || 0) + (Number(vista.costo_indirectos) || 0)"
+          :precio="precioVenta" />
+        <!-- Desperdicio e indirectos: van dentro del costo; se dicen aparte para que se vea de dónde salen -->
+        <div v-if="Number(vista.costo_desperdicio) > 0 || Number(vista.costo_indirectos) > 0" class="text-xs text-gray-500 space-y-0.5 px-1">
+          <p v-if="Number(vista.costo_desperdicio) > 0" class="flex justify-between">
+            <span>Desperdicio de materiales ({{ pctDesperdicioVista }} %)</span><span class="tabular-nums">{{ formatPeso(vista.costo_desperdicio) }}</span>
+          </p>
+          <p v-if="Number(vista.costo_indirectos) > 0" class="flex justify-between">
+            <span>Costos indirectos ({{ Number(vista.pct_indirectos) || 0 }} %)</span><span class="tabular-nums">{{ formatPeso(vista.costo_indirectos) }}</span>
+          </p>
+        </div>
 
         <!-- Producto del catálogo -->
         <div v-if="ficha.producto" class="flex items-center gap-3 rounded-xl border border-gray-200 px-3 py-2.5">
           <div class="flex-1 min-w-0">
-            <p class="text-xs text-gray-500">Se vende como</p>
-            <p class="text-sm font-medium text-gray-800 truncate">{{ ficha.producto.nombre }}</p>
-            <p class="text-xs text-gray-500">
-              a {{ formatPeso(ficha.producto.precio_base) }}<template v-if="margen"> · {{ TEXTO_MARGEN[margen.nivel].toLowerCase() }}</template>
+            <p class="text-xs text-gray-500">{{ version ? 'Receta de la medida' : esGeneral ? 'Receta general (de ninguna medida)' : 'Receta del producto' }}</p>
+            <p class="text-sm font-medium text-gray-800 truncate">
+              {{ ficha.producto.nombre }}<template v-if="version?.opcion"> · {{ version.opcion.nombre }}</template>
+            </p>
+            <p v-if="esGeneral" class="text-xs text-gray-500">Cada medida se vende a su precio: el margen va en la receta de cada una</p>
+            <p v-else class="text-xs text-gray-500">
+              precio de venta {{ formatPeso(precioVenta) }}<template v-if="margen"> · {{ TEXTO_MARGEN[margen.nivel].toLowerCase() }}</template>
             </p>
           </div>
           <span v-if="margen" :class="['text-sm font-bold rounded-lg px-2 py-1 tabular-nums', COLOR_MARGEN[margen.nivel]]">
@@ -422,10 +558,18 @@ const fotoGrande = ref('')
             <span class="block text-xs text-gray-500">Para comparar este costo con el precio al que se vende</span>
           </span>
         </button>
+        <button v-if="!ficha.producto && auth.puedeEditarCatalogo" @click="pasando = true"
+          class="w-full flex items-center gap-3 rounded-xl border border-dashed border-gray-300 px-3 py-2.5 text-left hover:bg-gray-50">
+          <ArrowUpTrayIcon class="w-5 h-5 text-blue-600 flex-shrink-0" />
+          <span class="flex-1 min-w-0">
+            <span class="block text-sm font-medium text-gray-800">Pasar a Inventario</span>
+            <span class="block text-xs text-gray-500">Crear el producto con su precio de venta, categoría, foto y medidas</span>
+          </span>
+        </button>
       </section>
 
       <!-- Para revisar -->
-      <div v-if="!editando && (revisar.sinPrecio || revisar.fueraCatalogo)"
+      <div v-if="!editando && (revisar.sinPrecio || revisar.fueraCatalogo || revisar.unidadDistinta)"
         class="flex gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
         <ExclamationTriangleIcon class="w-4 h-4 flex-shrink-0 mt-0.5" />
         <div class="space-y-0.5">
@@ -435,6 +579,10 @@ const fotoGrande = ref('')
           <p v-if="revisar.fueraCatalogo">
             {{ revisar.fueraCatalogo }} {{ revisar.fueraCatalogo === 1 ? 'material no está' : 'materiales no están' }} en el catálogo.
             Edita la ficha y usa <ArrowsRightLeftIcon class="inline w-3.5 h-3.5 -mt-0.5" aria-label="cambiar material" /> para elegirlo del catálogo, o créalo en Materiales.
+          </p>
+          <p v-if="revisar.unidadDistinta">
+            {{ revisar.unidadDistinta }} {{ revisar.unidadDistinta === 1 ? 'material está' : 'materiales están' }} en una unidad distinta a la de Materiales.
+            El sistema no convierte: revisa que la cantidad esté en la unidad del catálogo.
           </p>
         </div>
       </div>
@@ -461,6 +609,32 @@ const fotoGrande = ref('')
         </div>
       </section>
 
+      <!-- Cómo ha cambiado el costo y por qué -->
+      <section v-if="!editando" class="rounded-xl border border-gray-200 overflow-hidden">
+        <button @click="abrirHistorial" class="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-gray-50" :aria-expanded="verHistorial">
+          <ClockIcon class="w-4 h-4 text-gray-400" />
+          <span class="flex-1 text-sm font-semibold text-gray-700">Historial del costo</span>
+          <span class="text-xs text-gray-400">{{ verHistorial ? 'Ocultar' : 'Ver' }}</span>
+        </button>
+        <div v-if="verHistorial" class="border-t border-gray-100">
+          <AppSpinner v-if="cargandoHistorial" />
+          <p v-else-if="!historial?.length" class="px-3 py-3 text-xs text-gray-400">Todavía no hay cambios anotados (se anotan desde ahora).</p>
+          <ul v-else class="divide-y divide-gray-100">
+            <li v-for="h in historial" :key="h.id" class="px-3 py-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <p class="text-sm text-gray-800 min-w-0 break-words">{{ h.motivo || 'Cambio en la receta' }}</p>
+                <span :class="['text-sm font-semibold tabular-nums whitespace-nowrap', h.despues > h.antes ? 'text-red-600' : h.despues < h.antes ? 'text-green-700' : 'text-gray-700']">
+                  {{ formatPeso(h.despues) }}
+                </span>
+              </div>
+              <p class="text-xs text-gray-500">
+                antes {{ formatPeso(h.antes) }} · {{ fechaCorta(h.fecha) }}<template v-if="h.usuario"> · {{ h.usuario }}</template>
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <button v-if="editando" @click="nuevaSeccion"
         class="w-full flex items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 py-2.5 text-xs font-semibold text-gray-500 hover:bg-gray-50">
         <PlusIcon class="w-3.5 h-3.5" />Nueva sección
@@ -477,14 +651,11 @@ const fotoGrande = ref('')
     @elegir="elegirMaterial" @cerrar="pickerMaterial = null" />
 
   <PickerTarifa v-if="pickerTarifa" :subtitulo="`En: ${(pickerTarifa.seccion || 'General').toLowerCase()}`"
-    @elegir="elegirTarifa" @cerrar="pickerTarifa = null" />
+    @elegir="elegirTarifa" @elegir-tipo="elegirTipo" @cerrar="pickerTarifa = null" />
+
+  <PasarAInventario v-if="pasando && ficha" :ficha-id="ficha.id" @hecho="pasadaAInventario" @cerrar="pasando = false" />
 
   <PickerProducto v-if="pickerProducto && ficha" :ficha="ficha" :ocupado="vinculando"
-    @elegir="p => vincular(p.id)" @cerrar="pickerProducto = false" />
+    @elegir="vincular" @cerrar="pickerProducto = false" />
 
-  <Teleport to="body">
-    <div v-if="fotoGrande" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" @click="fotoGrande = ''">
-      <img :src="cloudinaryOpt(fotoGrande, 1200)" alt="" class="max-w-full max-h-full object-contain rounded-lg" />
-    </div>
-  </Teleport>
 </template>

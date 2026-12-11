@@ -261,7 +261,19 @@ class ProduccionController extends Controller
             'destino_final' => 'nullable|in:reserva,despacho',
         ])['destino_final'] ?? 'reserva';
 
-        $participantes = $this->validarParticipantes($request, exigirAlMenosUno: true);
+        // Quién lo hizo es OPCIONAL por ahora (usuario, 2026-11-27): "que deje
+        // hacerlo sin eso, como ahora se está haciendo", mientras se decide cómo
+        // se maneja lo que va para inventario y Reserva. Desde 2026-08-25 se
+        // exigía al menos uno. Sin nadie, el paso se cierra igual; si alguien
+        // quedó apuntado al empezarlo, sigue figurando. Ojo: un paso cerrado sin
+        // nadie no le sale a nadie en la hoja de Nómina → Taller.
+        $participantes = $this->validarParticipantes($request, exigirAlMenosUno: false);
+        if (empty($participantes)) {
+            $participantes = $paso->participantes()->get()
+                ->map(fn ($p) => ['usuario_id' => $p->usuario_id, 'nombre' => null,
+                                  'horas' => null, 'calidad' => null, 'comentario' => null])
+                ->all();
+        }
 
         // Completar el paso actual. `completado_por` es quien AUTORIZA que siga
         // al siguiente paso, que no siempre es quien lo hizo: por eso se guarda
@@ -275,7 +287,11 @@ class ProduccionController extends Controller
             'trabajadores'   => $this->nombresDe($participantes),
         ]);
 
-        $this->guardarParticipantes($paso, $participantes, $usuario, conCalificacion: true);
+        // Si en Gestión → Ajustes se apagaron las puntuaciones, se guarda solo
+        // quién lo hizo: tiempo, estrellas y opinión no se anotan aunque una
+        // app abierta desde antes del cambio los mande.
+        $this->guardarParticipantes($paso, $participantes, $usuario,
+            conCalificacion: \App\Support\AjustesSistema::calificaTaller());
 
         $produccion = $paso->produccion;
         // Las piezas para la Reserva no tienen orden ni vendedor.
@@ -460,7 +476,7 @@ class ProduccionController extends Controller
         // Queda escrito en el hilo de la orden: es donde el vendedor y el
         // cliente van a buscar por qué se corrió la fecha.
         if ($orden) {
-            OrdenMensaje::create([
+            OrdenMensaje::delSistema([
                 'orden_id'   => $orden->id,
                 'usuario_id' => $usuario->id,
                 'mensaje'    => "↩️ \"{$productoNombre}\" volvió de despacho al taller antes de entregarse. "
@@ -626,15 +642,21 @@ class ProduccionController extends Controller
         DB::transaction(function () use ($produccion, $usuario, $orden) {
             $produccion->update([
                 'estado'         => 'listo',
-                'fecha_real'     => now()->toDateString(),
+                'fecha_real'     => \App\Services\RangoFechas::hoyTexto(),
                 'despachado_por' => $usuario->id,
             ]);
 
             $orden->loadMissing('items.produccion');
 
+            // Lo cancelado y lo que ya salió de la orden no se espera: antes una
+            // pieza cancelada contaba como "no lista" y la orden se quedaba en
+            // producción para siempre aunque todo lo demás estuviera listo
+            // (usuario, 2026-11-17).
             $estadosProduccion = $orden->items
+                ->filter->estaVivo()
                 ->map(fn($item) => optional($item->produccion)->estado)
-                ->filter();
+                ->filter()
+                ->reject(fn ($e) => $e === 'cancelado');
 
             if ($estadosProduccion->isNotEmpty()) {
                 // "Entregado" es de la orden entera —también lo de catálogo—,
@@ -691,7 +713,7 @@ class ProduccionController extends Controller
 
         $produccion->update([
             'estado'        => 'en_reserva',
-            'fecha_real'    => now()->toDateString(),
+            'fecha_real'    => \App\Services\RangoFechas::hoyTexto(),
             'depositado_at' => now(),
         ]);
 
@@ -759,7 +781,7 @@ class ProduccionController extends Controller
     {
         $produccion->update([
             'estado'         => 'listo',
-            'fecha_real'     => now()->toDateString(),
+            'fecha_real'     => \App\Services\RangoFechas::hoyTexto(),
             'despachado_por' => $usuario->id,
         ]);
 
@@ -783,6 +805,86 @@ class ProduccionController extends Controller
         );
 
         event(new ProduccionActualizada($produccion->id, null, 'listo'));
+    }
+
+    /**
+     * POST /api/produccion/{id}/descancelar
+     *
+     * El cliente cambió de opinión y lo vuelve a querer (usuario, 2026-11-17):
+     * la pieza vuelve al taller como pendiente y, si había salido de la orden,
+     * vuelve a ella y a cobrarse.
+     */
+    public function descancelar(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+            return response()->json(['message' => 'Descancelar lo hace un supervisor o quien maneja Producción.'], 403);
+        }
+
+        $produccion = Produccion::findOrFail($id);
+        \App\Services\CancelarProductoDeLaOrden::descancelar($produccion, $usuario);
+
+        try {
+            event(new ProduccionActualizada($produccion->id, $produccion->ordenItem?->orden_id, 'pendiente'));
+        } catch (\Throwable) {}
+
+        return response()->json($produccion->fresh());
+    }
+
+    /**
+     * POST /api/produccion/{id}/quitar-de-la-orden
+     *
+     * Una pieza ya cancelada (por ejemplo, antes de que se preguntara qué
+     * pasaba con el producto) cuyo cliente ya no lo quiere: sale de la orden y
+     * deja de cobrarse. Así se destraban las órdenes que quedaron en "entrega
+     * parcial" esperando un producto que nunca iba a llegar.
+     */
+    public function quitarDeLaOrden(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+            return response()->json(['message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.'], 403);
+        }
+
+        $produccion = Produccion::with('ordenItem.orden')->findOrFail($id);
+        if ($produccion->estado !== 'cancelado' || ! $produccion->ordenItem) {
+            return response()->json(['message' => 'Solo se quita de la orden una pieza cancelada de una orden.'], 422);
+        }
+        if ($produccion->ordenItem->orden?->estado === 'cancelado') {
+            return response()->json(['message' => 'La orden ya está cancelada.'], 422);
+        }
+
+        \App\Services\CancelarProductoDeLaOrden::quitar($produccion->ordenItem, $usuario);
+
+        try {
+            event(new ProduccionActualizada($produccion->id, $produccion->ordenItem->orden_id, 'cancelado'));
+        } catch (\Throwable) {}
+
+        return response()->json($produccion->fresh());
+    }
+
+    /**
+     * DELETE /api/produccion/{id}
+     *
+     * Quita del tablero una pieza cancelada que ya no espera nadie (usuario,
+     * 2026-11-20). La regla está en CancelarProductoDeLaOrden::eliminar.
+     */
+    public function destroy(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+            return response()->json(['message' => 'Eliminar una pieza lo hace un supervisor o quien maneja Producción.'], 403);
+        }
+
+        $produccion = Produccion::findOrFail($id);
+        $ordenId    = $produccion->ordenItem?->orden_id;
+        \App\Services\CancelarProductoDeLaOrden::eliminar($produccion, $usuario);
+
+        try {
+            event(new ProduccionActualizada($id, $ordenId, 'eliminada'));
+        } catch (\Throwable) {}
+
+        return response()->json(['message' => 'Pieza eliminada de Producción.']);
     }
 
     /**
@@ -819,7 +921,24 @@ class ProduccionController extends Controller
             'pasos'          => 'nullable|array|min:1',
             'pasos.*.tipo_proceso' => 'required_with:pasos|exists:tipos_proceso,clave',
             'pasos.*.orden'        => 'required_with:pasos|integer|min:1',
+            // Al cancelar se pregunta (usuario, 2026-11-17): el cliente ya no lo
+            // quiere (sale de la orden y deja de cobrarse) o solo se cancela la
+            // fabricación (el producto sigue en la orden). Sin el dato, lo de
+            // siempre: solo la fabricación.
+            'que_pasa'       => 'nullable|in:sale_de_la_orden,solo_fabricacion',
         ]);
+
+        $saleDeLaOrden = $data['estado'] === 'cancelado'
+            && ($data['que_pasa'] ?? null) === 'sale_de_la_orden'
+            && $produccion->ordenItem;
+
+        // Quitar un producto cambia el total de la venta: lo decide quien
+        // maneja el taller o un supervisor, no el vendedor solo.
+        if ($saleDeLaOrden && $usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+            return response()->json([
+                'message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.',
+            ], 403);
+        }
 
         // Arrancar una pieza es armarle el flujo de pasos, y eso lo decide quien
         // gestiona el taller. Antes se exigía ser supervisor, así que activarle
@@ -851,7 +970,7 @@ class ProduccionController extends Controller
         }
 
         if (in_array($data['estado'], ['listo', 'entregado'])) {
-            $updates['fecha_real'] = now()->toDateString();
+            $updates['fecha_real'] = \App\Services\RangoFechas::hoyTexto();
         }
 
         // Ponerla lista a mano quiere decir que ya pasó por todo el taller y
@@ -884,6 +1003,17 @@ class ProduccionController extends Controller
             ProduccionPaso::where('produccion_id', $produccion->id)
                 ->whereIn('estado', ['pendiente', 'en_proceso'])
                 ->update(['estado' => 'cancelado']);
+        }
+
+        // El cliente ya no lo quiere: sale de la orden, deja de cobrarse y la
+        // orden queda al día (ver CancelarProductoDeLaOrden).
+        if ($saleDeLaOrden) {
+            \App\Services\CancelarProductoDeLaOrden::quitar($produccion->ordenItem, $usuario);
+            try {
+                event(new ProduccionActualizada($produccion->id, $produccion->ordenItem?->orden_id, 'cancelado'));
+            } catch (\Throwable) {}
+
+            return response()->json($produccion->fresh());
         }
 
         // Si cambia a en_proceso: crear pasos. Las piezas para la Reserva no
@@ -919,9 +1049,15 @@ class ProduccionController extends Controller
         if ($orden) {
             $orden->loadMissing('items.produccion');
 
+            // Lo cancelado y lo que ya salió de la orden no se espera: antes una
+            // pieza cancelada contaba como "no lista" y la orden se quedaba en
+            // producción para siempre aunque todo lo demás estuviera listo
+            // (usuario, 2026-11-17).
             $estadosProduccion = $orden->items
+                ->filter->estaVivo()
                 ->map(fn($item) => optional($item->produccion)->estado)
-                ->filter();
+                ->filter()
+                ->reject(fn ($e) => $e === 'cancelado');
 
             if ($estadosProduccion->isNotEmpty()) {
                 // Igual que arriba: entregado solo cuando TODO se entregó.
@@ -1109,7 +1245,7 @@ class ProduccionController extends Controller
                 'cantidad'         => $data['cantidad'],
                 'specs'            => ! empty($data['specs']) ? $data['specs'] : null,
                 'creado_por'       => $usuario->id,
-                'fecha_inicio'     => now()->toDateString(),
+                'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
                 'fecha_compromiso' => $data['fecha_compromiso'] ?? null,
                 'estado'           => $conPasos ? 'en_proceso' : 'pendiente',
             ]);
@@ -1167,7 +1303,29 @@ class ProduccionController extends Controller
      */
     private function crearPasos(Produccion $produccion, array $pasos, string $linea, bool $conDespacho): ?ProduccionPaso
     {
-        ProduccionPaso::where('produccion_id', $produccion->id)->delete();
+        return self::agregarPasos($produccion, $pasos, $linea, $conDespacho);
+    }
+
+    /**
+     * Le agrega a la pieza un flujo de pasos y activa el primero.
+     *
+     * Lo que ya se HIZO no se borra. Antes se borraban todos los pasos de la
+     * pieza, y con ellos (en cascada) las horas y las calificaciones de quien
+     * los trabajó: una pieza que volvía al taller —una devolución que se manda
+     * a arreglar, una garantía— perdía toda su historia de fabricación justo
+     * cuando más hacía falta mirarla. Ahora solo se quita lo que nadie ha
+     * terminado, y lo nuevo va DESPUÉS de lo que ya estaba.
+     *
+     * $garantiaId marca los pasos que se hacen para arreglar una garantía, para
+     * que la hoja de vida del mueble distinga fabricación de arreglo.
+     */
+    public static function agregarPasos(Produccion $produccion, array $pasos, string $linea, bool $conDespacho, ?int $garantiaId = null): ?ProduccionPaso
+    {
+        ProduccionPaso::where('produccion_id', $produccion->id)
+            ->whereIn('estado', ['pendiente', 'en_proceso'])
+            ->delete();
+
+        $base = (int) ProduccionPaso::where('produccion_id', $produccion->id)->max('orden');
 
         $delTaller = collect($pasos)
             ->reject(fn ($p) => $p['tipo_proceso'] === ProduccionPaso::DESPACHO)
@@ -1185,17 +1343,20 @@ class ProduccionController extends Controller
             return null;
         }
 
-        foreach ($ordenados as $paso) {
+        // Se numeran seguidos, después de lo que ya estaba: el flujo siempre
+        // busca "el siguiente pendiente por orden", y lo hecho queda atrás.
+        foreach ($ordenados->values() as $i => $paso) {
             ProduccionPaso::create([
                 'produccion_id' => $produccion->id,
                 'tipo_proceso'  => $paso['tipo_proceso'],
                 'linea'         => $linea,
-                'orden'         => $paso['orden'],
+                'orden'         => $base + $i + 1,
                 'estado'        => 'pendiente',
-            ]);
+            ] + ($garantiaId ? ['garantia_id' => $garantiaId] : []));
         }
 
         $primerPaso = ProduccionPaso::where('produccion_id', $produccion->id)
+            ->where('estado', 'pendiente')
             ->orderBy('orden')
             ->first();
 
@@ -1252,9 +1413,9 @@ class ProduccionController extends Controller
     private function conDiasRestantes(Produccion $p): Produccion
     {
         if ($p->fecha_compromiso) {
-            $hoy        = now()->startOfDay();
+            $hoy        = \App\Services\RangoFechas::hoy();
             $compromiso = \Carbon\Carbon::parse($p->fecha_compromiso)->startOfDay();
-            $p->dias_restantes = $hoy->diffInDays($compromiso, false);
+            $p->dias_restantes = (int) $hoy->diffInDays($compromiso, false);
         } else {
             $p->dias_restantes = null;
         }
@@ -1545,7 +1706,7 @@ class ProduccionController extends Controller
         });
     }
 
-    private function notificarTrabajadores(string $tipoProceso, string $linea, int $produccionId, ?int $ordenId, string $productoNombre): void
+    public static function notificarTrabajadores(string $tipoProceso, string $linea, int $produccionId, ?int $ordenId, string $productoNombre): void
     {
         $label = ProduccionPaso::labelProceso($tipoProceso);
 

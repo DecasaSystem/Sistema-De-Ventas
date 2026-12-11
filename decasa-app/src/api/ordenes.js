@@ -1,7 +1,11 @@
 import api from './index'
 
 export const getOrdenes = (params = {}) => api.get('/ordenes', { params })
+// Cuántos mensajes del chat tiene sin leer cada orden (marca en la lista).
+export const getChatsSinLeer = () => api.get('/mensajes-de-ordenes/sin-leer', { silencioso: true })
 // "¿Quisiste decir…?" del buscador: en segundo plano, sin encender la barra.
+// Los vendedores del filtro de la lista: los de las órdenes que uno ve.
+export const getVendedoresOrdenes = () => api.get('/ordenes/vendedores', { silencioso: true })
 export const getSugerenciasOrdenes = (q) => api.get('/ordenes/sugerencias', { params: { q }, silencioso: true })
 export const getOrden = (id) => api.get(`/ordenes/${id}`)
 export const updateEstado = (id, estado, extra = {}) => api.patch(`/ordenes/${id}/estado`, { estado, ...extra })
@@ -29,9 +33,24 @@ export const descargarPdfOrden = (id) => api.get(`/ordenes/${id}/pdf`, { respons
 // entregada por partes tiene un acta por cada viaje.
 export const descargarActaEntrega = (id, entregaId) => api.get(`/ordenes/${id}/acta-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
 // La hoja de entrega para imprimir: lo que va, el total y lo que se cobra.
-export const descargarOrdenEntrega = (id, entregaId) => api.get(`/ordenes/${id}/orden-entrega`, { responseType: 'blob', params: entregaId ? { entrega: entregaId } : {} })
-export const reenviarCotizacion = (id, email = null) =>
-  api.post(`/ordenes/${id}/reenviar-cotizacion`, email ? { email } : {})
+// Qué lista: con `entregaId`, lo cargado en ese viaje; con `lineas`
+// ([{orden_item_id, cantidad}], lo marcado en la cola de Despacho), eso; sin
+// nada, lo que ya está listo para entregar (lo del taller va como pendiente).
+function paramsHojaEntrega(entregaId, lineas) {
+  if (entregaId) return { entrega: entregaId }
+  if (lineas?.length) return { lineas: JSON.stringify(lineas) }
+  return {}
+}
+export const descargarOrdenEntrega = (id, entregaId, lineas) => api.get(`/ordenes/${id}/orden-entrega`, { responseType: 'blob', params: paramsHojaEntrega(entregaId, lineas) })
+// Lo mismo que imprime, en datos: la vista previa antes de descargar.
+export const vistaPreviaOrdenEntrega = (id, entregaId, lineas) => api.get(`/ordenes/${id}/orden-entrega`, { params: { ...paramsHojaEntrega(entregaId, lineas), formato: 'json' } })
+// `documentos`: 'orden' (lo de siempre), 'anexo' (solo el anexo firmado) o
+// 'ambos' (los dos en un solo correo).
+export const reenviarCotizacion = (id, email = null, documentos = null) =>
+  api.post(`/ordenes/${id}/reenviar-cotizacion`, {
+    ...(email ? { email } : {}),
+    ...(documentos ? { documentos } : {}),
+  })
 export const asignarFechasEntrega = (id, items) =>
   api.patch(`/ordenes/${id}/fechas-entrega`, { items })
 export const editarOrden = (id, data) => api.patch(`/ordenes/${id}`, data)
@@ -64,6 +83,13 @@ export const revertirEntrega = (id, motivo) =>
 export const cambiarProductoEntregado = (id, payload) =>
   api.post(`/ordenes/${id}/cambiar-producto`, payload)
 
+// La plata que el cliente tiene pagada de más: devolvérsela (supervisor, hasta
+// el saldo a favor; queda como pago negativo) y la lista de órdenes con saldo
+// a favor (supervisor o facturación).
+export const devolverPlata = (id, payload) => api.post(`/ordenes/${id}/devolver-plata`, payload)
+export const marcarRecogeEnTienda = (id, recoge) => api.patch(`/ordenes/${id}/recoge-en-tienda`, { recoge })
+export const getSaldosAFavor = (params = {}) => api.get('/saldos-a-favor', { params })
+
 // ── Numeración (solo supervisor) ─────────────────────────────────────────────
 // Convertir una orden a serie (FV2/R) y, si se pide, correr los consecutivos
 // de las siguientes para no dejar el hueco. Se previsualiza antes de aplicar:
@@ -74,3 +100,12 @@ export const convertirSerie = (id, payload) =>
   api.post(`/ordenes/${id}/numeracion/convertir`, payload)
 export const cambiarNumeroOrden = (id, numero) =>
   api.patch(`/ordenes/${id}/numeracion`, { numero_orden: numero })
+
+// La venta era del 31 y se subió el 1: la pasa al día que de verdad fue.
+// Solo super admin. data: { fecha: 'YYYY-MM-DD', motivo }
+export const cambiarFechaVenta = (id, data) => api.patch(`/ordenes/${id}/fecha-venta`, data)
+// A una orden ya entregada se le olvidó un producto que el cliente sí se
+// llevó: entra ya entregado y la orden sube. Solo super admin.
+// data: { tipo: 'catalogo'|'otro', producto_id, variante_id, combo_config_id,
+//         sale_de: 'tienda'|'ninguna', tienda_id, nombre, cantidad, precio_unitario, motivo }
+export const agregarProductoEntregado = (id, data) => api.post(`/ordenes/${id}/agregar-entregado`, data)

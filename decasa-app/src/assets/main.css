@@ -1,4 +1,44 @@
 @import "tailwindcss";
+@import "./modo-oscuro.css";
+
+/* ── La manito en todo lo que se toca ──────────────────────────────────────── */
+/* Tailwind 4 les quitó la manito a los botones (quedan con la flecha) y el
+   usuario la pidió en todo lo que se le da clic (2026-12-03). En la capa base:
+   una clase de la pantalla (cursor-not-allowed, cursor-default…) sigue mandando.
+   Lo que no es botón pero abre algo (una tarjeta o una fila con @click) lleva
+   `cursor-pointer` en su clase. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  [role="tab"],
+  a[href],
+  summary,
+  label[for],
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="color"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  input[type="date"]:not(:disabled)::-webkit-calendar-picker-indicator,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+  /* Lupa en las fotos que se abren en grande al tocarlas (App.vue →
+     utils/fotoTocable.js). Misma lista de "ya hacen otra cosa" que NO_TOCABLE:
+     si se cambia una, cambiar la otra. */
+  :is(img[src^="http"], img[src^="data:image"], img[src^="blob:"]):not(:is(a, button, label, summary, [role="button"], [role="link"], [role="tab"], [role="option"], [role="switch"], .cursor-pointer, [data-sin-visor]) img) {
+    cursor: zoom-in;
+  }
+}
 
 /* ── Selects: flecha consistente en todos los dispositivos ─────────────────── */
 select:not([multiple]) {
@@ -19,67 +59,118 @@ html.font-sm   { font-size: 14px; }
 html.font-base { font-size: 16px; }
 html.font-lg   { font-size: 18px; }
 
-/* ── Dark mode ─────────────────────────────────────────────────────────────── */
+/* ── Modo oscuro ───────────────────────────────────────────────────────────── */
+/* No hay variantes `dark:`: las clases de siempre se vuelven a pintar. Los
+   colores (grises, tintes de chips y avisos, textos de color) están en
+   modo-oscuro.css, que se genera con scripts/generar-modo-oscuro.mjs; aquí va
+   lo que no es una clase de color. Rediseñado el 2026-12-03 (el usuario: "el
+   logo se pierde", "para alguien con problemas de los ojos no se lee"). */
 html.dark {
   color-scheme: dark;
 }
 html.dark body {
-  background-color: #0f172a;
-  color: #e2e8f0;
+  background-color: var(--oscuro-fondo);
+  color: var(--oscuro-texto);
 }
 
-/* Fondos neutros */
-html.dark .bg-white    { background-color: #1e293b !important; }
-html.dark .bg-gray-50  { background-color: #0f172a !important; }
-html.dark .bg-gray-100 { background-color: #1e293b !important; }
-html.dark .bg-gray-200 { background-color: #334155 !important; }
-html.dark .bg-gray-300 { background-color: #475569 !important; }
+/* La sombra no se ve sobre negro: en oscuro las tarjetas se separan por el
+   tono y por un filo de luz muy suave arriba, como un borde de 1 px. */
+html.dark .shadow-sm,
+html.dark .shadow {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.045), 0 1px 2px rgb(0 0 0 / 0.4) !important;
+}
+html.dark .shadow-md,
+html.dark .shadow-lg,
+html.dark .shadow-xl,
+html.dark .shadow-2xl {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px rgb(0 0 0 / 0.55) !important;
+}
 
-/* Hover sobre fondos neutros */
-html.dark .hover\:bg-gray-50:hover  { background-color: #1e293b !important; }
-html.dark .hover\:bg-gray-100:hover { background-color: #334155 !important; }
-html.dark .hover\:bg-white:hover    { background-color: #334155 !important; }
+/* Pestañas en pastilla: en claro la activa es blanca sobre gris (sube). En
+   oscuro el blanco es el tono de la tarjeta, más oscuro que la pastilla, y la
+   activa parecía hundida o igual a las demás: aquí sube un tono. */
+html.dark .bg-gray-100 > .bg-white,
+html.dark .bg-gray-200 > .bg-white,
+html.dark .bg-gray-50 > .bg-white.shadow-sm {
+  background-color: var(--oscuro-elevado) !important;
+}
 
-/* Texto neutro */
-html.dark .text-gray-900 { color: #f1f5f9 !important; }
-html.dark .text-gray-800 { color: #e2e8f0 !important; }
-html.dark .text-gray-700 { color: #cbd5e1 !important; }
-html.dark .text-gray-600 { color: #94a3b8 !important; }
-html.dark .text-gray-500 { color: #64748b !important; }
-html.dark .text-gray-400 { color: #475569 !important; }
-html.dark .text-gray-300 { color: #334155 !important; }
+/* El fondo detrás de las ventanas: un poco más oscuro que en claro, si no la
+   hoja de abajo casi no se distingue de la pantalla. */
+html.dark .bg-black\/40 { background-color: rgb(0 0 0 / 0.6) !important; }
+html.dark .bg-black\/30 { background-color: rgb(0 0 0 / 0.5) !important; }
+html.dark .bg-black\/20 { background-color: rgb(0 0 0 / 0.4) !important; }
 
-/* Bordes neutros */
-html.dark .border-gray-100 { border-color: #1e293b !important; }
-html.dark .border-gray-200 { border-color: #334155 !important; }
-html.dark .border-gray-300 { border-color: #475569 !important; }
+/* El logo es azul marino a azul: sobre fondo oscuro sus partes de arriba y de
+   la izquierda se perdían. Un filo claro de medio píxel le marca la silueta y
+   se aclara un poco, sin cambiarle los colores de marca. */
+html.dark .logo-app {
+  filter: brightness(1.18) saturate(1.05)
+          drop-shadow(0 0 0.6px rgb(255 255 255 / 0.85))
+          drop-shadow(0 0 6px rgb(96 165 250 / 0.25));
+}
 
-/* Divisores */
-html.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b !important; }
-html.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: #334155 !important; }
-/* Tailwind v4 pinta el divisor en el borde de abajo de cada hijo menos el último
-   (no en el de arriba de los siguientes, como v3): sin esto el primer divisor
-   quedaba blanco en modo oscuro. */
-html.dark .divide-gray-100 > :not(:last-child) { border-color: #1e293b !important; }
-html.dark .divide-gray-200 > :not(:last-child) { border-color: #334155 !important; }
+/* Aviso urgente de la campana: rosado en claro; en oscuro un rojo apagado. */
+.aviso-urgente           { background-color: #fef2f2; border-color: #fee2e2; box-shadow: inset 3px 0 0 #dc2626; }
+html.dark .aviso-urgente { background-color: rgb(248 113 113 / 0.12); border-color: rgb(248 113 113 / 0.3); box-shadow: inset 3px 0 0 #f87171; }
 
-/* Inputs, textarea, select */
-html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+/* Cajas de texto: un tono más hundido que la tarjeta, con borde visible
+   (antes la caja y la tarjeta eran del mismo color y solo se veía el borde). */
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 html.dark textarea,
 html.dark select {
-  background-color: #1e293b !important;
-  color: #e2e8f0 !important;
-  border-color: #475569 !important;
+  background-color: var(--oscuro-hundido) !important;
+  color: var(--oscuro-texto) !important;
+  border-color: var(--oscuro-linea-fuerte) !important;
+}
+html.dark input:disabled,
+html.dark textarea:disabled,
+html.dark select:disabled {
+  color: var(--oscuro-texto-tenue) !important;
+  background-color: var(--oscuro-control) !important;
 }
 html.dark input::placeholder,
-html.dark textarea::placeholder { color: #64748b !important; }
+html.dark textarea::placeholder { color: #7c7c86 !important; }
+/* Casillas: el blanco de la casilla sin marcar se veía como un hueco claro. */
+html.dark input[type="checkbox"],
+html.dark input[type="radio"] { color-scheme: dark; }
+/* El calendario de los campos de fecha, claro sobre oscuro. */
+html.dark input::-webkit-calendar-picker-indicator { filter: invert(0.8); }
+/* El autocompletado del navegador pinta la caja de amarillo claro. */
+html.dark input:-webkit-autofill {
+  -webkit-text-fill-color: var(--oscuro-texto);
+  -webkit-box-shadow: 0 0 0 1000px var(--oscuro-hundido) inset;
+}
 
 /* Select: flecha más clara en oscuro */
 html.dark select:not([multiple]) {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394A3B8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%239E9EA8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
 }
+html.dark option { background-color: var(--oscuro-tarjeta); color: var(--oscuro-texto); }
+
+/* Texto seleccionado y foco del teclado, visibles sobre oscuro. */
+html.dark ::selection { background-color: rgb(96 165 250 / 0.35); color: #fff; }
 
 /* Scrollbar */
-html.dark ::-webkit-scrollbar-track { background: #0f172a; }
-html.dark ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-html.dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
+html.dark ::-webkit-scrollbar-track { background: var(--oscuro-fondo); }
+html.dark ::-webkit-scrollbar-thumb { background: #3c3d44; border-radius: 4px; }
+html.dark ::-webkit-scrollbar-thumb:hover { background: #4a4b53; }
+
+/* Papel: las firmas son tinta oscura sobre fondo transparente y los lienzos
+   de dibujo se pintan con tinta oscura. Si su fondo blanco se volvía oscuro,
+   la firma no se veía (ni al firmar ni al revisarla). Siguen blancas como
+   una hoja: los lienzos y las imágenes con bg-white, y lo que lleva `papel`. */
+html.dark .papel,
+html.dark img.bg-white,
+html.dark canvas.bg-white {
+  background-color: #ffffff !important;
+}
+
+/* Clases propias de algunas pantallas que pintan gris oscuro a mano (en su
+   <style>): en oscuro las etiquetas de los campos quedaban casi invisibles. */
+html.dark .label,
+html.dark .campo-label { color: #d5d5da !important; }
+html.dark .paso-titulo { color: #f3f3f5 !important; }
+html.dark .paso-ayuda  { color: #b6b6be !important; }
+html.dark .btn-secondary { background: var(--oscuro-control) !important; color: #d5d5da !important; }
+html.dark .btn-secondary:hover { background: #313238 !important; }

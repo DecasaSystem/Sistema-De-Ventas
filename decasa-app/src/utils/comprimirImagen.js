@@ -17,13 +17,18 @@
  * @param {number}    opts.maxDim   px máximos por lado (default 1920)
  * @param {number}    opts.quality  calidad JPEG 0-1 (default 0.82)
  * @param {number}    opts.skipBytes tamaño en bytes por debajo del cual no comprime (default 1 MB)
+ * @param {boolean}   opts.reducirAlLeer false = leerla a su tamaño real (gasta más
+ *   memoria, pero una vertical no se agranda y se vuelve a achicar: más nítida).
+ *   Para hojas de catálogo, que se suben desde el computador.
  * @returns {Promise<Blob>}
  */
-export async function comprimirImagen(archivo, { maxDim = 1920, quality = 0.82, skipBytes = 1_048_576 } = {}) {
+export async function comprimirImagen(archivo, { maxDim = 1920, quality = 0.82, skipBytes = 1_048_576, reducirAlLeer = true } = {}) {
   if (!archivo || archivo.size <= skipBytes) return archivo
+  // Un PDF (comprobante del banco, anexo escaneado) no es una imagen: va tal cual.
+  if (esPdf(archivo)) return archivo
 
   try {
-    const fuente = await decodificar(archivo, maxDim)
+    const fuente = await decodificar(archivo, reducirAlLeer ? maxDim : 0)
     let { width, height } = fuente
     if (!width || !height) throw new Error('Imagen sin dimensiones')
 
@@ -66,10 +71,12 @@ export async function comprimirImagen(archivo, { maxDim = 1920, quality = 0.82, 
  */
 async function decodificar(archivo, maxDim = 1920) {
   if (typeof createImageBitmap === 'function') {
-    try {
-      return await createImageBitmap(archivo, { resizeWidth: maxDim, resizeQuality: 'high', imageOrientation: 'from-image' })
-    } catch {
-      // Navegador sin redimensionar al decodificar: los intentos de siempre.
+    if (maxDim) {
+      try {
+        return await createImageBitmap(archivo, { resizeWidth: maxDim, resizeQuality: 'high', imageOrientation: 'from-image' })
+      } catch {
+        // Navegador sin redimensionar al decodificar: los intentos de siempre.
+      }
     }
     try {
       return await createImageBitmap(archivo, { imageOrientation: 'from-image' })
@@ -103,9 +110,72 @@ async function decodificar(archivo, maxDim = 1920) {
  * @param {File} archivo
  * @returns {Promise<File|Blob>}
  */
+/**
+ * ¿Todavía se puede leer la foto? Una que se escogió antes de este arreglo, o
+ * que viene del respaldo local, puede apuntar a un archivo que el teléfono ya
+ * borró. Mejor saberlo antes de subirla que mostrar "sin conexión".
+ *
+ * @param {File|Blob} archivo
+ * @returns {Promise<boolean>}
+ */
+export async function fotoSigueAhi(archivo) {
+  if (!archivo) return false
+  try {
+    await archivo.slice(0, 1).arrayBuffer()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * ¿Es un PDF? El comprobante de pago y el anexo de Nueva orden también se
+ * pueden adjuntar en PDF (pedido del usuario, 2026-10-28): muchos bancos dan
+ * el comprobante de la transferencia así.
+ *
+ * @param {File|Blob} archivo
+ */
+export function esPdf(archivo) {
+  if (!archivo) return false
+  return archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name || '')
+}
+
+/** Nombre con que se sube: "factura.jpg", o "factura.pdf" si es un PDF. */
+export function nombreParaSubir(archivo, base) {
+  return `${base}.${esPdf(archivo) ? 'pdf' : 'jpg'}`
+}
+
+/**
+ * Error para cuando una foto ya no está en el teléfono: la pantalla muestra
+ * el mensaje tal cual (no es un problema de conexión).
+ */
+export function errorFotoPerdida(queEs, { yaSeQuito = true } = {}) {
+  const e = new Error(`La foto ${queEs} ya no está en el teléfono (se borró o se movió después de escogerla). `
+    + (yaSeQuito ? 'La quité: tómala o escógela otra vez y dale de nuevo.' : 'Quítala, tómala o escógela otra vez y dale de nuevo.'))
+  e.fotoPerdida = true
+  return e
+}
+
 export async function comprimirAlTomar(archivo) {
   const blob = await comprimirImagen(archivo)
-  if (blob === archivo) return archivo
+  // No se comprimió (pesa menos de 1 MB: capturas de transferencias, fotos de
+  // WhatsApp). El File que da el selector NO trae la foto adentro: apunta al
+  // archivo del teléfono, y se lee recién al subirlo. Si mientras tanto el
+  // teléfono lo borra (la cámara guarda en una carpeta temporal que Android
+  // limpia), lo mueve o era de la nube, la subida falla con
+  // net::ERR_FILE_NOT_FOUND —que se ve como "sin conexión"— y reintentar no
+  // sirve nunca. Se copia a memoria ahora, que el archivo todavía está.
+  if (blob === archivo) {
+    try {
+      // Un PDF también se copia (mismo problema), sin cambiarle el tipo.
+      const pdf = esPdf(archivo)
+      return new File([await archivo.arrayBuffer()], archivo.name || (pdf ? 'documento.pdf' : 'foto.jpg'), {
+        type: archivo.type || (pdf ? 'application/pdf' : 'image/jpeg'), lastModified: archivo.lastModified || Date.now(),
+      })
+    } catch {
+      return archivo
+    }
+  }
   const nombre = (archivo.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg'
   try {
     return new File([blob], nombre, { type: blob.type || 'image/jpeg', lastModified: Date.now() })

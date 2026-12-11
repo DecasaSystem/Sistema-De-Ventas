@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Lo que el asesor tiene a mano mientras atiende: direcciones, horarios,
  * formas de pago, catálogos.
@@ -73,6 +74,8 @@ function mapsUrl(direccion) {
 
 /** A dónde lleva el botón de abrir, según lo que sea. */
 function enlaceDe(h) {
+  // Las sedes vienen de Gestión → Tiendas con su enlace del mapa ya armado.
+  if (h.enlace) return h.enlace
   if (h.tipo === 'direccion') return mapsUrl(h.contenido)
   if (h.tipo === 'enlace')    return h.contenido
   return null
@@ -101,7 +104,7 @@ function iconoDe(h) {
 
       <div class="overflow-y-auto px-4 py-3 space-y-4">
 
-        <div v-if="cargando" class="text-xs text-gray-400 py-3 text-center">Cargando…</div>
+        <div v-if="cargando" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
         <!-- Lo que armó la empresa -->
         <section v-for="s in secciones" :key="s.nombre">
@@ -112,7 +115,7 @@ function iconoDe(h) {
                 <component :is="iconoDe(h)" class="w-4 h-4 text-gray-400 shrink-0" />
                 {{ h.titulo }}
               </p>
-              <p v-if="h.subtitulo" class="text-xs text-gray-400 mt-0.5">{{ h.subtitulo }}</p>
+              <p v-if="h.subtitulo" class="text-xs text-gray-400 mt-0.5 whitespace-pre-line">{{ h.subtitulo }}</p>
               <!-- Un enlace largo de Drive ocuparía tres líneas y no dice nada:
                    se recorta. Lo que se copia es la dirección entera igual. -->
               <p

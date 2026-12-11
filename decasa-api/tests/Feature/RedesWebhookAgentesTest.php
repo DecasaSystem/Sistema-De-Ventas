@@ -63,11 +63,11 @@ class RedesWebhookAgentesTest extends TestCase
     }
 
     /**
-     * La bandeja de Redes pide acceso_redes (revisión de seguridad H12). Se
-     * le da justo al tomar la tarjeta: si lo tuviera desde el principio,
-     * le llegarían los avisos del webhook y aquí no hay tabla de notificaciones.
+     * Para tomar una tarjeta hace falta el permiso de Redes (pantalla y, desde
+     * la revisión de seguridad del 2026-11-14, también el servidor). Se le da
+     * después del aviso del agente para no mandarle notificaciones aquí.
      */
-    private function conAccesoARedes(): Usuario
+    private function conPermisoDeRedes(): Usuario
     {
         $this->vendedora->forceFill(['acceso_redes' => true])->save();
 
@@ -139,7 +139,7 @@ class RedesWebhookAgentesTest extends TestCase
             'datos_cita' => ['cancelada' => true, 'dia' => 'Jueves 9 de octubre', 'hora' => '10:00 am'],
         ])->json();
 
-        $this->actingAs($this->conAccesoARedes())
+        $this->actingAs($this->conPermisoDeRedes())
             ->postJson("/api/redes/conversaciones/{$conv['id']}/tomar")
             ->assertOk()
             ->assertJson(['cita_creada' => false]);
@@ -159,7 +159,7 @@ class RedesWebhookAgentesTest extends TestCase
             'datos_cita' => ['cancelada' => true, 'dia' => 'Jueves 9 de octubre', 'hora' => '10:00 am'],
         ]);
 
-        $this->actingAs($this->conAccesoARedes())
+        $this->actingAs($this->conPermisoDeRedes())
             ->postJson("/api/redes/conversaciones/{$agendada['id']}/tomar")
             ->assertOk()
             ->assertJson(['cita_creada' => false]);
@@ -174,7 +174,7 @@ class RedesWebhookAgentesTest extends TestCase
             'datos_cita' => ['dia' => 'Jueves 9 de octubre', 'hora' => '10:00 am'],
         ])->json();
 
-        $this->actingAs($this->conAccesoARedes())
+        $this->actingAs($this->conPermisoDeRedes())
             ->postJson("/api/redes/conversaciones/{$agendada['id']}/tomar")
             ->assertOk()
             ->assertJson(['cita_creada' => true]);
@@ -190,7 +190,7 @@ class RedesWebhookAgentesTest extends TestCase
             'datos_cita' => ['dia' => 'El jueves que viene', 'fecha' => '2026-10-09', 'hora' => '10:00 am', 'cita_agente_id' => 41],
         ])->json();
 
-        $this->actingAs($this->conAccesoARedes())->postJson("/api/redes/conversaciones/{$agendada['id']}/tomar")->assertOk();
+        $this->actingAs($this->conPermisoDeRedes())->postJson("/api/redes/conversaciones/{$agendada['id']}/tomar")->assertOk();
 
         $cita = Cita::firstOrFail();
         $this->assertSame(41, (int) $cita->cita_agente_id);

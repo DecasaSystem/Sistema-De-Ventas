@@ -17,17 +17,15 @@ if (!key) {
     wssPort:           Number(import.meta.env.VITE_REVERB_PORT) || 443,
     forceTLS:          (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
     enabledTransports: ['ws', 'wss'],
-    // Los canales con datos son privados (ver routes/channels.php en la API):
-    // antes de suscribirse, Reverb pide permiso al backend. Se pregunta con
-    // el cliente de siempre para que vaya con el token de la sesión ACTUAL
-    // (cambia al alternar de perfil) y sin encender la barra de carga.
+    // Todos los canales son privados (2026-11-14): para escuchar uno, el
+    // servidor pregunta quién es con la sesión. Se pide con la misma `api`
+    // de siempre, que pone el token del perfil activo en ese momento (al
+    // cambiar de perfil, los canales nuevos se piden con el nuevo).
     authorizer: (channel) => ({
       authorize: (socketId, callback) => {
-        api.post('/broadcasting/auth',
-          { socket_id: socketId, channel_name: channel.name },
-          { silencioso: true })
-          .then(res => callback(null, res.data))
-          .catch(err => callback(err))
+        api.post('/broadcasting/auth', { socket_id: socketId, channel_name: channel.name }, { silencioso: true })
+          .then(({ data }) => callback(null, data))
+          .catch((error) => callback(error, null))
       },
     }),
   })

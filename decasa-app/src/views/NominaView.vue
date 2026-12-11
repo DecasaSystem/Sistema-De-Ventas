@@ -1,16 +1,24 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
+import CostoEmpleadorDetalle from '@/components/nomina/CostoEmpleadorDetalle.vue'
+import CostoEmpleadorConfig from '@/components/nomina/CostoEmpleadorConfig.vue'
+import PrestacionesPanel from '@/components/nomina/PrestacionesPanel.vue'
+import TiposHoraExtraConfig from '@/components/nomina/TiposHoraExtraConfig.vue'
+import TrabajoTallerPanel from '@/components/nomina/TrabajoTallerPanel.vue'
 import { getEmpleados, actualizarEmpleado, eliminarEmpleado, asignarEnLote } from '@/api/empleados'
-import { getPrestamos, crearPrestamo, editarPrestamo, borrarPrestamo } from '@/api/nomina'
+import { confirmar } from '@/composables/useConfirmar'
+import { getPrestamos, crearPrestamo, editarPrestamo, borrarPrestamo, abonarPrestamo, quitarAbonoPrestamo, getAdelantos, darAdelanto, quitarAdelanto } from '@/api/nomina'
 import {
   getSueldos, crearSueldo, actualizarSueldo, eliminarSueldo,
   getPagosPendientes, pagar, pagarLote, getHistorialPagos, deshacerPago,
   crearAusencia, crearIncapacidad, getAusencias, eliminarAusencia,
   getAjustes, crearAjuste, eliminarAjuste,
   getProducciones, crearProduccion, eliminarProduccion,
+  getHorasExtra, crearHoraExtra, editarHoraExtra, eliminarHoraExtra, getTiposHoraExtra,
   getBonificaciones, actualizarBonificacion, eliminarBonificacion,
   guardarCuadroBono,
 } from '@/api/nomina'
@@ -18,13 +26,24 @@ import {
   BanknotesIcon, PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon,
   UsersIcon, CheckCircleIcon, TagIcon, CalendarIcon, MagnifyingGlassIcon,
   ChevronDownIcon, ChevronUpIcon, ClockIcon, ArrowUturnLeftIcon,
-  TrophyIcon, WrenchScrewdriverIcon,
+  TrophyIcon, WrenchScrewdriverIcon, Cog6ToothIcon, ChevronRightIcon, CreditCardIcon,
 } from '@heroicons/vue/24/outline'
 
 const router = useRouter()
 const toast  = useToast()
 
 const tab = ref('pagos')
+
+// Ajustes de nómina (horas extra, aportes y prestaciones) en una hoja que se
+// abre desde el encabezado. Antes estaban al final de la lista de sueldos.
+const mostrarAjustesNomina = ref(false)
+function abrirAjustesNomina() {
+  mostrarAjustesNomina.value = true
+}
+function irAPrestaciones() {
+  mostrarAjustesNomina.value = false
+  tab.value = 'prestaciones'
+}
 
 function formatoPesos(n) {
   return '$' + Math.round(n ?? 0).toLocaleString('es-CO')
@@ -60,9 +79,14 @@ const PERIODICIDADES = [
 const pendientes     = ref([])
 const totalGeneral   = ref(0)
 const sinSueldo      = ref(0)
+// Lo que además pone la empresa por esos ciclos (aportes y prestaciones).
+const costoEmpleadorTotal = ref(0)
 const cargandoPagos  = ref(true)
 const pagandoClave   = ref(null)
 const pagandoTodos   = ref(false)
+// "Pagar todos" va en tandas de 5 (ver pagarTodos); esto pinta "5 de 20".
+const PAGOS_POR_TANDA = 5
+const progresoPago   = ref(null)
 const pagoAbierto    = ref(null)
 
 const clave = (p) => `${p.usuario_id}|${p.fecha_inicio}`
@@ -74,6 +98,7 @@ async function cargarPendientes() {
     pendientes.value   = data.pendientes
     totalGeneral.value = data.total_general
     sinSueldo.value    = data.sin_sueldo
+    costoEmpleadorTotal.value = data.costo_empleador_total ?? 0
   } catch {
     toast.error('No se pudo cargar lo que hay por pagar')
   } finally {
@@ -92,15 +117,64 @@ const gruposPagos = computed(() => {
   return [...grupos.entries()].map(([label, items]) => ({
     label,
     items,
-    total: items.reduce((s, i) => s + i.total, 0),
+    personas: agruparPorPersona(items),
+    total: items.reduce((s, i) => s + entregar(i), 0),
   }))
 })
+
+// Si a alguien se le acumularon varios ciclos sin pagar, van juntos en una
+// sola tarjeta con el total de todo lo que se le debe y un botón para
+// pagárselo de una. Del más viejo al más nuevo.
+// Lo que se le entrega al pagar: el total del ciclo menos lo que ya se le
+// adelantó (NominaAdelanto). El total sigue siendo lo que costó el ciclo.
+function entregar(p) {
+  return p.a_entregar ?? p.total
+}
+
+function agruparPorPersona(items) {
+  const personas = new Map()
+  for (const p of items) {
+    if (!personas.has(p.usuario_id)) personas.set(p.usuario_id, [])
+    personas.get(p.usuario_id).push(p)
+  }
+  return [...personas.values()].map(ciclos => {
+    ciclos.sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))
+    return {
+      usuario_id: ciclos[0].usuario_id,
+      nombre: ciclos[0].empleado_nombre,
+      cargo: ciclos[0].empleado_cargo,
+      ciclos,
+      total: ciclos.reduce((s, c) => s + entregar(c), 0),
+    }
+  })
+}
+
+// Con ciclos acumulados, solo se paga suelto el más viejo: los pendientes
+// arrancan después del último pago, así que pagar uno más nuevo escondía
+// para siempre los anteriores que seguían sin pagar.
+function bloqueadoPorUnoViejo(persona, p) {
+  return persona.ciclos.length > 1 && clave(persona.ciclos[0]) !== clave(p)
+}
+
+const personaAbierta = ref(null)
+const pagandoPersona = ref(null)
+
+async function pagarPersona(persona) {
+  const n = persona.ciclos.length
+  if (!await confirmar(`¿Marcar como pagados los ${n} ciclos de ${persona.nombre}, por ${formatoPesos(persona.total)}?`, { boton: 'Marcar pagados', tono: 'aviso' })) return
+  pagandoPersona.value = persona.usuario_id
+  try {
+    await pagarFilas(persona.ciclos)
+  } finally {
+    pagandoPersona.value = null
+  }
+}
 
 async function pagarUno(p) {
   pagandoClave.value = clave(p)
   try {
     await pagar(p.usuario_id, p.fecha_inicio)
-    toast.success(`${p.empleado_nombre}: ${formatoPesos(p.total)} pagado`)
+    toast.success(`${p.empleado_nombre}: ${formatoPesos(entregar(p))} pagado`)
     empleadosCargados = false
     await cargarPendientes()
   } catch (e) {
@@ -112,25 +186,52 @@ async function pagarUno(p) {
 
 async function pagarTodos() {
   const n = pendientes.value.length
-  if (!confirm(`¿Marcar como pagados los ${n} pagos pendientes, por ${formatoPesos(totalGeneral.value)}?`)) return
+  if (!await confirmar(`¿Marcar como pagados los ${n} pagos pendientes, por ${formatoPesos(totalGeneral.value)}?`, { boton: 'Marcar pagados', tono: 'aviso' })) return
   pagandoTodos.value = true
   try {
-    // Se manda la lista exacta que está en pantalla: nunca se cobra algo
-    // que el usuario no llegó a ver.
-    const { data } = await pagarLote(
-      pendientes.value.map(p => ({ usuario_id: p.usuario_id, fecha_inicio: p.fecha_inicio }))
-    )
-    if (data.omitidos?.length) {
-      toast.error(`${data.pagados.length} pagados, ${data.omitidos.length} omitidos (${data.omitidos[0].motivo})`)
-    } else {
-      toast.success(`${data.pagados.length} pagos registrados por ${formatoPesos(data.total)}`)
-    }
-    empleadosCargados = false
-    await cargarPendientes()
-  } catch (e) {
-    toast.error(e.response?.data?.message || 'No se pudieron registrar los pagos')
+    // Del más viejo al más nuevo, por lo mismo que bloqueadoPorUnoViejo.
+    await pagarFilas([...pendientes.value].sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio)))
   } finally {
     pagandoTodos.value = false
+  }
+}
+
+/**
+ * Paga esos ciclos en tandas y al final recarga la lista, salga bien o mal.
+ * Se manda la lista exacta que está en pantalla: nunca se cobra algo que
+ * el usuario no llegó a ver.
+ */
+async function pagarFilas(ciclos) {
+  const filas = ciclos.map(p => ({ usuario_id: p.usuario_id, fecha_inicio: p.fecha_inicio }))
+  let pagados = 0
+  let total = 0
+  const omitidos = []
+  try {
+    // De a pocos: todo en una sola petición pasaba de los 100 s con muchos
+    // trabajadores y Render la cortaba (502). Los pagos quedaban hechos,
+    // pero la pantalla se quedaba cargando sin avisar ni recargar.
+    for (let i = 0; i < filas.length; i += PAGOS_POR_TANDA) {
+      progresoPago.value = { hechos: i, de: filas.length }
+      const { data } = await pagarLote(filas.slice(i, i + PAGOS_POR_TANDA))
+      pagados += data.pagados.length
+      total += data.a_entregar ?? data.total
+      omitidos.push(...(data.omitidos ?? []))
+    }
+    if (omitidos.length) {
+      toast.error(`${pagados} pagados, ${omitidos.length} omitidos (${omitidos[0].motivo})`)
+    } else {
+      toast.success(`${pagados} pagos registrados por ${formatoPesos(total)}`)
+    }
+  } catch (e) {
+    // Una tanda que se cortó pudo haber quedado pagada en el servidor: se
+    // recarga la lista para que se vea qué quedó, en vez de suponer.
+    const hechos = pagados ? `${pagados} quedaron pagados. ` : ''
+    toast.error(e.response?.data?.message
+      || `${hechos}Se cortó la conexión: revisa la lista, lo que ya no aparece quedó pagado.`)
+  } finally {
+    progresoPago.value = null
+    empleadosCargados = false
+    await cargarPendientes()
   }
 }
 
@@ -153,7 +254,7 @@ async function abrirHistorial() {
 }
 
 async function deshacer(p) {
-  if (!confirm(`¿Deshacer el pago de ${p.empleado_nombre} (${p.nombre}) por ${formatoPesos(p.total)}?\n\nEl ciclo vuelve a quedar pendiente con sus faltas.`)) return
+  if (!await confirmar(`¿Deshacer el pago de ${p.empleado_nombre} (${p.nombre}) por ${formatoPesos(p.total)}?\n\nEl ciclo vuelve a quedar pendiente con sus faltas.`, { boton: 'Deshacer pago', tono: 'aviso' })) return
   try {
     await deshacerPago(p.id)
     toast.success('Pago deshecho')
@@ -245,7 +346,7 @@ async function guardarSueldo() {
 }
 
 async function borrarSueldo(s) {
-  if (!confirm(`¿Eliminar el sueldo "${s.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar el sueldo "${s.nombre}"? Si algún trabajador lo tiene asignado, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarSueldo(s.id)
     toast.success(data?.message ?? 'Sueldo eliminado')
@@ -484,7 +585,7 @@ async function guardarBono() {
 }
 
 async function borrarBono(b) {
-  if (!confirm(`¿Eliminar "${b.nombre}"? Si algún trabajador la tiene asignada, se desactiva en vez de borrarse.`)) return
+  if (!await confirmar(`¿Eliminar "${b.nombre}"? Si algún trabajador la tiene asignada, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await eliminarBonificacion(b.id)
     toast.success(data?.message ?? 'Bonificación eliminada')
@@ -521,7 +622,30 @@ const formEmpleado        = ref({
   // Si le toca auxilio de transporte y si aporta seguridad social. Los
   // valores están en el sueldo; aquí solo si le aplican a esta persona.
   nomina_auxilio: true, nomina_seguridad_social: true,
+  // Lo que paga la empresa por detrás, concepto por concepto: 'empresa' (lo
+  // que diga Sueldos), 'si' (con su porcentaje, si es distinto) o 'no'.
+  conceptos_empleador: [],
+  // Para prestaciones y liquidación.
+  nomina_tipo_contrato: 'indefinido', nomina_fondo_cesantias: '',
 })
+
+function conceptosParaForm(lista) {
+  return (lista ?? []).map(c => ({
+    ...c,
+    estado: c.excepcion_aplica === null ? 'empresa' : (c.excepcion_aplica ? 'si' : 'no'),
+    porcentaje_propio: c.excepcion_porcentaje,
+  }))
+}
+
+// Lo que se manda: sin excepción → null (vuelve a lo de la empresa).
+function conceptosParaGuardar(lista) {
+  return lista.map(c => {
+    const propio = c.porcentaje_propio === '' || c.porcentaje_propio == null ? null : Number(c.porcentaje_propio)
+    if (c.estado === 'empresa') return { concepto_id: c.concepto_id, aplica: null, porcentaje: null }
+    if (c.estado === 'no')      return { concepto_id: c.concepto_id, aplica: false, porcentaje: null }
+    return { concepto_id: c.concepto_id, aplica: true, porcentaje: propio }
+  })
+}
 const guardandoEmpleado   = ref(false)
 
 async function cargarEmpleados() {
@@ -572,6 +696,9 @@ function abrirEditarEmpleado(e) {
     periodicidad: e.periodicidad || 'quincenal',
     nomina_auxilio: e.nomina_auxilio !== false,
     nomina_seguridad_social: e.nomina_seguridad_social !== false,
+    conceptos_empleador: conceptosParaForm(e.conceptos_empleador),
+    nomina_tipo_contrato: e.nomina_tipo_contrato ?? 'indefinido',
+    nomina_fondo_cesantias: e.nomina_fondo_cesantias ?? '',
   }
   mostrarFormEmpleado.value = true
 }
@@ -593,6 +720,9 @@ async function guardarEmpleado() {
       periodicidad: formEmpleado.value.periodicidad,
       nomina_auxilio: !!formEmpleado.value.nomina_auxilio,
       nomina_seguridad_social: !!formEmpleado.value.nomina_seguridad_social,
+      conceptos_empleador: conceptosParaGuardar(formEmpleado.value.conceptos_empleador),
+      nomina_tipo_contrato: formEmpleado.value.nomina_tipo_contrato || null,
+      nomina_fondo_cesantias: formEmpleado.value.nomina_fondo_cesantias || null,
     })
     toast.success('Trabajador actualizado')
     mostrarFormEmpleado.value = false
@@ -607,7 +737,7 @@ async function guardarEmpleado() {
 // No borra a la persona —eso es en Trabajadores—: le quita el sueldo, con
 // lo cual deja de aparecer para cobrar pero sigue existiendo.
 async function borrarEmpleado(e) {
-  if (!confirm(`¿Sacar a "${e.nombre}" de nómina?\n\nSe le quita el sueldo y deja de aparecer para cobrar. La persona y su historial de pagos se conservan; para borrarla del todo hay que ir a Trabajadores.`)) return
+  if (!await confirmar(`¿Sacar a "${e.nombre}" de nómina?\n\nSe le quita el sueldo y deja de aparecer para cobrar. La persona y su historial de pagos se conservan; para borrarla del todo hay que ir a Trabajadores.`, { boton: 'Sacar de nómina', tono: 'peligro' })) return
   try {
     const { data } = await eliminarEmpleado(e.id)
     toast.success(data?.message ?? 'Trabajador eliminado')
@@ -753,7 +883,7 @@ async function pausarPrestamo(pr) {
 }
 
 async function quitarPrestamo(pr) {
-  if (!confirm(`¿Borrar el préstamo de ${formatoPesos(pr.monto)}?`)) return
+  if (!await confirmar(`¿Borrar el préstamo de ${formatoPesos(pr.monto)}?`, { boton: 'Borrar préstamo', tono: 'peligro' })) return
   try {
     await borrarPrestamo(pr.id)
     const { data } = await getPrestamos(empPrestamo.value.id, true)
@@ -761,6 +891,103 @@ async function quitarPrestamo(pr) {
     toast.success('Préstamo eliminado')
     await cargarEmpleados()
   } catch (e) { toast.error(e.response?.data?.message || 'No se pudo borrar') }
+}
+
+// "El 10 llega y paga todo": un abono por fuera de la nómina. Baja el saldo y
+// el próximo pago descuenta solo lo que falte (nada si pagó todo).
+const abonandoId    = ref(null)
+const formAbono     = ref({ monto: '', nota: '' })
+const guardandoAbono = ref(false)
+
+function abrirAbono(pr) {
+  abonandoId.value = abonandoId.value === pr.id ? null : pr.id
+  formAbono.value  = { monto: pr.saldo, nota: '' }
+}
+
+async function guardarAbono(pr) {
+  const m = Number(formAbono.value.monto)
+  if (!(m > 0)) { toast.error('¿Cuánto pagó?'); return }
+  if (m > pr.saldo) { toast.error(`Solo debe ${formatoPesos(pr.saldo)}`); return }
+  guardandoAbono.value = true
+  try {
+    await abonarPrestamo(pr.id, { monto: m, nota: formAbono.value.nota.trim() || null })
+    toast.success(m >= pr.saldo
+      ? 'Préstamo saldado: ya no se le descuenta nada.'
+      : `Abono registrado: quedan ${formatoPesos(pr.saldo - m)}.`)
+    abonandoId.value = null
+    const { data } = await getPrestamos(empPrestamo.value.id, true)
+    prestamosDe.value = Array.isArray(data) ? data : []
+    await cargarEmpleados()
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo registrar el abono')
+  } finally { guardandoAbono.value = false }
+}
+
+async function quitarAbono(pr, ab) {
+  if (!await confirmar(`¿Deshacer el abono de ${formatoPesos(ab.monto)}? Vuelve a deberlo.`, { boton: 'Deshacer abono', tono: 'aviso' })) return
+  try {
+    await quitarAbonoPrestamo(pr.id, ab.id)
+    const { data } = await getPrestamos(empPrestamo.value.id, true)
+    prestamosDe.value = Array.isArray(data) ? data : []
+    toast.success('Abono deshecho')
+    await cargarEmpleados()
+  } catch (e) { toast.error(e.response?.data?.message || 'No se pudo deshacer') }
+}
+
+// ── Adelantos de sueldo ─────────────────────────────────────────────────────
+// "Le pago la quincena (o una parte) antes": se entrega hoy y el pago del
+// ciclo lo descuenta solo. No se puede adelantar más de lo que va a ganar.
+const modalAdelanto     = ref(false)
+const empAdelanto       = ref(null)
+const resumenAdelanto   = ref(null)
+const cargandoAdelanto  = ref(false)
+const guardandoAdelanto = ref(false)
+const formAdelanto      = ref({ monto: '', nota: '' })
+
+async function abrirAdelanto(e) {
+  empAdelanto.value = e
+  resumenAdelanto.value = null
+  formAdelanto.value = { monto: '', nota: '' }
+  modalAdelanto.value = true
+  cargandoAdelanto.value = true
+  try {
+    const { data } = await getAdelantos(e.id)
+    resumenAdelanto.value = data
+  } catch (err) {
+    toast.error(err.response?.data?.message || 'No se pudo cargar')
+    modalAdelanto.value = false
+  } finally { cargandoAdelanto.value = false }
+}
+
+async function guardarAdelanto() {
+  const r = resumenAdelanto.value
+  const m = Number(formAdelanto.value.monto)
+  if (!(m > 0)) { toast.error('¿Cuánto se le adelanta?'); return }
+  if (m > r.disponible) { toast.error(`Solo se le puede adelantar hasta ${formatoPesos(r.disponible)}`); return }
+  guardandoAdelanto.value = true
+  try {
+    const { data } = await darAdelanto({
+      usuario_id: empAdelanto.value.id, monto: m, nota: formAdelanto.value.nota.trim() || null,
+    })
+    resumenAdelanto.value = data
+    formAdelanto.value = { monto: '', nota: '' }
+    toast.success(`Adelanto de ${formatoPesos(m)} registrado: se descuenta solo al pagar.`)
+    empleadosCargados = false
+    cargarPendientes()
+  } catch (err) {
+    toast.error(err.response?.data?.message || 'No se pudo registrar')
+  } finally { guardandoAdelanto.value = false }
+}
+
+async function quitarAdelantoDe(a) {
+  if (!await confirmar(`¿Borrar el adelanto de ${formatoPesos(a.monto)}? Úsalo solo si se anotó por error.`, { boton: 'Borrar adelanto', tono: 'peligro' })) return
+  try {
+    const { data } = await quitarAdelanto(a.id)
+    resumenAdelanto.value = data
+    toast.success('Adelanto borrado')
+    empleadosCargados = false
+    cargarPendientes()
+  } catch (err) { toast.error(err.response?.data?.message || 'No se pudo borrar') }
 }
 
 // ── Novedades del trabajador: faltas y ajustes ────────────────────────────
@@ -778,18 +1005,153 @@ const historialAjustes  = ref([])
 const historialProd     = ref([])
 const cargandoHistorial = ref(false)
 
-// Atajos para lo que más se repite, y para que "préstamo" no haya que
-// escribirlo cada vez ni acordarse de ponerle el signo menos.
-const CONCEPTOS_DESCUENTO = ['Préstamo', 'Herramienta', 'Anticipo']
-const CONCEPTOS_BONO      = ['Hora extra', 'Bonificación', 'Recargo']
+// Atajos para lo que más se repite, para no acordarse de ponerle el signo menos.
+// "Anticipo" y "Préstamo" ya no van aquí: un descuento baja lo que la nómina
+// costó y Finanzas veía la quincena más barata. Van por Adelanto de sueldo y
+// por Préstamos, que se descuentan solos sin tocar el costo.
+const CONCEPTOS_DESCUENTO = ['Herramienta']
 
-async function abrirNovedades(e) {
+/** Si escriben "anticipo"/"adelanto" o "préstamo" como descuento, se manda a su módulo. */
+const ajusteVaAOtroLado = computed(() => {
+  if (formAjuste.value.signo !== -1) return null
+  const n = formAjuste.value.nombre || ''
+  if (/anticip|adelant/i.test(n)) return 'adelanto'
+  if (/pr[eé]stam/i.test(n)) return 'prestamo'
+  return null
+})
+
+function irAAdelanto() {
+  const e = empleadoNovedades.value
+  mostrarNovedades.value = false
+  if (e) abrirAdelanto(e)
+}
+
+function irAPrestamos() {
+  const e = empleadoNovedades.value
+  mostrarNovedades.value = false
+  if (e) abrirPrestamos(e)
+}
+// "Hora extra" y "Recargo" ya no van como bono escrito a mano: van por la
+// pestaña Horas extra, que saca el valor del valor hora y cuenta como salario.
+const CONCEPTOS_BONO      = ['Bonificación']
+
+/** Si escriben "hora extra" o "recargo" como bono, se manda a su pestaña. */
+const ajusteEsHoraExtra = computed(() =>
+  formAjuste.value.signo === 1 && /hora.{0,3}extra|recargo|dominical|nocturn/i.test(formAjuste.value.nombre || '')
+)
+
+// ── Horas extra y recargos ────────────────────────────────────────────────
+const tiposHoraExtra      = ref([])
+const formHoraExtra       = ref({ fecha: '', tipo_id: null, horas: 1, nota: '' })
+const historialHorasExtra = ref([])
+
+async function cargarTiposHoraExtra() {
+  try {
+    const { data } = await getTiposHoraExtra()
+    tiposHoraExtra.value = data
+    if (!formHoraExtra.value.tipo_id && data.length) formHoraExtra.value.tipo_id = data[0].id
+  } catch {
+    toast.error('No se pudieron cargar los tipos de hora extra')
+  }
+}
+
+const tipoHoraExtraElegido = computed(() => tiposHoraExtra.value.find(t => t.id === formHoraExtra.value.tipo_id) || null)
+
+/** Lo que vale con el sueldo y el porcentaje de hoy. Al pagar se recalcula con los del ciclo. */
+const valorHoraExtraForm = computed(() => {
+  const t = tipoHoraExtraElegido.value
+  if (!t) return 0
+  const factor = t.calculo === 'recargo' ? t.porcentaje / 100 : 1 + t.porcentaje / 100
+  return Math.round((Number(formHoraExtra.value.horas) || 0) * (Number(empleadoNovedades.value?.valor_hora_efectivo) || 0) * factor)
+})
+
+function textoTipoHoraExtra(t) {
+  if (!t) return ''
+  return t.calculo === 'recargo' ? `recargo del ${t.porcentaje} %` : `hora + ${t.porcentaje} %`
+}
+
+function irAHorasExtra() {
+  novedadTab.value = 'horas'
+  formAjuste.value.nombre = ''
+}
+
+// Las horas que se están corrigiendo (desde el historial). null = anotar nuevas.
+const editandoHoraExtra = ref(null)
+
+/** Lleva unas horas sin pagar al formulario para corregirlas. */
+function corregirHoraExtra(h) {
+  editandoHoraExtra.value = h.id
+  formHoraExtra.value = { fecha: h.fecha, tipo_id: h.tipo_id, horas: h.horas, nota: h.nota || '' }
+  novedadTab.value = 'horas'
+  document.querySelector('[data-hoja-novedades]')?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function cancelarCorreccionHoraExtra() {
+  editandoHoraExtra.value = null
+  const tipo = formHoraExtra.value.tipo_id
+  resetFormsNovedad()
+  formHoraExtra.value.tipo_id = tipo
+}
+
+/** Se cambió un tipo o un porcentaje desde aquí mismo: todo lo que se ve se recalcula. */
+async function alCambiarTiposHoraExtra() {
+  await Promise.all([cargarTiposHoraExtra(), cargarNovedades(), cargarPendientes()])
+}
+
+async function guardarHoraExtra() {
+  if (!formHoraExtra.value.tipo_id) {
+    toast.error('Escoge el tipo de hora extra')
+    return
+  }
+  if (!(Number(formHoraExtra.value.horas) > 0)) {
+    toast.error('¿Cuántas horas?')
+    return
+  }
+  guardandoNovedad.value = true
+  try {
+    const payload = {
+      tipo_id: formHoraExtra.value.tipo_id,
+      fecha: formHoraExtra.value.fecha,
+      horas: formHoraExtra.value.horas,
+      nota: formHoraExtra.value.nota.trim() || null,
+    }
+    const corrigiendo = editandoHoraExtra.value
+    const { data } = corrigiendo
+      ? await editarHoraExtra(corrigiendo, payload)
+      : await crearHoraExtra({ usuario_id: empleadoNovedades.value.id, ...payload })
+    // El tope de ley se avisa, no frena (lo decide quien lo anota).
+    if (data.aviso) toast.info(`Guardado. ${data.aviso}`, 7000)
+    else toast.success(`${corrigiendo ? 'Horas corregidas' : 'Horas extra registradas'}: ${formatoPesos(data.monto)}`)
+    editandoHoraExtra.value = null
+    const tipo = formHoraExtra.value.tipo_id
+    resetFormsNovedad()
+    formHoraExtra.value.tipo_id = tipo
+    await Promise.all([cargarNovedades(), cargarPendientes(), cargarEmpleados()])
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudieron registrar las horas')
+  } finally {
+    guardandoNovedad.value = false
+  }
+}
+
+async function quitarHoraExtra(id) {
+  try {
+    await eliminarHoraExtra(id)
+    await Promise.all([cargarNovedades(), cargarPendientes(), cargarEmpleados()])
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo quitar')
+  }
+}
+
+/** `pestana`: abrir de una en esa (el botón "Horas extra" de cada trabajador). */
+async function abrirNovedades(e, pestana = null) {
   empleadoNovedades.value = e
+  editandoHoraExtra.value = null
   // Si aplica para bonificación, lo que más se va a registrar es producción.
-  novedadTab.value = e.nomina_bonificacion_id ? 'produccion' : 'falta'
+  novedadTab.value = pestana || (e.nomina_bonificacion_id ? 'produccion' : 'falta')
   resetFormsNovedad()
   mostrarNovedades.value = true
-  await cargarNovedades()
+  await Promise.all([cargarNovedades(), tiposHoraExtra.value.length ? null : cargarTiposHoraExtra()])
 }
 
 function resetFormsNovedad() {
@@ -798,6 +1160,8 @@ function resetFormsNovedad() {
   formIncapacidad.value = { fecha_inicio: hoyISO(), fecha_fin: '', motivo: '' }
   formAjuste.value      = { fecha: hoyISO(), nombre: '', monto: 0, signo: 1 }
   formProduccion.value  = { fecha: hoyISO(), concepto: '', valor_unitario: 0, cantidad: 1 }
+  formHoraExtra.value   = { fecha: hoyISO(), tipo_id: formHoraExtra.value?.tipo_id ?? null, horas: 1, nota: '' }
+  editandoHoraExtra.value = null
 }
 
 const totalProduccionForm = computed(() =>
@@ -808,15 +1172,17 @@ async function cargarNovedades() {
   if (!empleadoNovedades.value) return
   cargandoHistorial.value = true
   try {
-    const [f, a, p] = await Promise.all([
+    const [f, a, p, h] = await Promise.all([
       getAusencias({ usuario_id: empleadoNovedades.value.id }),
       getAjustes({ usuario_id: empleadoNovedades.value.id }),
       getProducciones({ usuario_id: empleadoNovedades.value.id }),
+      getHorasExtra({ usuario_id: empleadoNovedades.value.id }),
     ])
     historialFaltas.value        = f.data.filter(x => x.tipo !== 'incapacidad')
     historialIncapacidades.value = f.data.filter(x => x.tipo === 'incapacidad')
     historialAjustes.value = a.data
     historialProd.value    = p.data
+    historialHorasExtra.value = h.data
   } catch {
     toast.error('No se pudo cargar el historial')
   } finally {
@@ -977,6 +1343,10 @@ async function quitarAjuste(id) {
       <button @click="abrirHistorial" class="text-xs font-semibold text-gray-400 hover:text-blue-600 flex items-center gap-1">
         <ClockIcon class="w-4 h-4" /> Historial
       </button>
+      <!-- En pastilla y no en gris suelto: es lo que se busca y no se encontraba. -->
+      <button @click="abrirAjustesNomina" class="text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 flex items-center gap-1 transition-colors" aria-label="Ajustes de nómina">
+        <Cog6ToothIcon class="w-4 h-4" /> Ajustes
+      </button>
     </div>
 
     <!-- Tabs -->
@@ -1006,12 +1376,30 @@ async function quitarAjuste(id) {
       >
         Bonos
       </button>
+      <!-- Prima, cesantías, intereses, vacaciones y liquidaciones al retiro. -->
+      <button
+        @click="tab = 'prestaciones'"
+        :class="['flex-1 text-xs font-semibold rounded-lg py-2 px-1 whitespace-nowrap transition-colors', tab === 'prestaciones' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
+      >
+        Prestaciones
+      </button>
+      <!-- Lo que hizo cada trabajador en Producción, para imprimirle su hoja.
+           Sección aparte: no toca los pagos ni la bonificación. -->
+      <button
+        @click="tab = 'taller'"
+        :class="['flex-1 text-xs font-semibold rounded-lg py-2 px-1 whitespace-nowrap transition-colors', tab === 'taller' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
+      >
+        Taller
+      </button>
     </div>
+
+    <PrestacionesPanel v-if="tab === 'prestaciones'" />
+    <TrabajoTallerPanel v-if="tab === 'taller'" />
 
     <!-- ═══════════ PAGOS ═══════════ -->
     <template v-if="tab === 'pagos'">
       <div v-if="cargandoPagos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <template v-else>
@@ -1036,6 +1424,9 @@ async function quitarAjuste(id) {
               <div>
                 <p class="text-xs text-gray-400">Total por pagar</p>
                 <p class="text-2xl font-bold text-gray-800">{{ formatoPesos(totalGeneral) }}</p>
+                <p v-if="costoEmpleadorTotal > 0" class="text-[11px] text-gray-400 mt-0.5">
+                  + {{ formatoPesos(costoEmpleadorTotal) }} que pone la empresa por detrás
+                </p>
               </div>
               <p class="text-xs text-gray-400 text-right">{{ pendientes.length }} pago(s)<br>pendiente(s)</p>
             </div>
@@ -1043,9 +1434,11 @@ async function quitarAjuste(id) {
               @click="pagarTodos" :disabled="pagandoTodos"
               class="w-full bg-green-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
-              <span v-if="pagandoTodos" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              <IconoS v-if="pagandoTodos" class="w-3.5 h-3.5 text-white" />
               <CheckCircleIcon v-else class="w-4 h-4" />
-              {{ pagandoTodos ? 'Registrando...' : 'Marcar todos como pagados' }}
+              {{ pagandoTodos
+                ? (progresoPago ? `Registrando ${progresoPago.hechos} de ${progresoPago.de}...` : 'Registrando...')
+                : 'Marcar todos como pagados' }}
             </button>
           </div>
 
@@ -1056,11 +1449,53 @@ async function quitarAjuste(id) {
             </div>
 
             <div class="space-y-2.5">
-              <div v-for="p in grupo.items" :key="clave(p)" class="bg-white rounded-xl shadow-sm overflow-hidden">
+             <div
+               v-for="persona in grupo.personas" :key="persona.usuario_id"
+               :class="persona.ciclos.length > 1 ? 'bg-white rounded-xl shadow-sm overflow-hidden' : ''"
+             >
+              <!-- Varios ciclos acumulados: una tarjeta con todo lo que se le debe -->
+              <div v-if="persona.ciclos.length > 1" class="p-4">
+                <div
+                  class="flex items-start justify-between gap-2 cursor-pointer"
+                  @click="personaAbierta = personaAbierta === persona.usuario_id ? null : persona.usuario_id"
+                >
+                  <div class="min-w-0">
+                    <p class="font-semibold text-sm text-gray-800 truncate">{{ persona.nombre }}</p>
+                    <p class="text-xs text-gray-500 mt-0.5">{{ persona.cargo || 'Sin cargo' }}</p>
+                    <span class="inline-block mt-1 text-[11px] font-semibold rounded-full px-2 py-0.5 bg-amber-100 text-amber-700">
+                      {{ persona.ciclos.length }} ciclos sin pagar · desde {{ formatoFechaCorta(persona.ciclos[0].fecha_inicio) }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="text-right">
+                      <p class="font-bold text-sm text-gray-800">{{ formatoPesos(persona.total) }}</p>
+                      <p class="text-[11px] text-gray-400">acumulado</p>
+                    </div>
+                    <component :is="personaAbierta === persona.usuario_id ? ChevronUpIcon : ChevronDownIcon" class="w-4 h-4 text-gray-300" />
+                  </div>
+                </div>
+                <button
+                  @click="pagarPersona(persona)" :disabled="pagandoPersona === persona.usuario_id || pagandoTodos"
+                  class="mt-3 w-full bg-green-600 text-white text-xs font-semibold rounded-lg px-3 py-2 hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-1"
+                >
+                  <IconoS v-if="pagandoPersona === persona.usuario_id" class="w-3 h-3 text-white" />
+                  <CheckCircleIcon v-else class="w-3.5 h-3.5" />
+                  {{ pagandoPersona === persona.usuario_id ? 'Guardando...' : `Pagar los ${persona.ciclos.length} ciclos · ${formatoPesos(persona.total)}` }}
+                </button>
+              </div>
+
+              <div
+                v-if="persona.ciclos.length === 1 || personaAbierta === persona.usuario_id"
+                :class="persona.ciclos.length > 1 ? 'border-t border-gray-100 p-2 space-y-2' : ''"
+              >
+              <div
+                v-for="p in persona.ciclos" :key="clave(p)"
+                :class="persona.ciclos.length > 1 ? 'rounded-lg border border-gray-100 overflow-hidden' : 'bg-white rounded-xl shadow-sm overflow-hidden'"
+              >
                 <div class="p-4 flex items-start justify-between gap-2 cursor-pointer" @click="pagoAbierto = pagoAbierto === clave(p) ? null : clave(p)">
                   <div class="min-w-0">
-                    <p class="font-semibold text-sm text-gray-800 truncate">{{ p.empleado_nombre }}</p>
-                    <p class="text-xs text-gray-500 mt-0.5">{{ p.empleado_cargo || 'Sin cargo' }} · {{ p.nombre }}</p>
+                    <p class="font-semibold text-sm text-gray-800 truncate">{{ persona.ciclos.length > 1 ? p.nombre : p.empleado_nombre }}</p>
+                    <p v-if="persona.ciclos.length === 1" class="text-xs text-gray-500 mt-0.5">{{ p.empleado_cargo || 'Sin cargo' }} · {{ p.nombre }}</p>
                     <p class="text-xs text-gray-400 mt-0.5">
                       {{ p.dias }} de {{ p.dias_ciclo }} días × {{ formatoPesos(p.valor_dia) }}
                       <span v-if="p.descuento_faltas" class="text-red-500 font-medium">· −{{ formatoPesos(p.descuento_faltas) }} faltas</span>
@@ -1071,10 +1506,13 @@ async function quitarAjuste(id) {
                         · {{ p.total_ajustes > 0 ? '+' : '' }}{{ formatoPesos(p.total_ajustes) }} ajustes
                       </span>
                       <span v-if="p.bonificacion" class="text-green-600 font-medium">· +{{ formatoPesos(p.bonificacion) }} bono</span>
+                      <span v-if="p.horas_extra" class="text-indigo-600 font-medium">· +{{ formatoPesos(p.horas_extra) }} horas extra</span>
+                      <span v-if="p.adelantos" class="text-purple-600 font-medium">· −{{ formatoPesos(p.adelantos) }} adelantado</span>
+                      <span v-if="p.dias_vacaciones" class="text-blue-600 font-medium">· {{ p.dias_vacaciones }} días de vacaciones</span>
                     </p>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    <p class="font-bold text-sm text-gray-800">{{ formatoPesos(p.total) }}</p>
+                    <p class="font-bold text-sm text-gray-800">{{ formatoPesos(entregar(p)) }}</p>
                     <component :is="pagoAbierto === clave(p) ? ChevronUpIcon : ChevronDownIcon" class="w-4 h-4 text-gray-300" />
                   </div>
                 </div>
@@ -1110,11 +1548,22 @@ async function quitarAjuste(id) {
                     </div>
                   </div>
 
+                  <div v-if="p.horas_extra_detalle?.length">
+                    <p class="text-[11px] font-semibold text-gray-400 uppercase mb-1">Horas extra ({{ formatoPesos(p.valor_hora) }}/hora)</p>
+                    <div v-for="h in p.horas_extra_detalle" :key="h.id" class="flex justify-between text-xs bg-gray-50 rounded-lg px-2.5 py-1.5 mb-1">
+                      <span class="text-gray-600 truncate">
+                        {{ formatoFechaCorta(h.fecha) }} · {{ h.tipo }} · {{ h.horas }}h · {{ h.calculo === 'recargo' ? `${h.porcentaje} %` : `+${h.porcentaje} %` }}
+                      </span>
+                      <span class="text-indigo-600 font-semibold shrink-0 ml-2">+{{ formatoPesos(h.monto) }}</span>
+                    </div>
+                  </div>
+
                   <div v-if="p.prestamos?.length">
                     <p class="text-[11px] font-semibold text-gray-400 uppercase mb-1">Préstamos</p>
                     <div v-for="pr in p.prestamos" :key="pr.id" class="flex justify-between text-xs bg-purple-50 rounded-lg px-2.5 py-1.5 mb-1">
-                      <span class="text-gray-600 truncate">
-                        {{ pr.motivo || 'Préstamo' }} · queda {{ formatoPesos(pr.saldo) }}
+                      <span :class="['text-gray-600 min-w-0', pr.recortada ? '' : 'truncate']">
+                        {{ pr.motivo || 'Préstamo' }} · debe {{ formatoPesos(pr.saldo) }}
+                        <span v-if="pr.recortada" class="text-amber-700"> · no alcanza la cuota completa: el resto sigue en el saldo</span>
                       </span>
                       <span class="text-red-600 font-semibold shrink-0 ml-2">−{{ formatoPesos(pr.cuota_ahora) }}</span>
                     </div>
@@ -1176,23 +1625,37 @@ async function quitarAjuste(id) {
                     </p>
                   </div>
 
+                  <CostoEmpleadorDetalle :costo="p.costo_empleador" />
+
                   <p class="text-[11px] text-gray-400">
                     Para agregar una falta, un ajuste o producción a este ciclo, hazlo desde el trabajador en la pestaña Gente.
                   </p>
 
+                  <p v-if="bloqueadoPorUnoViejo(persona, p)" class="text-[11px] text-amber-700">
+                    Primero se paga el ciclo más viejo ({{ persona.ciclos[0].nombre }}), o todos juntos con el botón de arriba.
+                  </p>
+                  <div v-if="p.adelantos" class="flex justify-between text-xs bg-purple-50 rounded-lg px-2.5 py-1.5">
+                    <span class="text-purple-700">Ya se le adelantó (el ciclo vale {{ formatoPesos(p.total) }})</span>
+                    <span class="text-purple-700 font-semibold">−{{ formatoPesos(p.adelantos) }}</span>
+                  </div>
                   <div class="flex items-center justify-between pt-2 border-t border-gray-50">
-                    <p class="text-sm font-bold text-gray-800">{{ formatoPesos(p.total) }}</p>
+                    <p class="text-sm font-bold text-gray-800">
+                      {{ formatoPesos(entregar(p)) }}
+                      <span v-if="p.adelantos" class="block text-[10px] font-normal text-gray-400">por entregar</span>
+                    </p>
                     <button
-                      @click.stop="pagarUno(p)" :disabled="pagandoClave === clave(p)"
+                      @click.stop="pagarUno(p)" :disabled="pagandoClave === clave(p) || bloqueadoPorUnoViejo(persona, p)"
                       class="bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-1"
                     >
-                      <span v-if="pagandoClave === clave(p)" class="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <IconoS v-if="pagandoClave === clave(p)" class="w-3 h-3 text-white" />
                       <CheckCircleIcon v-else class="w-3.5 h-3.5" />
                       {{ pagandoClave === clave(p) ? 'Guardando...' : 'Pagado' }}
                     </button>
                   </div>
                 </div>
               </div>
+              </div>
+             </div>
             </div>
           </div>
         </template>
@@ -1221,7 +1684,7 @@ async function quitarAjuste(id) {
       </p>
 
       <div v-if="cargandoEmpleados" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else-if="!empleadosActivos.length && !empleadosInactivos.length" class="text-center py-12 px-4">
@@ -1272,12 +1735,6 @@ async function quitarAjuste(id) {
               </p>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <button @click="abrirNovedades(e)" class="p-1.5 text-gray-300 hover:text-amber-600 transition-colors" aria-label="Faltas y ajustes">
-                <CalendarIcon class="w-4 h-4" />
-              </button>
-              <button @click="abrirPrestamos(e)" class="p-1.5 text-gray-300 hover:text-purple-600 transition-colors" aria-label="Préstamos">
-                <BanknotesIcon class="w-4 h-4" />
-              </button>
               <button @click="abrirEditarEmpleado(e)" class="p-1.5 text-gray-300 hover:text-blue-600 transition-colors" aria-label="Editar">
                 <PencilSquareIcon class="w-4 h-4" />
               </button>
@@ -1285,6 +1742,24 @@ async function quitarAjuste(id) {
                 <TrashIcon class="w-4 h-4" />
               </button>
             </div>
+          </div>
+
+          <!-- Lo que se le anota a la persona, con nombre: antes eran íconos
+               grises sin texto y nadie sabía que las horas extra iban en el
+               del calendario. -->
+          <div class="mt-2.5 flex flex-wrap gap-1.5">
+            <button @click="abrirNovedades(e)" class="flex items-center gap-1 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors">
+              <CalendarIcon class="w-3.5 h-3.5" /> Faltas y novedades
+            </button>
+            <button @click="abrirNovedades(e, 'horas')" class="flex items-center gap-1 text-xs font-semibold text-indigo-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors">
+              <ClockIcon class="w-3.5 h-3.5" /> Horas extra
+            </button>
+            <button @click="abrirAdelanto(e)" class="flex items-center gap-1 text-xs font-semibold text-green-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors">
+              <BanknotesIcon class="w-3.5 h-3.5" /> Adelanto
+            </button>
+            <button @click="abrirPrestamos(e)" class="flex items-center gap-1 text-xs font-semibold text-purple-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors">
+              <CreditCardIcon class="w-3.5 h-3.5" /> Préstamos
+            </button>
           </div>
 
           <!-- Lo que lleva devengado en el ciclo en curso -->
@@ -1449,6 +1924,54 @@ async function quitarAjuste(id) {
                   </label>
                 </div>
 
+                <!-- Lo que la empresa pone por detrás: no cambia lo que cobra,
+                     pero es lo que Finanzas cuenta como costo de la nómina. -->
+                <!-- Contrato y fondo: los usan la consignación de cesantías y la liquidación. -->
+                <div v-if="sueldoElegido" class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Contrato</label>
+                    <select v-model="formEmpleado.nomina_tipo_contrato" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2">
+                      <option value="indefinido">Indefinido</option>
+                      <option value="fijo">Término fijo</option>
+                      <option value="obra_labor">Obra o labor</option>
+                      <option value="aprendizaje">Aprendizaje</option>
+                      <option value="servicios">Prestación de servicios</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Fondo de cesantías</label>
+                    <input v-model="formEmpleado.nomina_fondo_cesantias" maxlength="120" placeholder="Ej. Porvenir"
+                      class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                  </div>
+                </div>
+
+                <div v-if="sueldoElegido && formEmpleado.conceptos_empleador.length" class="space-y-2">
+                  <div>
+                    <p class="text-xs font-semibold text-gray-500">Lo que paga la empresa por esta persona</p>
+                    <p class="text-[11px] text-gray-400">No cambia lo que cobra. "Empresa" = lo que se puso en Sueldos; cámbialo si a esta persona no le toca o le toca distinto.</p>
+                  </div>
+                  <div v-for="c in formEmpleado.conceptos_empleador" :key="c.concepto_id" class="rounded-lg border border-gray-100 px-2.5 py-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-sm text-gray-700 min-w-0 truncate">{{ c.nombre }}</span>
+                      <div class="flex gap-0.5 shrink-0 bg-gray-100 rounded-lg p-0.5">
+                        <button v-for="op in ['empresa', 'si', 'no']" :key="op" type="button" @click="c.estado = op"
+                          :class="['text-[11px] font-semibold rounded-md px-2 py-1 transition-colors',
+                            c.estado === op ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
+                          {{ op === 'empresa' ? `Empresa (${c.aplica_por_defecto ? 'sí' : 'no'})` : op === 'si' ? 'Sí' : 'No' }}
+                        </button>
+                      </div>
+                    </div>
+                    <div v-if="c.estado === 'si'" class="flex items-center gap-1.5 mt-1.5">
+                      <span class="text-[11px] text-gray-400">Su porcentaje</span>
+                      <input v-model.number="c.porcentaje_propio" type="number" step="0.001" min="0" max="100" inputmode="decimal"
+                        :placeholder="String(c.porcentaje_empresa)"
+                        class="w-20 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      <span class="text-xs text-gray-400">%</span>
+                      <span v-if="c.clave === 'arl'" class="text-[10px] text-gray-400">riesgo 1: 0,522 · 3 (taller): 2,436</span>
+                    </div>
+                  </div>
+                </div>
+
                 <div v-if="sueldoElegido" class="bg-blue-50 border border-blue-100 rounded-xl px-3.5 py-2.5 text-xs text-blue-700 space-y-0.5">
                   <p class="font-semibold">
                     {{ formatoPesos(sueldoElegido.valor) }}/{{ sueldoElegido.unidad === 'hora' ? 'hora' : 'día' }}
@@ -1481,7 +2004,7 @@ async function quitarAjuste(id) {
                   @click="guardarEmpleado" :disabled="guardandoEmpleado"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoEmpleado" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoEmpleado" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoEmpleado ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -1493,6 +2016,21 @@ async function quitarAjuste(id) {
 
     <!-- ═══════════ SUELDOS ═══════════ -->
     <template v-else-if="tab === 'sueldos'">
+      <!-- Antes las horas extra y los aportes estaban debajo de todos los
+           sueldos, donde nadie los encontraba: ahora viven en Ajustes (botón
+           de arriba) y aquí queda el acceso, de primero. -->
+      <button type="button" @click="abrirAjustesNomina"
+        class="w-full mb-3 bg-white rounded-xl shadow-sm p-3.5 flex items-center gap-3 text-left">
+        <span class="w-9 h-9 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+          <Cog6ToothIcon class="w-5 h-5 text-gray-600" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-semibold text-gray-800">Ajustes de nómina</span>
+          <span class="block text-xs text-gray-400">Horas extra y recargos · aportes y prestaciones</span>
+        </span>
+        <ChevronRightIcon class="w-4 h-4 text-gray-300 shrink-0" />
+      </button>
+
       <div class="flex items-center justify-between mb-3">
         <p class="text-xs text-gray-400">Se crean una vez y se reutilizan al dar de alta trabajadores.</p>
         <button
@@ -1504,7 +2042,7 @@ async function quitarAjuste(id) {
       </div>
 
       <div v-if="cargandoSueldos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
       <div v-else class="space-y-2.5">
@@ -1549,6 +2087,7 @@ async function quitarAjuste(id) {
             <button @click="reactivarSueldo(s)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>
           </div>
         </template>
+
       </div>
 
       <!-- Nuevo / editar sueldo -->
@@ -1640,7 +2179,7 @@ async function quitarAjuste(id) {
                   @click="guardarSueldo" :disabled="guardandoSueldo"
                   class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoSueldo" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoSueldo" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoSueldo ? 'Guardando...' : 'Guardar' }}
                 </button>
               </div>
@@ -1667,7 +2206,7 @@ async function quitarAjuste(id) {
       </div>
 
       <div v-if="cargandoBonos" class="flex justify-center py-12">
-        <div class="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <IconoS class="w-8 h-8 text-purple-500" />
       </div>
 
       <div v-else class="space-y-3">
@@ -1932,7 +2471,7 @@ async function quitarAjuste(id) {
                   @click="guardarBono" :disabled="guardandoBono"
                   class="flex-1 min-h-12 bg-purple-600 text-white text-sm font-semibold rounded-xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  <span v-if="guardandoBono" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                  <IconoS v-if="guardandoBono" class="w-3.5 h-3.5 text-white" />
                   {{ guardandoBono ? 'Guardando…' : 'Guardar bono' }}
                 </button>
               </div>
@@ -1949,7 +2488,7 @@ async function quitarAjuste(id) {
         leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0"
       >
         <div v-if="mostrarNovedades" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="mostrarNovedades = false">
-          <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto shadow-2xl">
+          <div data-hoja-novedades class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 sticky top-0 bg-white/95 backdrop-blur-sm rounded-t-3xl sm:rounded-t-2xl">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center shrink-0">
@@ -1977,6 +2516,10 @@ async function quitarAjuste(id) {
                   type="button" @click="novedadTab = 'incapacidad'"
                   :class="['flex-1 text-xs font-semibold rounded-lg py-1.5 transition-colors', novedadTab === 'incapacidad' ? 'bg-white text-teal-600 shadow-sm' : 'text-gray-500']"
                 >Incapacidad</button>
+                <button
+                  type="button" @click="novedadTab = 'horas'"
+                  :class="['flex-1 text-xs font-semibold rounded-lg py-1.5 whitespace-nowrap transition-colors', novedadTab === 'horas' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500']"
+                >Horas extra</button>
                 <button
                   type="button" @click="novedadTab = 'ajuste'"
                   :class="['flex-1 text-xs font-semibold rounded-lg py-1.5 transition-colors', novedadTab === 'ajuste' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
@@ -2015,7 +2558,7 @@ async function quitarAjuste(id) {
                 @click="guardarProduccion" :disabled="guardandoNovedad"
                 class="w-full bg-purple-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 <WrenchScrewdriverIcon v-else class="w-4 h-4" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar producción' }}
               </button>
@@ -2058,7 +2601,7 @@ async function quitarAjuste(id) {
                 @click="guardarFalta" :disabled="guardandoNovedad"
                 class="w-full bg-amber-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-amber-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar falta' }}
               </button>
             </div>
@@ -2093,9 +2636,66 @@ async function quitarAjuste(id) {
                 @click="guardarIncapacidad" :disabled="guardandoNovedad"
                 class="w-full bg-teal-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-teal-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : 'Registrar incapacidad' }}
               </button>
+            </div>
+
+            <!-- Registrar horas extra o recargo -->
+            <div v-else-if="novedadTab === 'horas'" class="p-5 space-y-4 border-b border-gray-100">
+              <div v-if="editandoHoraExtra" class="flex items-center justify-between gap-2 text-xs text-indigo-700 border border-indigo-200 rounded-lg px-3 py-2">
+                <span class="font-semibold">Corrigiendo horas anotadas</span>
+                <button type="button" @click="cancelarCorreccionHoraExtra" class="font-semibold text-gray-500">Cancelar</button>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Tipo *</label>
+                <select v-model="formHoraExtra.tipo_id" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow">
+                  <option v-for="t in tiposHoraExtra" :key="t.id" :value="t.id">{{ t.nombre }} · {{ textoTipoHoraExtra(t) }}</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-gray-500 mb-1.5">Fecha *</label>
+                  <input v-model="formHoraExtra.fecha" type="date" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-gray-500 mb-1.5">Horas *</label>
+                  <input
+                    v-model.number="formHoraExtra.horas" type="number" step="0.25" min="0.25" max="24"
+                    class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                  />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Nota</label>
+                <input v-model="formHoraExtra.nota" placeholder="Entrega de la cama Bali, inventario..." class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+              </div>
+              <p v-if="tipoHoraExtraElegido" class="text-xs text-gray-500 -mt-1">
+                {{ formHoraExtra.horas || 0 }} h × {{ formatoPesos(empleadoNovedades?.valor_hora_efectivo || 0) }}
+                × {{ tipoHoraExtraElegido.calculo === 'recargo' ? (tipoHoraExtraElegido.porcentaje / 100).toLocaleString('es-CO') : (1 + tipoHoraExtraElegido.porcentaje / 100).toLocaleString('es-CO') }}
+                = <span class="font-bold text-indigo-600">{{ formatoPesos(valorHoraExtraForm) }}</span>
+              </p>
+              <p class="text-[11px] text-gray-400 -mt-2">
+                <template v-if="tipoHoraExtraElegido?.calculo === 'recargo'">La hora ya va en el sueldo: solo se suma el recargo. </template>
+                Entra en el ciclo de esa fecha y cuenta como salario (aportes, prima y cesantías). El valor final sale con el sueldo del ciclo.
+                Tope de ley: 2 al día y 12 a la semana (se avisa, no se frena).
+              </p>
+              <button
+                @click="guardarHoraExtra" :disabled="guardandoNovedad || !tiposHoraExtra.length"
+                class="w-full bg-indigo-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
+                <ClockIcon v-else class="w-4 h-4" />
+                {{ guardandoNovedad ? 'Guardando...' : (editandoHoraExtra ? 'Guardar cambios' : 'Registrar horas extra') }}
+              </button>
+
+              <!-- Los tipos y sus porcentajes, aquí mismo: si el cálculo no cuadra se
+                   corrige sin salir de Novedades (es el mismo panel de Sueldos). -->
+              <TiposHoraExtraConfig
+                class="border border-gray-100 shadow-none"
+                subtitulo="¿El cálculo no cuadra? Cambia el % o cómo se calcula"
+                @guardado="alCambiarTiposHoraExtra"
+              />
             </div>
 
             <!-- Registrar bono o descuento -->
@@ -2122,24 +2722,47 @@ async function quitarAjuste(id) {
               </div>
               <div>
                 <label class="block text-xs font-semibold text-gray-500 mb-1.5">Concepto *</label>
-                <input v-model="formAjuste.nombre" :placeholder="formAjuste.signo === 1 ? 'Hora extra, bonificación...' : 'Préstamo, herramienta...'" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                <input v-model="formAjuste.nombre" :placeholder="formAjuste.signo === 1 ? 'Bonificación, auxilio...' : 'Herramienta, daño...'" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
                 <div class="flex flex-wrap gap-1.5 mt-1.5">
                   <button
                     v-for="c in (formAjuste.signo === 1 ? CONCEPTOS_BONO : CONCEPTOS_DESCUENTO)" :key="c"
                     type="button" @click="formAjuste.nombre = c"
                     class="text-[11px] font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors"
                   >{{ c }}</button>
+                  <button v-if="formAjuste.signo === 1" type="button" @click="irAHorasExtra"
+                    class="text-[11px] font-medium text-indigo-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors"
+                  >Hora extra o recargo → Horas extra</button>
+                  <button v-if="formAjuste.signo !== 1" type="button" @click="irAAdelanto"
+                    class="text-[11px] font-medium text-green-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors"
+                  >Anticipo → Adelanto de sueldo</button>
+                  <button v-if="formAjuste.signo !== 1" type="button" @click="irAPrestamos"
+                    class="text-[11px] font-medium text-purple-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors"
+                  >Préstamo → Préstamos</button>
                 </div>
+              </div>
+              <div v-if="ajusteEsHoraExtra" class="text-[11px] text-amber-700 border border-amber-200 rounded-lg px-3 py-2">
+                Las horas extra y los recargos se anotan en <strong>Horas extra</strong>, por horas: el sistema saca el valor
+                del sueldo y cuentan como salario para aportes y prestaciones.
+                <button type="button" @click="irAHorasExtra" class="block mt-1 font-semibold text-indigo-700">Ir a Horas extra →</button>
+              </div>
+              <div v-else-if="ajusteVaAOtroLado === 'adelanto'" class="text-[11px] text-amber-700 border border-amber-200 rounded-lg px-3 py-2">
+                Un anticipo se registra en <strong>Adelanto de sueldo</strong>, no como descuento: así se descuenta solo
+                el día de pago y Finanzas no ve la nómina más barata.
+                <button type="button" @click="irAAdelanto" class="block mt-1 font-semibold text-green-700">Ir a Adelanto de sueldo →</button>
+              </div>
+              <div v-else-if="ajusteVaAOtroLado === 'prestamo'" class="text-[11px] text-amber-700 border border-amber-200 rounded-lg px-3 py-2">
+                Un préstamo se registra en <strong>Préstamos</strong>, no como descuento: ahí se descuenta solo por cuotas,
+                se ve cuánto debe y Finanzas no ve la nómina más barata.
+                <button type="button" @click="irAPrestamos" class="block mt-1 font-semibold text-purple-700">Ir a Préstamos →</button>
               </div>
               <p class="text-[11px] text-gray-400">
                 Entra en el ciclo que contenga esa fecha, igual que una falta.
-                Un préstamo se registra como descuento y se resta del pago de ese ciclo.
               </p>
               <button
-                @click="guardarAjuste" :disabled="guardandoNovedad"
+                @click="guardarAjuste" :disabled="guardandoNovedad || !!ajusteVaAOtroLado || ajusteEsHoraExtra"
                 :class="['w-full text-white text-sm font-semibold rounded-xl px-4 py-2.5 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5', formAjuste.signo === 1 ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700']"
               >
-                <span v-if="guardandoNovedad" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <IconoS v-if="guardandoNovedad" class="w-3.5 h-3.5 text-white" />
                 {{ guardandoNovedad ? 'Registrando...' : (formAjuste.signo === 1 ? 'Registrar bono' : 'Registrar descuento') }}
               </button>
             </div>
@@ -2149,13 +2772,40 @@ async function quitarAjuste(id) {
               <p class="text-xs font-semibold text-gray-500 uppercase">Historial</p>
 
               <div v-if="cargandoHistorial" class="flex justify-center py-8">
-                <div class="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-amber-500" />
               </div>
 
               <template v-else>
-                <p v-if="!historialFaltas.length && !historialIncapacidades.length && !historialAjustes.length && !historialProd.length" class="text-center py-6 text-gray-400 text-sm">
-                  Sin producción, faltas ni ajustes registrados todavía.
+                <p v-if="!historialFaltas.length && !historialIncapacidades.length && !historialAjustes.length && !historialProd.length && !historialHorasExtra.length" class="text-center py-6 text-gray-400 text-sm">
+                  Sin producción, faltas, horas extra ni ajustes registrados todavía.
                 </p>
+
+                <div v-for="h in historialHorasExtra" :key="'h' + h.id" class="bg-gray-50 rounded-xl px-3.5 py-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-sm font-semibold text-gray-800">{{ h.tipo }} · {{ formatoFecha(h.fecha) }} · {{ h.horas }}h</p>
+                      <p class="text-xs text-gray-500 mt-0.5">
+                        {{ formatoPesos(h.valor_hora) }}/hora · {{ h.calculo === 'recargo' ? `recargo ${h.porcentaje} %` : `+${h.porcentaje} %` }}
+                      </p>
+                      <p v-if="h.nota" class="text-xs text-gray-500 italic mt-0.5">{{ h.nota }}</p>
+                      <p class="text-[11px] text-gray-400 mt-1">Registrada el {{ formatoFechaHora(h.registrada_en) }}</p>
+                    </div>
+                    <div class="flex flex-col items-end gap-1 shrink-0">
+                      <p class="text-sm font-semibold text-indigo-600">+{{ formatoPesos(h.monto) }}</p>
+                      <div v-if="!h.pagada" class="flex items-center gap-2">
+                        <button @click="corregirHoraExtra(h)" class="text-gray-300 hover:text-indigo-600 transition-colors" aria-label="Corregir horas extra">
+                          <PencilSquareIcon class="w-4 h-4" />
+                        </button>
+                        <button @click="quitarHoraExtra(h.id)" class="text-gray-300 hover:text-red-600 transition-colors" aria-label="Quitar horas extra">
+                          <XMarkIcon class="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="text-[11px] font-semibold mt-1.5" :class="h.pagada ? 'text-green-600' : 'text-indigo-500'">
+                    {{ h.pagada ? `Ya pagada · ${h.ciclo}` : `Se paga en: ${h.ciclo}` }}
+                  </p>
+                </div>
 
                 <div v-for="p in historialProd" :key="'p' + p.id" class="bg-purple-50/60 rounded-xl px-3.5 py-3">
                   <div class="flex items-start justify-between gap-2">
@@ -2270,7 +2920,7 @@ async function quitarAjuste(id) {
 
             <div class="p-5 space-y-2.5">
               <div v-if="cargandoHistorial2" class="flex justify-center py-8">
-                <div class="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-green-500" />
               </div>
 
               <p v-else-if="!historial.length" class="text-center py-8 text-gray-400 text-sm">Todavía no se ha pagado nada.</p>
@@ -2288,10 +2938,19 @@ async function quitarAjuste(id) {
                       <span v-if="p.descuento_seguridad_social">· −{{ formatoPesos(p.descuento_seguridad_social) }} seg. social</span>
                       <span v-if="p.total_ajustes">· {{ p.total_ajustes > 0 ? '+' : '' }}{{ formatoPesos(p.total_ajustes) }} ajustes</span>
                       <span v-if="p.bonificacion">· +{{ formatoPesos(p.bonificacion) }} bono</span>
+                      <span v-if="p.horas_extra">· +{{ formatoPesos(p.horas_extra) }} horas extra</span>
+                    </p>
+                    <p v-if="p.horas_extra_detalle?.length" class="text-[10px] text-gray-400 mt-0.5">
+                      {{ p.horas_extra_detalle.map(h => `${h.tipo} ${h.horas}h`).join(' · ') }}
                     </p>
                     <p v-if="p.bonificacion_nombre" class="text-[11px] text-purple-500 mt-0.5">{{ p.bonificacion_nombre }}</p>
                     <p v-if="p.bonificacion_detalle" class="text-[10px] text-gray-400 mt-0.5">{{ p.bonificacion_detalle }}</p>
+                    <p v-if="p.dias_vacaciones" class="text-[11px] text-blue-600 mt-0.5">{{ p.dias_vacaciones }} días de vacaciones en este ciclo</p>
+                    <p v-if="p.adelantos" class="text-[11px] text-purple-600 mt-0.5">
+                      Se le adelantaron {{ formatoPesos(p.adelantos) }} · ese día se le entregaron {{ formatoPesos(p.a_entregar) }}
+                    </p>
                     <p class="text-[11px] text-gray-400 mt-1">Pagado el {{ formatoFechaHora(p.pagado_at) }}</p>
+                    <CostoEmpleadorDetalle :costo="p.costo_empleador" class="mt-2 bg-white" />
                   </div>
                   <div class="flex flex-col items-end gap-1.5 shrink-0">
                     <p class="font-bold text-sm text-gray-800">{{ formatoPesos(p.total) }}</p>
@@ -2305,6 +2964,98 @@ async function quitarAjuste(id) {
 
             <div class="flex gap-2.5 p-5 pt-2">
               <button @click="mostrarHistorial = false" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Adelanto de sueldo -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="modalAdelanto" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+          @click.self="modalAdelanto = false">
+          <div class="absolute inset-0 bg-black/40" />
+          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto">
+            <div class="sticky top-0 bg-white/95 backdrop-blur-sm px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-lg font-bold text-gray-800">Adelanto de sueldo</h3>
+                <p class="text-xs text-gray-500 mt-0.5">{{ empAdelanto?.nombre }}</p>
+              </div>
+              <button @click="modalAdelanto = false" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100 shrink-0">
+                <XMarkIcon class="w-5 h-5" />
+              </button>
+            </div>
+
+            <div v-if="cargandoAdelanto || !resumenAdelanto" class="flex justify-center py-10">
+              <IconoS class="w-8 h-8 text-green-500" />
+            </div>
+            <div v-else class="p-5 space-y-4">
+              <div class="bg-gray-50 rounded-xl p-3 space-y-1.5 text-xs">
+                <p class="text-[11px] font-semibold text-gray-400 uppercase">{{ resumenAdelanto.ciclo.nombre }}</p>
+                <div class="flex justify-between gap-2">
+                  <span class="text-gray-500">Lleva ganado hoy ({{ resumenAdelanto.ciclo.dias_hoy }} días)</span>
+                  <span class="font-medium text-gray-700">{{ formatoPesos(resumenAdelanto.ciclo.ganado_hoy) }}</span>
+                </div>
+                <div v-if="resumenAdelanto.ciclo_en_curso" class="flex justify-between gap-2">
+                  <span class="text-gray-500">El ciclo completo</span>
+                  <span class="font-medium text-gray-700">{{ formatoPesos(resumenAdelanto.ciclo_en_curso) }}</span>
+                </div>
+                <div v-if="resumenAdelanto.sin_pagar" class="flex justify-between gap-2">
+                  <span class="text-amber-700">Ciclos cerrados sin pagar</span>
+                  <span class="font-medium text-amber-700">{{ formatoPesos(resumenAdelanto.sin_pagar) }}</span>
+                </div>
+                <div v-if="resumenAdelanto.adelantado" class="flex justify-between gap-2">
+                  <span class="text-purple-700">Ya se le adelantó</span>
+                  <span class="font-medium text-purple-700">−{{ formatoPesos(resumenAdelanto.adelantado) }}</span>
+                </div>
+                <div class="flex justify-between gap-2 pt-1.5 border-t border-gray-200">
+                  <span class="font-semibold text-gray-700">Se le puede adelantar</span>
+                  <span class="font-bold text-gray-800">{{ formatoPesos(resumenAdelanto.disponible) }}</span>
+                </div>
+              </div>
+
+              <template v-if="resumenAdelanto.disponible > 0">
+                <div class="space-y-2">
+                  <label class="block text-xs font-semibold text-gray-500">Cuánto se le entrega hoy</label>
+                  <InputPesos v-model="formAdelanto.monto" placeholder="Una parte o todo"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+                  <div class="flex gap-2">
+                    <button @click="formAdelanto.monto = Math.round(resumenAdelanto.disponible / 2)"
+                      class="flex-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600 py-1.5 hover:bg-gray-200">La mitad</button>
+                    <button @click="formAdelanto.monto = resumenAdelanto.disponible"
+                      class="flex-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600 py-1.5 hover:bg-gray-200">Todo el sueldo</button>
+                  </div>
+                  <input v-model="formAdelanto.nota" type="text" maxlength="160" placeholder="Nota (opcional): en efectivo, por el festivo…"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+                </div>
+                <p class="text-xs text-gray-500">
+                  El día de pago se le descuenta solo y se le entrega lo que falte.
+                  Si después falta, lo adelantado de más pasa al siguiente pago.
+                </p>
+                <button @click="guardarAdelanto" :disabled="guardandoAdelanto"
+                  class="w-full bg-green-600 text-white text-sm font-semibold rounded-xl py-2.5 hover:bg-green-700 disabled:opacity-50 transition-colors">
+                  {{ guardandoAdelanto ? 'Guardando...' : 'Registrar adelanto' }}
+                </button>
+              </template>
+              <p v-else class="text-xs text-gray-500 text-center">Ya se le adelantó todo lo que va a ganar hasta el final de este ciclo.</p>
+
+              <div v-if="resumenAdelanto.adelantos.length" class="border-t border-gray-100 pt-4 space-y-2">
+                <p class="text-[11px] font-semibold text-gray-400 uppercase">Adelantos</p>
+                <div v-for="a in resumenAdelanto.adelantos" :key="a.id" class="flex items-start justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <p class="text-gray-700 font-medium">{{ formatoPesos(a.monto) }} · {{ formatoFechaCorta(a.fecha) }}</p>
+                    <p class="text-[11px] text-gray-400 truncate">
+                      <template v-if="a.descontado">Descontado{{ a.en_pago ? ' en ' + a.en_pago : ' en la liquidación' }}</template>
+                      <template v-else-if="a.es_resto">Lo que sobró de un adelanto: va en el próximo pago</template>
+                      <template v-else>Se descuenta en el próximo pago</template>
+                      <template v-if="a.nota"> · {{ a.nota }}</template>
+                    </p>
+                  </div>
+                  <button v-if="!a.descontado && !a.es_resto" @click="quitarAdelantoDe(a)"
+                    class="text-[11px] font-semibold text-red-500 hover:text-red-700 shrink-0">Borrar</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2331,7 +3082,7 @@ async function quitarAjuste(id) {
             <div class="p-5 space-y-4">
               <!-- Lo que ya debe -->
               <div v-if="cargandoPrest" class="flex justify-center py-4">
-                <div class="w-5 h-5 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-purple-500" />
               </div>
               <div v-else-if="prestamosDe.length" class="space-y-2">
                 <p class="text-[11px] font-semibold text-gray-400 uppercase">Lo que se le está descontando</p>
@@ -2345,6 +3096,9 @@ async function quitarAjuste(id) {
                       <p class="text-[11px] text-gray-500 mt-0.5">
                         {{ formatoPesos(pr.valor_cuota) }} por pago · {{ pr.cuotas_pagadas }} de {{ pr.cuotas }} cuotas
                       </p>
+                      <p v-if="pr.abonado_aparte" class="text-[11px] text-gray-500">
+                        Pagó por fuera {{ formatoPesos(pr.abonado_aparte) }}
+                      </p>
                     </div>
                     <div class="text-right shrink-0">
                       <p v-if="pr.saldado" class="text-xs font-bold text-green-600">Saldado</p>
@@ -2354,16 +3108,50 @@ async function quitarAjuste(id) {
                       </template>
                     </div>
                   </div>
-                  <div v-if="!pr.saldado" class="flex gap-2 mt-2 pt-2 border-t border-purple-100">
+                  <div v-if="!pr.saldado" class="flex gap-3 mt-2 pt-2 border-t border-purple-100">
+                    <button @click="abrirAbono(pr)" class="text-[11px] font-semibold text-purple-700 hover:text-purple-900">
+                      Pagó por fuera
+                    </button>
                     <button @click="pausarPrestamo(pr)" class="text-[11px] font-semibold text-gray-600 hover:text-gray-800">
                       {{ pr.activo ? 'Pausar el descuento' : 'Reanudar' }}
                     </button>
-                    <button v-if="!pr.cuotas_pagadas" @click="quitarPrestamo(pr)"
+                    <button v-if="!pr.cuotas_pagadas && !pr.abonos?.length" @click="quitarPrestamo(pr)"
                       class="text-[11px] font-semibold text-red-500 hover:text-red-700 ml-auto">
                       Borrar
                     </button>
                   </div>
                   <p v-else-if="!pr.activo" class="text-[11px] text-gray-400 mt-1">Pausado</p>
+
+                  <!-- Abono por fuera de la nómina -->
+                  <div v-if="abonandoId === pr.id && !pr.saldado" class="mt-2 space-y-2 bg-white rounded-lg border border-purple-200 p-2.5">
+                    <div class="flex gap-2">
+                      <InputPesos v-model="formAbono.monto" placeholder="Cuánto pagó"
+                        class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                      <button @click="formAbono.monto = pr.saldo" class="text-[11px] font-semibold text-purple-700 px-2 shrink-0">Todo</button>
+                    </div>
+                    <input v-model="formAbono.nota" type="text" maxlength="160" placeholder="Nota (opcional): en efectivo, transferencia…"
+                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                    <p class="text-[11px] text-gray-500">
+                      <template v-if="Number(formAbono.monto) >= pr.saldo">Queda saldado: en el próximo pago ya no se le descuenta nada.</template>
+                      <template v-else-if="Number(formAbono.monto) > 0">
+                        Quedan {{ formatoPesos(pr.saldo - Number(formAbono.monto)) }}; se le sigue descontando
+                        {{ formatoPesos(Math.min(pr.valor_cuota, pr.saldo - Number(formAbono.monto))) }} por pago hasta saldar.
+                      </template>
+                    </p>
+                    <button @click="guardarAbono(pr)" :disabled="guardandoAbono"
+                      class="w-full bg-purple-600 text-white text-xs font-semibold rounded-lg py-2 hover:bg-purple-700 disabled:opacity-50">
+                      {{ guardandoAbono ? 'Guardando...' : 'Registrar abono' }}
+                    </button>
+                  </div>
+
+                  <div v-if="pr.abonos?.length" class="mt-2 space-y-1">
+                    <div v-for="ab in pr.abonos" :key="ab.id" class="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                      <span class="min-w-0 truncate">
+                        Abono {{ formatoFechaCorta(ab.fecha) }} · {{ formatoPesos(ab.monto) }}<template v-if="ab.nota"> · {{ ab.nota }}</template>
+                      </span>
+                      <button @click="quitarAbono(pr, ab)" class="font-semibold text-red-500 hover:text-red-700 shrink-0">Deshacer</button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <p v-else class="text-xs text-gray-400 text-center py-2">No tiene préstamos.</p>
@@ -2422,7 +3210,7 @@ async function quitarAjuste(id) {
 
             <div class="p-5 space-y-4">
               <div v-if="cargandoAgregar" class="flex justify-center py-6">
-                <div class="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                <IconoS class="w-8 h-8 text-blue-500" />
               </div>
 
               <template v-else-if="porAgregar.length">
@@ -2488,6 +3276,45 @@ async function quitarAjuste(id) {
               <p v-else class="text-sm text-gray-500 text-center py-6">
                 Ya están todos en nómina.
               </p>
+            </div>
+          </div>
+        </div>
+      </Transition>
+      <!-- Ajustes de nómina: todo lo que se configura una vez, junto y a la mano. -->
+      <Transition
+        enter-active-class="transition-opacity duration-150" enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0"
+      >
+        <div v-if="mostrarAjustesNomina" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="mostrarAjustesNomina = false">
+          <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 sticky top-0 z-10 bg-white rounded-t-3xl sm:rounded-t-2xl">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+                  <Cog6ToothIcon class="w-5 h-5 text-gray-600" />
+                </div>
+                <div class="min-w-0">
+                  <p class="font-semibold text-gray-800 truncate">Ajustes de nómina</p>
+                  <p class="text-xs text-gray-400">Lo que se configura una vez</p>
+                </div>
+              </div>
+              <button @click="mostrarAjustesNomina = false" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors shrink-0" aria-label="Cerrar">
+                <XMarkIcon class="w-5 h-5" />
+              </button>
+            </div>
+            <div class="p-4 space-y-3">
+              <TiposHoraExtraConfig abierto-inicial class="border border-gray-100" @guardado="() => { tiposHoraExtra = []; cargarPendientes() }" />
+              <CostoEmpleadorConfig class="border border-gray-100" @guardado="cargarPendientes" />
+              <button type="button" @click="irAPrestaciones"
+                class="w-full bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-center gap-2.5 text-left">
+                <span class="w-9 h-9 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+                  <CalendarIcon class="w-5 h-5 text-gray-600" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold text-sm text-gray-800">Prima, cesantías y vacaciones</span>
+                  <span class="block text-xs text-gray-400">Fechas límite, días de vacaciones, indemnización · en Prestaciones → Ajustes</span>
+                </span>
+                <ChevronRightIcon class="w-4 h-4 text-gray-300 shrink-0" />
+              </button>
             </div>
           </div>
         </div>

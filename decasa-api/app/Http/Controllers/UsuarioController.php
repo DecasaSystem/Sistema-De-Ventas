@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Rol;
 use App\Models\Tienda;
 use App\Models\Usuario;
+use App\Support\Esquema;
+use App\Support\ModulosDeVenta;
+use App\Support\RangoDeUsuarios;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -23,6 +26,7 @@ class UsuarioController extends Controller
             // rol hace de oficio (Lijador, Laquero...) y aparece en Nómina.
             'no_usa_programa'     => (bool) $u->no_usa_programa,
             'apto_comisiones'     => (bool) $u->apto_comisiones,
+            'apto_compartir_ventas' => (bool) ($u->apto_compartir_ventas ?? false),
             'apto_produccion'     => (bool) $u->apto_produccion,
             'periodicidad'        => $u->periodicidad,
             'nomina_sueldo_id'    => $u->nomina_sueldo_id,
@@ -36,9 +40,11 @@ class UsuarioController extends Controller
             'notif_stock'         => (bool) $u->notif_stock,
             'acceso_redes'        => (bool) $u->acceso_redes,
             'acceso_comisiones'   => (bool) $u->acceso_comisiones,
+            'acceso_reglas_comision' => (bool) ($u->acceso_reglas_comision ?? false),
             'recarga_telas'       => (bool) $u->recarga_telas,
             'acceso_telas'        => (bool) $u->acceso_telas,
             'acceso_surtir'       => (bool) $u->acceso_surtir,
+            'acceso_traslado'     => $u->tienePermiso('acceso_traslado'),
             'acceso_costos'       => (bool) $u->acceso_costos,
             'acceso_proveedores'  => (bool) $u->acceso_proveedores,
             'acceso_despacho'     => (bool) $u->acceso_despacho,
@@ -47,7 +53,20 @@ class UsuarioController extends Controller
             'gestiona_produccion' => (bool) $u->gestiona_produccion,
             'acceso_reserva'      => (bool) $u->acceso_reserva,
             'acceso_nomina'       => (bool) $u->acceso_nomina,
+            'acceso_finanzas'     => (bool) $u->acceso_finanzas,
             'acceso_compras'      => (bool) $u->acceso_compras,
+            // Vender como módulos (ModulosDeVenta).
+            ...collect(array_keys(ModulosDeVenta::MODULOS))->mapWithKeys(fn ($c) => [$c => $u->tienePermiso($c)])->all(),
+            // Permisos especiales (fase 6).
+            'asigna_fechas'       => $u->tienePermiso('asigna_fechas'),
+            'edita_catalogo'      => $u->tienePermiso('edita_catalogo'),
+            // Lo que trae su rol y lo que se le agregó o quitó encima, para que
+            // la ficha diga "del rol / agregado / quitado".
+            'modulos_del_rol'     => ModulosDeVenta::delRol($u->relationLoaded('rolAsignado') ? $u->rolAsignado : null, $u->rol),
+            'modulos_ajustados'   => $u->modulos_ajustados ?? [],
+            'es_super_admin'      => (bool) ($u->es_super_admin ?? false),
+            // Rangos: si quien mira puede cambiarle permisos (y si no, por qué).
+            'no_lo_puedes_cambiar' => auth()->user() ? $this->porQueNoLoCambia(auth()->user(), $u) : null,
             // Responde por herramientas (le sirve a cualquiera, use o no el
             // programa) / administra el módulo de Encargos (eso sí es del
             // programa).
@@ -133,6 +152,7 @@ class UsuarioController extends Controller
             'password'          => 'required_if:no_usa_programa,false,0|nullable|string|min:8|confirmed',
             'cedula'            => 'nullable|string|max:20|unique:usuarios,cedula',
             'apto_comisiones'   => 'boolean',
+            'apto_compartir_ventas' => 'boolean',
             'apto_produccion'   => 'boolean',
             'periodicidad'      => ['nullable', Rule::in(['diario', 'semanal', 'quincenal', '20_dias', 'mensual'])],
             'nomina_sueldo_id'  => 'nullable|exists:nomina_sueldos,id',
@@ -155,6 +175,7 @@ class UsuarioController extends Controller
             'gestiona_produccion' => 'boolean',
             'acceso_reserva'      => 'boolean',
             'acceso_nomina'       => 'boolean',
+            'acceso_finanzas'     => 'boolean',
             'acceso_compras'      => 'boolean',
             'lleva_encargos'      => 'boolean',
             'acceso_encargos'     => 'boolean',
@@ -191,12 +212,16 @@ class UsuarioController extends Controller
             'tienda_default_id.exists'   => 'La tienda seleccionada no existe.',
         ]);
 
-        $arquetipo = Rol::findOrFail($data['rol_id'])->arquetipo;
+        $rolNuevo  = Rol::findOrFail($data['rol_id']);
+        $arquetipo = $rolNuevo->arquetipo;
+
+        // Rangos: un supervisor crea trabajadores, pero no supervisores.
+        if (! RangoDeUsuarios::puedeDarRol($request->user(), $rolNuevo)) {
+            return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
+        }
 
         $esSupervisor = ($arquetipo === 'supervisor');
 
-        $puedeAccesoRedes = in_array($arquetipo, ['vendedor', 'supervisor']);
-        $puedeRecargaTelas = in_array($arquetipo, ['vendedor', 'supervisor']);
 
         // Va por su cuenta quien vende: un vendedor, o un supervisor que además
         // vende (Henry lleva el taller y vende por su cuenta). Un conductor o
@@ -215,25 +240,36 @@ class UsuarioController extends Controller
             'no_usa_programa'     => $noUsaPrograma,
             // Quien no usa el programa no hace ventas: no puede ser apto.
             'apto_comisiones'     => ! $noUsaPrograma && $request->boolean('apto_comisiones'),
+            // Ayudar a cerrar una venta sí lo puede hacer quien no entra al
+            // programa: no la registra él, solo se comparte con él.
+            ...(\App\Support\Esquema::columna('usuarios', 'apto_compartir_ventas')
+                ? ['apto_compartir_ventas' => $request->boolean('apto_compartir_ventas')] : []),
             // La gente de fábrica ES el taller: se marca sola, para que no haya
             // que acordarse y para que salga de una al cerrar un paso.
             'apto_produccion'     => $noUsaPrograma || $request->boolean('apto_produccion'),
             'periodicidad'        => $data['periodicidad'] ?? 'quincenal',
             'nomina_sueldo_id'    => $data['nomina_sueldo_id'] ?? null,
             'rol_id'              => $data['rol_id'],
-            'facturacion'         => ($arquetipo === 'vendedor') && $request->boolean('facturacion'),
+            // Facturación, Redes y recargar telas ya no van amarrados al rol
+            // (fase 5): el contador que solo factura puede no ser vendedor.
+            // Quien no usa el programa no entra, así que no los lleva.
+            'facturacion'         => ! $noUsaPrograma && $request->boolean('facturacion'),
             // Sin restricción de rol: es justo lo que se pidió, que un perfil
             // de producción se le pueda asignar a cualquier trabajador.
             'independiente'       => $independiente,
             'notif_asignar_fecha' => $request->boolean('notif_asignar_fecha'),
             'notif_stock'         => $request->boolean('notif_stock'),
-            'acceso_redes'        => $puedeAccesoRedes && $request->boolean('acceso_redes'),
+            'acceso_redes'        => ! $noUsaPrograma && $request->boolean('acceso_redes'),
             'acceso_comisiones'   => $request->boolean('acceso_comisiones'),
-            'recarga_telas'       => $puedeRecargaTelas && $request->boolean('recarga_telas'),
+            'recarga_telas'       => ! $noUsaPrograma && $request->boolean('recarga_telas'),
             // Igual que acceso_surtir: estos módulos ya no van atados al rol,
             // así que se guardan tal cual se pidan, sin restricción — es
             // justo lo que se pidió, poder dárselos a cualquiera.
             'acceso_surtir'       => $request->boolean('acceso_surtir'),
+            // Traslado (fase 7): si la pantalla no lo manda (app vieja), lo trae
+            // quien trae Surtir, como era antes.
+            ...(Esquema::columna('usuarios', 'acceso_traslado')
+                ? ['acceso_traslado' => ! $noUsaPrograma && $request->boolean('acceso_traslado', $request->boolean('acceso_surtir'))] : []),
             'acceso_costos'       => $request->boolean('acceso_costos'),
             'acceso_proveedores'  => $request->boolean('acceso_proveedores'),
             'acceso_despacho'     => $request->boolean('acceso_despacho'),
@@ -242,6 +278,7 @@ class UsuarioController extends Controller
             'gestiona_produccion' => $request->boolean('gestiona_produccion'),
             'acceso_reserva'      => $request->boolean('acceso_reserva'),
             'acceso_nomina'       => $request->boolean('acceso_nomina'),
+            'acceso_finanzas'     => $request->boolean('acceso_finanzas'),
             'acceso_compras'      => $request->boolean('acceso_compras'),
             // Que responda por herramientas vale para cualquiera: el de los
             // taladros suele ser justo el que no entra al programa.
@@ -259,9 +296,58 @@ class UsuarioController extends Controller
                 ? Tienda::sedeIndependientes()?->id
                 : ($data['tienda_default_id'] ?? null),
             'activo'              => true,
-        ]);
+        ] + $this->modulosDeVentaAlCrear($request, $rolNuevo, $noUsaPrograma)
+          + $this->permisosEspecialesAlCrear($request, $esSupervisor, $noUsaPrograma));
+
+        RangoDeUsuarios::anotar($request->user(), $usuario,
+            $this->diferencias(array_map(fn () => null, $this->permisosDe($usuario)), array_filter($this->permisosDe($usuario))));
 
         return response()->json($this->comoJson($usuario->load(['rolAsignado'])), 201);
+    }
+
+    /**
+     * Los módulos de venta de alguien nuevo: los de su rol, con lo que la
+     * pantalla le agregue o le quite (se guarda solo la diferencia, en
+     * `modulos_ajustados`). Si la pantalla no manda nada (app vieja), los del
+     * rol. Quien no usa el programa no vende.
+     */
+    private function modulosDeVentaAlCrear(Request $request, ?Rol $rol, bool $noUsaPrograma): array
+    {
+        if (! Esquema::columna('usuarios', 'acceso_ordenes')) {
+            return [];
+        }
+
+        $delRol = ModulosDeVenta::delRol($rol, $rol?->rolEnElCodigo());
+        $pide = collect(array_keys(ModulosDeVenta::MODULOS))
+            ->filter(fn ($c) => $request->has($c))
+            ->mapWithKeys(fn ($c) => [$c => $noUsaPrograma ? false : $request->boolean($c)])
+            ->all();
+        if ($noUsaPrograma) {
+            $pide = array_fill_keys(array_keys(ModulosDeVenta::MODULOS), false);
+        }
+
+        $ajustes = ModulosDeVenta::ajustesPara($delRol, $pide);
+        $out = ModulosDeVenta::quedan($delRol, $ajustes);
+        if (Esquema::columna('usuarios', 'modulos_ajustados')) {
+            $out['modulos_ajustados'] = $ajustes ?: null;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Asignar fechas y editar catálogo (fase 6): el supervisor los trae; a
+     * los demás se los prende la pantalla. Quien no usa el programa, no.
+     */
+    private function permisosEspecialesAlCrear(Request $request, bool $esSupervisor, bool $noUsaPrograma): array
+    {
+        $out = [];
+        foreach (Usuario::PERMISOS_ESPECIALES as $c) {
+            if (! Esquema::columna('usuarios', $c)) continue;
+            $out[$c] = ! $noUsaPrograma && $request->boolean($c, $esSupervisor);
+        }
+
+        return $out;
     }
 
     public function update(Request $request, $id)
@@ -279,6 +365,7 @@ class UsuarioController extends Controller
             'no_usa_programa'   => 'sometimes|boolean',
             'password'          => 'sometimes|nullable|string|min:8|confirmed',
             'apto_comisiones'   => 'nullable|boolean',
+            'apto_compartir_ventas' => 'nullable|boolean',
             'apto_produccion'   => 'nullable|boolean',
             'periodicidad'      => ['sometimes', 'required', Rule::in(['diario', 'semanal', 'quincenal', '20_dias', 'mensual'])],
             'nomina_sueldo_id'  => 'sometimes|nullable|exists:nomina_sueldos,id',
@@ -289,6 +376,7 @@ class UsuarioController extends Controller
             'notif_stock'         => 'nullable|boolean',
             'acceso_redes'        => 'nullable|boolean',
             'acceso_comisiones'   => 'nullable|boolean',
+            'acceso_reglas_comision' => 'nullable|boolean',
             'recarga_telas'       => 'nullable|boolean',
             'acceso_telas'        => 'nullable|boolean',
             'acceso_surtir'       => 'nullable|boolean',
@@ -300,7 +388,18 @@ class UsuarioController extends Controller
             'gestiona_produccion' => 'nullable|boolean',
             'acceso_reserva'      => 'nullable|boolean',
             'acceso_nomina'       => 'nullable|boolean',
+            'acceso_finanzas'     => 'nullable|boolean',
             'acceso_compras'      => 'nullable|boolean',
+            'acceso_nueva_orden'     => 'nullable|boolean',
+            'acceso_ordenes'         => 'nullable|boolean',
+            'acceso_clientes'        => 'nullable|boolean',
+            'acceso_cotizaciones'    => 'nullable|boolean',
+            'acceso_caja'            => 'nullable|boolean',
+            'acceso_consultas_costo' => 'nullable|boolean',
+            'acceso_estadisticas'    => 'nullable|boolean',
+            'acceso_traslado'        => 'nullable|boolean',
+            'asigna_fechas'          => 'nullable|boolean',
+            'edita_catalogo'         => 'nullable|boolean',
             've_todas_ordenes'    => 'nullable|boolean',
             'puede_fv2_sin_iva'   => 'nullable|boolean',
             'tienda_default_id'   => 'sometimes|nullable|exists:tiendas,id',
@@ -316,6 +415,36 @@ class UsuarioController extends Controller
             ? Rol::findOrFail($data['rol_id'])->arquetipo
             : $usuario->rolAsignado?->arquetipo;
 
+        // ── Rangos (RangoDeUsuarios): quién le puede cambiar qué a quién ──
+        $quien = $request->user();
+        $pedidos = collect(RangoDeUsuarios::PERMISOS)
+            ->filter(fn ($c) => $request->has($c))
+            ->mapWithKeys(fn ($c) => [$c => $c === 'rol_id' ? $request->input($c) : $request->boolean($c)])
+            ->all();
+        $cambiosDePermiso = RangoDeUsuarios::cambios($usuario, $pedidos);
+        $tocaPermisos = $cambiosDePermiso || ! empty($data['password']);
+        if ($tocaPermisos && ($porQue = RangoDeUsuarios::porQueNoPuede($quien, $usuario))) {
+            return response()->json(['message' => $porQue], 403);
+        }
+        if ($cambiosDePermiso && $quien->id === $usuario->id && ! RangoDeUsuarios::puedeCambiarseLoSuyo($quien)) {
+            return response()->json(['message' => 'Nadie se cambia sus propios permisos: te los cambia el super admin.'], 403);
+        }
+        if (isset($cambiosDePermiso['rol_id']) && ! RangoDeUsuarios::puedeDarRol($quien, Rol::find($data['rol_id']))) {
+            return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
+        }
+        // La marca de super admin: la pone o la quita solo un super admin, y
+        // nunca se queda la empresa sin ninguno.
+        unset($data['es_super_admin']);
+        if (isset($cambiosDePermiso['es_super_admin'])) {
+            if (! RangoDeUsuarios::esSuperAdmin($quien)) {
+                return response()->json(['message' => 'Solo un super admin nombra o quita a otro super admin.'], 403);
+            }
+            if (! $request->boolean('es_super_admin') && RangoDeUsuarios::superAdmins()->count() <= 1) {
+                return response()->json(['message' => 'Es el único super admin: nombra otro antes de quitarle la marca.'], 422);
+            }
+            $data['es_super_admin'] = $request->boolean('es_super_admin');
+        }
+
         if ($request->has('notif_asignar_fecha')) {
             $data['notif_asignar_fecha'] = $request->boolean('notif_asignar_fecha');
         }
@@ -323,10 +452,11 @@ class UsuarioController extends Controller
             $data['notif_stock'] = $request->boolean('notif_stock');
         }
         if ($request->has('facturacion')) {
-            $data['facturacion'] = ($arquetipoFinal === 'vendedor') && $request->boolean('facturacion');
+            // Ya no solo vendedores (fase 5): el contador que solo factura.
+            $data['facturacion'] = $request->boolean('facturacion');
         }
         if ($request->has('acceso_redes')) {
-            $data['acceso_redes'] = in_array($arquetipoFinal, ['vendedor', 'supervisor']) && $request->boolean('acceso_redes');
+            $data['acceso_redes'] = $request->boolean('acceso_redes');
         }
         // ── Pasar de "no usa el programa" a que sí lo use, y al revés ──────
         if ($request->has('no_usa_programa')) {
@@ -369,16 +499,37 @@ class UsuarioController extends Controller
         if ($request->has('acceso_comisiones')) {
             $data['acceso_comisiones'] = $request->boolean('acceso_comisiones');
         }
+        // "Reglas de comisión" mueve la plata de todos (dueño, 2026-10-27: un
+        // permiso aparte). No lo puede dar cualquier supervisor —se lo daría a
+        // sí mismo—: solo quien ya lo tiene. El primero, mientras nadie lo
+        // tenga, lo da un supervisor con acceso a Comisiones.
+        unset($data['acceso_reglas_comision']);
+        if ($request->has('acceso_reglas_comision')
+            && \App\Support\Esquema::columna('usuarios', 'acceso_reglas_comision')
+            && $request->boolean('acceso_reglas_comision') !== (bool) $usuario->acceso_reglas_comision) {
+            $quien = $request->user();
+            $nadieLoTiene = ! Usuario::where('acceso_reglas_comision', true)->exists();
+            $puedeDarlo = $quien->acceso_reglas_comision
+                || ($nadieLoTiene && $quien->rol === 'supervisor' && $quien->acceso_comisiones);
+            if (! $puedeDarlo) {
+                return response()->json(['message' => 'El permiso "Reglas de bonificación" solo lo da o lo quita quien ya lo tiene.'], 403);
+            }
+            $data['acceso_reglas_comision'] = $request->boolean('acceso_reglas_comision');
+        }
         if ($request->has('acceso_telas')) {
             $data['acceso_telas'] = $request->boolean('acceso_telas');
         }
         if ($request->has('recarga_telas')) {
-            $data['recarga_telas'] = in_array($arquetipoFinal, ['vendedor', 'supervisor']) && $request->boolean('recarga_telas');
+            $data['recarga_telas'] = $request->boolean('recarga_telas');
         }
         // Sin restricción de rol: es lo que se pidió, poder asignárselo a
         // cualquiera.
         if ($request->has('acceso_surtir')) {
             $data['acceso_surtir'] = $request->boolean('acceso_surtir');
+        }
+        unset($data['acceso_traslado']);
+        if ($request->has('acceso_traslado') && Esquema::columna('usuarios', 'acceso_traslado')) {
+            $data['acceso_traslado'] = $request->boolean('acceso_traslado');
         }
         if ($request->has('acceso_costos')) {
             $data['acceso_costos'] = $request->boolean('acceso_costos');
@@ -404,8 +555,43 @@ class UsuarioController extends Controller
         if ($request->has('acceso_nomina')) {
             $data['acceso_nomina'] = $request->boolean('acceso_nomina');
         }
+        if ($request->has('acceso_finanzas')) {
+            $data['acceso_finanzas'] = $request->boolean('acceso_finanzas');
+        }
         if ($request->has('acceso_compras')) {
             $data['acceso_compras'] = $request->boolean('acceso_compras');
+        }
+        // Permisos especiales (fase 6): solo si la columna existe.
+        foreach (Usuario::PERMISOS_ESPECIALES as $c) {
+            unset($data[$c]);
+            if ($request->has($c) && Esquema::columna('usuarios', $c)) {
+                $data[$c] = $request->boolean($c);
+            }
+        }
+        // Módulos de venta: lo que pide la pantalla se guarda como ajuste
+        // encima del rol (solo lo que difiere), y las columnas quedan con el
+        // resultado. Si cambió el rol y no mandan módulos, sigue al rol nuevo
+        // con los ajustes que ya tenía.
+        foreach (array_keys(ModulosDeVenta::MODULOS) as $c) {
+            unset($data[$c]);
+        }
+        if (Esquema::columna('usuarios', 'acceso_ordenes')) {
+            $rolFinal = isset($data['rol_id']) ? Rol::find($data['rol_id']) : $usuario->rolAsignado;
+            $rolTexto = $rolFinal?->rolEnElCodigo() ?? $usuario->rol;
+            $delRol   = ModulosDeVenta::delRol($rolFinal, $rolTexto);
+            $pedidosVenta = array_filter($pedidos, fn ($c) => ModulosDeVenta::es($c), ARRAY_FILTER_USE_KEY);
+            if (Esquema::columna('usuarios', 'modulos_ajustados')) {
+                $ajustes = $pedidosVenta
+                    ? ModulosDeVenta::ajustesPara($delRol, $pedidosVenta + ModulosDeVenta::quedan($delRol, $usuario->modulos_ajustados ?? []))
+                    : ($usuario->modulos_ajustados ?? []);
+                $data['modulos_ajustados'] = $ajustes ?: null;
+                $data += ModulosDeVenta::quedan($delRol, $ajustes);
+            } else {
+                $data += $pedidosVenta;
+            }
+            if (($data['no_usa_programa'] ?? $usuario->no_usa_programa)) {
+                foreach (array_keys(ModulosDeVenta::MODULOS) as $c) $data[$c] = false;
+            }
         }
         if ($request->has('lleva_encargos')) {
             $data['lleva_encargos'] = $request->boolean('lleva_encargos');
@@ -431,6 +617,11 @@ class UsuarioController extends Controller
         // apto para comisiones, porque no hace ventas.
         if ($request->has('apto_comisiones')) {
             $data['apto_comisiones'] = ! $usuario->no_usa_programa && $request->boolean('apto_comisiones');
+        }
+        if (! \App\Support\Esquema::columna('usuarios', 'apto_compartir_ventas')) {
+            unset($data['apto_compartir_ventas']);
+        } elseif ($request->has('apto_compartir_ventas')) {
+            $data['apto_compartir_ventas'] = $request->boolean('apto_compartir_ventas');
         }
         if ($request->has('apto_produccion')) {
             // A quien no usa el programa no se le puede quitar: es del taller.
@@ -471,14 +662,10 @@ class UsuarioController extends Controller
 
         $sedeAntes = $usuario->tienda_default_id ? (int) $usuario->tienda_default_id : null;
 
+        $permisosAntes = $this->permisosDe($usuario);
         $usuario->update($data);
-
-        // Contraseña nueva puesta por el supervisor: las sesiones abiertas con
-        // la vieja se cierran (si se cambió porque alguien más la sabía, que
-        // ese alguien no siga adentro).
-        if (! empty($data['password'])) {
-            $usuario->cerrarSesiones();
-        }
+        RangoDeUsuarios::anotar($quien, $usuario, $this->diferencias($permisosAntes, $this->permisosDe($usuario->fresh())));
+        RangoDeUsuarios::olvidar();
 
         // Cambió de tienda: si estaba en el equipo de comisiones de la que
         // deja, se traslada solo (ver ComisionController::trasladarPorCambioDeSede).
@@ -491,7 +678,7 @@ class UsuarioController extends Controller
             } catch (\Throwable $e) {
                 // El perfil ya quedó cambiado; lo de comisiones se puede
                 // registrar a mano desde Reemplazos si esto falla.
-                \Log::warning('[DECASA] No se pudo trasladar en comisiones al cambiar de sede', [
+                \Log::warning('[DECASA] No se pudo trasladar en bonificaciones al cambiar de sede', [
                     'usuario' => $usuario->id, 'error' => $e->getMessage(),
                 ]);
             }
@@ -507,6 +694,39 @@ class UsuarioController extends Controller
         return response()->json($json);
     }
 
+    /** Lo que la ficha le dice a quien mira si no puede cambiar los permisos. */
+    private function porQueNoLoCambia(Usuario $quien, Usuario $a): ?string
+    {
+        if ($quien->id === $a->id) {
+            return RangoDeUsuarios::puedeCambiarseLoSuyo($quien)
+                ? null : 'Nadie se cambia sus propios permisos: te los cambia el super admin.';
+        }
+
+        return RangoDeUsuarios::porQueNoPuede($quien, $a);
+    }
+
+    /** Los permisos de alguien tal como están (para el rastro). */
+    private function permisosDe(Usuario $u): array
+    {
+        $out = [];
+        foreach (RangoDeUsuarios::PERMISOS as $c) {
+            if ($c !== 'rol_id' && ! Esquema::columna('usuarios', $c)) continue;
+            $out[$c] = $c === 'rol_id' ? ($u->rol_id ? (int) $u->rol_id : null) : (bool) $u->getAttribute($c);
+        }
+
+        return $out;
+    }
+
+    private function diferencias(array $antes, array $despues): array
+    {
+        $out = [];
+        foreach ($despues as $c => $v) {
+            if (($antes[$c] ?? null) !== $v) $out[$c] = [$antes[$c] ?? null, $v];
+        }
+
+        return $out;
+    }
+
     public function toggleActivo($id)
     {
         $usuario = Usuario::findOrFail($id);
@@ -514,14 +734,21 @@ class UsuarioController extends Controller
         if ($usuario->id === auth()->id()) {
             abort(403, 'No puedes desactivar tu propia cuenta.');
         }
+        if ($porQue = RangoDeUsuarios::porQueNoPuede(auth()->user(), $usuario)) {
+            abort(403, $porQue);
+        }
+        if ($usuario->activo && RangoDeUsuarios::esSuperAdmin($usuario) && RangoDeUsuarios::superAdmins()->count() <= 1) {
+            abort(422, 'Es el único super admin: nombra otro antes de desactivarlo.');
+        }
 
         $usuario->activo = !$usuario->activo;
         $usuario->save();
+        RangoDeUsuarios::olvidar();
 
-        // Desactivar es sacarlo del programa: también de los aparatos donde
-        // ya tenía la sesión abierta (ver Usuario::cerrarSesiones).
+        // Desactivado: se le cierran las sesiones abiertas en todos sus
+        // aparatos (antes seguían sirviendo hasta 60 días).
         if (! $usuario->activo) {
-            $usuario->cerrarSesiones();
+            $usuario->tokens()->delete();
         }
 
         return response()->json([
@@ -541,12 +768,20 @@ class UsuarioController extends Controller
 
         $usuario = Usuario::findOrFail($id);
 
+        // Cambiarle la contraseña a otro es poder entrar como él.
+        if ($porQue = RangoDeUsuarios::porQueNoPuede($request->user(), $usuario)) {
+            return response()->json(['message' => $porQue], 403);
+        }
+
         $usuario->update([
             'password' => Hash::make($data['password']),
         ]);
-        $usuario->cerrarSesiones();
 
-        return response()->json(['message' => 'Contraseña actualizada.']);
+        // Si se le cambia la contraseña porque alguien más la sabía, la
+        // sesión de ese otro tiene que caer también: se cierran todas.
+        $usuario->tokens()->delete();
+
+        return response()->json(['message' => 'Contraseña actualizada. Se cerraron sus sesiones abiertas.']);
     }
 
     // GET /api/asesores — lista liviana de vendedores/supervisores activos (para co-vendedor)
@@ -563,12 +798,33 @@ class UsuarioController extends Controller
         // meterse a ningún equipo —no se veía en el selector—. Por eso se pide
         // aparte y no se quita el filtro: dejarlo por defecto es lo que impide
         // que una venta se comparta con uno mismo.
+        //
+        // `con_ayudantes=1` (Nueva orden y Editar orden) trae además a quien no
+        // es de ventas pero tiene en su ficha "Apto para ventas" o "Apto para
+        // compartir ventas" (usuario, 2026-11-25: conductores y gente del
+        // taller que ayudan a cerrar ventas). Cada uno viene con lo que se
+        // puede hacer con él: ser el vendedor o solo compartir. Sin el
+        // parámetro la lista es la de siempre: la usa el equipo de una tienda
+        // en Bonificaciones, y un ayudante no es del equipo de ninguna.
+        $conAyudantes = $request->boolean('con_ayudantes');
+        $hayCompartir = \App\Support\Esquema::columna('usuarios', 'apto_compartir_ventas');
+
         return response()->json(
-            Usuario::whereIn('rol', ['vendedor', 'supervisor'])
+            Usuario::query()
+                ->where(function ($q) use ($conAyudantes, $hayCompartir) {
+                    $q->whereIn('rol', Usuario::ROLES_DE_VENTA);
+                    if ($conAyudantes) {
+                        $q->orWhere('apto_comisiones', true)->orWhere('independiente', true);
+                        if ($hayCompartir) $q->orWhere('apto_compartir_ventas', true);
+                    }
+                })
                 ->where('activo', true)
                 ->when(! $request->boolean('incluirme'), fn ($q) => $q->where('id', '!=', $yo->id))
                 ->with('tiendaDefault:id,nombre')
-                ->select('id', 'nombre', 'tienda_default_id', 'independiente')
+                ->select(array_merge(
+                    ['id', 'nombre', 'tienda_default_id', 'independiente', 'rol', 'apto_comisiones'],
+                    $hayCompartir ? ['apto_compartir_ventas'] : []
+                ))
                 ->orderBy('nombre')
                 ->get()
                 ->map(fn($u) => [
@@ -578,6 +834,10 @@ class UsuarioController extends Controller
                     // Lo necesita la pantalla para saber si puede compartir la
                     // venta con un almacen.
                     'independiente' => (bool) $u->independiente,
+                    'puede_vender'    => $u->puedeVender(),
+                    'puede_compartir' => $u->puedeCompartirVentas(),
+                    // No es de ventas: en bonificaciones no tiene tienda.
+                    'ayuda_en_ventas' => $u->ayudaEnVentas(),
                 ])
         );
     }

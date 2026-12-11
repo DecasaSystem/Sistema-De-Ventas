@@ -285,6 +285,149 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $this->assertEquals(self::NORTE, (int) Comision::where('orden_id', $nueva->id)->value('tienda_id'));
     }
 
+    /**
+     * La #1215: Génesis la vendió por WhatsApp en julio, cuando era de
+     * Circunvalar. La migración de `tienda_vendedor_id` le puso la tienda donde
+     * estaba la comisión ese día (Unicentro, adonde ella ya se había pasado) y
+     * terminó cobrando $134.454 en Unicentro. La corrección la devuelve a
+     * Circunvalar, que no llegó a la meta: ahí no cobra nada.
+     */
+    public function test_la_1215_de_genesis_vuelve_a_contar_para_circunvalar(): void
+    {
+        $circunvalar = 5; $genesis = 14;
+        DB::table('tiendas')->insert(['id' => $circunvalar, 'nombre' => 'Decasa Circunvalar',
+            'activa' => false, 'comisiones_compartidas' => true]);
+        DB::table('metas_tienda')->insert(['tienda_id' => $circunvalar, 'mes' => self::MES,
+            'meta' => 40_000_000, 'divisor_asesores' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        // Hoy está en el Norte (aquí hace de Unicentro); ese mes era de Circunvalar.
+        DB::table('usuarios')->insert(['id' => $genesis, 'nombre' => 'Genesis', 'rol' => 'vendedor',
+            'tienda_default_id' => self::NORTE, 'created_at' => now()]);
+        DB::table('tienda_asesores_comision')->insert(['tienda_id' => $circunvalar, 'mes' => self::MES,
+            'vendedor_id' => $genesis, 'created_at' => now(), 'updated_at' => now()]);
+        \App\Models\TiendaAsesor::olvidarCache();
+
+        // Como quedó en producción: orden de Circunvalar, digital, contada al Norte.
+        $orden = $this->orden($genesis, $circunvalar, 3_200_000);
+        DB::table('ordenes')->where('id', $orden->id)->update([
+            'canal' => 'whatsapp', 'numero_orden' => 1215, 'tienda_vendedor_id' => self::NORTE,
+        ]);
+        ComisionController::sincronizarTienda($orden->fresh());
+        $this->assertEquals(self::NORTE, (int) Comision::where('orden_id', $orden->id)->value('tienda_id'));
+
+        // Otra digital de otra persona, con su tienda bien puesta: no se toca.
+        $otra = $this->orden(self::MANUELA, self::VIRTUAL, 1_000_000);
+        DB::table('ordenes')->where('id', $otra->id)->update(['canal' => 'instagram', 'numero_orden' => 1216]);
+
+        (require database_path('migrations/2026_11_01_000001_venta_1215_cuenta_para_circunvalar.php'))->up();
+
+        $this->assertEquals($circunvalar, (int) $orden->fresh()->tienda_vendedor_id);
+        $this->assertEquals($circunvalar, (int) Comision::where('orden_id', $orden->id)->value('tienda_id'));
+        $this->assertEquals(self::VIRTUAL, (int) Comision::where('orden_id', $otra->id)->value('tienda_id'));
+
+        // Circunvalar vendió $3,2 M contra una meta de $40 M: no hay pool.
+        $this->assertEqualsWithDelta(0, $this->loQueCobraCadaUno()['Genesis'] ?? 0, 1);
+
+        // Correrla otra vez no hace nada.
+        (require database_path('migrations/2026_11_01_000001_venta_1215_cuenta_para_circunvalar.php'))->up();
+        $this->assertEquals($circunvalar, (int) Comision::where('orden_id', $orden->id)->value('tienda_id'));
+    }
+
+    /**
+     * Dos restauraciones de Norte de agosto se subieron a finales de octubre
+     * (2026-10-28): R-1134 pasa a R-1090 del 15 de agosto y R-1133 al 31 de
+     * agosto. Sus comisiones tienen que irse a agosto con ellas.
+     */
+    public function test_las_restauraciones_de_norte_vuelven_a_agosto(): void
+    {
+        Schema::create('orden_secuencias', function (Blueprint $t) {
+            $t->id(); $t->string('grupo'); $t->unsignedInteger('ultimo_numero');
+        });
+        Schema::create('orden_ediciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id');
+            $t->json('cambios'); $t->timestamps();
+        });
+        DB::table('orden_secuencias')->insert(['grupo' => 'r', 'ultimo_numero' => 1134]);
+        DB::table('clientes')->insert([['id' => 1, 'nombre' => 'CLAUDIA VALENCIA'], ['id' => 2, 'nombre' => 'ALBA LUCIA OVALLE M']]);
+
+        // Como están en producción: restauraciones de Paola en Norte, de octubre.
+        $subir = function (int $numero, int $cliente, string $cuando, float $valor) {
+            $orden = $this->orden(self::PAOLA, self::NORTE, $valor, restauracion: true);
+            DB::table('ordenes')->where('id', $orden->id)->update([
+                'serie' => 'R', 'serie_numero' => $numero, 'cliente_id' => $cliente, 'created_at' => $cuando,
+            ]);
+            ComisionController::sincronizarValorOrden($orden->fresh());
+
+            return $orden;
+        };
+        $claudia = $subir(1134, 1, '2026-10-28 21:13:30', 1_100_000);
+        $alba    = $subir(1133, 2, '2026-10-27 23:46:10', 6_000_000);
+        $this->assertEquals(['2026-10'], Comision::where('orden_id', $alba->id)->pluck('mes_venta')->unique()->values()->all());
+
+        $migracion = database_path('migrations/2026_11_05_000001_restauraciones_norte_agosto_r1090_r1133.php');
+        (require $migracion)->up();
+
+        $claudia = $claudia->fresh();
+        $this->assertEquals(1090, $claudia->serie_numero);
+        $this->assertEquals('R-1090', $claudia->referencia);
+        $this->assertEquals('2026-08-15', $claudia->created_at->copy()->setTimezone('America/Bogota')->toDateString());
+        $this->assertEquals('2026-08-31', $alba->fresh()->created_at->copy()->setTimezone('America/Bogota')->toDateString());
+        $this->assertEquals(1133, DB::table('orden_secuencias')->where('grupo', 'r')->value('ultimo_numero'));
+
+        // Las comisiones se van a agosto, partidas entre los tres de Norte.
+        foreach ([[$claudia, '2026-08-15'], [$alba, '2026-08-31']] as [$orden, $dia]) {
+            $filas = Comision::where('orden_id', $orden->id)->get();
+            $this->assertCount(3, $filas);
+            $this->assertEquals(['2026-08'], $filas->pluck('mes_venta')->unique()->values()->all());
+            $this->assertEquals($dia, substr((string) $filas->first()->fecha_venta, 0, 10));
+        }
+        $this->assertEquals(2, DB::table('orden_ediciones')->count());
+
+        // Correrla otra vez no hace nada.
+        (require $migracion)->up();
+        $this->assertEquals(1090, $claudia->fresh()->serie_numero);
+        $this->assertEquals(2, DB::table('orden_ediciones')->count());
+    }
+
+    /**
+     * La #4423 (Lina María Otálvaro) es del 31 de octubre y se subió en
+     * noviembre (2026-11-03): su comisión tiene que irse a octubre con ella.
+     */
+    public function test_la_4423_vuelve_al_31_de_octubre(): void
+    {
+        Schema::create('orden_ediciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id');
+            $t->json('cambios'); $t->timestamps();
+        });
+        DB::table('clientes')->insert(['id' => 1, 'nombre' => 'LINA MARIA OTALVARO']);
+
+        $orden = $this->orden(self::GLADYS, self::EDEN, 2_000_000);
+        DB::table('ordenes')->where('id', $orden->id)->update([
+            'numero_orden' => 4423, 'cliente_id' => 1, 'created_at' => '2026-11-03 15:20:00',
+        ]);
+        // Como está en producción: la comisión nació en noviembre.
+        Comision::where('orden_id', $orden->id)->update([
+            'mes_venta' => '2026-11', 'fecha_venta' => '2026-11-03', 'fecha_disponible' => '2026-11-20',
+        ]);
+
+        $migracion = database_path('migrations/2026_11_07_000001_orden_4423_es_de_octubre.php');
+        (require $migracion)->up();
+
+        $this->assertEquals('2026-10-31', $orden->fresh()->created_at->copy()->setTimezone('America/Bogota')->toDateString());
+        $filas = Comision::where('orden_id', $orden->id)->get();
+        $this->assertEquals(['2026-10'], $filas->pluck('mes_venta')->unique()->values()->all());
+        $this->assertEquals('2026-10-31', substr((string) $filas->first()->fecha_venta, 0, 10));
+        // Lo de octubre se paga el día de pago de octubre (en noviembre).
+        $this->assertEquals(
+            ComisionController::diaDePagoDe('2026-10', self::EDEN)->toDateString(),
+            substr((string) $filas->first()->fecha_disponible, 0, 10)
+        );
+        $this->assertEquals(1, DB::table('orden_ediciones')->count());
+
+        // Correrla otra vez no hace nada.
+        (require $migracion)->up();
+        $this->assertEquals(1, DB::table('orden_ediciones')->count());
+    }
+
     public function test_addi_cuenta_igual_que_la_tarjeta(): void
     {
         // Addi también se queda el 5,5%: la misma cuenta que con tarjeta.
@@ -717,6 +860,93 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $this->assertEquals(500_000, $cobra['Manuela']);
     }
 
+    // ─────────── A ninguna FV2 se le quita el IVA (usuario, 2026-11-25) ───────────
+
+    /** Una FV2 de las de siempre, sin la marca a mano. */
+    private function fv2(Orden $orden, int $numero = 30): Orden
+    {
+        DB::table('ordenes')->where('id', $orden->id)->update(['serie' => 'FV2', 'serie_numero' => $numero]);
+        ComisionController::sincronizarValorOrden($orden->fresh());
+
+        return $orden->fresh();
+    }
+
+    /** La regla de la migración 2026_11_26_000002: ninguna FV2 resta el IVA. */
+    private function ningunaFv2RestaIva(): void
+    {
+        if (! Schema::hasTable('comision_reglas')) {
+            Schema::create('comision_reglas', function (Blueprint $t) {
+                $t->id(); $t->string('clave', 50); $t->string('alcance', 10); $t->unsignedBigInteger('alcance_id')->nullable();
+                $t->json('valor')->nullable(); $t->char('desde_mes', 7); $t->string('nota', 200)->nullable();
+                $t->unsignedBigInteger('creado_por')->nullable(); $t->timestamps();
+            });
+        }
+        $this->ponerRegla('iva_en_fv2', false);
+    }
+
+    public function test_en_el_pool_la_fv2_entra_sin_quitarle_el_iva(): void
+    {
+        $this->ningunaFv2RestaIva();
+        $this->orden(self::PAOLA, self::NORTE, 38_000_000);
+        $this->fv2($this->orden(self::PAOLA, self::NORTE, 4_000_000));
+
+        // (38.000.000 + 4.000.000 × 1,19 − 40.000.000) ÷ 1,19 × 5% = $115.966
+        // ÷ 3 = $38.655. Antes: (42.000.000 − 40.000.000) ÷ 1,19 × 5% ÷ 3 = $28.011.
+        $this->assertEqualsWithDelta(38_655, $this->loQueCobraCadaUno()['Paola'], 2);
+    }
+
+    public function test_sin_la_regla_la_fv2_del_pool_sigue_como_antes(): void
+    {
+        $this->orden(self::PAOLA, self::NORTE, 38_000_000);
+        $this->fv2($this->orden(self::PAOLA, self::NORTE, 4_000_000));
+
+        $this->assertEqualsWithDelta(28_011, $this->loQueCobraCadaUno()['Paola'], 2);
+    }
+
+    public function test_la_meta_se_mide_con_lo_que_vale_la_fv2(): void
+    {
+        // 36.000.000 + 3.500.000 = 39.500.000: no llega a los 40 M. Sin IVA
+        // la FV2 "valdría" 4.165.000 y pasaría, pero la meta es de ventas.
+        $this->ningunaFv2RestaIva();
+        $this->orden(self::PAOLA, self::NORTE, 36_000_000);
+        $this->fv2($this->orden(self::PAOLA, self::NORTE, 3_500_000));
+
+        $this->assertEquals(0, $this->loQueCobraCadaUno()['Paola'] ?? 0);
+    }
+
+    public function test_fv2_sin_marcar_de_alguien_de_tienda_sin_meta_va_entera(): void
+    {
+        $this->ningunaFv2RestaIva();
+        $this->fv2($this->orden(self::MANUELA, self::VIRTUAL, 10_000_000));
+
+        $this->assertEquals(500_000, $this->loQueCobraCadaUno()['Manuela']);
+    }
+
+    public function test_con_la_regla_el_almacen_tampoco_le_quita_el_iva_a_la_fv2(): void
+    {
+        $this->ningunaFv2RestaIva();
+        $this->fv2($this->orden(self::HENRY, null, 10_000_000, abonaA: self::EDEN));
+
+        $r = ComisionIndependientes::delMes(self::MES);
+        $this->assertEquals(500_000, collect($r['independientes'])->firstWhere('vendedor_id', self::HENRY)['comision']);
+        $this->assertEqualsWithDelta(500_000, collect($r['almacenes'])->firstWhere('tienda_id', self::EDEN)['comision'], 2);
+        $this->assertTrue($r['ordenes'][0]['sin_descontar_iva']);
+    }
+
+    public function test_la_migracion_apaga_el_iva_de_las_fv2_desde_octubre(): void
+    {
+        $this->ningunaFv2RestaIva();
+        DB::table('comision_reglas')->delete();
+
+        $m = require base_path('database/migrations/2026_11_26_000002_fv2_sin_quitar_el_iva.php');
+        ob_start(); $m->up(); $m->up(); ob_end_clean();
+
+        $this->assertSame(1, DB::table('comision_reglas')->where('clave', 'iva_en_fv2')->count(), 'dos veces no la repite');
+        \App\Support\ReglasComision::olvidarCache();
+        $this->assertTrue(\App\Support\ReglasComision::si('iva_en_fv2', '2026-09'), 'lo pagado no se mueve');
+        $this->assertFalse(\App\Support\ReglasComision::si('iva_en_fv2', '2026-10'));
+    }
+
     // ─────────── Restauración que sube un almacén ───────────
 
     /** Flabio: el otro independiente, para ver que el bolsón es de los dos. */
@@ -802,37 +1032,48 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $this->assertSame([], $r['restauraciones_almacenes']);
     }
 
-    public function test_la_restauracion_de_almacen_se_cobra_aunque_el_cliente_no_haya_pagado_la_mitad(): void
+    // La restauración también espera la mitad pagada (dueño, 2026-10-23).
+    // Antes se cobraba con solo llegar la fecha.
+
+    public function test_la_restauracion_de_almacen_espera_que_el_cliente_pague_la_mitad(): void
     {
-        // Las restauraciones no esperan la mitad: con la fecha basta.
         $orden = $this->orden(self::GLADYS, self::EDEN, 1_000_000, restauracion: true);
-        DB::table('pagos')->where('orden_id', $orden->id)->update(['monto' => 400_000]);
+        $this->clienteAbono($orden, 400_000);
 
         $r = ComisionIndependientes::delMes(self::MES);
         $suyo = collect($r['independientes'])->firstWhere('vendedor_id', self::HENRY);
-
         $this->assertEquals(50_000, $suyo['comision']);
-        $this->assertEquals(50_000, $suyo['comision_lista'], 'la restauración no espera la mitad');
+        $this->assertEquals(0, $suyo['comision_lista'], 'con el 40 % pagado todavía no se cobra');
+        $this->assertEquals(50_000, $suyo['comision_pendiente']);
+
+        // Con la mitad pagada ya entra al bolsón listo.
+        $this->clienteAbono($orden, 500_000);
+        $suyo = collect(ComisionIndependientes::delMes(self::MES)['independientes'])->firstWhere('vendedor_id', self::HENRY);
+        $this->assertEquals(50_000, $suyo['comision_lista']);
         $this->assertEquals(0, $suyo['comision_pendiente']);
     }
 
-    public function test_la_restauracion_de_una_tienda_se_paga_aunque_el_cliente_no_haya_pagado_la_mitad(): void
+    public function test_la_restauracion_de_una_tienda_espera_que_el_cliente_pague_la_mitad(): void
     {
-        // El Edén: 5.000.000 × 5% ÷ 2 = 125.000 a cada uno, con el cliente
-        // habiendo pagado apenas el 10%.
+        // El Edén: 5.000.000 × 5% ÷ 2 = 125.000 a cada uno, pero con el 10 %
+        // pagado todavía no se puede cobrar.
         $orden = $this->orden(self::GLADYS, self::EDEN, 5_000_000, restauracion: true);
         $this->clienteAbono($orden, 500_000);
         ComisionController::sincronizarValorOrden($orden->fresh());
 
         $listo = $this->loQueEstaListo();
+        $this->assertArrayNotHasKey('Gladys', $listo);
+        $this->assertArrayNotHasKey('Sebastián', $listo);
 
+        $this->clienteAbono($orden, 2_500_000);
+        $listo = $this->loQueEstaListo();
         $this->assertEquals(125_000, $listo['Gladys'] ?? 0);
         $this->assertEquals(125_000, $listo['Sebastián'] ?? 0);
     }
 
     public function test_una_venta_sin_la_mitad_sigue_sin_estar_lista(): void
     {
-        // La regla de la mitad sigue para las ventas: solo las restauraciones se salvan.
+        // La regla de la mitad, igual para ventas y restauraciones.
         $orden = $this->orden(self::MANUELA, self::VIRTUAL, 10_000_000);
         $this->clienteAbono($orden, 1_000_000);
         ComisionController::sincronizarValorOrden($orden->fresh());
@@ -889,5 +1130,194 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $conTarjeta = collect($t['detalle'])->firstWhere('valor_orden', 20_000_000);
         $this->assertEquals(18_900_000, $conTarjeta['valor_real']);
         $this->assertEquals('venta_tienda', $conTarjeta['por_que']);
+    }
+
+    // ─────────── Restauración de un independiente compartida con una persona ───────────
+    //
+    // Usuario, 2026-11-24: "se hace una restauración de 2 millones y la sube
+    // Henry, le toca a Henry 5%, a Flavio 5%, y si la comparte con un vendedor
+    // sin tienda, ese vendedor también se lleva el 5%".
+
+    private const FERIA = 4, FLABIO = 10, DANIELA = 11;
+
+    /** Flabio (independiente), Daniela (supervisora sin tienda), la sede de independientes y, si se pide, la regla. */
+    private function conRestauracionCompartida(?string $regla = 'cinco_cada_uno'): void
+    {
+        DB::table('tiendas')->insert(['id' => self::FERIA, 'nombre' => 'Feria', 'activa' => true, 'comisiones_compartidas' => false]);
+        DB::table('usuarios')->insert([
+            ['id' => self::FLABIO, 'nombre' => 'Flabio', 'rol' => 'vendedor', 'independiente' => true, 'tienda_default_id' => self::FERIA, 'created_at' => now()],
+            ['id' => self::DANIELA, 'nombre' => 'Daniela', 'rol' => 'supervisor', 'independiente' => false, 'tienda_default_id' => null, 'created_at' => now()],
+        ]);
+        DB::table('usuarios')->where('id', self::HENRY)->update(['tienda_default_id' => self::FERIA]);
+        ComisionIndependientes::olvidarCache();
+
+        if (! Schema::hasTable('comision_reglas')) {
+            Schema::create('comision_reglas', function (Blueprint $t) {
+                $t->id(); $t->string('clave', 50); $t->string('alcance', 10); $t->unsignedBigInteger('alcance_id')->nullable();
+                $t->json('valor')->nullable(); $t->char('desde_mes', 7); $t->string('nota', 200)->nullable();
+                $t->unsignedBigInteger('creado_por')->nullable(); $t->timestamps();
+            });
+        }
+        if ($regla) $this->ponerRegla('restauracion_compartida_persona', $regla);
+    }
+
+    private function ponerRegla(string $clave, mixed $valor, string $alcance = 'general', ?int $id = null): void
+    {
+        DB::table('comision_reglas')->insert([
+            'clave' => $clave, 'alcance' => $alcance, 'alcance_id' => $id, 'valor' => json_encode($valor),
+            'desde_mes' => self::MES, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        \App\Support\ReglasComision::olvidarCache();
+        ComisionController::olvidarRestauracionesCompartidas();
+    }
+
+    /** [nombre => lo que cobra] de los independientes ese mes. */
+    private function independientes(): array
+    {
+        return collect(ComisionIndependientes::delMes(self::MES)['independientes'])
+            ->mapWithKeys(fn ($i) => [$i['nombre'] => $i['comision']])->all();
+    }
+
+    public function test_restauracion_compartida_con_una_supervisora_sin_tienda_es_5_para_cada_uno(): void
+    {
+        $this->conRestauracionCompartida();
+        $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::DANIELA);
+
+        // El bolsón la recibe entera: 2.000.000 × 5% para Henry y para Flabio.
+        $this->assertEquals(['Henry' => 100_000, 'Flabio' => 100_000], $this->independientes());
+
+        // Y Daniela, que antes no cobraba nada (no tiene tienda), su 5% de la entera.
+        $fila = Comision::where('vendedor_id', self::DANIELA)->sole();
+        $this->assertSame(ComisionController::ORIGEN_RESTAURACION_COMPARTIDA, $fila->origen);
+        $this->assertEquals(2_000_000, (float) $fila->valor_orden);
+        $this->assertEquals(self::FERIA, (int) $fila->tienda_id, 'sin tienda, queda con la de la orden');
+        $this->assertEquals(100_000, $this->loQueCobraCadaUno()['Daniela']);
+    }
+
+    public function test_compartida_con_alguien_de_tienda_el_5_es_solo_suyo_y_no_le_suma_a_la_meta(): void
+    {
+        $this->conRestauracionCompartida();
+        // El Edén vende justo la meta: sin la restauración no hay pool.
+        $this->orden(self::SEBASTIAN, self::EDEN, 20_000_000);
+        $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::GLADYS);
+
+        $this->assertEquals(['Henry' => 100_000, 'Flabio' => 100_000], $this->independientes());
+
+        $cobra = $this->loQueCobraCadaUno();
+        // Gladys: 5% de la restauración entera, para ella sola (no se parte con Sebastián).
+        $this->assertEquals(100_000, $cobra['Gladys']);
+        // Y no empuja la meta de El Edén: sigue sin pool.
+        $this->assertEquals(0, $cobra['Sebastián'] ?? 0);
+    }
+
+    public function test_compartida_con_flabio_no_se_le_paga_dos_veces(): void
+    {
+        $this->conRestauracionCompartida();
+        $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::FLABIO);
+
+        // Flabio ya cobra del bolsón entero: nada aparte.
+        $this->assertEquals(['Henry' => 100_000, 'Flabio' => 100_000], $this->independientes());
+        $this->assertFalse(Comision::where('origen', ComisionController::ORIGEN_RESTAURACION_COMPARTIDA)->exists());
+    }
+
+    public function test_el_porcentaje_del_companero_se_cambia_en_reglas(): void
+    {
+        $this->conRestauracionCompartida();
+        $this->ponerRegla('pct_restauracion_compartida_persona', 0.03, 'usuario', self::DANIELA);
+        $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::DANIELA);
+
+        $this->assertEquals(60_000, $this->loQueCobraCadaUno()['Daniela']);
+    }
+
+    public function test_con_la_regla_de_antes_se_parte_por_la_mitad(): void
+    {
+        $this->conRestauracionCompartida(null);
+        $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::GLADYS);
+
+        // Lo de siempre: al bolsón la mitad y Gladys el 5% de la otra mitad.
+        $this->assertEquals(['Henry' => 50_000, 'Flabio' => 50_000], $this->independientes());
+        $this->assertEquals(50_000, $this->loQueCobraCadaUno()['Gladys']);
+        $this->assertFalse(Comision::where('origen', ComisionController::ORIGEN_RESTAURACION_COMPARTIDA)->exists());
+    }
+
+    public function test_al_prender_y_apagar_la_regla_el_renglon_se_pone_al_dia(): void
+    {
+        $this->conRestauracionCompartida(null);
+        $orden = $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::GLADYS);
+
+        $this->ponerRegla('restauracion_compartida_persona', 'cinco_cada_uno');
+        ComisionController::sincronizarValorOrden($orden->fresh());
+        $fila = Comision::where('vendedor_id', self::GLADYS)->sole();
+        $this->assertSame(ComisionController::ORIGEN_RESTAURACION_COMPARTIDA, $fila->origen);
+        $this->assertEquals(2_000_000, (float) $fila->valor_orden);
+
+        DB::table('comision_reglas')->update(['valor' => json_encode('mitad')]);
+        \App\Support\ReglasComision::olvidarCache();
+        ComisionController::sincronizarValorOrden($orden->fresh());
+        $fila = Comision::where('vendedor_id', self::GLADYS)->sole();
+        $this->assertSame('venta', $fila->origen);
+        $this->assertEquals(1_000_000, (float) $fila->valor_orden);
+    }
+
+    public function test_lo_ya_pagado_no_se_mueve(): void
+    {
+        $this->conRestauracionCompartida(null);
+        $orden = $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::GLADYS);
+        Comision::where('vendedor_id', self::GLADYS)->update(['estado' => 'pagada', 'monto_comision' => 50_000]);
+
+        $this->ponerRegla('restauracion_compartida_persona', 'cinco_cada_uno');
+        ComisionController::sincronizarValorOrden($orden->fresh());
+
+        // Lo pagado se queda como se pagó (la mitad)...
+        $pagada = Comision::where('vendedor_id', self::GLADYS)->where('estado', 'pagada')->sole();
+        $this->assertSame('venta', $pagada->origen);
+        $this->assertEquals(1_000_000, (float) $pagada->valor_orden);
+        $this->assertEquals(50_000, (float) $pagada->monto_comision);
+        // ...y lo que falta para la restauración entera va en un renglón de
+        // restauración compartida (solo suyo, sin meta), no como venta de su tienda.
+        $falta = Comision::where('vendedor_id', self::GLADYS)->where('estado', '!=', 'pagada')->sole();
+        $this->assertSame(ComisionController::ORIGEN_RESTAURACION_COMPARTIDA, $falta->origen);
+        $this->assertEquals(1_000_000, (float) $falta->valor_orden);
+
+        // Volver a sincronizar no abre otra diferencia encima.
+        ComisionController::sincronizarValorOrden($orden->fresh());
+        $this->assertSame(2, Comision::where('vendedor_id', self::GLADYS)->count());
+
+        // Entre lo pagado y lo que falta: su 5% de la restauración entera.
+        $this->assertEquals(100_000, $this->loQueCobraCadaUno()['Gladys']);
+    }
+
+    public function test_la_segunda_migracion_la_lleva_a_agosto_y_pone_al_dia_lo_pagado(): void
+    {
+        $this->conRestauracionCompartida(null);
+        $orden = $this->orden(self::HENRY, self::FERIA, 2_000_000, restauracion: true, covendedor: self::DANIELA);
+        // Agosto ya se pagó con la regla de antes: Henry su parte del bolsón y Daniela nada (sin tienda).
+        Comision::where('orden_id', $orden->id)->update(['estado' => 'pagada', 'monto_comision' => 0]);
+        $this->assertFalse(Comision::where('vendedor_id', self::DANIELA)->exists());
+
+        foreach (['2026_11_25_000001_restauracion_compartida_con_persona', '2026_11_25_000002_restauracion_compartida_desde_agosto'] as $m) {
+            $mig = require base_path("database/migrations/{$m}.php");
+            ob_start(); $mig->up(); ob_end_clean();
+        }
+
+        $this->assertSame('2026-08', DB::table('comision_reglas')->where('clave', 'restauracion_compartida_persona')->value('desde_mes'));
+        $this->assertSame(1, DB::table('comision_reglas')->where('clave', 'restauracion_compartida_persona')->count());
+        // El bolsón de agosto recibe la entera y Daniela tiene su 5% por cobrar.
+        $this->assertEquals(['Henry' => 100_000, 'Flabio' => 100_000], $this->independientes());
+        $this->assertEquals(100_000, $this->loQueCobraCadaUno()['Daniela']);
+        // Lo pagado de Henry no se movió.
+        $this->assertSame('pagada', Comision::where('vendedor_id', self::HENRY)->value('estado'));
+    }
+
+    public function test_la_migracion_prende_la_regla_desde_noviembre_una_sola_vez(): void
+    {
+        $this->conRestauracionCompartida(null);
+        $m = require base_path('database/migrations/2026_11_25_000001_restauracion_compartida_con_persona.php');
+        ob_start(); $m->up(); $m->up(); $salida = ob_get_clean();
+
+        $this->assertSame(1, DB::table('comision_reglas')->where('clave', 'restauracion_compartida_persona')->count());
+        $this->assertSame('cinco_cada_uno', \App\Support\ReglasComision::valor('restauracion_compartida_persona', '2026-11'));
+        $this->assertSame('mitad', \App\Support\ReglasComision::valor('restauracion_compartida_persona', '2026-10'));
+        $this->assertStringContainsString('Ya había', $salida);
     }
 }

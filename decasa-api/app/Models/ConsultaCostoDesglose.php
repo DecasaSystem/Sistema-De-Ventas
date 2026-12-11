@@ -15,6 +15,7 @@ class ConsultaCostoDesglose extends Model
         'cantidad',
         'precio_unitario',
         'subtotal',
+        'material_id',
     ];
 
     protected function casts(): array

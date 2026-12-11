@@ -40,3 +40,18 @@ export function resumenDescuento(monto, base) {
   const pct   = formatPct(pctDeMonto(m, base))
   return `− ${pesos} (${pct}%)`
 }
+
+/**
+ * El descuento propio de un producto de la orden (el que se le puso en Nueva
+ * orden o al agregarlo en Editar orden), o null si no tiene. El precio guardado
+ * ya viene rebajado: el de antes del descuento es precio + descuento.
+ * `pct` es el que se escribió si fue en %; si no, el que equivale.
+ */
+export function descuentoDelItem(item) {
+  const porUnidad = Number(item?.descuento_unitario) || 0
+  if (porUnidad <= 0 || item?.es_regalo) return null
+  const precio = Number(item.precio_unitario) || 0
+  const antes  = precio + porUnidad
+  const pct    = Number(item.descuento_pct) || pctDeMonto(porUnidad, antes)
+  return { antes, porUnidad, total: porUnidad * (Number(item.cantidad) || 0), pct }
+}

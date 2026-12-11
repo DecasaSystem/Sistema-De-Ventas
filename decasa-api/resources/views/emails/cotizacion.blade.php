@@ -1,9 +1,13 @@
+{{-- El nombre de la empresa sale de Gestión → Documentos → Datos de la empresa. --}}
+@php($empresa = \App\Support\PlantillasDocumento::empresa())
+{{-- $lleva: "orden" (lo de siempre), "anexo" o "ambos" (CotizacionMail). --}}
+@php($lleva = $lleva ?? 'orden')
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cotización Decasa #{{ $orden->numero_orden ?? $orden->id }}</title>
+  <title>Cotización {{ $empresa['nombre'] }} #{{ $orden->numero_orden ?? $orden->id }}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #f3f4f6; color: #1f2937; }
@@ -50,7 +54,7 @@
 
       <!-- Header -->
       <div class="header">
-        <h1>Decasa — Tu Cotización</h1>
+        <h1>{{ $empresa['nombre'] }} — {{ match ($lleva) { 'anexo' => 'Tu anexo firmado', 'ambos' => 'Tu orden y tu anexo firmado', default => 'Tu Cotización' } }}</h1>
         <p>Orden #{{ $orden->numero_orden ?? $orden->id }} · {{ now()->locale('es')->isoFormat('D [de] MMMM [de] YYYY') }}</p>
       </div>
 
@@ -58,7 +62,14 @@
       <div class="body">
         <p class="greeting">
           Hola <strong>{{ $orden->cliente->nombre }}</strong>,<br>
-          gracias por tu compra en <strong>Decasa</strong>. Adjunto encontrarás la cotización completa de tu pedido en PDF.
+          gracias por tu compra en <strong>{{ $empresa['nombre'] }}</strong>.
+          @if ($lleva === 'anexo')
+            Adjunto encontrarás en PDF el anexo que firmaste con tu pedido, para que lo guardes.
+          @elseif ($lleva === 'ambos')
+            Adjunto encontrarás en PDF la cotización completa de tu pedido y el anexo que firmaste con él.
+          @else
+            Adjunto encontrarás la cotización completa de tu pedido en PDF.
+          @endif
         </p>
 
         <!-- KPIs -->
@@ -110,7 +121,13 @@
 
         <!-- Nota -->
         <div class="note-box">
-          📎 El PDF adjunto contiene todos los detalles de la cotización incluyendo especificaciones, fechas de entrega y firma del acuerdo.
+          @if ($lleva === 'anexo')
+            📎 El PDF adjunto es el anexo con las condiciones de garantía que aceptaste y tu firma.
+          @elseif ($lleva === 'ambos')
+            📎 Van dos documentos: la cotización, con especificaciones, fechas de entrega y firma del acuerdo, y el anexo con las condiciones de garantía que aceptaste.
+          @else
+            📎 El PDF adjunto contiene todos los detalles de la cotización incluyendo especificaciones, fechas de entrega y firma del acuerdo.
+          @endif
         </div>
 
         <p style="font-size:13px; color:#6b7280;">
@@ -121,7 +138,7 @@
 
       <!-- Footer -->
       <div class="footer">
-        <strong>Decasa</strong> · {{ $orden->tienda?->nombre }}<br>
+        <strong>{{ $empresa['nombre'] }}</strong> · {{ $orden->tienda?->nombre }}<br>
         Este es un correo automático, por favor no respondas a este mensaje.
       </div>
     </div>

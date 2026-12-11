@@ -52,6 +52,18 @@ class NotificacionController extends Controller
         ]);
     }
 
+    /**
+     * GET /notificaciones/{id} — un aviso completo. Lo usa la campana para
+     * traer la lista de un resumen del día que llegó en vivo o por el push
+     * (esos van sin la lista: NotificacionService::datosLivianos).
+     */
+    public function show(Request $request, int $id)
+    {
+        $n = Notificacion::findOrFail($id);
+        if ($n->usuario_id !== $request->user()->id) abort(403);
+        return response()->json($n);
+    }
+
     public function marcarLeida(Request $request, int $id)
     {
         $n = Notificacion::findOrFail($id);
@@ -71,7 +83,10 @@ class NotificacionController extends Controller
     public function marcarTodas(Request $request)
     {
         $u = $request->user();
-        $q = Notificacion::where('leida', false)->where('usuario_id', $u->id);
+        // Las urgentes no: se quedan fijadas hasta que la persona las abre o
+        // las borra una por una (pedido del usuario, 2026-11-17). Con "leer
+        // todas" se despegaban sin haberlas visto.
+        $q = Notificacion::where('leida', false)->where('usuario_id', $u->id)->where('urgente', false);
 
         $q->update(['leida' => true]);
         return response()->json(['ok' => true]);

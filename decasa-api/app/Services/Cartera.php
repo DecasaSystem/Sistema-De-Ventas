@@ -31,9 +31,12 @@ class Cartera
     /**
      * @return Collection<int, array> una fila por orden, de la que más debe a la que menos
      */
-    public static function de(Usuario $usuario, ?int $tiendaId = null): Collection
+    public static function de(Usuario $usuario, ?int $tiendaId = null, ?string $tipo = null): Collection
     {
         $pagado = '(SELECT COALESCE(SUM(p.monto), 0) FROM pagos p WHERE p.orden_id = o.id)';
+        // Venta, restauración o FV2: la misma regla de Reportes y Estadísticas
+        // (Orden::sqlTipo), para que la cartera parta la plata igual que ellos.
+        $sqlTipo = Orden::sqlTipo('o');
 
         $q = DB::table('ordenes as o')
             ->leftJoin('clientes as c', 'c.id', '=', 'o.cliente_id')
@@ -48,13 +51,17 @@ class Cartera
                 c.telefono AS telefono,
                 u.nombre   AS vendedor,
                 t.nombre   AS tienda,
-                {$pagado}  AS total_pagado
+                {$pagado}  AS total_pagado,
+                ({$sqlTipo}) AS tipo
             ");
 
-        // Todo el que no es supervisor ve la cartera como un vendedor: lo suyo y
-        // lo de su tienda (antes solo el rol 'vendedor'; los demás roles veían
-        // la de toda la empresa). Revisión de seguridad, H11.
-        if ($usuario->rol !== 'supervisor') {
+        // El filtro de la pantalla (Todo / Ventas / Restauraciones / FV2) vale
+        // también para el Excel: lo que se descarga es lo que se ve.
+        if (in_array($tipo, ['venta', 'restauracion', 'fv2'], true)) {
+            $q->whereRaw("({$sqlTipo}) = ?", [$tipo]);
+        }
+
+        if ($usuario->rol === 'vendedor') {
             $q->where(function ($w) use ($usuario) {
                 $w->where('o.vendedor_id', $usuario->id)
                   ->orWhere('o.covendedor_id', $usuario->id);
@@ -66,7 +73,7 @@ class Cartera
             $q->where('o.tienda_id', $tiendaId);
         }
 
-        $hoy = Carbon::today();
+        $hoy = \App\Services\RangoFechas::hoy();
 
         return $q->get()
             ->map(function ($o) use ($hoy) {
@@ -86,6 +93,7 @@ class Cartera
                     'orden_id'        => (int) $o->id,
                     'referencia'      => $referencia,
                     'estado'          => $o->estado,
+                    'tipo'            => $o->tipo ?: 'venta',
                     'created_at'      => $o->created_at,
                     'cliente'         => $o->cliente,
                     'telefono'        => $o->telefono,

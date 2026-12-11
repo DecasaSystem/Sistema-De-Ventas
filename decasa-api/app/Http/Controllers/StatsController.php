@@ -31,11 +31,47 @@ class StatsController extends Controller
      * vendedor—. Aquí solo se lee; Comisiones lo sigue calculando fresco cada
      * vez, que es lo que necesita al escribir (ver cargarTotales).
      */
-    private ?array $ventasParaMeta = null;
-
-    private function ventasParaMeta(): array
+    /**
+     * ['tienda_mes' => ['cuenta' => con el 50% pagado, 'vendido' => todo]]
+     *
+     * Se guarda en la petición y no en el controlador: Laravel guarda el
+     * controlador dentro de la ruta y lo reusa en las peticiones siguientes
+     * del mismo proceso, así que un caché aquí mostraría la meta de antes de
+     * que el cliente pagara.
+     */
+    private function avanceDeMetas(): array
     {
-        return $this->ventasParaMeta ??= ComisionController::ventasParaMeta();
+        $attrs = request()->attributes;
+        if (! $attrs->has('avance_de_metas')) {
+            $attrs->set('avance_de_metas', ComisionController::avanceDeMetas());
+        }
+
+        return $attrs->get('avance_de_metas');
+    }
+
+    /**
+     * La meta del mes de una tienda, igual en todas las pantallas: el avance
+     * es lo que tiene el 50% pagado (lo mismo que mide el pool en Comisiones),
+     * y aparte lo vendido que todavía no cuenta. Antes era todo lo vendido y
+     * Reportes podía decir "¡Meta alcanzada!" a una tienda sin pool.
+     */
+    private function metaDelMes(?int $tiendaId, string $mes, ?float $meta): array
+    {
+        $avance  = $tiendaId ? ($this->avanceDeMetas()[$tiendaId . '_' . $mes] ?? null) : null;
+        $cuenta  = (float) ($avance['cuenta'] ?? 0);
+        $vendido = (float) ($avance['vendido'] ?? 0);
+        $pct     = ($meta && $meta > 0) ? min(100, round($cuenta / $meta * 100, 1)) : null;
+
+        return [
+            'mes'          => $mes,
+            'meta'         => $meta,
+            // Lo que cuenta para la meta: ventas con el 50% pagado.
+            'total_tienda' => $cuenta,
+            // Vendido que todavía no cuenta (el cliente no ha pagado la mitad).
+            'sin_mitad'    => round(max(0, $vendido - $cuenta)),
+            'pct'          => $pct,
+            'cumplida'     => $meta !== null && $meta > 0 && $cuenta >= $meta,
+        ];
     }
 
     private function rangoUtc(string $desde, string $hasta): array
@@ -54,10 +90,23 @@ class StatsController extends Controller
         // 30 días.
         [$desde, $hasta] = RangoFechas::de($r);
 
-        // Período anterior (misma duración) para comparativa
-        $duracion       = Carbon::parse($desde)->diffInDays(Carbon::parse($hasta)) + 1;
-        $desdeAnterior  = Carbon::parse($desde)->subDays($duracion)->toDateString();
-        $hastaAnterior  = Carbon::parse($desde)->subDay()->toDateString();
+        // Período anterior para la comparativa. Si el rango son meses
+        // completos (octubre, o jul–sep), se compara contra los mismos meses
+        // completos de antes: con "los mismos días hacia atrás" octubre (31
+        // días) se medía contra 31 ago–30 sep, el 31 de agosto traía $29,6 M
+        // y salía "↓ 5,5 %" cuando octubre vendió 3 % más que septiembre
+        // (visto 2026-11-03). Cualquier otro rango sigue con la misma duración.
+        $d = Carbon::parse($desde);
+        $h = Carbon::parse($hasta);
+        if ($d->day === 1 && $h->isSameDay($h->copy()->endOfMonth())) {
+            $meses          = ($h->year - $d->year) * 12 + $h->month - $d->month + 1;
+            $desdeAnterior  = $d->copy()->subMonthsNoOverflow($meses)->toDateString();
+            $hastaAnterior  = $d->copy()->subDay()->toDateString();
+        } else {
+            $duracion       = $d->diffInDays($h) + 1;
+            $desdeAnterior  = $d->copy()->subDays($duracion)->toDateString();
+            $hastaAnterior  = $d->copy()->subDay()->toDateString();
+        }
 
         return compact('desde', 'hasta', 'desdeAnterior', 'hastaAnterior');
     }
@@ -72,9 +121,14 @@ class StatsController extends Controller
         // importar de qué mes sea la orden. Un abono de septiembre sobre una
         // restauración de julio entra aquí. Es flujo de caja, no "cuánto de lo
         // que vendimos este mes ya está cobrado".
+        //
+        // Una orden cancelada SÍ cuenta aquí (Orden::ESTADOS_FUERA_DE_LO_COBRADO):
+        // su anticipo el día que entró y la devolución el día que salió. Lo de
+        // una persona sigue sin ella: no es una venta suya.
         $cobranzaQ = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
-            ->whereBetween('p.created_at', $rango);
+            ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', $vendedorId ? Orden::ESTADOS_FUERA_DE_REPORTES : Orden::ESTADOS_FUERA_DE_LO_COBRADO);
         // El ingreso se le acredita a la tienda que recibió el dinero, que puede
         // no ser la de la orden. Los pagos viejos sin tienda caen a la de su orden.
         if ($tiendaId)   $cobranzaQ->whereRaw('COALESCE(p.tienda_id, o.tienda_id) = ?', [$tiendaId]);
@@ -89,20 +143,22 @@ class StatsController extends Controller
         $cobradoVendidoQ = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES);
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES);
         if ($tiendaId)   $cobradoVendidoQ->where('o.tienda_id',   $tiendaId);
         if ($vendedorId) $cobradoVendidoQ->where('o.vendedor_id', $vendedorId);
         $ingresos = (float) $cobradoVendidoQ->sum('p.monto');
 
         // Conteos de órdenes creadas en el período (sin cotizaciones ni borradores:
-        // todavía no son ventas)
+        // todavía no son ventas). Las canceladas se cuentan aparte y NO entran
+        // en el total: con ellas adentro el ticket promedio se dividía entre
+        // órdenes que ya no existen.
         $ordenesQ = DB::table('ordenes')
             ->whereBetween('created_at', $rango)
             ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES);
         if ($tiendaId)   $ordenesQ->where('tienda_id',   $tiendaId);
         if ($vendedorId) $ordenesQ->where('vendedor_id', $vendedorId);
         $ord = $ordenesQ->selectRaw('
-            COUNT(*)                                                           AS total,
+            SUM(estado <> "cancelado")                                         AS total,
             SUM(estado = "entregado")                                          AS entregadas,
             SUM(estado = "cancelado")                                          AS canceladas,
             SUM(estado NOT IN ("entregado","cancelado"))                       AS pendientes
@@ -117,18 +173,22 @@ class StatsController extends Controller
         // llevaba filtro de fecha: era toda la deuda histórica. Al mes de 4 días
         // eso daba $56.543.534 cuando lo vendido eran $18.340.000 — tres veces
         // más, porque venía arrastrando lo que se debía de meses anteriores.
+        //
+        // Sin las canceladas: una orden cancelada conserva su valor_total y se
+        // estaba sumando como vendida.
         $vendidoQ = DB::table('ordenes as o')
             ->whereBetween('created_at', $rango)
-            ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES);
+            ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES);
         if ($tiendaId)   $vendidoQ->where('tienda_id',   $tiendaId);
         if ($vendedorId) $vendidoQ->where('vendedor_id', $vendedorId);
-        $totalVendido = (float) (clone $vendidoQ)->sum('valor_total');
+        // Sin el flete: se cobra pero no es venta (usuario, 2026-12-04).
+        $totalVendido = (float) (clone $vendidoQ)->sum(DB::raw(Orden::sqlValorSinEnvio('')));
 
         // De qué es esa plata: venta, restauración o la serie con descuento.
         // Se pregunta sobre lo MISMO que ya se sumó, así que los tres cajones
         // dan justo el total de arriba.
         $porTipo = (clone $vendidoQ)
-            ->selectRaw(Orden::selectMontosPorTipo('o.valor_total'))
+            ->selectRaw(Orden::selectMontosPorTipo(Orden::sqlValorSinEnvio('o')))
             ->selectRaw('
                 SUM(CASE WHEN (' . Orden::sqlTipo() . ") = 'venta'        THEN 1 ELSE 0 END) AS ordenes_venta,
                 SUM(CASE WHEN (" . Orden::sqlTipo() . ") = 'restauracion' THEN 1 ELSE 0 END) AS ordenes_restauracion,
@@ -194,7 +254,7 @@ class StatsController extends Controller
         $user       = $request->user();
         $f          = $this->parseFechas($request);
         $tiendaId   = $request->query('tienda_id');
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
 
         $actual   = $this->kpis($f['desde'],         $f['hasta'],         $tiendaId, $vendedorId);
         $anterior = $this->kpis($f['desdeAnterior'], $f['hastaAnterior'], $tiendaId, $vendedorId);
@@ -226,12 +286,14 @@ class StatsController extends Controller
         $f          = $this->parseFechas($request);
         $tiendaId   = $request->query('tienda_id');
         $agrupado   = $request->query('agrupado', 'dia');
-        // Elegir vendedor es del supervisor. A los demás se les ignora el
-        // vendedor_id que manden: con ?vendedor_id=7 un vendedor veía la
-        // tendencia de un compañero. Revisión de seguridad, H11.
-        $vendedorId = $user->rol === 'supervisor'
-            ? $request->query('vendedor_id')
-            : $user->id;
+        // Escoger a quién se mira es solo del supervisor (detalle de un
+        // vendedor). Antes se leía `vendedor_id` de cualquiera: un vendedor
+        // cambiaba el número en la petición y veía la tendencia de otro.
+        $vendedorId = match ($user->rol) {
+            'supervisor' => $request->query('vendedor_id'),
+            'vendedor'   => $user->id,
+            default      => null,
+        };
 
         $desde = $f['desde'];
         $hasta = $f['hasta'];
@@ -246,10 +308,11 @@ class StatsController extends Controller
         // Colombia no tiene horario de verano, así que el -5 fijo es exacto.
         $aHoraLocal = "CONVERT_TZ(%s, '+00:00', '-05:00')";
 
-        // Dinero cobrado por período
+        // Dinero cobrado por período (con las canceladas: ver kpis()).
         $cobradoQ = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', $vendedorId ? Orden::ESTADOS_FUERA_DE_REPORTES : Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             ->selectRaw("DATE_FORMAT(" . sprintf($aHoraLocal, 'p.created_at') . ", '{$fmtMysql}') AS periodo, SUM(p.monto) AS total")
             ->groupBy('periodo')->orderBy('periodo');
         if ($tiendaId)   $cobradoQ->where('o.tienda_id',   $tiendaId);
@@ -258,8 +321,8 @@ class StatsController extends Controller
         // Valor de órdenes creadas por período
         $ordenesQ = DB::table('ordenes')
             ->whereBetween('created_at', $rango)
-            ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES)
-            ->selectRaw("DATE_FORMAT(" . sprintf($aHoraLocal, 'created_at') . ", '{$fmtMysql}') AS periodo, SUM(valor_total) AS total")
+            ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
+            ->selectRaw("DATE_FORMAT(" . sprintf($aHoraLocal, 'created_at') . ", '{$fmtMysql}') AS periodo, SUM(" . Orden::sqlValorSinEnvio('') . ") AS total")
             ->groupBy('periodo')->orderBy('periodo');
         if ($tiendaId)   $ordenesQ->where('tienda_id',   $tiendaId);
         if ($vendedorId) $ordenesQ->where('vendedor_id', $vendedorId);
@@ -294,7 +357,7 @@ class StatsController extends Controller
         $user       = $request->user();
         $f          = $this->parseFechas($request);
         $tiendaId   = $request->query('tienda_id');
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
 
         $q = $this->itemsVendidos($request, $f, $tiendaId, $vendedorId)
             ->selectRaw("
@@ -321,7 +384,7 @@ class StatsController extends Controller
     {
         $user       = $request->user();
         $f          = $this->parseFechas($request);
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
 
         $q = $this->itemsVendidos($request, $f, $request->query('tienda_id'), $vendedorId, conClase: false)
             ->selectRaw('
@@ -349,7 +412,7 @@ class StatsController extends Controller
      */
     private function itemsVendidos(Request $request, array $f, $tiendaId, $vendedorId, bool $conClase = true)
     {
-        $q = DB::table('orden_items as oi')
+        $q = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->join('ordenes as o', 'o.id', '=', 'oi.orden_id')
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->whereBetween('o.created_at', $this->rangoUtc($f['desde'], $f['hasta']))
@@ -386,7 +449,7 @@ class StatsController extends Controller
         $tipo       = $request->query('tipo', 'valor');
         $busqueda   = trim($request->query('q', ''));
         $limit      = $busqueda ? 50 : min((int) $request->query('limit', 10), 50);
-        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
+        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
 
         // Una fila por producto del catálogo y por clase —el sofá vendido tal
         // cual y el mismo sofá personalizado salen aparte, cada uno con su
@@ -509,7 +572,7 @@ class StatsController extends Controller
 
         $conVentas = DB::table('ordenes')
             ->whereBetween('created_at', $rango)
-            ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where('vendedor_id', $user->id)
             ->distinct()->pluck('tienda_id')->filter()->all();
 
@@ -559,11 +622,11 @@ class StatsController extends Controller
      */
     private function miParteEnTiendas(int $vendedorId, array $tiendaIds, array $rango): array
     {
-        $valor = 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END';
+        $valor = 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END';
 
         $ppal = DB::table('ordenes as o')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where('o.vendedor_id', $vendedorId)
             ->whereIn('o.tienda_id', $tiendaIds)
             ->selectRaw("o.tienda_id AS quien, COUNT(*) AS total, SUM($valor) AS vendido")
@@ -572,7 +635,7 @@ class StatsController extends Controller
         $co = DB::table('ordenes as o')->join('usuarios as u', 'u.id', '=', 'o.covendedor_id')
             ->where('o.es_compartida', true)
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where('o.covendedor_id', $vendedorId)
             ->whereIn('u.tienda_default_id', $tiendaIds)
             ->selectRaw("u.tienda_default_id AS quien, COUNT(*) AS total, SUM($valor) AS vendido")
@@ -621,7 +684,6 @@ class StatsController extends Controller
         $mesActual = $this->mesDeMeta($hasta);
         $metasVigentes = \App\Models\MetaTienda::vigentesEn($mesActual);
         // Se resuelve una vez para todas las tiendas, no una consulta por cada una.
-        $ventasParaMeta = $this->ventasParaMeta();
         $porSuCuenta = $this->idsPorSuCuenta();
 
         // Todo lo de todas las tiendas, de una vez. Antes se pedía ocho veces
@@ -634,7 +696,7 @@ class StatsController extends Controller
         $tops     = $this->mejorVendedorPorTienda($rango, $porSuCuenta);
         $restCompartidas = $this->restauracionesCompartidasPorTienda($rango, $porSuCuenta);
 
-        $resultado = $tiendas->map(function ($t) use ($mesActual, $metasVigentes, $ventasParaMeta, $cobros, $cobradoP, $carteras, $ordenes, $tops, $restCompartidas) {
+        $resultado = $tiendas->map(function ($t) use ($mesActual, $metasVigentes, $cobros, $cobradoP, $carteras, $ordenes, $tops, $restCompartidas) {
             // Todo esto viene ya resuelto de una sola pasada, agrupado por
             // tienda: antes eran ocho consultas por cada una.
             //
@@ -662,10 +724,7 @@ class StatsController extends Controller
 
             // La meta se arrastra: rige la ultima cargada hasta este mes.
             $metaReg        = $metasVigentes[$t->id] ?? null;
-            // Lo mismo que ve la pantalla de comisiones, no una suma aparte.
-            $totalTiendaMes = $ventasParaMeta[$t->id . '_' . $mesActual] ?? 0.0;
             $metaVal        = $metaReg ? (float) $metaReg->meta : null;
-            $pct            = ($metaVal && $metaVal > 0) ? min(100, round($totalTiendaMes / $metaVal * 100, 1)) : null;
 
             return [
                 'tienda_id'          => $t->id,
@@ -694,13 +753,8 @@ class StatsController extends Controller
                 // Solo informativo, fuera del total: ver restauracionesCompartidasPorTienda().
                 'restauraciones_compartidas' => $restCompartidas[$t->id] ?? null,
                 'vendedor_destacado' => $top,
-                'meta_mes' => [
-                    'mes'          => $mesActual,
-                    'meta'         => $metaVal,
-                    'total_tienda' => $totalTiendaMes,
-                    'pct'          => $pct,
-                    'cumplida'     => $pct !== null && $pct >= 100,
-                ],
+                // Lo mismo que ve la pantalla de comisiones, no una suma aparte.
+                'meta_mes' => $this->metaDelMes((int) $t->id, $mesActual, $metaVal),
             ];
         });
 
@@ -732,6 +786,7 @@ class StatsController extends Controller
         $cobros = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereIn('o.vendedor_id', $ids)
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->selectRaw('o.vendedor_id AS quien, SUM(p.monto) as total')
             ->groupBy('o.vendedor_id')->get()->keyBy('quien');
 
@@ -739,7 +794,7 @@ class StatsController extends Controller
         $cobradoP = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereIn('o.vendedor_id', $ids)
             ->whereBetween('o.created_at', $rangoCreacion)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->selectRaw('o.vendedor_id AS quien, SUM(p.monto) as total, ' . Orden::selectMontosPorTipo('p.monto'))
             ->groupBy('o.vendedor_id')->get()->keyBy('quien');
 
@@ -754,9 +809,9 @@ class StatsController extends Controller
         $ordenes = DB::table('ordenes')
             ->whereIn('vendedor_id', $ids)
             ->whereBetween('created_at', $rango)
-            ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES)
-            ->selectRaw("vendedor_id AS quien, COUNT(*) AS total, SUM(estado='entregado') AS entregadas, SUM(valor_total) AS vendido, "
-                        . Orden::selectMontosPorTipo('valor_total', 'ordenes'))
+            ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
+            ->selectRaw("vendedor_id AS quien, COUNT(*) AS total, SUM(estado='entregado') AS entregadas, SUM(" . Orden::sqlValorSinEnvio('') . ") AS vendido, "
+                        . Orden::selectMontosPorTipo(Orden::sqlValorSinEnvio(''), 'ordenes'))
             ->groupBy('vendedor_id')->get()->keyBy('quien');
 
         return $gente
@@ -797,7 +852,7 @@ class StatsController extends Controller
                     'ordenes_entregadas' => $entregadas,
                     'ticket_promedio'    => $totalOrd > 0 ? round($totalVendido / $totalOrd) : 0,
                     'vendedor_destacado' => null,
-                    'meta_mes' => ['mes' => null, 'meta' => null, 'total_tienda' => 0, 'pct' => null, 'cumplida' => false],
+                    'meta_mes' => ['mes' => null, 'meta' => null, 'total_tienda' => 0, 'sin_mitad' => 0, 'pct' => null, 'cumplida' => false],
                 ];
             });
     }
@@ -810,6 +865,9 @@ class StatsController extends Controller
      * orden— y la mitad de las compartidas donde el covendedor es de esa
      * tienda.
      *
+     * Con las canceladas: es la plata de la tienda, y su devolución resta el
+     * día que sale (Orden::ESTADOS_FUERA_DE_LO_COBRADO).
+     *
      * @return array{ppal: array<int,array>, co: array<int,array>}
      */
     private function cobrosPorTienda(array $rango, array $porSuCuenta): array
@@ -818,6 +876,7 @@ class StatsController extends Controller
 
         $ppal = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             // Lo que vende quien va por su cuenta no es de esta tienda
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw("COALESCE(p.tienda_id, o.tienda_id) AS quien, SUM($monto) as total, "
@@ -828,6 +887,7 @@ class StatsController extends Controller
             ->join('usuarios as u', 'u.id', '=', 'o.covendedor_id')
             ->where('o.es_compartida', true)
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw('u.tienda_default_id AS quien, SUM(p.monto / 2) as total, '
                         . Orden::selectMontosPorTipo('p.monto / 2'))
@@ -912,7 +972,7 @@ class StatsController extends Controller
 
         $filas = DB::table('ordenes as o')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->whereIn('o.vendedor_id', $porSuCuenta)
             ->whereNotNull('o.tienda_abonada_id')
             ->whereRaw(Orden::sqlTipo('o') . " = 'restauracion'")
@@ -935,7 +995,7 @@ class StatsController extends Controller
 
     private function ordenesPorTienda(array $rango, array $porSuCuenta): array
     {
-        $valor = 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END';
+        $valor = 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END';
         // Y de qué tipo es lo vendido: la tarjeta lo muestra al lado del
         // total, porque el reparto de lo COBRADO (que ya se mostraba) no
         // explica un total que todavía tiene cartera por cobrar.
@@ -943,7 +1003,7 @@ class StatsController extends Controller
                . Orden::selectMontosPorTipo($valor);
 
         $ppal = DB::table('ordenes as o')->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw("o.tienda_id AS quien, $cols")
             ->groupBy('o.tienda_id')->get();
@@ -951,7 +1011,7 @@ class StatsController extends Controller
         $co = DB::table('ordenes as o')->join('usuarios as u', 'u.id', '=', 'o.covendedor_id')
             ->where('o.es_compartida', true)
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw("u.tienda_default_id AS quien, $cols")
             ->groupBy('u.tienda_default_id')->get();
@@ -987,7 +1047,7 @@ class StatsController extends Controller
 
         $ppal = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw("o.tienda_id AS quien, SUM($monto) as total, " . Orden::selectMontosPorTipo($monto))
             ->groupBy('o.tienda_id')->get();
@@ -996,7 +1056,7 @@ class StatsController extends Controller
             ->join('usuarios as u', 'u.id', '=', 'o.covendedor_id')
             ->where('o.es_compartida', true)
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw('u.tienda_default_id AS quien, SUM(p.monto / 2) as total, ' . Orden::selectMontosPorTipo('p.monto / 2'))
             ->groupBy('u.tienda_default_id')->get();
@@ -1027,6 +1087,7 @@ class StatsController extends Controller
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->join('usuarios as u', 'u.id', '=', 'o.vendedor_id')
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->when($porSuCuenta, fn ($q) => $q->whereNotIn('o.vendedor_id', $porSuCuenta))
             ->selectRaw('COALESCE(p.tienda_id, o.tienda_id) AS tienda, u.id, u.nombre,
                          SUM(CASE WHEN o.es_compartida = 1 THEN p.monto / 2 ELSE p.monto END) AS ingresos')
@@ -1059,12 +1120,14 @@ class StatsController extends Controller
 
         $filas = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->whereNotNull('o.vendedor_id')
             ->selectRaw("o.vendedor_id AS quien, SUM($suyas) as total, " . Orden::selectMontosPorTipo($suyas))
             ->groupBy('o.vendedor_id')->get();
 
         $comoCo = DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
             ->whereBetween('p.created_at', $rango)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where('o.es_compartida', true)->whereNotNull('o.covendedor_id')
             ->selectRaw('o.covendedor_id AS quien, SUM(p.monto / 2) as total, ' . Orden::selectMontosPorTipo('p.monto / 2'))
             ->groupBy('o.covendedor_id')->get();
@@ -1090,8 +1153,10 @@ class StatsController extends Controller
      */
     private function ordenesPorVendedor(array $rango): array
     {
-        $valor = 'CASE WHEN es_compartida = 1 THEN valor_total / 2 ELSE valor_total END';
-        $cols  = "COUNT(*) AS total, SUM(estado='entregado') AS entregadas,
+        // Las canceladas entran a la consulta solo para contarlas: el total de
+        // órdenes y lo vendido son sin ellas (Orden::ESTADOS_FUERA_DE_REPORTES).
+        $valor = "CASE WHEN estado = 'cancelado' THEN 0 WHEN es_compartida = 1 THEN " . Orden::sqlValorSinEnvio('') . " / 2 ELSE " . Orden::sqlValorSinEnvio('') . " END";
+        $cols  = "SUM(estado <> 'cancelado') AS total, SUM(estado='entregado') AS entregadas,
                   SUM(estado='cancelado') AS canceladas, SUM($valor) AS vendido";
 
         $suyas = DB::table('ordenes')->whereBetween('created_at', $rango)
@@ -1205,7 +1270,8 @@ class StatsController extends Controller
                 'total_vendido'      => $totalVendido,
                 'ordenes_totales'    => $ordenesTotales,
                 'ordenes_entregadas' => $entregadas,
-                'ordenes_canceladas' => (int) ($ord->canceladas ?? 0),
+                // $ord es un arreglo: con `$ord->canceladas` salía siempre 0.
+                'ordenes_canceladas' => (int) ($ord['canceladas'] ?? 0),
                 'ticket_promedio'    => $ordenesTotales > 0 ? round($totalVendido / $ordenesTotales) : 0,
                 'cartera_pendiente'  => $cartera,
             ];
@@ -1232,7 +1298,7 @@ class StatsController extends Controller
     {
         $user = $request->user();
 
-        if ($user->rol !== 'supervisor' && $user->id !== $id) abort(403);
+        if ($user->rol === 'vendedor' && $user->id !== $id) abort(403);
 
         $f      = $this->parseFechas($request);
         $perfil = $this->perfilVendedor($id, $f);
@@ -1253,6 +1319,7 @@ class StatsController extends Controller
             $rango       = $this->rangoUtc($f['desde'], $f['hasta']);
             $totalEquipo = (float) DB::table('pagos as p')
                 ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
+                ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
                 ->whereBetween('p.created_at', $rango)->sum('p.monto');
             $nVendedores = DB::table('usuarios')->whereIn('rol', ['vendedor', 'supervisor'])->where('activo', true)->count();
 
@@ -1426,8 +1493,10 @@ class StatsController extends Controller
         $filtroVend = fn ($q) => $esVendedor
             ? $q->where($whereVendedorO)
             : $q->where("o.$columna", $valor);
+        // Lo abonado a órdenes canceladas no cuenta (ESTADOS_FUERA_DE_REPORTES).
         $pagosBase  = fn () => $filtroVend(
             DB::table('pagos as p')->join('ordenes as o', 'o.id', '=', 'p.orden_id')
+                ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
         );
 
         // Cobranza del período: TODO lo que entró en el rango, sin importar de
@@ -1442,7 +1511,7 @@ class StatsController extends Controller
         // cobrado que vendido" cuando el mes recibía plata de órdenes viejas.
         $ingresos = (float) $pagosBase()
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->selectRaw($montoExpr)->value('total') ?? 0;
 
         // Conteo de órdenes
@@ -1450,10 +1519,11 @@ class StatsController extends Controller
             ? DB::table('ordenes')->where($whereVendedor)
             : DB::table('ordenes')->where($columna, $valor);
 
+        // Las canceladas se cuentan aparte; el total es sin ellas.
         $ord = $ordBase->whereBetween('created_at', $rango)
             ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES)
             ->selectRaw('
-                COUNT(*)                                        AS total,
+                SUM(estado <> "cancelado")                      AS total,
                 SUM(estado = "entregado")                       AS entregadas,
                 SUM(estado NOT IN ("entregado","cancelado"))    AS pendientes,
                 SUM(estado = "cancelado")                       AS canceladas
@@ -1467,12 +1537,12 @@ class StatsController extends Controller
         // fecha, así que a cada persona se le sumaba toda la deuda que venía
         // arrastrando de meses anteriores y sus ventas salían infladas.
         $valorExpr = $esVendedor
-            ? 'CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END'
+            ? 'CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END'
             : 'o.valor_total';
 
         $vendidoQ = DB::table('ordenes as o')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES);
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES);
         if ($esVendedor) $vendidoQ->where($whereVendedorO);
         else             $vendidoQ->where("o.$columna", $valor);
 
@@ -1528,7 +1598,7 @@ class StatsController extends Controller
         }
 
         // Top productos
-        $topBase = DB::table('orden_items as oi')
+        $topBase = \App\Models\OrdenItem::vivos(DB::table('orden_items as oi'))
             ->join('ordenes as o',   'o.id',  '=', 'oi.orden_id')
             ->join('productos as p', 'p.id',  '=', 'oi.producto_id')
             ->whereBetween('o.created_at', $rango)
@@ -1550,7 +1620,7 @@ class StatsController extends Controller
             ->join('clientes as c', 'c.id', '=', 'o.cliente_id')
             ->leftJoin('v_saldo_ordenes as v', 'v.orden_id', '=', 'o.id')
             ->whereBetween('o.created_at', $rango)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES);
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES);
 
         if ($esVendedor) $recientesBase->where($whereVendedorO);
         else             $recientesBase->where("o.$columna", $valor);
@@ -1564,7 +1634,7 @@ class StatsController extends Controller
         // Canales
         $canalesBase = DB::table('ordenes')
             ->whereBetween('created_at', $rango)
-            ->whereNotIn('estado', Orden::ESTADOS_NO_COMERCIALES);
+            ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES);
         if ($esVendedor) $canalesBase->where($whereVendedor);
         else             $canalesBase->where($columna, $valor);
 
@@ -1653,24 +1723,14 @@ class StatsController extends Controller
         $tiendaId   = $tiendaMeta['id'];
         $metaReg    = $tiendaId ? ($vigentes[$tiendaId] ?? null) : null;
 
-        // Lo mismo que ve la pantalla de comisiones, no una suma aparte.
-        $totalTiendaMes = $tiendaId
-            ? ($this->ventasParaMeta()[$tiendaId . '_' . $mesActual] ?? 0.0)
-            : 0;
-
         $meta = $metaReg ? (float) $metaReg->meta : null;
-        $pct  = ($meta && $meta > 0) ? min(100, round($totalTiendaMes / $meta * 100, 1)) : null;
 
+        // Lo mismo que ve la pantalla de comisiones, no una suma aparte.
         $data['meta_mes'] = [
-            'mes'          => $mesActual,
             'tienda_id'    => $tiendaId,
             'tienda'       => $tiendaMeta['nombre'],
             'por_que'      => $tiendaMeta['por_que'],
-            'meta'         => $meta,
-            'total_tienda' => $totalTiendaMes,
-            'pct'          => $pct,
-            'cumplida'     => $pct !== null && $pct >= 100,
-        ];
+        ] + $this->metaDelMes($tiendaId, $mesActual, $meta);
 
         return $data;
     }
@@ -1684,12 +1744,12 @@ class StatsController extends Controller
     {
         return (float) DB::table('ordenes as o')
             ->whereBetween('o.created_at', $this->rangoUtc($desde, $hasta))
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where(function ($q) use ($vendedorId) {
                 $q->where('o.vendedor_id', $vendedorId)
                   ->orWhere(fn ($q2) => $q2->where('o.covendedor_id', $vendedorId)->where('o.es_compartida', true));
             })
-            ->selectRaw('SUM(CASE WHEN o.es_compartida = 1 THEN o.valor_total / 2 ELSE o.valor_total END) AS total')
+            ->selectRaw('SUM(CASE WHEN o.es_compartida = 1 THEN ' . Orden::sqlValorSinEnvio('o') . ' / 2 ELSE ' . Orden::sqlValorSinEnvio('o') . ' END) AS total')
             ->value('total') ?? 0;
     }
 
@@ -1733,7 +1793,7 @@ class StatsController extends Controller
             ->join('ordenes as o', 'o.id', '=', 'c.orden_id')
             ->where('c.vendedor_id', $vendedorId)
             ->where('c.mes_venta', $mes)
-            ->whereNotIn('o.estado', Orden::ESTADOS_NO_COMERCIALES)
+            ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->selectRaw('c.tienda_id, SUM(c.valor_orden) AS total')
             ->groupBy('c.tienda_id')
             ->orderByDesc('total')

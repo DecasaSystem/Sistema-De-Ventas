@@ -2,7 +2,9 @@
 
 namespace App\Mail;
 
+use App\Models\AnexoGarantia;
 use App\Models\Orden;
+use App\Support\PdfDelAnexo;
 use App\Support\PdfOrdenUnaHoja;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
@@ -17,21 +19,45 @@ class CotizacionMail extends Mailable
 
     private ?Orden $ordenCache = null;
 
-    public function __construct(public readonly int $ordenId) {}
+    private ?AnexoGarantia $anexoCache = null;
+
+    /**
+     * Qué lleva el correo (pedido del usuario, 2026-12-04): la orden, el anexo
+     * firmado o los dos en un solo correo. Por defecto solo la orden, como
+     * siempre (lo que se manda solo al crear la orden no cambia). Con el anexo
+     * va también la declaración de diseños especiales si se firmó con él: es
+     * la misma firma.
+     */
+    public function __construct(
+        public readonly int $ordenId,
+        public readonly bool $conOrden = true,
+        public readonly ?int $anexoId = null,
+    ) {}
+
+    /** "orden" | "anexo" | "ambos": lo que dicen el asunto y el cuerpo. */
+    public function queLleva(): string
+    {
+        $conAnexo = (bool) $this->anexo();
+        return $this->conOrden ? ($conAnexo ? 'ambos' : 'orden') : 'anexo';
+    }
 
     public function envelope(): Envelope
     {
-        $num = $this->cargarOrden()->numero_orden ?? $this->ordenId;
-        return new Envelope(
-            subject: "Cotización Decasa — Orden #{$num}",
-        );
+        $num     = $this->cargarOrden()->numero_orden ?? $this->ordenId;
+        $empresa = \App\Support\PlantillasDocumento::empresa()['nombre'];
+        $asunto  = match ($this->queLleva()) {
+            'anexo' => "Anexo firmado {$empresa} — Orden #{$num}",
+            'ambos' => "Tu orden y anexo firmado {$empresa} — Orden #{$num}",
+            default => "Cotización {$empresa} — Orden #{$num}",
+        };
+        return new Envelope(subject: $asunto);
     }
 
     public function content(): Content
     {
         return new Content(
             view: 'emails.cotizacion',
-            with: ['orden' => $this->cargarOrden()],
+            with: ['orden' => $this->cargarOrden(), 'lleva' => $this->queLleva()],
         );
     }
 
@@ -40,6 +66,42 @@ class CotizacionMail extends Mailable
         ini_set('memory_limit', '512M');
         set_time_limit(120);
 
+        return [
+            ...($this->conOrden ? $this->adjuntoDeLaOrden() : []),
+            ...$this->adjuntosDelAnexo(),
+        ];
+    }
+
+    private function anexo(): ?AnexoGarantia
+    {
+        if (! $this->anexoId) return null;
+
+        return $this->anexoCache ??= AnexoGarantia::with('orden', 'cliente', 'vendedor:id,nombre')->find($this->anexoId);
+    }
+
+    /**
+     * El anexo firmado y, si la lleva, la declaración. Si no se puede armar,
+     * falla el envío: un correo que dice "adjunto tu anexo" sin el anexo
+     * confunde al cliente (quien lo manda ve el error y prueba otra vez).
+     */
+    private function adjuntosDelAnexo(): array
+    {
+        $anexo = $this->anexo();
+        if (! $anexo) return [];
+
+        [$pdf, $nombre] = PdfDelAnexo::anexo($anexo);
+        $adjuntos = [Attachment::fromData(fn () => $pdf->output(), $nombre)->withMime('application/pdf')];
+
+        if ($anexo->tieneDeclaracion()) {
+            [$dec, $nombreDec] = PdfDelAnexo::declaracion($anexo);
+            $adjuntos[] = Attachment::fromData(fn () => $dec->output(), $nombreDec)->withMime('application/pdf');
+        }
+
+        return $adjuntos;
+    }
+
+    private function adjuntoDeLaOrden(): array
+    {
         try {
             $orden = $this->cargarOrden();
 
@@ -81,6 +143,7 @@ class CotizacionMail extends Mailable
             'tienda:id,nombre',
             'vendedor:id,nombre,firma_url',
             'items.producto:id,nombre,categoria',
+            ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre'] : []),
             'pagos',
         ])->findOrFail($this->ordenId);
 
@@ -96,10 +159,15 @@ class CotizacionMail extends Mailable
     private function urlToBase64(?string $url): ?string
     {
         if (! $url) return null;
+        // Misma lista que el resto de PDFs. Aquí no había ninguna y la firma
+        // llega escrita por el vendedor: con cualquier texto el servidor leía
+        // direcciones internas o archivos propios (revisión de seguridad,
+        // 2026-11-14). Y con el certificado revisado.
+        if (! \App\Support\UrlsPermitidas::esFoto($url)) return null;
         try {
             $bytes = file_get_contents($url, false, stream_context_create([
-                'http' => ['timeout' => 5],
-                'ssl'  => ['verify_peer' => false],
+                'http' => ['timeout' => 5, 'follow_location' => 0],
+                'ssl'  => ['verify_peer' => true],
             ]));
             return $bytes ? 'data:image/png;base64,' . base64_encode($bytes) : null;
         } catch (\Throwable) {

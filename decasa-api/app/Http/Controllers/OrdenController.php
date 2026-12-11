@@ -19,11 +19,14 @@ use App\Models\DespachoItem;
 use App\Models\Orden;
 use App\Models\OrdenItem;
 use App\Models\OrdenMensaje;
+use App\Models\Pago;
 use App\Models\Produccion;
 use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Models\Tienda;
 use App\Support\ConvierteImagenesPdf;
+use App\Support\FechaPrometida;
+use App\Support\StockMedida;
 use App\Support\StockVariantes;
 use App\Services\NumeracionOrdenes;
 use App\Support\PdfOrdenUnaHoja;
@@ -32,6 +35,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use App\Support\Esquema;
 
 class OrdenController extends Controller
 {
@@ -54,7 +58,7 @@ class OrdenController extends Controller
      * cobrarlo dos veces.
      */
     private const CAMPOS_QUE_MUEVEN_PLATA = [
-        'descuento_total', 'descuento_condicionado_monto', 'anticipo_pct',
+        'descuento_total', 'descuento_condicionado_monto', 'costo_envio', 'anticipo_pct',
         'vendedor_id', 'tienda_id', 'tienda_abonada_id', 'covendedor_id', 'es_compartida',
     ];
 
@@ -67,7 +71,7 @@ class OrdenController extends Controller
      * precio (de cada ítem y los descuentos). No toca bodega, solo cuánto
      * valió la venta — y de ahí, la comisión y la cartera.
      */
-    private const CAMPOS_PRECIO_ORDEN = ['descuento_total', 'descuento_condicionado_monto'];
+    private const CAMPOS_PRECIO_ORDEN = ['descuento_total', 'descuento_condicionado_monto', 'costo_envio'];
 
     /**
      * Lo otro que un supervisor puede corregir en una orden que ya salió: con
@@ -130,7 +134,15 @@ class OrdenController extends Controller
 
         $soloNumero = ctype_digit($limpio);
 
-        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero) {
+        // El nombre se busca palabra por palabra, en cualquier orden: "maria
+        // gomez" encuentra a "María Elena Gómez". Antes se buscaba el texto
+        // pegado y con el segundo nombre de por medio no salía nada.
+        $palabras = collect(preg_split('/\s+/u', mb_strtolower($limpio)))
+            ->filter(fn ($p) => $p !== '')
+            ->map(fn ($p) => '%' . $p . '%')
+            ->values();
+
+        $query->where(function ($q) use ($term, $limpio, $deSerie, $soloNumero, $palabras) {
             // Una anulada que soltó su número se sigue buscando por el que
             // tenía: es el que está en el papel del cliente.
             $q->whereRaw('LOWER(COALESCE(numero_anulado, "")) LIKE ?', [$term]);
@@ -138,14 +150,32 @@ class OrdenController extends Controller
             // Lo que se escribió es una serie ("R", "fv2", "R-10"): se busca en
             // ella y no en los nombres. Si no, "R" traía a todo cliente con
             // una erre en el nombre, y lo que se quería eran las restauraciones.
-            if (! $deSerie) {
-                $q->orWhereHas('cliente', fn ($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
+            // Un número solo tampoco es un nombre.
+            if (! $deSerie && ! $soloNumero) {
+                $q->orWhereHas('cliente', function ($c) use ($palabras) {
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(nombre) LIKE ?', [$p]);
+                });
+                // La orden sin cliente registrado lleva el nombre del contacto.
+                $q->orWhere(function ($c) use ($palabras) {
+                    $c->whereNull('cliente_id');
+                    foreach ($palabras as $p) $c->whereRaw('LOWER(COALESCE(contacto_nombre, "")) LIKE ?', [$p]);
+                });
             }
 
             if ($soloNumero) {
                 $q->orWhereRaw('CAST(numero_orden AS CHAR) LIKE ?', ["%{$limpio}%"])
                   ->orWhereRaw('CAST(serie_numero AS CHAR) LIKE ?', ["%{$limpio}%"])
-                  ->orWhere('id', (int) $limpio);
+                  // El id de la base solo es "el número" de las que todavía no
+                  // tienen consecutivo (así las muestra `referencia`). Antes se
+                  // comparaba siempre: buscar "45" traía también una orden
+                  // cualquiera cuyo id interno era 45 y que en pantalla es #1290.
+                  ->orWhere(fn ($q2) => $q2->whereNull('numero_orden')->whereNull('serie_numero')->where('id', (int) $limpio));
+
+                // Un celular (7 dígitos o más): también el del cliente.
+                if (strlen($limpio) >= 7) {
+                    $q->orWhereHas('cliente', fn ($c) => $c->where('telefono', 'like', "%{$limpio}%"))
+                      ->orWhere('contacto_telefono', 'like', "%{$limpio}%");
+                }
             }
 
             if ($deSerie) {
@@ -158,18 +188,29 @@ class OrdenController extends Controller
             }
         });
 
-        // Lo que es exactamente lo que se escribió, arriba de lo parecido: quien
-        // busca "45" casi siempre quiere la 45, no la 1450. Va antes que el
-        // orden de siempre (fijadas, fecha), que sigue mandando dentro de cada grupo.
+        // Lo que más se parece a lo que se escribió, arriba: el número exacto,
+        // después los que empiezan así y al final los que solo lo contienen.
+        // Quien busca "45" quiere la 45; luego la 450 antes que la 2045.
         if ($soloNumero) {
             $n = (int) $limpio;
-            $query->orderByRaw('CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0 ELSE 1 END', [$n, $n]);
+            $query->orderByRaw(
+                'CASE WHEN numero_orden = ? OR serie_numero = ? THEN 0
+                      WHEN CAST(numero_orden AS CHAR) LIKE ? OR CAST(serie_numero AS CHAR) LIKE ? THEN 1
+                      ELSE 2 END',
+                [$n, $n, "{$limpio}%", "{$limpio}%"]
+            );
         } elseif ($deSerie && $deSerie['numero'] !== '') {
             $query->orderByRaw(
                 'CASE WHEN serie = ? AND serie_numero = ? THEN 0 ELSE 1 END',
                 [$deSerie['serie'], (int) $deSerie['numero']]
             );
         }
+
+        // Al buscar, lo que sigue vivo va primero, después lo entregado y al
+        // final lo cancelado (usuario, 2026-12-01: "que salgan primero las que
+        // siguen activas y de último las entregadas"). Va después de qué tanto
+        // se parece el número y antes de lo fijado y la fecha.
+        $query->orderByRaw("CASE WHEN estado = 'cancelado' THEN 2 WHEN estado = 'entregado' THEN 1 ELSE 0 END");
     }
 
     /**
@@ -204,9 +245,38 @@ class OrdenController extends Controller
     }
 
     /**
+     * GET /api/ordenes/vendedores
+     *
+     * Los vendedores que se ofrecen en el filtro "Vendedor" de Órdenes. Salen
+     * de las órdenes que la persona ve (visiblesPara), no de la lista de
+     * usuarios: así al supervisor le salen todos los que han vendido y al
+     * vendedor los de su tienda y con quienes compartió, sin dejarle ver
+     * nombres de otras tiendas ni escoger a alguien cuyas órdenes no ve.
+     */
+    public function vendedoresDelFiltro(Request $request)
+    {
+        $base = fn () => Orden::query()
+            ->where('estado', '!=', 'cotizacion')
+            ->visiblesPara($request->user());
+
+        $ids = $base()->whereNotNull('vendedor_id')->distinct()->pluck('vendedor_id')
+            ->merge($base()->whereNotNull('covendedor_id')->distinct()->pluck('covendedor_id'))
+            ->map(fn ($v) => (int) $v)->unique()->values();
+
+        $vendedores = \App\Models\Usuario::whereIn('id', $ids)
+            ->get(['id', 'nombre', 'activo'])
+            // Los que siguen trabajando primero; los que ya no, al final.
+            ->sortBy(fn ($u) => [($u->activo ?? true) ? 0 : 1, mb_strtolower($u->nombre)])
+            ->values()
+            ->map(fn ($u) => ['id' => $u->id, 'nombre' => $u->nombre, 'activo' => (bool) ($u->activo ?? true)]);
+
+        return response()->json($vendedores);
+    }
+
+    /**
      * GET /api/ordenes
      * Vendedor: solo las suyas. Supervisor: todas.
-     * Filtros: estado, tienda_id, desde, hasta.
+     * Filtros: estado, tienda_id, vendedor_id, desde, hasta.
      */
     public function index(Request $request)
     {
@@ -233,6 +303,13 @@ class OrdenController extends Controller
         if ($v = $request->query('tienda_id')) {
             $query->where('tienda_id', $v);
         }
+        // Las de un vendedor: las que vendió y las que le compartieron
+        // (covendedor), porque las dos son suyas y cobra por ellas. Va encima
+        // de visiblesPara: solo recorta lo que la persona ya ve, nunca abre
+        // órdenes de otra tienda.
+        if ($v = (int) $request->query('vendedor_id')) {
+            $query->where(fn ($q) => $q->where('vendedor_id', $v)->orWhere('covendedor_id', $v));
+        }
         if ($v = $request->query('desde')) {
             $query->whereDate('created_at', '>=', $v);
         }
@@ -247,11 +324,11 @@ class OrdenController extends Controller
                 : $query->where('serie', strtoupper($v));
         }
         // Atrasadas: la misma regla que la etiqueta "Atrasado" de cada orden
-        // (un producto con la fecha de entrega vencida y la orden sin cerrar),
-        // en el estado que esté: en producción, lista, esperando anticipo...
+        // (un producto que el cliente todavía no tiene, con la fecha de entrega
+        // vencida, y la orden sin cerrar), en el estado que esté: en
+        // producción, lista, esperando anticipo... Regla en Orden::scopeAtrasadas.
         if ($request->boolean('atrasados')) {
-            $query->whereNotIn('estado', ['entregado', 'cancelado', 'devuelto'])
-                  ->whereHas('items', fn ($q) => $q->whereDate('fecha_entrega_prom', '<', now()->toDateString()));
+            $query->atrasadas();
         }
         if ($search = $request->query('search')) {
             $this->buscarPorClienteONumero($query, (string) $search);
@@ -302,7 +379,7 @@ class OrdenController extends Controller
             // le devolvieran solo las primeras 20, perdería el sitio donde iba.
             ->paginate(min((int) $request->query('per_page', 20) ?: 20, 200));
 
-        $hoy = now()->startOfDay();
+        $hoy = \App\Services\RangoFechas::hoy();
 
         OrdenItem::precargarVariantes($ordenes->getCollection()->pluck('items')->flatten());
 
@@ -330,12 +407,9 @@ class OrdenController extends Controller
                 }
             }
 
-            // Detectar si algún item tiene fecha_entrega_prom vencida y la orden no está entregada/cancelada
-            $o->atrasado = !in_array($o->estado, ['entregado', 'cancelado', 'devuelto']) &&
-                $o->items->some(fn($item) =>
-                    $item->fecha_entrega_prom &&
-                    \Carbon\Carbon::parse($item->fecha_entrega_prom)->lt($hoy)
-                );
+            // ¿Algún producto que al cliente le falta ya pasó su fecha? (lo
+            // entregado no cuenta; regla en Orden::estaAtrasada).
+            $o->atrasado = $o->estaAtrasada($hoy);
 
             unset($o->items);
             return $o;
@@ -364,6 +438,8 @@ class OrdenController extends Controller
             // conclusión era "solo me deja crear la orden con el 50%".
             'anticipo_pct'                  => 'nullable|numeric|min:0|max:100',
             'descuento_total'               => 'nullable|numeric|min:0',
+            // El flete que se le cobra al cliente (usuario, 2026-12-04).
+            'costo_envio'                   => 'nullable|numeric|min:0|max:100000000',
             // `after` ademas de `date`: un ano mal tecleado —"0026" por
             // "2026"— pasa como fecha valida y queda guardado, y luego
             // encabeza cualquier lista ordenada por entrega.
@@ -375,10 +451,22 @@ class OrdenController extends Controller
             'factura_fotos.*'                    => 'string|max:500',
             'firma_url'                          => 'nullable|string|max:500',
             'anexo_foto_url'                     => 'nullable|string|max:500',
+            // La declaración de diseños especiales firmada en papel.
+            'declaracion_foto_url'               => 'nullable|string|max:500',
             'departamento_envio'                 => 'nullable|string|max:100',
             'ciudad_envio'                       => 'nullable|string|max:100',
             'direccion_envio'                    => 'nullable|string|max:300',
             'anticipo_monto'                       => 'required|numeric|min:0',
+            // En un borrador: lo que el vendedor puso del anticipo, para
+            // seguirlo igual. No se registra ningún pago (ver anticipo_borrador).
+            'anticipo_plan'                        => 'nullable|array',
+            'anticipo_plan.monto'                  => 'nullable|numeric|min:0',
+            'anticipo_plan.metodo'                 => 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
+            'anticipo_plan.referencia'             => 'nullable|string|max:100',
+            'anticipo_plan.partido'                => 'nullable|boolean',
+            'anticipo_plan.monto1'                 => 'nullable|numeric|min:0',
+            'anticipo_plan.metodo2'                => 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
+            'anticipo_plan.referencia2'            => 'nullable|string|max:100',
             'anticipo_metodo'                      => 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
             'anticipo_referencia'                  => 'nullable|string|max:100',
             'anticipo_pagos'                       => 'nullable|array|min:1',
@@ -387,6 +475,8 @@ class OrdenController extends Controller
             'anticipo_pagos.*.referencia'          => 'nullable|string|max:100',
             'guardar_borrador'                     => 'nullable|boolean',
             'entrega_inmediata'                    => 'nullable|boolean',
+            // El cliente lo recoge en la tienda más tarde: no va en el camión.
+            'recoge_en_tienda'                     => 'nullable|boolean',
             // Orden con descuento especial (serie FV2): numeración propia, sigue contando
             // como venta y generando comisión.
             'es_fv2'                               => 'nullable|boolean',
@@ -412,12 +502,21 @@ class OrdenController extends Controller
             // descartaba y el ítem se guardaba sin decir cuál era.
             'items.*.combo_config_id'            => 'nullable|integer|exists:producto_variante_configs,id',
             'items.*.variante_detalle'           => 'nullable|string|max:200',
+            // Se sabe la medida pero no la tela: se define después desde la
+            // orden y no se despacha sin ella (ver definirTela).
+            'items.*.tela_por_definir'           => 'nullable|boolean',
             // Producto en juego: 'juego' (cantidad = juegos × piezas) o
             // 'pieza' (piezas sueltas). Ver OrdenItem::datosDeJuego.
             'items.*.venta_juego'                => 'nullable|in:juego,pieza',
             'items.*.tienda_origen_id'           => 'nullable|exists:tiendas,id',
             'items.*.cantidad'                   => 'required|integer|min:1',
             'items.*.precio_unitario'            => 'required|numeric|min:0',
+            // El descuento propio del producto (el precio ya llega rebajado):
+            // solo para mostrarlo y seguir el borrador. Ver OrdenItem::descuentoDe.
+            'items.*.descuento_unitario'         => 'nullable|numeric|min:0',
+            'items.*.descuento_pct'              => 'nullable|numeric|min:0|max:100',
+            // La promoción con la que se rebajó (ver promocionDelItem).
+            'items.*.promocion_id'               => 'nullable|integer',
             'items.*.es_personalizado'           => 'nullable|boolean',
             'items.*.fabricar_pedido'            => 'nullable|boolean',
             'items.*.es_restauracion'            => 'nullable|boolean',
@@ -430,6 +529,8 @@ class OrdenController extends Controller
             // "Se lo lleva ahora": este producto sale con el cliente de una.
             'items.*.llevar_ahora'               => 'nullable|boolean',
             'items.*.specs_personalizacion'      => 'nullable|array',
+            // Cómo va el mueble especial, dicho para el cliente (DeclaracionEspeciales).
+            'items.*.ficha_especial'             => 'nullable|array',
             'items.*.boceto_url'                 => 'nullable|string|max:500',
             'items.*.boceto_urls'                => 'nullable|array|max:10',
             'items.*.boceto_urls.*'              => 'nullable|string|max:500',
@@ -443,6 +544,9 @@ class OrdenController extends Controller
             // sitio (no se borran y recrean: pueden tener una consulta de
             // costo colgada).
             'borrador_id'                        => 'nullable|integer',
+            // La cotización que se está pasando a orden desde Nueva orden: se
+            // convierte en su sitio, como un borrador (ver abajo).
+            'cotizacion_id'                      => 'nullable|integer',
             'items.*.id'                         => 'nullable|integer',
             // El anexo de garantías firmado en el sistema (en la tienda o a
             // distancia). Ver AnexoGarantiaController.
@@ -470,7 +574,44 @@ class OrdenController extends Controller
         // vuelve a bloquear dentro de la transacción: dos pestañas
         // confirmándolo a la vez no pueden hacer dos ventas.
         $borradorId = $data['borrador_id'] ?? null;
-        if ($borradorId) {
+
+        // Pasar una cotización a orden desde Nueva orden (usuario, 2026-12-03:
+        // "que no se pierda ningún dato"): la misma fila se vuelve la orden,
+        // por esta misma puerta (anexo firmado o a distancia, anticipo en dos
+        // medios, compartida, se lo lleva ahora…), como un borrador. Si
+        // mientras tanto se guardó como borrador (venta a distancia esperando
+        // la firma), ya es un borrador y se sigue como tal.
+        $desdeCotizacion = false;
+        if (! $borradorId && ! empty($data['cotizacion_id'])) {
+            $cot = Orden::find($data['cotizacion_id']);
+            if (! $cot) {
+                return response()->json(['message' => 'Esa cotización ya no existe.'], 404);
+            }
+            if ($cot->estado === 'cotizacion') {
+                if ($cot->cotizacion_estado === 'convertida') {
+                    return response()->json(['message' => 'Esta cotización ya se convirtió en orden.', 'orden_id' => $cot->id], 422);
+                }
+                if ($cot->cotizacion_estado === 'perdida') {
+                    return response()->json(['message' => 'Esta cotización está marcada como perdida. Ábrela otra vez para pasarla a orden.'], 422);
+                }
+                $u = $request->user();
+                if (! ($u->rol === 'supervisor' || (bool) ($u->facturacion ?? false) || (int) $cot->vendedor_id === (int) $u->id)) {
+                    return response()->json(['message' => 'No tienes permiso para convertir esta cotización.'], 403);
+                }
+                $desdeCotizacion = true;
+                $idsCot = $cot->items()->pluck('id')->map(fn ($id) => (int) $id)->all();
+                foreach ($data['items'] as $i) {
+                    if (! empty($i['id']) && ! in_array((int) $i['id'], $idsCot, true)) {
+                        return response()->json(['message' => 'Uno de los productos no es de esta cotización.'], 422);
+                    }
+                }
+            } elseif ($cot->estado !== 'borrador') {
+                return response()->json(['message' => 'Esta cotización ya se convirtió en orden.', 'orden_id' => $cot->id], 422);
+            }
+            $borradorId = $cot->id;
+        }
+
+        if ($borradorId && ! $desdeCotizacion) {
             $borrador = Orden::find($borradorId);
             if (! $borrador) {
                 return response()->json(['message' => 'Ese borrador ya no existe.'], 404);
@@ -493,23 +634,46 @@ class OrdenController extends Controller
             }
         }
 
+        // La fecha prometida no va en un día que ya pasó (FechaPrometida).
+        // Lo que ya traía el borrador se respeta. La orden que se crea sola al
+        // firmar (OrdenDelAnexo) tampoco se frena: la fecha la escogió el
+        // vendedor al mandar el enlace y el cliente pudo firmar días después.
+        if (! $request->attributes->get('orden_del_anexo')) {
+            $yaPuestas = $borradorId
+                ? array_merge(
+                    [Orden::whereKey($borradorId)->value('fecha_sugerida_vendedor')],
+                    OrdenItem::where('orden_id', $borradorId)->pluck('fecha_entrega_prom')->all(),
+                )
+                : [];
+            FechaPrometida::frenarSiYaPaso($data['fecha_sugerida_vendedor'] ?? null, $yaPuestas, 'fecha_sugerida_vendedor');
+            foreach ($data['items'] as $n => $i) {
+                FechaPrometida::frenarSiYaPaso($i['fecha_entrega_prometida'] ?? null, $yaPuestas, "items.$n.fecha_entrega_prometida");
+            }
+        }
+
+        // Con quién se comparte: vendedor, supervisor o alguien marcado "Apto
+        // para compartir ventas". Un borrador que ya lo traía sigue igual.
+        if (! empty($data['es_compartida']) && ! empty($data['covendedor_id'])
+            && (int) $data['covendedor_id'] !== (int) ($borradorId ? Orden::whereKey($borradorId)->value('covendedor_id') : 0)
+            && ($error = self::porQueNoSeComparteCon((int) $data['covendedor_id']))) {
+            return response()->json(['message' => $error], 422);
+        }
+
         $tiendaId        = $data['tienda_id'];
         $anticupoPct     = $data['anticipo_pct'] ?? 50;
         $esFv2           = $request->boolean('es_fv2', false);
         $fv2SinIva       = $esFv2 && $request->boolean('fv2_sin_iva') && $request->user()->puede_fv2_sin_iva;
 
-        // Abonarle media venta a una tienda es cosa de vendedores independientes:
-        // van a un almacen, les pasan el contacto y cierran ellos. Un vendedor de
-        // tienda ya vende para la suya, no tiene a quien abonarle nada.
+        // Compartir la venta con otra tienda. Nació para los independientes (van
+        // a un almacén, les pasan el contacto y cierran ellos), y desde el
+        // 2026-11-12 también lo hacen los vendedores de tienda y los
+        // supervisores (dueño: "eso debería ser posible"). Para ellos es 50/50
+        // con la otra tienda, como una venta compartida con un asesor de allá:
+        // la mitad le suma a su meta y la otra mitad a la de quien vendió. Lo
+        // que cambia según quién vende lo decide
+        // ComisionController::sincronizarAbonoAlmacen, no esta validación.
         $tiendaAbonadaId = $data['tienda_abonada_id'] ?? null;
         if ($tiendaAbonadaId) {
-            // store() marca como vendedor al usuario que la crea, asi que el
-            // dueno de la venta es quien esta logueado.
-            if (! $request->user()->independiente) {
-                return response()->json([
-                    'message' => 'Solo un vendedor independiente puede abonarle la venta a una tienda.',
-                ], 422);
-            }
             if ((int) $tiendaAbonadaId === (int) $tiendaId) {
                 return response()->json([
                     'message' => 'La tienda que se lleva la mitad no puede ser la misma de la orden.',
@@ -535,7 +699,15 @@ class OrdenController extends Controller
         // un borrador: es la intención del vendedor y hay que respetarla al
         // completarlo. Lo que sí espera al borrador es la ENTREGA en sí.
         $quiereEntregaInmediata = $request->boolean('entrega_inmediata', false);
+        // "Tela por definir" apagado en Gestión → Ajustes: la medida se vende
+        // sola, como cualquier producto (también si una pantalla vieja manda
+        // la marca).
+        $pideTela = \App\Support\AjustesSistema::pideTela();
         foreach ($data['items'] as $k => $i) {
+            if (! $pideTela) {
+                $data['items'][$k]['tela_por_definir'] = false;
+                $i['tela_por_definir'] = false;
+            }
             // Producto que se vende en juego: la cantidad llega en piezas.
             $juego = OrdenItem::datosDeJuego($i);
             if (is_string($juego)) {
@@ -565,11 +737,26 @@ class OrdenController extends Controller
             $seLleva = $quiereEntregaInmediata || ! empty($i['llevar_ahora']);
             // Lo que se retapiza existe, pero se va a la fábrica, no con el
             // cliente: no se puede llevar hoy.
+            // Con la tela por definir tampoco: no se sabe cuál sale.
             $existe  = ! empty($i['producto_unico'])
-                    || (empty($i['es_personalizado']) && ! empty($i['producto_id']) && ! $retapizar);
+                    || (empty($i['es_personalizado']) && ! empty($i['producto_id']) && ! $retapizar
+                        && empty($i['tela_por_definir']));
             $data['items'][$k]['llevar_ahora'] = $seLleva && $existe;
         }
         $hayParaLlevar = collect($data['items'])->contains(fn ($i) => $i['llevar_ahora']);
+
+        // "Lo recoge en la tienda" (usuario, 2026-11-28): queda de ir por él
+        // después, así que la orden no entra a la cola del camión. Solo con lo
+        // que ya existe: si algo se fabrica o se retapiza, sale del taller y
+        // lo lleva el camión, y la marca se ignora (igual que "se lo lleva
+        // ahora" en lo que se fabrica). Si se lo lleva todo hoy, sobra.
+        // "Ya existe" es lo mismo que arriba para "se lo lleva ahora": de
+        // catálogo sin retapizar, o mueble único (la tela por definir sí vale:
+        // se recoge cuando la escojan).
+        $recogeEnTienda = $request->boolean('recoge_en_tienda')
+            && collect($data['items'])->every(fn ($i) => ! empty($i['producto_unico'])
+                || (empty($i['es_personalizado']) && ! empty($i['producto_id']) && empty($i['retapizar'])))
+            && ! collect($data['items'])->every(fn ($i) => $i['llevar_ahora']);
 
         // Calcular valor total server-side (subtotal de ítems menos descuento global)
         $subtotalItems = collect($data['items'])->sum(
@@ -609,7 +796,11 @@ class OrdenController extends Controller
             $descuentoCondicionado = max(0.0, min($descuentoCondicionado, $baseCondicionado));
         }
 
-        $valorTotal = $baseCondicionado - $descuentoCondicionado;
+        // El flete va encima, entero: ningún descuento lo rebaja y no es venta
+        // (no suma a la meta ni a la bonificación; ver Orden::costoEnvio).
+        $costoEnvio = round(max(0.0, (float) ($data['costo_envio'] ?? 0)), 2);
+
+        $valorTotal = $baseCondicionado - $descuentoCondicionado + $costoEnvio;
 
         // Una restauración no le suma a la meta de la tienda y una venta sí,
         // así que no pueden ir juntas: la orden entera es de una cosa o de la
@@ -656,14 +847,41 @@ class OrdenController extends Controller
                 return response()->json(['message' => 'El anexo lo firmó otro cliente.'], 422);
             }
             if ($anexo->resumen_hash && ! $guardarBorrador) {
-                $huella = \App\Models\AnexoGarantia::huella($data['items'], (float) $descuentoTotal + (float) $descuentoCondicionado);
-                if (! hash_equals($anexo->resumen_hash, $huella)) {
+                if (! $anexo->coincideCon($data['items'], (float) $descuentoTotal + (float) $descuentoCondicionado - $costoEnvio)) {
                     return response()->json([
                         'message' => 'La orden cambió después de que el cliente la firmó (productos, cantidades o precios). '
                                    . 'Envíale el enlace otra vez para que firme lo que de verdad va.',
                         'codigo'  => 'anexo_desactualizado',
                     ], 422);
                 }
+            }
+            // La declaración de diseños especiales va con ese anexo: si la
+            // orden trae productos que la piden, el cliente tuvo que aprobar
+            // ESAS fichas. Si después se cambió una medida o la tela, o se
+            // agregó un especial, lo que firmó ya no es lo que se va a hacer.
+            // (Con la foto del papel no se mira: el papel es la constancia.)
+            // Firmado sin declaración y con precio por consultar: se pide al
+            // confirmar la cotización, no aquí.
+            $especialesPedido = \App\Support\DeclaracionEspeciales::lineasQueAplican($data['items']);
+            if (! $guardarBorrador && $especialesPedido && empty($data['declaracion_foto_url'])
+                && ! (! $anexo->especiales_hash && $tieneItemsCotizacionPendiente)
+                && ! hash_equals((string) $anexo->especiales_hash, \App\Support\DeclaracionEspeciales::huella($especialesPedido))) {
+                return response()->json([
+                    'message' => $anexo->especiales_hash
+                        ? 'Las especificaciones de los productos especiales cambiaron después de que el cliente las aprobó. Que firme otra vez lo que de verdad se va a fabricar.'
+                        : 'El cliente firmó sin la declaración de los productos especiales. Que firme otra vez para aprobarlos.',
+                    'codigo'  => 'anexo_desactualizado',
+                ], 422);
+            }
+            // Firmó el anexo de restauraciones y después se agregó un producto:
+            // ya es una venta y la garantía de lo que se vende está en el de
+            // ventas, que no firmó (usuario, 2026-11-17).
+            if (! $guardarBorrador && $anexo->esDeRestauracion()
+                && ! collect($data['items'])->every(fn ($i) => ! empty($i['es_restauracion']))) {
+                return response()->json([
+                    'message' => 'El cliente firmó el anexo de restauraciones, pero la orden ahora también lleva productos. Que firme otra vez: le sale el anexo de garantías de ventas.',
+                    'codigo'  => 'anexo_desactualizado',
+                ], 422);
             }
             // Una sola firma: la del anexo sirve de firma de la orden.
             if (empty($data['firma_url']) && $anexo->firma_url) {
@@ -677,6 +895,33 @@ class OrdenController extends Controller
                 return response()->json([
                     'message' => 'Se requiere la firma del cliente para confirmar la orden.',
                     'errors'  => ['firma_url' => ['La firma es obligatoria.']],
+                ], 422);
+            }
+
+            // Anexo de garantías (dueño, 2026-10-16): en una venta presencial
+            // es obligatorio, firmado aquí en el sistema o la foto del papel.
+            // En una restauración es opcional: la garantía es de lo que se
+            // vende (misma regla que Orden::esSoloRestauracion). Con precio
+            // por consultar se pide al confirmar la cotización.
+            $soloRestauracion = collect($data['items'])->every(fn ($i) => ! empty($i['es_restauracion']));
+            if (($data['canal'] ?? null) === 'fisica' && ! $soloRestauracion && ! $tieneItemsCotizacionPendiente
+                && ! $anexo && empty($data['anexo_foto_url'])) {
+                return response()->json([
+                    'message' => 'Falta el anexo de garantías: que el cliente lo firme en el sistema o sube la foto del anexo firmado en papel.',
+                    'errors'  => ['anexo_foto_url' => ['El anexo de garantías es obligatorio en la venta.']],
+                ], 422);
+            }
+
+            // Declaración de diseños especiales (dueño, 2026-10-21): donde se
+            // pide el anexo, lo que se fabrica fuera del catálogo la pide
+            // también — firmada en el sistema con el anexo (revisado arriba) o
+            // la foto del papel. Con precio por consultar se pide al confirmar.
+            if (($data['canal'] ?? null) === 'fisica' && ! $soloRestauracion && ! $tieneItemsCotizacionPendiente
+                && ! $anexo && empty($data['declaracion_foto_url'])
+                && \App\Support\DeclaracionEspeciales::lineasQueAplican($data['items'])) {
+                return response()->json([
+                    'message' => 'Falta la declaración de diseños especiales: que el cliente la firme en el sistema con el anexo o sube la foto de la declaración firmada en papel.',
+                    'errors'  => ['declaracion_foto_url' => ['La declaración de diseños especiales es obligatoria en lo que se fabrica a la medida.']],
                 ], 422);
             }
 
@@ -714,33 +959,60 @@ class OrdenController extends Controller
         }
 
         try {
-        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId) {
+        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio) {
 
             $borrador = null;
             if ($borradorId) {
                 $borrador = Orden::lockForUpdate()->find($borradorId);
-                if (! $borrador || $borrador->estado !== 'borrador') {
+                $estadoEsperado = $desdeCotizacion ? 'cotizacion' : 'borrador';
+                if (! $borrador || $borrador->estado !== $estadoEsperado || ($desdeCotizacion && $borrador->cotizacion_estado === 'convertida')) {
                     abort(422, 'Este borrador ya se confirmó o se canceló.');
                 }
             }
 
             // --- 1. Verificar stock para items no personalizados (con bloqueo) ---
+            // La medida se suma por orden: dos líneas de la misma 1.40 piden dos.
+            $pedidoPorMedida = [];
             foreach ($data['items'] as $item) {
-                if (! ($item['es_personalizado'] ?? false) && ! empty($item['producto_id'])) {
+                if (! ($item['es_personalizado'] ?? false) && ! empty($item['producto_id']) && empty($item['producto_unico'])) {
                     $varianteId    = $item['variante_id']      ?? null;
                     $origenTiendaId = $item['tienda_origen_id'] ?? $tiendaId;
+                    $comboConfigIdCheck = $item['combo_config_id'] ?? null;
+
+                    // La medida se revisa aparte de la tela: se puede saber que
+                    // es la 1.40 sin saber de qué tela (ver StockMedida).
+                    if ($comboConfigIdCheck) {
+                        $claveMedida = $comboConfigIdCheck . '-' . $origenTiendaId;
+                        $pedidoPorMedida[$claveMedida] = ($pedidoPorMedida[$claveMedida] ?? 0) + (int) $item['cantidad'];
+                        $libreMedida = StockMedida::libre((int) $comboConfigIdCheck, (int) $origenTiendaId, $borradorId, true);
+                        if ($libreMedida !== null && $libreMedida < $pedidoPorMedida[$claveMedida]) {
+                            abort(422, $this->mensajeSinStock($item, null, $origenTiendaId, $libreMedida));
+                        }
+                    }
 
                     if ($varianteId) {
-                        $comboConfigIdCheck = $item['combo_config_id'] ?? null;
-                        if ($comboConfigIdCheck) {
-                            $inv = InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                        // Tela y medida juntas solo si esa combinación se
+                        // registró. Si no, la tela se revisa sola: antes se
+                        // buscaba la combinación, no existía y daba "0 libres"
+                        // aunque hubiera de esa tela y de esa medida.
+                        $inv = $comboConfigIdCheck
+                            ? InventarioVarianteCombinacion::where('variante_id', $varianteId)
                                 ->where('config_id', $comboConfigIdCheck)
                                 ->where('tienda_id', $origenTiendaId)
-                                ->lockForUpdate()->first();
-                        } else {
+                                ->lockForUpdate()->first()
+                            : null;
+                        if (! $inv) {
                             $inv = InventarioVariante::where('variante_id', $varianteId)
                                 ->where('tienda_id', $origenTiendaId)
                                 ->lockForUpdate()->first();
+                            // Con medida elegida, lo de esa tela que ya está
+                            // anotado en OTRA medida (gris 1.60) no sirve.
+                            if ($inv && $comboConfigIdCheck) {
+                                $enOtras = (int) InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                                    ->where('tienda_id', $origenTiendaId)
+                                    ->sum(DB::raw('CASE WHEN cantidad_disponible > cantidad_reservada THEN cantidad_disponible - cantidad_reservada ELSE 0 END'));
+                                $inv = (clone $inv)->setAttribute('cantidad_reservada', (int) $inv->cantidad_reservada + $enOtras);
+                            }
                         }
                     } else {
                         $inv = Inventario::where('producto_id', $item['producto_id'])
@@ -753,8 +1025,7 @@ class OrdenController extends Controller
                         : 0;
 
                     if ($stockLibre < $item['cantidad']) {
-                        $where = $varianteId ? "variante ID {$varianteId}" : "producto ID {$item['producto_id']}";
-                        abort(422, "Stock insuficiente para {$where}. Stock libre: {$stockLibre}, solicitado: {$item['cantidad']}.");
+                        abort(422, $this->mensajeSinStock($item, $inv, $origenTiendaId, $stockLibre));
                     }
                 }
             }
@@ -776,10 +1047,14 @@ class OrdenController extends Controller
                     ? 'borrador'
                     : ($tieneItemsCotizacionPendiente ? 'pendiente_cotizacion' : 'pendiente_anticipo'),
                 'entrega_inmediata' => $quiereEntregaInmediata,
+                // Siempre que exista la columna (el borrador que se sigue
+                // también la apaga si la quitaron); una base sin ella no se entera.
+                ...(\App\Support\Esquema::columna('ordenes', 'recoge_en_tienda') ? ['recoge_en_tienda' => $recogeEnTienda] : []),
                 'valor_total'       => $valorTotal,
                 'descuento_total'   => $descuentoTotal,
                 'descuento_condicionado'     => $descuentoCondicionado,
                 'descuento_condicionado_pct' => $descuentoCondicionado > 0 ? $pctCondicionado : null,
+                ...(\App\Support\Esquema::columna('ordenes', 'costo_envio') ? ['costo_envio' => $costoEnvio] : []),
                 'anticipo_pct'      => $anticupoPct,
                 'notas'             => $data['notas'] ?? null,
                 // Lo que el vendedor le prometió al cliente pasa a ser la fecha
@@ -791,6 +1066,8 @@ class OrdenController extends Controller
                 'factura_fotos'     => $fotosFactura ?: null,
                 'firma_url'           => $data['firma_url'] ?? null,
                 'anexo_foto_url'      => $data['anexo_foto_url'] ?? null,
+                // Solo si vino: así una base sin la columna no se entera.
+                ...(! empty($data['declaracion_foto_url']) ? ['declaracion_foto_url' => $data['declaracion_foto_url']] : []),
                 'departamento_envio' => $data['departamento_envio'] ?? null,
                 'ciudad_envio'       => $data['ciudad_envio'] ?? null,
                 'direccion_envio'    => $data['direccion_envio'] ?? null,
@@ -801,6 +1078,13 @@ class OrdenController extends Controller
                 // Solo se escribe prendida: apagada es el valor por defecto.
                 ...($fv2SinIva ? ['sin_descontar_iva' => true] : []),
             ];
+            // El borrador guarda el anticipo que se puso (sin registrarlo) para
+            // seguirlo igual; al confirmar, ya es un pago de verdad y se quita.
+            // Antes se perdía y al seguirlo volvía a $0 y en efectivo (2026-11-23).
+            if (\App\Support\Esquema::columna('ordenes', 'anticipo_borrador')) {
+                $campos['anticipo_borrador'] = $guardarBorrador && ! empty($data['anticipo_plan'])
+                    ? $data['anticipo_plan'] : null;
+            }
 
             if ($borrador) {
                 // La venta sigue siendo de quien la empezó, aunque la termine
@@ -813,6 +1097,9 @@ class OrdenController extends Controller
                 }
                 // La venta nace ahora, no el día que se abrió el borrador.
                 if (! $guardarBorrador) $campos['confirmada_en'] = now();
+                // La cotización queda como convertida (su COT-N se conserva
+                // para saber de dónde salió), aunque se guarde como borrador.
+                if ($desdeCotizacion) $campos['cotizacion_estado'] = 'convertida';
                 $borrador->update($campos);
                 $orden = $borrador;
             } else {
@@ -822,6 +1109,13 @@ class OrdenController extends Controller
             // Los ítems que ya tenía el borrador, para actualizarlos en su sitio.
             $itemsPrevios = $borrador ? $orden->items()->get()->keyBy('id') : collect();
             $itemsQueQuedan = [];
+
+            // Con qué promoción se vendió cada producto (Inventario →
+            // Promociones). El precio ya viene rebajado de la pantalla, como
+            // el descuento por producto: esto solo lo deja escrito.
+            $promosDeLaVenta = $this->promocionesDeLaVenta($data['items'], (int) $tiendaId);
+            // Y que cada una le toque a su línea (existencia, pieza, fabricar) y le quede cupo.
+            self::validarPromocionesDeLaVenta($promosDeLaVenta, $data['items'], (int) $tiendaId, ! $guardarBorrador, $orden->id);
 
             // --- 3. Crear items, reservar stock y crear producción ---
             foreach ($data['items'] as $itemData) {
@@ -867,6 +1161,7 @@ class OrdenController extends Controller
                     'tienda_origen_id'      => $origenTiendaId !== $tiendaId ? $origenTiendaId : null,
                     'cantidad'              => $itemData['cantidad'],
                     'precio_unitario'       => $itemData['precio_unitario'],
+                    ...OrdenItem::descuentoDe($itemData),
                     'es_personalizado'      => $esPersonalizado || $esProductoCustom,
                     'fabricar_pedido'       => (bool) ($itemData['fabricar_pedido'] ?? false) && ! $esProductoCustom,
                     'es_restauracion'       => (bool) ($itemData['es_restauracion'] ?? false),
@@ -874,6 +1169,10 @@ class OrdenController extends Controller
                     'retapizar'             => $retapizar,
                     'es_regalo'             => (bool) ($itemData['es_regalo'] ?? false),
                     'llevar_ahora'          => (bool) ($itemData['llevar_ahora'] ?? false),
+                    ...(Esquema::columna('orden_items', 'tela_por_definir') ? [
+                        'tela_por_definir' => ! empty($itemData['tela_por_definir']) && ! $varianteId
+                            && ! $esPersonalizado && ! $esProductoCustom && ! $esProductoUnico,
+                    ] : []),
                     'specs_personalizacion' => $specsExtra,
                     'boceto_url'            => isset($itemData['boceto_urls'])
                         ? (array_values(array_filter($itemData['boceto_urls']))[0] ?? null)
@@ -886,6 +1185,11 @@ class OrdenController extends Controller
                     // orden por orden poniéndola; ahora entra sola y quien
                     // supervisa solo corrige la que vea mal.
                     'fecha_entrega_prom'    => $fechaEntregaInicial,
+                    ...$this->promocionDelItem($promosDeLaVenta, $itemData, $varianteId, $comboConfigId),
+                    // La ficha que el cliente aprueba en la declaración. Solo
+                    // si trae algo (un ítem de catálogo nunca la lleva).
+                    ...(($ficha = \App\Support\DeclaracionEspeciales::normalizarFicha($itemData['ficha_especial'] ?? null))
+                        ? ['ficha_especial' => $ficha] : []),
                 ];
 
                 $previo = ! empty($itemData['id']) ? $itemsPrevios->get((int) $itemData['id']) : null;
@@ -893,7 +1197,9 @@ class OrdenController extends Controller
                     // Si iba en juego y ya no, lo de antes no puede quedarse
                     // pegado (si sigue en juego, $atributosItem ya lo trae).
                     $limpiarJuego = $previo->piezas_juego ? ['piezas_juego' => null, 'es_pieza_suelta' => false] : [];
-                    $previo->update($atributosItem + $limpiarJuego);
+                    // La ficha que se borró en el borrador también se borra.
+                    $limpiarFicha = $previo->ficha_especial && ! isset($atributosItem['ficha_especial']) ? ['ficha_especial' => null] : [];
+                    $previo->update($atributosItem + $limpiarJuego + $limpiarFicha);
                     $item = $previo;
                     $itemsQueQuedan[] = $previo->id;
                 } else {
@@ -914,7 +1220,7 @@ class OrdenController extends Controller
                 if ($vaAlTaller && ! $guardarBorrador) {
                     Produccion::create([
                         'orden_item_id'    => $item->id,
-                        'fecha_inicio'     => now()->toDateString(),
+                        'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
                         // El taller trabaja contra la misma fecha que se le
                         // prometió al cliente, no contra una en blanco.
                         'fecha_compromiso' => $fechaEntregaInicial,
@@ -1236,8 +1542,203 @@ class OrdenController extends Controller
     }
 
     /**
+     * Lo que se le dice al vendedor cuando un producto ya no tiene stock libre.
+     *
+     * Antes decía "Stock insuficiente para variante ID 36. Stock libre: 0,
+     * solicitado: 1." y el vendedor no tenía cómo saber cuál de los productos
+     * del carrito era, ni en qué tienda. El stock que ve en la lista es el del
+     * producto entero (todas sus medidas o telas): una medida puede estar en 0
+     * aunque el producto diga "3 en stock". Por eso se nombra la medida/tela y
+     * se dice si lo que hay ya está apartado para otra orden.
+     */
+    private function mensajeSinStock(array $item, $inv, $tiendaId, int|float $libre): string
+    {
+        $nombre  = Producto::find($item['producto_id'])?->nombre ?? 'un producto';
+        $detalle = OrdenItem::detalleDeVariante(
+            $item['variante_detalle'] ?? null, $item['combo_config_id'] ?? null, $item['variante_id'] ?? null
+        );
+        $que    = $detalle ? "\"{$nombre} ({$detalle})\"" : "\"{$nombre}\"";
+        $tienda = Tienda::find($tiendaId)?->nombre ?? 'esa tienda';
+        $libre  = max(0, (int) $libre);
+        $lleva  = (int) $item['cantidad'];
+
+        $hay      = (int) ($inv?->cantidad_disponible ?? 0);
+        $apartado = (int) ($inv?->cantidad_reservada ?? 0);
+        $porQue   = $libre === 0 && $hay > 0 && $apartado > 0
+            ? " Hay {$hay}, pero ya está apartado para otra orden."
+            : '';
+
+        $cuanto = $libre === 0 ? 'no queda ninguno libre' : "solo quedan {$libre} libres y la orden lleva {$lleva}";
+
+        return "No hay stock de {$que} en {$tienda}: {$cuanto}.{$porQue} "
+             . 'Escoge otra medida o tela, otra tienda, o mándalo a fabricar.';
+    }
+
+    /**
+     * PATCH /api/ordenes/{id}/recoge-en-tienda   { recoge: bool }
+     *
+     * El cliente queda de ir a la tienda por lo que compró (en dos días, la
+     * otra semana): la orden sale de la cola del camión y, cuando llegue, la
+     * entrega quien está en la tienda con "Entregar ahora" (usuario,
+     * 2026-11-28). Apagarla la devuelve a la cola, si tiene algo listo.
+     *
+     * Lo marca quien puede editar la orden (los de su tienda, el supervisor).
+     * No mueve plata ni inventario: lo apartado sigue apartado en la tienda.
+     */
+    public function recogeEnTienda(Request $request, int $id)
+    {
+        $data    = $request->validate(['recoge' => 'required|boolean']);
+        $usuario = $request->user();
+
+        $orden = DB::transaction(function () use ($id, $data, $usuario) {
+            $orden = Orden::with('items.producto:id,nombre', 'items.produccion')->lockForUpdate()->findOrFail($id);
+            if (! $orden->laPuedeEditar($usuario)) {
+                abort(403, 'No tienes permiso para cambiar esta orden.');
+            }
+
+            $recoge = (bool) $data['recoge'];
+            if ((bool) $orden->recoge_en_tienda === $recoge) return $orden;
+
+            if ($recoge && ($motivo = $orden->porQueNoRecogeEnTienda())) {
+                abort(422, $motivo);
+            }
+
+            $orden->update(['recoge_en_tienda' => $recoge]);
+
+            if (\App\Support\Esquema::tabla('orden_mensajes')) {
+                OrdenMensaje::delSistema([
+                    'orden_id'   => $orden->id,
+                    'usuario_id' => $usuario->id,
+                    'mensaje'    => $recoge
+                        ? 'El cliente la recoge en la tienda: no va en el camión.'
+                        : 'Ya no la recoge en la tienda: vuelve a la cola del camión.',
+                ]);
+            }
+
+            return $orden;
+        });
+
+        return response()->json(['recoge_en_tienda' => (bool) $orden->recoge_en_tienda]);
+    }
+
+    /**
+     * POST /api/ordenes/{id}/items/{itemId}/definir-tela   { variante_id }
+     *
+     * La cama se vendió sabiendo la medida pero no la tela ("la 1.40, la tela
+     * la escoge en la casa"). Aquí se escoge. Mientras no se defina no se
+     * despacha (EntregaService::entregablesDe): se mandaría la que no es.
+     *
+     * Aparta la tela como la habría apartado la venta si se hubiera escogido
+     * desde el principio: la medida y el total ya se habían apartado al vender.
+     */
+    public function definirTela(Request $request, int $id, int $itemId)
+    {
+        $data = $request->validate([
+            'variante_id' => 'required|integer|exists:producto_variantes,id',
+        ]);
+        $usuario = $request->user();
+
+        $item = DB::transaction(function () use ($id, $itemId, $data, $usuario) {
+            $orden = Orden::lockForUpdate()->findOrFail($id);
+            if (! $orden->laPuedeEditar($usuario)) {
+                abort(403, 'No tienes permiso para cambiar esta orden.');
+            }
+
+            $item = OrdenItem::where('orden_id', $orden->id)->lockForUpdate()->findOrFail($itemId);
+            if (! $item->tela_por_definir) {
+                abort(422, 'Este producto ya tiene la tela definida.');
+            }
+
+            $variante = ProductoVariante::find($data['variante_id']);
+            if (! $variante || (int) $variante->producto_id !== (int) $item->producto_id || ! $variante->activo) {
+                abort(422, 'Esa tela no es de este producto.');
+            }
+
+            $origenId = (int) ($item->tienda_origen_id ?? $orden->tienda_id);
+            $cantidad = $item->pendienteEntregar();
+            $aparta   = $cantidad > 0 && ! in_array($orden->estado, Orden::ESTADOS_SIN_RESERVA, true);
+
+            $combo = $item->combo_config_id
+                ? InventarioVarianteCombinacion::where('variante_id', $variante->id)
+                    ->where('config_id', $item->combo_config_id)
+                    ->where('tienda_id', $origenId)
+                    ->lockForUpdate()->first()
+                : null;
+
+            if ($aparta) {
+                // La misma cuenta que al vender (store): la combinación si se
+                // registró; si no, la tela menos lo de ella anotado en otras medidas.
+                if ($combo) {
+                    $libre = (int) $combo->cantidad_disponible - (int) $combo->cantidad_reservada;
+                } else {
+                    $inv = InventarioVariante::where('variante_id', $variante->id)
+                        ->where('tienda_id', $origenId)->lockForUpdate()->first();
+                    $enOtras = $item->combo_config_id
+                        ? (int) InventarioVarianteCombinacion::where('variante_id', $variante->id)
+                            ->where('tienda_id', $origenId)
+                            ->sum(DB::raw('CASE WHEN cantidad_disponible > cantidad_reservada THEN cantidad_disponible - cantidad_reservada ELSE 0 END'))
+                        : 0;
+                    $libre = $inv ? (int) $inv->cantidad_disponible - (int) $inv->cantidad_reservada - $enOtras : 0;
+                }
+
+                if ($libre < $cantidad) {
+                    $tela   = trim(implode(' · ', array_filter([$variante->marca_tela, $variante->nombre_color])));
+                    $tienda = Tienda::find($origenId)?->nombre ?? 'esa tienda';
+                    abort(422, $libre > 0
+                        ? "De la tela \"{$tela}\" solo quedan {$libre} libres en {$tienda} y este producto lleva {$cantidad}. Escoge otra tela."
+                        : "La tela \"{$tela}\" no tiene stock libre en {$tienda} para este producto. Escoge otra tela.");
+                }
+
+                InventarioVariante::where('variante_id', $variante->id)->where('tienda_id', $origenId)
+                    ->increment('cantidad_reservada', $cantidad);
+                $combo?->increment('cantidad_reservada', $cantidad);
+
+                InventarioMovimiento::create([
+                    'producto_id' => $item->producto_id,
+                    'tienda_id'   => $origenId,
+                    'variante_id' => $variante->id,
+                    'tipo'        => 'reserva',
+                    'cantidad'    => $cantidad,
+                    'motivo'      => "Orden #{$orden->id} — tela definida ({$variante->marca_tela} - {$variante->nombre_color}) por {$usuario->nombre}",
+                    'usuario_id'  => $usuario->id,
+                ]);
+            }
+
+            // La medida que ya decía y, ahora, la tela.
+            $medida = $item->combo_config_id ? OrdenItem::detalleDeVariante(null, $item->combo_config_id) : null;
+            $tela   = trim(implode(' · ', array_filter([$variante->marca, $variante->marca_tela, $variante->nombre_color])));
+
+            $item->update([
+                'variante_id'           => $variante->id,
+                'variante_detalle'      => mb_substr(implode(' · ', array_filter([$medida, $tela])), 0, 200) ?: null,
+                'tela_por_definir'      => false,
+                'specs_personalizacion' => array_merge($item->specs_personalizacion ?? [], [
+                    'variante_marca' => $variante->marca_tela,
+                    'variante_color' => $variante->nombre_color,
+                ]),
+            ]);
+
+            return $item;
+        });
+
+        try {
+            event(new InventarioActualizado(
+                (int) ($item->tienda_origen_id ?? $item->orden->tienda_id), (int) $item->producto_id, 'reserva'
+            ));
+        } catch (\Throwable) {}
+
+        return response()->json($item->fresh(['variante', 'comboConfig.opcion']));
+    }
+
+    /**
      * POST /api/ordenes/{id}/reenviar-cotizacion
      * Re-envía la cotización por email al cliente.
+     *
+     * { email?, documentos?: orden | anexo | ambos } — pedido del usuario
+     * (2026-12-04): desde el detalle se escoge si va solo la orden, solo el
+     * anexo firmado (el que firman desde Nueva orden, en la tienda o a
+     * distancia) o los dos en un solo correo. Sin `documentos`, solo la orden,
+     * como siempre (Nueva orden lo llama así al crearla).
      */
     public function reenviarCotizacion(Request $request, int $id)
     {
@@ -1246,26 +1747,48 @@ class OrdenController extends Controller
 
         $usuario = $request->user();
 
+        $data = $request->validate([
+            'email'      => 'nullable|email|max:150',
+            'documentos' => 'nullable|in:orden,anexo,ambos',
+        ]);
+        $documentos = $data['documentos'] ?? 'orden';
+
         $orden = Orden::with('cliente:id,nombre,email')->findOrFail($id);
 
         if (! $orden->laPuedeEditar($usuario)) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        $email = $request->input('email') ?? $orden->cliente->email;
+        $email = $data['email'] ?? $orden->cliente?->email;
 
         if (! $email) {
             return response()->json(['message' => 'El cliente no tiene email registrado.'], 422);
         }
 
+        // El anexo firmado en el sistema (el último). La foto del papel no
+        // cuenta: no es un documento que el sistema arme.
+        $anexoId = null;
+        if ($documentos !== 'orden') {
+            $anexoId = \App\Models\AnexoGarantia::hayTabla() ? $orden->anexoGarantia?->id : null;
+            if (! $anexoId) {
+                return response()->json(['message' => 'Esta orden no tiene un anexo firmado en el sistema.'], 422);
+            }
+        }
+
         try {
-            Mail::to($email)->send(new CotizacionMail($orden->id));
+            Mail::to($email)->send(new CotizacionMail($orden->id, $documentos !== 'anexo', $anexoId));
         } catch (\Throwable $e) {
             try { \Log::error('reenviarCotizacion: fallo', ['orden_id' => $orden->id, 'error' => $e->getMessage()]); } catch (\Throwable) {}
             return response()->json(['message' => 'No se pudo enviar el correo: ' . $e->getMessage()], 502);
         }
 
-        return response()->json(['message' => "Cotización enviada a {$email}."]);
+        $que = match ($documentos) {
+            'anexo' => 'Anexo firmado enviado',
+            'ambos' => 'Orden y anexo firmado enviados',
+            default => 'Cotización enviada',
+        };
+
+        return response()->json(['message' => "{$que} a {$email}."]);
     }
 
     /**
@@ -1291,6 +1814,8 @@ class OrdenController extends Controller
             'items.produccion.despachador:id,nombre',
             'pagos.facturacionTomadaPor:id,nombre',
             'ediciones.usuario:id,nombre',
+            // "Promoción" junto al producto que se vendió con una.
+            ...(Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre,tipo,valor'] : []),
             ...(\App\Models\AnexoGarantia::hayTabla()
                 // Sin lista de columnas: el "último firmado" (ofMany) hace un
                 // join con la misma tabla y en MySQL `orden_id` sin tabla es
@@ -1307,16 +1832,46 @@ class OrdenController extends Controller
 
         $orden->total_pagado    = $orden->totalPagado();
         $orden->saldo_pendiente = $orden->saldoPendiente();
-        $orden->atrasado        = !in_array($orden->estado, ['entregado', 'cancelado', 'devuelto']) &&
-            $orden->items->some(fn($item) =>
-                $item->fecha_entrega_prom &&
-                $item->fecha_entrega_prom->lt(now()->startOfDay())
-            );
+        // Lo que se le puede devolver (en una cancelada, todo lo pagado).
+        $orden->saldo_a_favor   = $orden->saldoAFavor();
+        $orden->atrasado        = $orden->estaAtrasada();
 
         // ¿Puede este usuario entregarla él mismo, sin conductor? (permiso
         // `acceso_entregas`, algo listo para entregar, y suya / de su tienda si
         // es vendedor)
         $orden->puede_entregar_directo = $orden->laPuedeEntregarDirecto($usuario);
+
+        // ¿Le puede recibir un abono o editarla? Lo dice el servidor con su
+        // regla, no la pantalla. Antes la pantalla repetía la regla a mano y se
+        // quedó con la vieja: cuando "las ventas de la tienda son de la tienda"
+        // (2026-10-03) solo cambió aquí, al compañero de la tienda le salía la
+        // orden pero sin "Registrar pago" ni "Editar" (usuario, 2026-11-27: "a
+        // algunas órdenes no dejan registrar abonos"). El estado y el saldo los
+        // sigue mirando la pantalla.
+        $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
+        $orden->puede_editar = $orden->laPuedeEditar($usuario);
+
+        // El anexo firmado, para mandárselo al cliente por WhatsApp (usuario,
+        // 2026-12-04). Un enlace wa.me no lleva archivos: va el enlace con que
+        // el cliente descarga lo que firmó (la misma ruta pública de la página
+        // de firma: solo sirve ya firmado y no vence). Solo a quien puede
+        // mandarle la orden por correo (la misma regla de reenviar-cotizacion):
+        // el token abre los datos del cliente.
+        $anexoFirmado = $orden->relationLoaded('anexoGarantia') ? $orden->anexoGarantia : null;
+        $orden->anexo_enlaces = $anexoFirmado && $orden->puede_editar && $anexoFirmado->token
+            ? array_filter([
+                'anexo'       => AnexoGarantiaController::enlacePdf($anexoFirmado, 'anexo', $request),
+                'declaracion' => $anexoFirmado->tieneDeclaracion()
+                    ? AnexoGarantiaController::enlacePdf($anexoFirmado, 'declaracion', $request)
+                    : null,
+            ])
+            : null;
+
+        // "Lo recoge en la tienda": si se puede prender y, si no, por qué. Se
+        // pregunta solo a quien la puede cambiar y mientras esté apagada.
+        $orden->recoge_en_tienda_no_se_puede = $orden->puede_editar && ! $orden->recoge_en_tienda
+            ? $orden->porQueNoRecogeEnTienda()
+            : null;
 
         // Para quien la mira: si ya no la puede modificar (pasaron los días de
         // la garantía) y hasta cuándo podía. La pantalla cambia "Editar" por
@@ -1333,7 +1888,70 @@ class OrdenController extends Controller
         });
         $orden->entrega = $orden->resumenEntrega();
 
+        // La declaración de diseños especiales: qué productos la piden y, si
+        // falta (o se cambió una ficha después de firmar), por qué. La pantalla
+        // lo usa para pedir la ficha, mandarla a firmar o pedir la foto.
+        $aplican = \App\Support\DeclaracionEspeciales::itemsQueAplican($orden);
+        $orden->declaracion = $aplican->isEmpty() ? null : [
+            'items' => $aplican->pluck('id')->values(),
+            'falta' => \App\Support\DeclaracionEspeciales::faltaEnOrden($orden),
+            // Las que no tienen la ficha completa: sin eso no se manda a firmar.
+            'sin_ficha' => $aplican->filter(fn ($i) => \App\Support\DeclaracionEspeciales::faltaEnFicha($i->ficha_especial))->pluck('id')->values(),
+        ];
+
         return response()->json($orden);
+    }
+
+    /**
+     * PATCH /api/orden-items/{id}/ficha-especial  { ficha: {...} }
+     *
+     * La ficha del mueble especial de una orden ya creada: lo que el cliente
+     * aprueba en la declaración de diseños especiales. Para llenarla antes de
+     * mandarla a firmar, o corregirla. Si el cliente ya había firmado la
+     * declaración y la ficha cambia, deja de valer: hay que firmar otra vez
+     * (la firmada queda guardada como estaba, con su PDF).
+     */
+    public function fichaEspecial(Request $request, int $id)
+    {
+        $item  = OrdenItem::with('orden')->findOrFail($id);
+        $orden = $item->orden;
+        if (! $orden || ! $orden->laPuedeEditar($request->user())) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+        if (in_array($orden->estado, ['entregado', 'cancelado', 'devuelto'], true)) {
+            return response()->json(['message' => 'Esta orden ya no se puede cambiar.'], 422);
+        }
+        if (! Esquema::columna('orden_items', 'ficha_especial')) {
+            return response()->json(['message' => 'Falta correr la migración de la declaración de diseños especiales.'], 409);
+        }
+
+        $request->validate(['ficha' => 'nullable|array']);
+        $ficha = \App\Support\DeclaracionEspeciales::normalizarFicha($request->input('ficha'));
+        $antes = $item->ficha_especial;
+        $item->update(['ficha_especial' => $ficha]);
+
+        // Que quede escrito en el chat de la orden: si ya estaba firmada, el
+        // cliente tiene que volver a aprobarla.
+        if ($antes != $ficha) {
+            try {
+                $nombre = $item->producto?->nombre ?? $item->nombre_custom ?? 'el producto';
+                \App\Models\OrdenMensaje::delSistema([
+                    'orden_id'   => $orden->id,
+                    'usuario_id' => $request->user()->id,
+                    'mensaje'    => "📝 Se " . ($antes ? 'cambió' : 'llenó') . " la ficha de {$nombre} para la declaración de diseños especiales.",
+                ]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        $orden->unsetRelation('items');
+
+        return response()->json([
+            'ficha_especial' => $item->ficha_especial,
+            'falta_en_ficha' => \App\Support\DeclaracionEspeciales::faltaEnFicha($ficha),
+            'falta'          => \App\Support\DeclaracionEspeciales::faltaEnOrden($orden),
+        ]);
     }
 
     /**
@@ -1354,14 +1972,21 @@ class OrdenController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        $esPresencial = $orden->canal === 'fisica';
+        // En una restauración el anexo es opcional (Orden::esSoloRestauracion).
+        $esPresencial = $orden->canal === 'fisica' && ! $orden->esSoloRestauracion();
+        // El cliente ya firmó a distancia (orden + anexo por el enlace): esa
+        // firma vale, y el anexo firmado reemplaza la foto del papel.
+        $yaFirmo        = (bool) $orden->firma_url;
+        $anexoFirmado   = \App\Models\AnexoGarantia::hayTabla()
+            && \App\Models\AnexoGarantia::where('orden_id', $orden->id)->where('estado', 'firmado')->deVentas()->exists();
 
         $data = $request->validate([
-            'firma_url'          => 'required|string|max:500',
+            'firma_url'          => ($yaFirmo ? 'nullable' : 'required') . '|string|max:500',
             'factura_foto_url'   => 'nullable|string|max:500',
             'factura_fotos'      => 'nullable|array|max:10',
             'factura_fotos.*'    => 'string|max:500',
-            'anexo_foto_url'     => ($esPresencial ? 'required' : 'nullable') . '|string|max:500',
+            'anexo_foto_url'     => ($esPresencial && ! $anexoFirmado ? 'required' : 'nullable') . '|string|max:500',
+            'declaracion_foto_url' => 'nullable|string|max:500',
             'anticipo_monto'              => 'required|numeric|min:0',
             'anticipo_metodo'             => 'required|in:efectivo,transferencia,tarjeta,addi,otro',
             'anticipo_referencia'         => 'nullable|string|max:100',
@@ -1371,12 +1996,23 @@ class OrdenController extends Controller
             'anticipo_pagos.*.referencia' => 'nullable|string|max:100',
         ]);
 
+        // Declaración de diseños especiales: donde se pide el anexo, también.
+        // Vale la firmada a distancia con las fichas como están hoy, o la foto
+        // del papel.
+        if ($esPresencial && ($falta = \App\Support\DeclaracionEspeciales::faltaEnOrden($orden, $data['declaracion_foto_url'] ?? null))) {
+            return response()->json([
+                'message' => $falta,
+                'errors'  => ['declaracion_foto_url' => [$falta]],
+            ], 422);
+        }
+
         DB::transaction(function () use ($orden, $data, $usuario) {
             $orden->update([
-                'firma_url'        => $data['firma_url'],
+                'firma_url'        => ($data['firma_url'] ?? null) ?: $orden->firma_url,
                 'factura_foto_url' => ($data['factura_fotos'][0] ?? null) ?: ($data['factura_foto_url'] ?? null),
                 'factura_fotos'    => ! empty($data['factura_fotos']) ? array_values($data['factura_fotos']) : (! empty($data['factura_foto_url']) ? [$data['factura_foto_url']] : null),
                 'anexo_foto_url'   => $data['anexo_foto_url'] ?? null,
+                ...(! empty($data['declaracion_foto_url']) ? ['declaracion_foto_url' => $data['declaracion_foto_url']] : []),
                 'estado'           => 'pendiente_anticipo',
             ]);
 
@@ -1488,15 +2124,22 @@ class OrdenController extends Controller
             'anticipo_pct'                  => 'sometimes|nullable|numeric|min:0|max:100',
             'descuento_total'               => 'sometimes|nullable|numeric|min:0',
             'descuento_condicionado_monto'  => 'sometimes|nullable|numeric|min:0',
+            'costo_envio'                   => 'sometimes|nullable|numeric|min:0|max:100000000',
             'vendedor_id'                   => 'sometimes|nullable|integer|exists:usuarios,id',
             'tienda_id'                     => 'sometimes|nullable|integer|exists:tiendas,id',
             'tienda_abonada_id'             => 'sometimes|nullable|integer|exists:tiendas,id',
             'covendedor_id'                 => 'sometimes|nullable|integer|exists:usuarios,id',
             'es_compartida'                 => 'sometimes|boolean',
+            // FV2 "sin restar el IVA" que se le olvidó marcar a quien la vendió
+            // (o que se marcó de más). Solo un super admin (ver más abajo).
+            'sin_descontar_iva'             => 'sometimes|boolean',
             'items'                         => 'sometimes|nullable|array',
             'items.*.id'                    => 'required_with:items|integer|exists:orden_items,id',
             'items.*.specs_personalizacion' => 'sometimes|nullable|array',
             'items.*.precio_unitario'       => 'sometimes|nullable|numeric|min:0',
+            // Cuánto queda rebajado el producto si al editar se le dio un
+            // descuento. Solo se toma junto con un cambio de precio.
+            'items.*.descuento_unitario'    => 'sometimes|nullable|numeric|min:0',
             'items.*.fecha_entrega_prom'    => 'sometimes|nullable|date|after:2020-01-01|before:2100-01-01',
             'items.*.cantidad'              => 'sometimes|nullable|integer|min:1',
             'items.*.producto_id'           => 'sometimes|nullable|exists:productos,id',
@@ -1529,6 +2172,19 @@ class OrdenController extends Controller
             'items_nuevos.*.boceto_urls'         => 'nullable|array|max:10',
             'items_nuevos.*.boceto_urls.*'       => 'nullable|string|max:500',
             'items_nuevos.*.fecha_entrega_prom'  => 'sometimes|nullable|date',
+            // Lo mismo que se puede decir de un producto en Nueva orden
+            // (usuario, 2026-12-01: "es como si estuviera agregando un
+            // producto desde cero"). Antes `producto_unico` se leía abajo pero
+            // la validación lo quitaba, y lo demás no existía al editar.
+            'items_nuevos.*.producto_unico'      => 'nullable|boolean',
+            'items_nuevos.*.venta_juego'         => 'nullable|in:juego,pieza',
+            'items_nuevos.*.tela_por_definir'    => 'nullable|boolean',
+            'items_nuevos.*.promocion_id'        => 'nullable|integer',
+            'items_nuevos.*.ficha_especial'      => 'nullable|array',
+            // El descuento propio del producto, para mostrarlo (el precio ya
+            // llega rebajado). Ver OrdenItem::descuentoDe.
+            'items_nuevos.*.descuento_unitario'  => 'nullable|numeric|min:0',
+            'items_nuevos.*.descuento_pct'       => 'nullable|numeric|min:0|max:100',
         ]);
 
         $orden = Orden::with(['items', 'items.producto:id,nombre'])->findOrFail($id);
@@ -1557,6 +2213,31 @@ class OrdenController extends Controller
             return response()->json([
                 'message' => 'No se puede editar una orden en estado "' . $orden->estado . '".',
             ], 422);
+        }
+
+        // Una fecha prometida nueva o cambiada no va en un día que ya pasó
+        // (FechaPrometida). La que la orden ya tenía se deja aunque sea vieja:
+        // editarle las notas a una orden atrasada no obliga a moverle la fecha.
+        if (array_key_exists('fecha_sugerida_vendedor', $data)) {
+            FechaPrometida::frenarSiYaPaso(
+                $data['fecha_sugerida_vendedor'],
+                [$orden->fecha_sugerida_vendedor?->toDateString()],
+                'fecha_sugerida_vendedor',
+            );
+        }
+        foreach ($data['items'] ?? [] as $n => $itemData) {
+            if (! array_key_exists('fecha_entrega_prom', $itemData)) {
+                continue;
+            }
+            $actual = $orden->items->firstWhere('id', (int) ($itemData['id'] ?? 0));
+            FechaPrometida::frenarSiYaPaso(
+                $itemData['fecha_entrega_prom'],
+                [$actual?->fecha_entrega_prom?->toDateString()],
+                "items.$n.fecha_entrega_prom",
+            );
+        }
+        foreach ($data['items_nuevos'] ?? [] as $n => $nuevoData) {
+            FechaPrometida::frenarSiYaPaso($nuevoData['fecha_entrega_prom'] ?? null, [], "items_nuevos.$n.fecha_entrega_prom");
         }
 
 
@@ -1659,15 +2340,36 @@ class OrdenController extends Controller
                 ->exists();
             if ($comisionLiquidada) {
                 return response()->json(['message' => $usuario->rol === 'supervisor'
-                    ? 'No se puede cambiar la asignación: una comisión de esta orden ya se pagó. Ese ajuste hay que hacerlo en la liquidación.'
-                    : 'No se puede cambiar la asignación: la comisión de esta orden ya está lista o pagada.'], 422);
+                    ? 'No se puede cambiar la asignación: una bonificación de esta orden ya se pagó. Ese ajuste hay que hacerlo en la liquidación.'
+                    : 'No se puede cambiar la asignación: la bonificación de esta orden ya está lista o pagada.'], 422);
+            }
+        }
+
+        // FV2 "no se resta el IVA" (migración fv2_sin_descontar_iva): la marca
+        // hace que la bonificación del 5 % directo de quien la vendió no se
+        // divida por 1,19, que Finanzas la cuente como venta no gravada y que
+        // la factura salga sin IVA. Al crear la orden la prende quien tiene
+        // `puede_fv2_sin_iva`; si se le olvidó, la corrige un super admin
+        // (usuario, 2026-11-20). También con la orden entregada: el olvido se
+        // nota casi siempre al liquidar el mes. Lo ya pagado no se mueve,
+        // salvo al independiente, al que Listas le saca sola la diferencia.
+        $cambiaSinIva = array_key_exists('sin_descontar_iva', $data)
+            && (bool) $data['sin_descontar_iva'] !== (bool) $orden->sin_descontar_iva;
+        if ($cambiaSinIva) {
+            if (! \App\Support\RangoDeUsuarios::esSuperAdmin($usuario)) {
+                return response()->json(['message' => 'Solo un super admin puede cambiar si a esta FV2 se le resta el IVA.'], 403);
+            }
+            if ($orden->serie !== Orden::SERIE_FV2) {
+                return response()->json(['message' => 'Solo a una FV2 se le puede dejar sin restar el IVA.'], 422);
             }
         }
 
         $cambios = [];
 
-        DB::transaction(function () use ($data, $orden, $usuario, &$cambios, $reasignando, $ajustandoAbono) {
+        DB::transaction(function () use ($data, $orden, $usuario, &$cambios, $reasignando, $ajustandoAbono, $cambiaSinIva) {
             $updateOrden = [];
+            // La tienda cambió solo porque cambió el vendedor (ver abajo).
+            $soloLaVenta = false;
 
             // ── Cambios a nivel de orden ──────────────────────────────────────
             if (array_key_exists('fecha_sugerida_vendedor', $data)) {
@@ -1676,6 +2378,29 @@ class OrdenController extends Controller
                 if ($nuevaSug !== $actualSug) {
                     $cambios[] = ['campo' => 'fecha_sugerida_vendedor', 'label' => 'Fecha prometida al cliente', 'antes' => $actualSug, 'despues' => $nuevaSug];
                     $updateOrden['fecha_sugerida_vendedor'] = $nuevaSug;
+
+                    // Los ítems nacen con la fecha prometida (ver store). Si
+                    // después se corrige la promesa, los que seguían con la
+                    // vieja la siguen: antes se quedaban atrás y la orden
+                    // decía "Fecha de entrega 10 jul · Prometida 10 nov" (el
+                    // vendedor se equivocó de mes y lo corrigió solo arriba).
+                    // El que un supervisor ya movió a otra fecha no se toca.
+                    if ($nuevaSug) {
+                        foreach ($orden->items as $item) {
+                            if ($item->devuelto_en) continue;
+                            $fechaItem = $item->fecha_entrega_prom ? substr((string) $item->fecha_entrega_prom, 0, 10) : null;
+                            if ($fechaItem !== null && $fechaItem !== $actualSug) continue;
+
+                            $nombreProd = $item->producto?->nombre ?? $item->nombre_custom ?? "Ítem #{$item->id}";
+                            $cambios[] = ['campo' => "item_{$item->id}_fecha", 'label' => "{$nombreProd} — fecha entrega", 'antes' => $fechaItem, 'despues' => $nuevaSug];
+                            OrdenItem::where('id', $item->id)->update(['fecha_entrega_prom' => $nuevaSug]);
+                            Produccion::moverFechaCompromiso($item->id, $nuevaSug);
+                            // Y en memoria: el bloque de ítems de abajo compara
+                            // contra esto y no debe anotar el cambio dos veces.
+                            $item->fecha_entrega_prom = $nuevaSug;
+                            $item->syncOriginalAttribute('fecha_entrega_prom');
+                        }
+                    }
                 }
             }
             // Fotos de la orden. Se guarda que cambiaron, no la URL entera: en
@@ -1772,15 +2497,61 @@ class OrdenController extends Controller
                 $cambios[] = ['campo' => 'anticipo_pct', 'label' => '% de anticipo sugerido', 'antes' => (float) $orden->anticipo_pct, 'despues' => (float) $data['anticipo_pct']];
                 $updateOrden['anticipo_pct'] = $data['anticipo_pct'];
             }
+            if ($cambiaSinIva) {
+                $cambios[] = [
+                    'campo'   => 'sin_descontar_iva',
+                    'label'   => 'FV2: restar el IVA a la bonificación',
+                    'antes'   => $orden->sin_descontar_iva ? 'no se resta' : 'se resta',
+                    'despues' => $data['sin_descontar_iva'] ? 'no se resta' : 'se resta',
+                ];
+                $updateOrden['sin_descontar_iva'] = (bool) $data['sin_descontar_iva'];
+            }
 
             // ── Reasignación de vendedor/tienda (solo supervisor) y abono a
             //    una tienda (supervisor o el propio vendedor) ────────────────
             if ($reasignando || $ajustandoAbono) {
                 if (array_key_exists('vendedor_id', $data) && (int) $data['vendedor_id'] !== (int) $orden->vendedor_id) {
+                    // Solo a quien puede vender (vendedor, supervisor, o "Apto
+                    // para ventas" en su ficha).
+                    $nuevo = $data['vendedor_id'] ? Usuario::find($data['vendedor_id']) : null;
+                    if ($nuevo && ! $nuevo->puedeVender()) {
+                        abort(422, "{$nuevo->nombre} no está marcado como apto para ventas: se le prende en Trabajadores → su ficha.");
+                    }
                     $nombreAntes  = Usuario::find($orden->vendedor_id)?->nombre ?? $orden->vendedor_id;
                     $nombreDespues = Usuario::find($data['vendedor_id'])?->nombre ?? $data['vendedor_id'];
                     $cambios[]    = ['campo' => 'vendedor_id', 'label' => 'Vendedor', 'antes' => $nombreAntes, 'despues' => $nombreDespues];
                     $updateOrden['vendedor_id'] = $data['vendedor_id'];
+
+                    // La venta se va con su dueño: si la persona nueva tiene
+                    // tienda, la orden pasa a esa tienda (dueño, 2026-10-16).
+                    // La R-1093 la subió Flabio y era de Gladys, de El Edén: al
+                    // cambiarla se quedaba en "Independientes", Gladys cobraba
+                    // el 5% entero y su compañero nada, cuando en El Edén las
+                    // restauraciones se reparten entre el equipo. Si el
+                    // supervisor escoge otra tienda a mano, manda la suya.
+                    $tiendaDelNuevo = (int) Usuario::where('id', $data['vendedor_id'])->value('tienda_default_id');
+                    if ($tiendaDelNuevo
+                        && $tiendaDelNuevo !== (int) $orden->tienda_id
+                        && ! (array_key_exists('tienda_id', $data) && (int) $data['tienda_id'] !== (int) $orden->tienda_id)) {
+                        $cambios[] = [
+                            'campo'   => 'tienda_id',
+                            'label'   => 'Tienda',
+                            'antes'   => Tienda::find($orden->tienda_id)?->nombre ?? $orden->tienda_id,
+                            'despues' => Tienda::find($tiendaDelNuevo)?->nombre ?? $tiendaDelNuevo,
+                        ];
+                        $updateOrden['tienda_id'] = $tiendaDelNuevo;
+
+                        // Cambia de quién es la venta, no de dónde sale el
+                        // mueble: lo apartado o ya entregado salió de la tienda
+                        // vieja y de ahí se sigue descontando (o devolviendo).
+                        // Por eso no se mudan las reservas, como al cambiar la
+                        // tienda a mano: se deja anotado el origen en cada ítem.
+                        $soloLaVenta = true;
+                        foreach ($orden->items as $item) {
+                            if ($item->es_personalizado || ! $item->producto_id || $item->tienda_origen_id) continue;
+                            $item->update(['tienda_origen_id' => $orden->tienda_id]);
+                        }
+                    }
                 }
                 if (array_key_exists('tienda_id', $data) && (int) $data['tienda_id'] !== (int) $orden->tienda_id) {
                     $nombreAntes  = Tienda::find($orden->tienda_id)?->nombre ?? $orden->tienda_id;
@@ -1789,6 +2560,9 @@ class OrdenController extends Controller
                     $updateOrden['tienda_id'] = $data['tienda_id'];
                 }
                 if (array_key_exists('covendedor_id', $data) && (int) $data['covendedor_id'] !== (int) $orden->covendedor_id) {
+                    if ($data['covendedor_id'] && ($error = self::porQueNoSeComparteCon((int) $data['covendedor_id']))) {
+                        abort(422, $error);
+                    }
                     $nombreAntes  = $orden->covendedor_id ? (Usuario::find($orden->covendedor_id)?->nombre ?? $orden->covendedor_id) : null;
                     $nombreDespues = $data['covendedor_id'] ? (Usuario::find($data['covendedor_id'])?->nombre ?? $data['covendedor_id']) : null;
                     $cambios[]    = ['campo' => 'covendedor_id', 'label' => 'Co-vendedor', 'antes' => $nombreAntes, 'despues' => $nombreDespues];
@@ -1798,14 +2572,38 @@ class OrdenController extends Controller
                     $cambios[] = ['campo' => 'es_compartida', 'label' => 'Venta compartida', 'antes' => (bool) $orden->es_compartida, 'despues' => (bool) $data['es_compartida']];
                     $updateOrden['es_compartida'] = $data['es_compartida'];
                 }
+
+                // Vendedor y co-vendedor no pueden ser la misma persona: las dos
+                // comisiones caen en la misma fila y la venta "compartida" se
+                // queda con uno solo.
+                $vendedorFinal   = (int) ($updateOrden['vendedor_id'] ?? $orden->vendedor_id);
+                $covendedorFinal = (int) (array_key_exists('covendedor_id', $updateOrden) ? $updateOrden['covendedor_id'] : $orden->covendedor_id);
+                $esCompartidaFin = (bool) ($updateOrden['es_compartida'] ?? $orden->es_compartida);
+                if ($esCompartidaFin && $covendedorFinal && $vendedorFinal === $covendedorFinal) {
+                    abort(422, 'El vendedor y el co-vendedor no pueden ser la misma persona.');
+                }
+
+                // Desde el 2026-11-12 cualquiera comparte con una tienda (para
+                // los de tienda es 50/50, ver sincronizarAbonoAlmacen), así que
+                // cambiar el vendedor ya no quita el reparto. Solo se quita si
+                // la orden se fue para esa misma tienda: no se comparte consigo
+                // misma (reasignar se lleva la tienda del vendedor nuevo).
+                $tiendaFinal = (int) ($updateOrden['tienda_id'] ?? $orden->tienda_id);
+                if (isset($updateOrden['vendedor_id'])
+                    && $orden->tienda_abonada_id
+                    && ! array_key_exists('tienda_abonada_id', $data)
+                    && (int) $orden->tienda_abonada_id === $tiendaFinal) {
+                    $cambios[] = [
+                        'campo'   => 'tienda_abonada_id',
+                        'label'   => 'Venta compartida con almacén',
+                        'antes'   => Tienda::find($orden->tienda_abonada_id)?->nombre ?? $orden->tienda_abonada_id,
+                        'despues' => null,
+                    ];
+                    $updateOrden['tienda_abonada_id'] = null;
+                }
+
                 if (array_key_exists('tienda_abonada_id', $data)
                     && (int) $data['tienda_abonada_id'] !== (int) $orden->tienda_abonada_id) {
-                    // Aqui el dueno de la venta es el vendedor de la orden, no
-                    // el supervisor que la esta corrigiendo.
-                    $vendedorFinal = Usuario::find($updateOrden['vendedor_id'] ?? $orden->vendedor_id);
-                    if ($data['tienda_abonada_id'] && ! $vendedorFinal?->independiente) {
-                        abort(422, 'Solo un vendedor independiente puede abonarle la venta a una tienda.');
-                    }
                     if ($data['tienda_abonada_id']
                         && (int) $data['tienda_abonada_id'] === (int) ($updateOrden['tienda_id'] ?? $orden->tienda_id)) {
                         abort(422, 'La tienda que se lleva la mitad no puede ser la misma de la orden.');
@@ -1846,6 +2644,15 @@ class OrdenController extends Controller
                         if ($nuevo !== $actual) {
                             $cambios[]            = ['campo' => "item_{$item->id}_precio", 'label' => "{$nombreProd} — precio", 'antes' => $actual, 'despues' => $nuevo];
                             $updateItem['precio_unitario'] = $nuevo;
+                            // Con un descuento dado aquí, queda escrito cuánto
+                            // se rebajó en total. Si el precio se cambió a mano
+                            // sin descuento, el anotado ya no dice la verdad y se
+                            // suelta. El cobro no cambia: manda el precio.
+                            if (! empty($itemData['descuento_unitario'])) {
+                                $updateItem += OrdenItem::descuentoDe(['descuento_unitario' => $itemData['descuento_unitario']]);
+                            } elseif ((float) ($item->descuento_unitario ?? 0) > 0) {
+                                $updateItem += OrdenItem::descuentoDe([]);
+                            }
                         }
                     }
 
@@ -1856,7 +2663,7 @@ class OrdenController extends Controller
                         if ($nueva !== $actual) {
                             $cambios[]                      = ['campo' => "item_{$item->id}_fecha", 'label' => "{$nombreProd} — fecha entrega", 'antes' => $actual, 'despues' => $nueva];
                             $updateItem['fecha_entrega_prom'] = $nueva;
-                            \App\Models\Produccion::where('orden_item_id', $item->id)->update(['fecha_compromiso' => $nueva]);
+                            \App\Models\Produccion::moverFechaCompromiso($item->id, $nueva);
                         }
                     }
 
@@ -1897,7 +2704,7 @@ class OrdenController extends Controller
                             if ($orden->estado !== 'borrador' && ! $item->produccion()->whereNotIn('estado', ['cancelado'])->exists()) {
                                 Produccion::create([
                                     'orden_item_id'    => $item->id,
-                                    'fecha_inicio'     => now()->toDateString(),
+                                    'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
                                     'fecha_compromiso' => $item->fecha_entrega_prom?->toDateString(),
                                     'estado'           => 'pendiente',
                                 ]);
@@ -2099,7 +2906,6 @@ class OrdenController extends Controller
                     // nombre_custom el historial decía "Ítem #161", que no le
                     // dice nada a quien lee el aviso.
                     $nombreProd = $item->producto?->nombre ?? $item->nombre_custom ?? "Ítem #{$item->id}";
-                    $origenId   = $item->tienda_origen_id ?? $orden->tienda_id;
 
                     // Bloquear si la producción ya avanzó.
                     //
@@ -2126,21 +2932,20 @@ class OrdenController extends Controller
                     // de borrar el ítem: su reserva se va con él.
                     ConsumoTelas::liberarItem((int) $item->id);
 
-                    // Liberar reserva de inventario (solo ítems no personalizados).
-                    // Un borrador nunca reservó nada, así que quitarle un ítem
-                    // tampoco suelta stock.
-                    if (! $item->es_personalizado && $item->producto_id && $orden->estado !== 'borrador') {
-                        Inventario::where('producto_id', $item->producto_id)
-                            ->where('tienda_id', $origenId)
-                            ->decrement('cantidad_reservada', max(0, (int) $item->cantidad));
-                        InventarioMovimiento::create([
-                            'producto_id' => $item->producto_id,
-                            'tienda_id'   => $origenId,
-                            'tipo'        => 'liberacion',
-                            'cantidad'    => (int) $item->cantidad,
-                            'motivo'      => "Edición orden #{$orden->id} — ítem eliminado",
-                            'usuario_id'  => $usuario->id,
-                        ]);
+                    // Soltar lo que el ítem tenía apartado, por la misma puerta que
+                    // cancelar y eliminar la orden (soltarApartadoItem). Antes se
+                    // soltaba solo el producto: la variante (la tela, la talla) y
+                    // la combinación tela × medida quedaban apartadas para siempre,
+                    // y en Inventario esa versión salía "apartada" sin orden que la
+                    // esperara (análisis del 2026-12-05). Además se soltaba la
+                    // cantidad entera: lo ya entregado o devuelto se había soltado
+                    // en su momento y se descontaba otra vez. Ahora, solo lo que
+                    // falta por entregar. Un borrador (o lo ya cancelado) nunca tuvo
+                    // nada apartado; el mueble único no sale del inventario.
+                    if (! $item->es_personalizado && ! $item->producto_unico && $item->producto_id
+                        && ! in_array($orden->estado, ['borrador', 'cotizacion', 'cancelado'], true)) {
+                        self::soltarApartadoItem($orden, $item, $usuario,
+                            "Edición orden #{$orden->id} — ítem eliminado", $item->pendienteEntregar());
                     }
 
                     $cambios[] = [
@@ -2158,9 +2963,17 @@ class OrdenController extends Controller
             // ── Agregar ítems nuevos ──────────────────────────────────────────
             $origenesExternosEdit = [];   // [tienda_origen_id => ["Nombre (cant)", ...]]
             if (! empty($data['items_nuevos'])) {
+                // Las mismas reglas que al crear la orden (store): promoción de
+                // la tienda de la venta, "tela por definir" según Ajustes.
+                $promosNuevos = $this->promocionesDeLaVenta($data['items_nuevos'], (int) $orden->tienda_id);
+                // Sus líneas de antes ya cuentan en el cupo: estas se suman.
+                self::validarPromocionesDeLaVenta($promosNuevos, $data['items_nuevos'], (int) $orden->tienda_id,
+                    ! in_array($orden->estado, \App\Models\Promocion::ESTADOS_SIN_CUPO, true));
+                $pideTelaNuevos = \App\Support\AjustesSistema::pideTela();
+
                 foreach ($data['items_nuevos'] as $nuevoData) {
                     $esCustom        = empty($nuevoData['producto_id']);                 // diseño especial (fuera de catálogo)
-                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false);   // ya hecho: ni stock ni taller
+                    $esUnico         = (bool) ($nuevoData['producto_unico'] ?? false) && $esCustom;   // ya hecho: ni stock ni taller
                     $esPersonalizado = (bool) ($nuevoData['es_personalizado'] ?? false) || $esCustom;
                     $fabricarPedido  = (bool) ($nuevoData['fabricar_pedido'] ?? false) && ! $esCustom;
                     // De stock, pero se va a la fábrica a cambiarle la tela:
@@ -2185,12 +2998,30 @@ class OrdenController extends Controller
                             abort(422, $falta);
                         }
                         [$varianteDetalleNuevo, $specsNuevo] = OrdenItem::armarRetapizado($varianteDetalleNuevo, (array) $specsNuevo);
+                    } elseif ($varianteId && ! $esPersonalizado) {
+                        // Como al crear: la tela elegida queda también en las
+                        // specs (el motivo de la reserva y el acta la leen).
+                        $v = ProductoVariante::find($varianteId);
+                        $specsNuevo = array_merge((array) $specsNuevo, [
+                            'variante_marca' => $v?->marca_tela,
+                            'variante_color' => $v?->nombre_color,
+                        ]);
                     }
+
+                    // Producto que se vende en juego: la cantidad llega en piezas.
+                    $juegoNuevo = OrdenItem::datosDeJuego($nuevoData);
+                    if (is_string($juegoNuevo)) {
+                        abort(422, $juegoNuevo);
+                    }
+                    $comboNuevo = $esCustom ? null : ($nuevoData['combo_config_id'] ?? null);
+                    // Se sabe la medida, la tela se define después (como en Nueva orden).
+                    $telaPorDefinir = $pideTelaNuevos && ! empty($nuevoData['tela_por_definir'])
+                        && ! $varianteId && ! $esPersonalizado && ! $esUnico;
 
                     // Solo los ítems de stock verifican y reservan inventario —
                     // y no en un borrador, que no aparta nada hasta que se
                     // confirma.
-                    if (! $esPersonalizado && $orden->estado !== 'borrador') {
+                    if (! $esPersonalizado && ! $esUnico && $orden->estado !== 'borrador') {
                         if ($varianteId) {
                             $invV       = InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)->lockForUpdate()->first();
                             $stockLibre = $invV ? ($invV->cantidad_disponible - $invV->cantidad_reservada) : 0;
@@ -2202,6 +3033,18 @@ class OrdenController extends Controller
                             $nomProd = Producto::find($productoId)?->nombre ?? "Producto #{$productoId}";
                             abort(422, "Stock insuficiente para \"{$nomProd}\". Libre: {$stockLibre}, necesario: {$cantidad}.");
                         }
+                        // La medida, aparte de la tela (ver StockMedida). Lo
+                        // que esta orden ya tenía sí cuenta: también la espera.
+                        if (! empty($nuevoData['combo_config_id'])) {
+                            $libreMedida = StockMedida::libre((int) $nuevoData['combo_config_id'], (int) $origenId, null, true);
+                            if ($libreMedida !== null && $libreMedida < $cantidad) {
+                                abort(422, $this->mensajeSinStock(
+                                    ['producto_id' => $productoId, 'cantidad' => $cantidad, 'combo_config_id' => $nuevoData['combo_config_id'],
+                                     'variante_id' => $varianteId, 'variante_detalle' => $nuevoData['variante_detalle'] ?? null],
+                                    null, $origenId, $libreMedida
+                                ));
+                            }
+                        }
                     }
 
                     $nuevoItem = OrdenItem::create([
@@ -2210,23 +3053,32 @@ class OrdenController extends Controller
                         'variante_id'           => $varianteId,
                         // Agregar un ítem al editar tiene que guardar la variante
                         // igual que al crear la orden: antes se perdía.
-                        'combo_config_id'       => $esCustom ? null : ($nuevoData['combo_config_id'] ?? null),
+                        'combo_config_id'       => $comboNuevo,
                         'variante_detalle'      => $varianteDetalleNuevo,
+                        ...$juegoNuevo,
                         'nombre_custom'         => $esCustom ? ($nuevoData['nombre_custom'] ?? null) : null,
                         'categoria_custom'      => $esCustom ? ($nuevoData['categoria_custom'] ?? null) : null,
                         'cantidad'              => $cantidad,
                         'precio_unitario'       => $precio,
+                        ...OrdenItem::descuentoDe($nuevoData),
                         'es_personalizado'      => $esPersonalizado,
                         'fabricar_pedido'       => $fabricarPedido,
                         'es_restauracion'       => (bool) ($nuevoData['es_restauracion'] ?? false),
                         'producto_unico'        => $esUnico,
                         'retapizar'             => $retapizar,
                         'es_regalo'             => (bool) ($nuevoData['es_regalo'] ?? false),
-                        'tienda_origen_id'      => $esPersonalizado ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
+                        'tienda_origen_id'      => ($esPersonalizado || $esUnico) ? null : ($origenId !== (int) $orden->tienda_id ? $origenId : null),
                         'specs_personalizacion' => $specsNuevo,
                         'boceto_url'            => $bocetos[0] ?? null,
                         'boceto_fotos'          => count($bocetos) > 1 ? $bocetos : null,
                         'fecha_entrega_prom'    => $nuevoData['fecha_entrega_prom'] ?? null,
+                        ...(Esquema::columna('orden_items', 'tela_por_definir') ? ['tela_por_definir' => $telaPorDefinir] : []),
+                        // Con qué promoción salió el precio (ya viene rebajado).
+                        ...$this->promocionDelItem($promosNuevos, $nuevoData, $varianteId, $comboNuevo),
+                        // La ficha que el cliente aprueba en la declaración.
+                        ...(($ficha = \App\Support\DeclaracionEspeciales::normalizarFicha($nuevoData['ficha_especial'] ?? null))
+                            && Esquema::columna('orden_items', 'ficha_especial')
+                            ? ['ficha_especial' => $ficha] : []),
                     ]);
 
                     // El cambio de tela entra al taller Y aparta stock (abajo,
@@ -2235,7 +3087,7 @@ class OrdenController extends Controller
                     if ($retapizar && $orden->estado !== 'borrador') {
                         Produccion::create([
                             'orden_item_id'    => $nuevoItem->id,
-                            'fecha_inicio'     => now()->toDateString(),
+                            'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
                             'fecha_compromiso' => $nuevoData['fecha_entrega_prom'] ?? null,
                             'estado'           => 'pendiente',
                         ]);
@@ -2248,8 +3100,10 @@ class OrdenController extends Controller
                         // Ítem a producción: crear su registro (supervisor asigna fecha después).
                         Produccion::create([
                             'orden_item_id'    => $nuevoItem->id,
-                            'fecha_inicio'     => now()->toDateString(),
-                            'fecha_compromiso' => null,
+                            'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
+                            // La fecha que se le prometió por este producto, si
+                            // se puso (igual que al crear); si no, la asigna el supervisor.
+                            'fecha_compromiso' => $nuevoData['fecha_entrega_prom'] ?? null,
                             'estado'           => 'pendiente',
                         ]);
                     } elseif ($orden->estado === 'borrador') {
@@ -2260,6 +3114,14 @@ class OrdenController extends Controller
                         if ($varianteId) {
                             InventarioVariante::where('variante_id', $varianteId)->where('tienda_id', $origenId)
                                 ->increment('cantidad_reservada', $cantidad);
+                            // Tela × medida: también la combinación, como al crear.
+                            // Antes se apartaba la tela pero no la medida.
+                            if ($comboNuevo) {
+                                InventarioVarianteCombinacion::where('variante_id', $varianteId)
+                                    ->where('config_id', $comboNuevo)
+                                    ->where('tienda_id', $origenId)
+                                    ->increment('cantidad_reservada', $cantidad);
+                            }
                         }
                         Inventario::where('producto_id', $productoId)->where('tienda_id', $origenId)
                             ->increment('cantidad_reservada', $cantidad);
@@ -2337,7 +3199,18 @@ class OrdenController extends Controller
                 : (float) $orden->descuento_condicionado;
             $condicionado = $condicionadoVigente ? min(max(0.0, $condicionado), $baseCondicionado) : 0.0;
 
-            $nuevoTotal = $baseCondicionado - $condicionado;
+            // El flete (usuario, 2026-12-04): va encima, entero, sin descuentos.
+            $envioAntes = $orden->costoEnvio();
+            $envio      = array_key_exists('costo_envio', $data) && \App\Support\Esquema::columna('ordenes', 'costo_envio')
+                ? round(max(0.0, (float) ($data['costo_envio'] ?? 0)), 2)
+                : $envioAntes;
+
+            $nuevoTotal = $baseCondicionado - $condicionado + $envio;
+
+            if (abs($envio - $envioAntes) >= 0.01) {
+                $cambios[] = ['campo' => 'costo_envio', 'label' => 'Flete (costo de envío)', 'antes' => $envioAntes, 'despues' => $envio];
+                $updateOrden['costo_envio'] = $envio;
+            }
 
             if ((float) $descuento !== (float) $orden->descuento_total) {
                 $cambios[]                      = ['campo' => 'descuento_total', 'label' => 'Descuento al total', 'antes' => (float) $orden->descuento_total, 'despues' => (float) $descuento];
@@ -2377,11 +3250,19 @@ class OrdenController extends Controller
                 // La tienda de la orden es de donde sale lo que tiene apartado,
                 // así que cambiarla hay que llevárselo. Va ANTES del update
                 // para saber todavía de qué tienda venía.
-                if (array_key_exists('tienda_id', $updateOrden)) {
+                if (array_key_exists('tienda_id', $updateOrden) && ! $soloLaVenta) {
                     self::mudarReservas($orden, (int) $updateOrden['tienda_id'], $usuario);
                 }
 
                 $orden->update($updateOrden);
+
+                // Pasarse a una tienda de la otra zona (Pereira ↔ Armenia) le
+                // da el número que sigue allá y corre los de la zona vieja
+                // (usuario, 2026-11-30; ver NumeracionOrdenes::alCambiarDeZona).
+                if (array_key_exists('tienda_id', $updateOrden)
+                    && ($renumerada = NumeracionOrdenes::alCambiarDeZona($orden, $usuario))) {
+                    $cambios[] = $renumerada['cambio'];
+                }
             }
 
             $tocoAsignacion = collect(['vendedor_id', 'tienda_id', 'covendedor_id', 'es_compartida', 'tienda_abonada_id'])
@@ -2438,6 +3319,22 @@ class OrdenController extends Controller
             // ítem nuevo para fabricar. Sin estricto: una edición no se cae
             // porque falten metros, se aparta igual y en Telas se ve que falta.
             ConsumoTelas::sincronizarOrden($orden->fresh(), estricto: false);
+
+            // Se marcó "lo recoge en la tienda" y ahora lleva algo que se
+            // fabrica: eso sale del taller y lo lleva el camión, así que la
+            // marca se apaga (si no, la orden nunca entraría a la cola).
+            $recien = $orden->fresh(['items.producto:id,nombre']);
+            if ($recien->recoge_en_tienda && $recien->items->contains(fn ($i) =>
+                    ! $i->devuelto_en && $i->pendienteEntregar() > 0 && $i->pasaPorElTaller())) {
+                $recien->update(['recoge_en_tienda' => false]);
+                if (\App\Support\Esquema::tabla('orden_mensajes')) {
+                    OrdenMensaje::delSistema([
+                        'orden_id'   => $orden->id,
+                        'usuario_id' => $usuario->id,
+                        'mensaje'    => 'Ya no la recoge en la tienda: ahora lleva algo que se fabrica y lo lleva el camión.',
+                    ]);
+                }
+            }
         });
 
         $ordenFresh = Orden::with([
@@ -2480,15 +3377,37 @@ class OrdenController extends Controller
             // viejo. Solo para órdenes que tenga en producción ahora mismo.
             \App\Services\AvisoProduccion::ordenEditada($ordenFresh, $usuario, $cambios);
 
-            // Lo ya pagado no se recalcula (esa plata ya salió): que quien
-            // corrigió el precio lo sepa, en vez de creer que quedó arreglado.
-            if (collect($cambios)->contains('campo', 'valor_total')) {
+            // Con la bonificación ya pagada: si la orden bajó, lo cobrado de
+            // más se descuenta solo del próximo pago (BonificacionCobradaDeMas);
+            // si subió, la diferencia se paga aparte (sincronizarValorOrden,
+            // usuario, 2026-11-19). Que quien corrigió el precio sepa cuál pasó.
+            $cambioValor = collect($cambios)->firstWhere('campo', 'valor_total');
+            if ($cambioValor) {
                 $pagadas = Comision::where('orden_id', $orden->id)->where('estado', 'pagada')
                     ->with('vendedor:id,nombre')->get();
                 if ($pagadas->isNotEmpty()) {
-                    $ordenFresh->aviso_comisiones = 'La comisión de '
-                        . $pagadas->pluck('vendedor.nombre')->filter()->unique()->join(', ', ' y ')
-                        . ' ya estaba pagada y no se recalcula: la diferencia hay que ajustarla a mano.';
+                    $quienes = $pagadas->pluck('vendedor.nombre')->filter()->unique()->join(', ', ' y ');
+                    $bajo = (float) ($cambioValor['despues'] ?? 0) < (float) ($cambioValor['antes'] ?? 0);
+                    $ordenFresh->aviso_comisiones = "La bonificación de {$quienes} ya estaba pagada"
+                        . ($bajo
+                            ? ': lo que se cobró de más se descuenta solo del próximo pago.'
+                            : ': la diferencia de lo que subió se paga aparte, en el próximo pago.');
+                }
+            }
+
+            // La marca del IVA con la bonificación de quien la vendió ya pagada:
+            // al independiente, Listas le saca sola la diferencia si sube; a
+            // nadie se le descuenta solo si baja, y en una tienda lo pagado se
+            // queda como se pagó. Que el super admin lo sepa.
+            if (collect($cambios)->contains('campo', 'sin_descontar_iva')) {
+                $pagada = Comision::where('orden_id', $orden->id)->where('estado', 'pagada')
+                    ->where('vendedor_id', $orden->vendedor_id)->exists();
+                if ($pagada) {
+                    $quien = $ordenFresh->vendedor?->nombre ?? 'quien la vendió';
+                    $ordenFresh->aviso_comisiones = "La bonificación de {$quien} por esta FV2 ya estaba pagada: "
+                        . ($ordenFresh->sin_descontar_iva && $ordenFresh->vendedor?->independiente
+                            ? 'la diferencia sale en su próximo pago (Bonificaciones → Listas).'
+                            : 'lo pagado no cambia; si hay que ajustarlo, se hace a mano en la liquidación.');
                 }
             }
         }
@@ -2506,18 +3425,38 @@ class OrdenController extends Controller
      */
     public function paraContinuar(Request $request, int $id)
     {
+        // Con el juego (piezas y precio de pieza): sin eso, pasar a piezas
+        // sueltas al seguir el borrador repartía el precio del juego en vez de
+        // usar el de la pieza.
+        $colsProducto = 'id,nombre,categoria,foto_url,precio_base,personalizable,es_tapizado'
+            . (Esquema::columna('productos', 'precio_pieza') && Esquema::columna('productos', 'piezas_por_juego') ? ',precio_pieza,piezas_por_juego' : '');
         $orden = Orden::with([
             'cliente',
-            'items.producto:id,nombre,categoria,foto_url,precio_base,personalizable,es_tapizado',
+            'items.producto:' . $colsProducto,
             'items.tiendaOrigen:id,nombre',
         ])->findOrFail($id);
 
-        if ($orden->estado !== 'borrador') {
+        // Una cotización abierta también se sigue aquí: es como se pasa a orden
+        // (Nueva orden la carga y la crea con todo lo de una venta).
+        $esCotizacion = $orden->estado === 'cotizacion';
+        if ($esCotizacion) {
+            if (in_array($orden->cotizacion_estado, ['convertida', 'perdida'], true)) {
+                return response()->json([
+                    'message' => $orden->cotizacion_estado === 'perdida'
+                        ? 'Esta cotización está marcada como perdida. Ábrela otra vez para pasarla a orden.'
+                        : 'Esta cotización ya se convirtió en orden.',
+                ], 422);
+            }
+            $u = $request->user();
+            if (! ($u->rol === 'supervisor' || (bool) ($u->facturacion ?? false) || (int) $orden->vendedor_id === (int) $u->id)) {
+                return response()->json(['message' => 'No tienes permiso para convertir esta cotización.'], 403);
+            }
+        } elseif ($orden->estado !== 'borrador') {
             return response()->json(['message' => 'Esta orden ya no es un borrador.', 'orden_id' => $orden->id], 422);
-        }
-        if (! $orden->laPuedeEditar($request->user())) {
+        } elseif (! $orden->laPuedeEditar($request->user())) {
             return response()->json(['message' => 'No tienes permiso para seguir este borrador.'], 403);
         }
+        $orden->setAttribute('es_cotizacion', $esCotizacion);
 
         foreach ($orden->items as $item) {
             $item->stock_libre = $this->stockLibreDe($item, $orden);
@@ -2530,10 +3469,89 @@ class OrdenController extends Controller
         $orden->anexo_firmado = \App\Models\AnexoGarantia::hayTabla()
             ? \App\Models\AnexoGarantia::where('orden_id', $orden->id)
                 ->where('estado', 'firmado')->latest('id')
-                ->first(['id', 'modo', 'estado', 'resumen_hash', 'firma_url', 'nombre_firmante', 'documento_firmante', 'firmado_at'])
+                ->first(['id', 'modo', 'estado', 'resumen_hash', 'firma_url', 'nombre_firmante', 'documento_firmante', 'firmado_at',
+                    // Si trae la declaración de diseños especiales.
+                    ...(\App\Support\DeclaracionEspeciales::hayColumnas() ? ['especiales_hash'] : [])])
             : null;
+        if ($orden->anexo_firmado) {
+            $orden->anexo_firmado->setAttribute('declaracion', ! empty($orden->anexo_firmado->especiales_hash));
+        }
 
         return response()->json($orden);
+    }
+
+    /**
+     * Las promociones que la pantalla dice haber aplicado, si son de verdad
+     * de esta tienda. No se mira la fecha: una orden que se empezó a las
+     * 11:50 p. m. del último día sale con el precio que se le dio al cliente.
+     */
+    public static function promocionesDeLaVenta(array $items, int $tiendaId)
+    {
+        if (! Esquema::columna('orden_items', 'promocion_id')) return null;
+        $ids = collect($items)->pluck('promocion_id')->filter()->map(fn ($id) => (int) $id)->unique();
+        if ($ids->isEmpty()) return collect();
+        $con = Esquema::columna('promociones', 'tienda_origen_id') ? ['objetivos', 'tiendaOrigen:id,nombre'] : ['objetivos'];
+        return \App\Models\Promocion::whereIn('id', $ids)->enTienda($tiendaId)->with($con)->get()->keyBy('id');
+    }
+
+    /**
+     * ['promocion_id' => …] para el ítem: la que mandó la pantalla si es de ese
+     * producto, o null (así un borrador que la tenía y ya no, la suelta).
+     * [] si la columna no existe todavía.
+     */
+    public static function promocionDelItem($promos, array $itemData, $varianteId, $comboConfigId): array
+    {
+        if ($promos === null) return [];
+        $promo = $promos->get((int) ($itemData['promocion_id'] ?? 0));
+        $vale = $promo && ! empty($itemData['producto_id'])
+            && $promo->leAplicaA((int) $itemData['producto_id'], $comboConfigId ? (int) $comboConfigId : null, $varianteId ? (int) $varianteId : null);
+        return ['promocion_id' => $vale ? $promo->id : null];
+    }
+
+    /**
+     * ¿A qué aplica cada promoción de la venta? (migración
+     * promociones_a_que_aplican). La pantalla ya lo respeta al calcular, pero el
+     * precio que manda viene rebajado: si una línea trae una promoción que no le
+     * toca —"solo existencia" en algo que se manda a fabricar, la pieza de
+     * Unicentro saliendo de El Edén, o ya no queda cupo— no se guarda en
+     * silencio sin ella, se frena con un 422 que dice por qué.
+     *
+     * $cuentaCupo: la venta aparta (no es borrador ni cotización). Las de cupo
+     * se bloquean mientras se cuenta: si dos venden la última pieza a la vez,
+     * solo una pasa. $ordenId: la orden que se está guardando, que no se cuenta
+     * dos veces (un borrador que se confirma ya tiene sus líneas).
+     */
+    public static function validarPromocionesDeLaVenta($promos, array $items, int $tiendaVentaId, bool $cuentaCupo, ?int $ordenId = null): void
+    {
+        if (! $promos || $promos->isEmpty() || ! Esquema::columna('promociones', 'aplica_a')) return;
+
+        $pedido = [];   // promocion_id => unidades que lleva esta venta
+        foreach ($items as $it) {
+            $promo = $promos->get((int) ($it['promocion_id'] ?? 0));
+            if (! $promo || empty($it['producto_id'])) continue;
+            $config   = $it['combo_config_id'] ?? null;
+            $variante = $it['variante_id'] ?? null;
+            if (! $promo->leAplicaA((int) $it['producto_id'], $config ? (int) $config : null, $variante ? (int) $variante : null)) continue;
+
+            // Lo personalizado (y lo que se manda a fabricar) no sale de stock.
+            $esFabricar = (bool) ($it['es_personalizado'] ?? false);
+            $origen     = (int) ($it['tienda_origen_id'] ?? $tiendaVentaId);
+            if ($error = $promo->porQueNoAplica($esFabricar, $origen)) abort(422, $error);
+
+            $pedido[$promo->id] = ($pedido[$promo->id] ?? 0) + max(1, (int) ($it['cantidad'] ?? 1));
+        }
+
+        if (! $cuentaCupo || ! $pedido) return;
+        $conCupo = \App\Models\Promocion::whereIn('id', array_keys($pedido))->whereNotNull('cupo')->lockForUpdate()->get();
+        foreach ($conCupo as $promo) {
+            $queda = $promo->cupoRestante($ordenId);
+            if ($pedido[$promo->id] > $queda) {
+                $nombre = $promo->nombre ? "\"{$promo->nombre}\"" : 'de esta pieza';
+                abort(422, $queda > 0
+                    ? "La promoción {$nombre} ya solo alcanza para {$queda} unidad(es) y la venta lleva {$pedido[$promo->id]}."
+                    : "La promoción {$nombre} ya se agotó: la pieza se vendió. Quítala de la línea.");
+            }
+        }
     }
 
     /** Cuánto hay libre hoy de un ítem de catálogo en la tienda de donde sale. */
@@ -2574,7 +3592,8 @@ class OrdenController extends Controller
             return response()->json(['message' => 'No tienes permiso para completar esta orden.'], 403);
         }
 
-        $esPresencial = $orden->canal === 'fisica';
+        // En una restauración el anexo es opcional (Orden::esSoloRestauracion).
+        $esPresencial = $orden->canal === 'fisica' && ! $orden->esSoloRestauracion();
 
         $data = $request->validate([
             'firma_url'           => 'required|string|max:500',
@@ -2590,6 +3609,7 @@ class OrdenController extends Controller
             'factura_fotos'       => 'nullable|array|max:10',
             'factura_fotos.*'     => 'string|max:500',
             'anexo_foto_url'      => ($esPresencial ? 'required' : 'nullable') . '|string|max:500',
+            'declaracion_foto_url' => 'nullable|string|max:500',
             'departamento_envio'  => 'required|string|max:100',
             'ciudad_envio'        => 'required|string|max:100',
             'direccion_envio'     => 'required|string|max:300',
@@ -2623,6 +3643,10 @@ class OrdenController extends Controller
                 'message' => 'El co-vendedor no puede ser el mismo vendedor de la orden.',
             ], 422);
         }
+        if ($request->boolean('es_compartida') && (int) $data['covendedor_id'] !== (int) $orden->covendedor_id
+            && ($error = self::porQueNoSeComparteCon((int) $data['covendedor_id']))) {
+            return response()->json(['message' => $error], 422);
+        }
 
         // Guardar lo que llegue antes de validar, para que la comprobación mire
         // el estado final del ítem y no el que tenía al abrir el modal.
@@ -2640,6 +3664,14 @@ class OrdenController extends Controller
             }
         }
         $orden->load('items.produccion');
+
+        // Declaración de diseños especiales: donde se pide el anexo, también.
+        if ($esPresencial && ($falta = \App\Support\DeclaracionEspeciales::faltaEnOrden($orden, $data['declaracion_foto_url'] ?? null))) {
+            return response()->json([
+                'message' => $falta,
+                'errors'  => ['declaracion_foto_url' => [$falta]],
+            ], 422);
+        }
 
         // Un personalizado sin especificaciones no se puede fabricar: al
         // completar el borrador se crean las órdenes de producción, y el ebanista
@@ -2711,6 +3743,7 @@ class OrdenController extends Controller
                     ? array_values(array_filter($data['factura_fotos']))
                     : (! empty($data['factura_foto_url']) ? [$data['factura_foto_url']] : $orden->factura_fotos),
                 'anexo_foto_url'     => $data['anexo_foto_url']     ?? $orden->anexo_foto_url,
+                ...(! empty($data['declaracion_foto_url']) ? ['declaracion_foto_url' => $data['declaracion_foto_url']] : []),
                 'departamento_envio' => $data['departamento_envio'] ?? $orden->departamento_envio,
                 'ciudad_envio'       => $data['ciudad_envio']       ?? $orden->ciudad_envio,
                 'direccion_envio'    => $data['direccion_envio']    ?? $orden->direccion_envio,
@@ -2735,7 +3768,7 @@ class OrdenController extends Controller
                 if (! $item->produccion) {
                     Produccion::create([
                         'orden_item_id'    => $item->id,
-                        'fecha_inicio'     => now()->toDateString(),
+                        'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
                         'fecha_compromiso' => $fechaBorrador,
                         'estado'           => 'pendiente',
                     ]);
@@ -2917,139 +3950,74 @@ class OrdenController extends Controller
      * orden entregada no se puede editar— y tocaba abrir otra orden a mano,
      * dejando la plata pagada colgando en la vieja.
      *
-     * Acá solo se DEVUELVE: el producto nuevo se agrega después con la edición
-     * normal de la orden, que ya sabe reservar stock, mandar a producción y
-     * ponerle fecha. Separarlo evita reescribir todo eso, y deja que el
-     * vendedor arme el reemplazo con calma —a veces hay que cotizarlo primero—.
+     * Antes aquí solo se DEVOLVÍA y el producto nuevo se agregaba después con
+     * Editar. Ahora el reemplazo puede ir de una vez (`reemplazo`): de
+     * catálogo apartado en una tienda, de catálogo para fabricar, o un diseño
+     * especial. Sin `reemplazo` se comporta como antes —a veces hay que
+     * cotizarlo primero—. La cuenta completa está en `CambioDeProducto`.
      */
     public function cambiarProducto(Request $request, int $id)
     {
         $usuario = $request->user();
 
         if ($usuario->rol !== 'supervisor') {
-            return response()->json(['message' => 'Solo un supervisor puede reabrir una orden entregada.'], 403);
+            return response()->json(['message' => 'Solo un supervisor puede cambiar un producto entregado: mueve el valor de la venta.'], 403);
         }
 
         $data = $request->validate([
             'orden_item_id' => 'required|integer|exists:orden_items,id',
+            // Cuántas devuelve (de 4 sillas, 1). Sin decirlo, todas las que
+            // tiene en la casa.
+            'cantidad'      => 'nullable|integer|min:1',
             'motivo'        => 'required|string|min:3|max:1000',
             'foto_url'      => 'nullable|string|max:500',
             'fecha'         => 'nullable|date',
             // Lo devuelto vuelve al inventario salvo que llegue dañado: ahí es
             // merma y ponerlo a la venta otra vez sería vender un producto roto.
-            'vuelve_al_stock' => 'boolean',
+            'vuelve_al_stock'    => 'boolean',
+            'tienda_devuelto_id' => 'nullable|integer|exists:tiendas,id',
+            // Lo nuevo: a dónde va lo devuelto (una tienda, la fábrica o
+            // merma) y si ya está aquí o se recoge después. La orden cambia
+            // igual de una; lo que se programa es la recogida.
+            'devuelto'                => 'nullable|array',
+            'devuelto.destino'        => 'required_with:devuelto|in:tienda,merma',
+            'devuelto.tienda_id'      => 'nullable|integer',
+            'devuelto.recogida'       => 'required_with:devuelto|in:ya,programada,con_entrega',
+            'devuelto.fecha_recogida' => 'nullable|date',
+
+            'reemplazo'                    => 'nullable|array',
+            'reemplazo.tipo'               => 'required_with:reemplazo|in:catalogo,diseno_especial',
+            'reemplazo.cantidad'           => 'required_with:reemplazo|integer|min:1|max:999',
+            // El precio lo pone el supervisor (por defecto el de lista, que
+            // pone la pantalla). Si pasa del anterior, la venta sube.
+            'reemplazo.precio_unitario'    => 'required_with:reemplazo|numeric|min:0',
+            'reemplazo.fecha_entrega_prom' => 'nullable|date',
+            'reemplazo.producto_id'        => 'required_if:reemplazo.tipo,catalogo|nullable|integer',
+            'reemplazo.variante_id'        => 'nullable|integer',
+            'reemplazo.combo_config_id'    => 'nullable|integer',
+            'reemplazo.tienda_id'          => 'nullable|integer',
+            'reemplazo.fabricar'           => 'boolean',
+            'reemplazo.notas'              => 'nullable|string|max:1000',
+            'reemplazo.nombre'             => 'required_if:reemplazo.tipo,diseno_especial|nullable|string|max:150',
+            'reemplazo.categoria'          => 'nullable|string|max:100',
+            'reemplazo.detalles'           => 'nullable|string|max:3000',
+            'reemplazo.madera'             => 'nullable|string|max:200',
+            'reemplazo.tela'               => 'nullable|string|max:200',
+            'reemplazo.ancho'              => 'nullable|string|max:60',
+            'reemplazo.largo'              => 'nullable|string|max:60',
+            'reemplazo.alto'               => 'nullable|string|max:60',
+            'reemplazo.boceto_urls'        => 'nullable|array|max:8',
+            'reemplazo.boceto_urls.*'      => 'string|max:500',
         ], [
-            'motivo.required' => 'Escribe por qué lo devuelve.',
+            'motivo.required'                 => 'Escribe por qué lo devuelve.',
+            'reemplazo.producto_id.required_if' => 'Escoge el producto nuevo.',
+            'reemplazo.nombre.required_if'    => 'Escribe qué mueble es el diseño especial.',
+            'reemplazo.precio_unitario.required_with' => 'Falta el precio del producto nuevo.',
         ]);
 
         $orden = Orden::with(['items', 'cliente:id,nombre'])->findOrFail($id);
 
-        if ($orden->estado !== 'entregado') {
-            return response()->json([
-                'message' => 'Esto es para cambiar algo ya entregado. Esta orden está en "' . $orden->estado . '".',
-            ], 422);
-        }
-
-        $item = $orden->items->firstWhere('id', $data['orden_item_id']);
-
-        if (! $item) {
-            return response()->json(['message' => 'Ese producto no es de esta orden.'], 422);
-        }
-        if (! $item->estaVivo()) {
-            return response()->json(['message' => 'Ese producto ya se había devuelto.'], 422);
-        }
-        // Se permite devolver hasta el último producto de la orden: el caso
-        // más común es justo ese —una orden de un solo mueble que el cliente
-        // cambia por otro—. La orden queda un momento sin nada y con toda la
-        // plata a favor, hasta que se le agrega el reemplazo. Bloquearlo dejaba
-        // fuera el caso para el que se hizo esto.
-        $ultimo = $orden->items->where('devuelto_en', null)->count() <= 1;
-
-        $fecha = $data['fecha'] ?? now()->toDateString();
-
-        DB::transaction(function () use ($orden, $item, $data, $fecha, $usuario, $request) {
-            // 1. Queda escrito qué se devolvió y por qué.
-            $item->update([
-                'devuelto_en'       => $fecha,
-                'motivo_devolucion' => $data['motivo'],
-            ]);
-
-            \App\Models\Devolucion::create([
-                'orden_id'         => $orden->id,
-                'orden_item_id'    => $item->id,
-                'cantidad'         => $item->cantidad,
-                'motivo'           => $data['motivo'],
-                'foto_url'         => $data['foto_url'] ?? null,
-                'fecha'            => $fecha,
-                'reportado_por_id' => $usuario->id,
-                // Ya está resuelta: se cambia por otro producto. No espera que
-                // nadie decida nada, a diferencia de la que llega dañada.
-                'estado'           => 'cambio',
-                'decidido_por_id'  => $usuario->id,
-                'decidido_at'      => now(),
-                'notas_decision'   => 'El cliente lo cambia por otro producto.',
-            ]);
-
-            // 2. El producto vuelve al inventario si está para vender.
-            if ($request->boolean('vuelve_al_stock', true) && ! $item->es_personalizado && $item->producto_id) {
-                $tiendaId = $item->tienda_origen_id ?? $orden->tienda_id;
-
-                Inventario::where('producto_id', $item->producto_id)->where('tienda_id', $tiendaId)
-                    ->increment('cantidad_disponible', $item->cantidad);
-
-                // Al que se le cambió la tela no se le devuelve a su variante:
-                // ya no es de esa tela. Entra al stock base del producto, y
-                // en el inventario le asignan la tela que tiene ahora.
-                if ($item->variante_id && ! $item->retapizar) {
-                    InventarioVariante::where('variante_id', $item->variante_id)->where('tienda_id', $tiendaId)
-                        ->increment('cantidad_disponible', $item->cantidad);
-                }
-
-                InventarioMovimiento::create([
-                    'producto_id' => $item->producto_id,
-                    'tienda_id'   => $tiendaId,
-                    'tipo'        => 'entrada',
-                    'cantidad'    => $item->cantidad,
-                    'motivo'      => "Devolución para cambio — orden {$orden->referencia}"
-                        . ($item->retapizar ? " (retapizado: {$item->variante_texto})" : ''),
-                    'usuario_id'  => $usuario->id,
-                ]);
-            }
-
-            // 3. Lo que se devolvió deja de cobrarse. Lo ya pagado no se toca:
-            //    esa plata queda a favor del cliente contra el total nuevo, que
-            //    es justo lo que hace que no pague dos veces.
-            $orden->refresh()->load('items');
-            $orden->recalcularTotal();
-
-            // 4. La orden vuelve a estar viva para poder ponerle el reemplazo.
-            $orden->update(['estado' => 'pendiente_anticipo']);
-
-            OrdenMensaje::create([
-                'orden_id'   => $orden->id,
-                'usuario_id' => $usuario->id,
-                'mensaje'    => "🔁 Se devolvió {$item->cantidad} × "
-                              . ($item->nombre_custom ?: ($item->producto?->nombre ?? 'un producto'))
-                              . " el " . \Carbon\Carbon::parse($fecha)->format('d/m/Y')
-                              . ". Motivo: {$data['motivo']}. La orden vuelve a estar abierta para el cambio.",
-                'imagen_url' => $data['foto_url'] ?? null,
-            ]);
-        });
-
-        $orden->refresh()->load(['items.producto:id,nombre', 'pagos']);
-
-        // El valor de la orden cambió: la comisión tiene que seguirlo.
-        ComisionController::sincronizarValorOrden($orden);
-
-        return response()->json([
-            'message'        => $ultimo
-                ? 'Orden reabierta y sin productos: agrégale el reemplazo desde Editar para no dejarla vacía.'
-                : 'Orden reabierta. Ya puedes agregarle el producto nuevo desde Editar.',
-            'quedo_vacia'    => $ultimo,
-            'valor_total'    => (float) $orden->valor_total,
-            'total_pagado'   => $orden->totalPagado(),
-            'saldo_pendiente'=> $orden->saldoPendiente(),
-        ]);
+        return response()->json(\App\Services\CambioDeProducto::ejecutar($orden, $data, $usuario));
     }
 
     public function revertirEntrega(Request $request, int $id)
@@ -3080,6 +4048,16 @@ class OrdenController extends Controller
         if ($entregaEnRuta) {
             return response()->json([
                 'message' => 'Esta entrega la hizo un conductor y tiene acta firmada. Se corrige desde el módulo de Despacho.',
+            ], 422);
+        }
+
+        // Con una garantía de por medio, revertir a ciegas devolvería al
+        // inventario un mueble que el cliente tiene en la casa o que está en
+        // el taller por el reclamo.
+        if (\Illuminate\Support\Facades\Schema::hasTable('garantias')
+            && \App\Models\Garantia::where('orden_id', $orden->id)->where('estado', '!=', 'no_procede')->exists()) {
+            return response()->json([
+                'message' => 'Esta orden tiene una garantía registrada: no se puede revertir la entrega. Resuélvela desde la garantía.',
             ], 422);
         }
 
@@ -3221,18 +4199,11 @@ class OrdenController extends Controller
         $orden = Orden::with('items.produccion')->findOrFail($id);
         $correrNumeracion = $data['estado'] === 'cancelado' && $request->boolean('correr_numeracion');
 
-        // Solo el supervisor cambia estados, con una excepción: quien tiene
-        // permiso de entregar puede dar por LISTA una orden suya de su tienda
-        // cuando la mercancía ya le llegó del almacén. Es el paso previo a
-        // entregarla él mismo, y sin esto dependía de que un supervisor lo
-        // hiciera.
-        //
-        // Antes la guarda era `rol === 'vendedor'` y todo lo demás pasaba: un
-        // conductor, un ebanista o un rol creado en Gestión (su clave no es
-        // 'vendedor') podía cancelar cualquier orden corriendo la numeración,
-        // o darla por entregada y descontar inventario. La pantalla ya solo
-        // le mostraba esto al supervisor. Revisión de seguridad 2026-12-10, H3.
-        if ($usuario->rol !== 'supervisor') {
+        // El vendedor no cambia estados, con una excepción: si tiene permiso
+        // de entregar, puede dar por LISTA una orden suya de su tienda cuando
+        // la mercancía ya le llegó del almacén. Es el paso previo a entregarla
+        // él mismo, y sin esto dependía de que un supervisor lo hiciera.
+        if ($usuario->rol === 'vendedor') {
             $esSuya = (int) $orden->vendedor_id === (int) $usuario->id
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'
@@ -3277,8 +4248,20 @@ class OrdenController extends Controller
             $estadoNuevo = $hayEnTaller ? 'en_produccion' : 'pendiente_anticipo';
         }
 
+        // Cancelar una orden lista para entregar (usuario, 2026-11-17). El caso
+        // de siempre: se entregó el sofá y la mesa que falta está en la tienda;
+        // la orden queda "lista" y el cliente ya no quiere la mesa. Antes había
+        // que devolverla a espera para que apareciera Cancelar. Con la misma
+        // condición que desmarcarla: que nadie la esté despachando.
+        $cancelarLista = $estadoAnterior === 'listo_entrega' && $estadoNuevo === 'cancelado';
+        if ($cancelarLista && $orden->tieneDespachoActivo()) {
+            return response()->json([
+                'message' => 'Esta orden ya está en una ruta o en una entrega en curso. Sácala de ahí en Despacho antes de cancelarla.',
+            ], 422);
+        }
+
         // Regla 8: Bloquear cambios si está en listo_entrega o en_camino
-        if (in_array($orden->estado, ['listo_entrega', 'en_camino']) && ! $desmarcarLista) {
+        if (in_array($orden->estado, ['listo_entrega', 'en_camino']) && ! $desmarcarLista && ! $cancelarLista) {
             return response()->json([
                 'message' => 'Esta orden está en el módulo de Despacho. Solo puedes cambiar su estado desde allí.',
             ], 403);
@@ -3299,9 +4282,9 @@ class OrdenController extends Controller
             'pendiente_cotizacion'  => ['cancelado'],
             'pendiente_anticipo'    => ['en_produccion', 'listo_entrega', 'entregado', 'cancelado'],
             'en_produccion'         => ['listo_entrega', 'entregado', 'cancelado'],
-            // Solo se puede desmarcar (volver a la espera, ver arriba); lo
-            // demás lo maneja Despacho y se bloquea más arriba.
-            'listo_entrega'         => ['pendiente_anticipo', 'en_produccion'],
+            // Se puede desmarcar (volver a la espera) o cancelar, las dos
+            // solo sin despacho activo (ver arriba); lo demás lo maneja Despacho.
+            'listo_entrega'         => ['pendiente_anticipo', 'en_produccion', 'cancelado'],
             'en_camino'             => [],
             // Volvió algo en el camión. De aquí se sale por la decisión que se
             // tome en Devoluciones —vuelve al taller o se cancela—, no a mano
@@ -3324,6 +4307,15 @@ class OrdenController extends Controller
             ], 422);
         }
 
+        // Ya se le entregó algo: no se cancela la venta entera, se cancela lo
+        // que falta (usuario, 2026-11-17). Antes se cancelaba todo con la mesa
+        // en la casa del cliente: dejaba de contar como venta, se borraba la
+        // comisión y se soltaba de más el apartado (el de la mesa que ya había
+        // salido): la tarjeta quedaba con apartadas −1.
+        if ($estadoNuevo === 'cancelado' && self::tieneAlgoEntregado($orden)) {
+            return $this->cancelarLoQueFalta($orden, $usuario);
+        }
+
         // "Se lo llevó de la tienda": es una entrega como cualquier otra —de
         // mostrador, sin acta— y pasa por la misma puerta que el conductor.
         // Solo cabe cuando todo lo que falta se puede entregar hoy; si hay
@@ -3331,19 +4323,23 @@ class OrdenController extends Controller
         if ($estadoNuevo === 'entregado') {
             $orden->load('items.produccion');
             $faltan = $orden->items->filter(fn ($i) => $i->pendienteEntregar() > 0);
-            if ($faltan->isEmpty()) {
-                return response()->json(['message' => 'No queda nada por entregar en esta orden.'], 422);
+            // Ya tiene todo en la casa pero la orden quedó abierta (se quitó lo
+            // que faltaba, o se cambió un producto y no se le agregó otro):
+            // antes respondía "No queda nada por entregar" y la orden no se
+            // podía cerrar nunca (#1231). Se cierra sin mover inventario.
+            if ($faltan->isEmpty() && $orden->items->filter->estaVivo()->isEmpty()) {
+                return response()->json(['message' => 'La orden no tiene productos: agrégale uno o cancélala.'], 422);
             }
-            if ($faltan->contains(fn ($i) => ! $i->estaListoParaEntregar())) {
+            if ($faltan->isNotEmpty() && $faltan->contains(fn ($i) => ! $i->estaListoParaEntregar())) {
                 return response()->json([
                     'message' => 'Hay productos que el taller no ha dado por listos. Usa "Entregar ahora" para entregar solo lo que ya está.',
                 ], 422);
             }
-            if ($orden->tieneDespachoActivo()) {
+            if ($faltan->isNotEmpty() && $orden->tieneDespachoActivo()) {
                 return response()->json(['message' => 'Esta orden ya está en un despacho activo.'], 422);
             }
 
-            EntregaService::entregarEnMostrador(
+            if ($faltan->isNotEmpty()) EntregaService::entregarEnMostrador(
                 $orden,
                 $faltan->mapWithKeys(fn ($i) => [$i->id => $i->pendienteEntregar()])->all(),
                 $usuario,
@@ -3387,50 +4383,18 @@ class OrdenController extends Controller
                 }
             }
 
-            // Cancelar registros de producción activos al cancelar la orden
+            // Taller, tela, numeración y comisiones: lo mismo por cualquier
+            // camino que cancele una orden (ver CancelacionDeOrden).
             if ($estadoNuevo === 'cancelado' && $estadoAnterior !== 'cancelado') {
-                // Avisar al taller ANTES de cancelarlas: después ya no se ve que
-                // había trabajo vivo, y es justo lo que hay que decirle.
-                \App\Services\AvisoProduccion::ordenCancelada($orden, $usuario);
-
-                $produccionIds = \App\Models\Produccion::whereHas('ordenItem', fn($q) => $q->where('orden_id', $orden->id))
-                    ->whereNotIn('estado', ['cancelado', 'entregado'])
-                    ->pluck('id');
-
-                \App\Models\Produccion::whereIn('id', $produccionIds)->update(['estado' => 'cancelado']);
-
-                // La tela que tenían apartada esas piezas vuelve a estar
-                // libre. Aquí a mano: la cancelación de arriba va por consulta
-                // directa y no pasa por el modelo de Produccion.
-                ConsumoTelas::liberarOrden($orden);
-
-                // Y sus pasos: si solo se cancela la pieza, el paso en curso
-                // seguía saliéndole al ebanista en "Mis pasos" (lo mismo que
-                // ya hace ProduccionController al cancelar desde el tablero).
-                \App\Models\ProduccionPaso::whereIn('produccion_id', $produccionIds)
-                    ->whereIn('estado', ['pendiente', 'en_proceso'])
-                    ->update(['estado' => 'cancelado']);
-
-                // Sin hueco: la orden suelta su número y las siguientes bajan
-                // uno. Va aquí adentro para que, si algo falla, no quede el
-                // talonario corrido por una orden que siguió viva.
-                if ($correrNumeracion) {
-                    $corridas = \App\Services\NumeracionOrdenes::liberarYCorrer($orden, $usuario);
-                }
-
-                // Una venta cancelada no se comisiona. Quedaba la comisión viva
-                // y pagable, y peor: su valor le seguía sumando a la meta de la
-                // tienda, empujándola sobre el objetivo con una venta que no
-                // existió y destrabando el pool de todo el equipo.
-                // Las ya pagadas no se tocan: esa plata ya salió y borrar el
-                // registro sería perder el rastro de que se pagó.
-                Comision::where('orden_id', $orden->id)
-                    ->where('estado', '!=', 'pagada')
-                    ->delete();
+                $corridas = \App\Services\CancelacionDeOrden::alCancelar($orden, $usuario, $correrNumeracion);
             }
 
-            // La entrega ya dejó la orden como le toca.
-            if ($estadoNuevo === 'entregado') return;
+            // La entrega ya dejó la orden como le toca. Si no hubo entrega
+            // (ya tenía todo en la casa, ver arriba), se cierra aquí.
+            if ($estadoNuevo === 'entregado') {
+                if ($orden->fresh()->estado !== 'entregado') $orden->update(['estado' => 'entregado']);
+                return;
+            }
 
             $updateData = ['estado' => $estadoNuevo];
             if ($estadoNuevo === 'listo_entrega') {
@@ -3442,7 +4406,7 @@ class OrdenController extends Controller
                 // se podía entregar, porque cada uno mira su propia producción.
                 foreach ($orden->items as $item) {
                     if ($item->produccion && in_array($item->produccion->estado, ['pendiente', 'en_proceso', 'retrasado', 'pendiente_despachador'], true)) {
-                        $item->produccion->update(['estado' => 'listo', 'fecha_real' => now()->toDateString()]);
+                        $item->produccion->update(['estado' => 'listo', 'fecha_real' => \App\Services\RangoFechas::hoyTexto()]);
                     }
                 }
             }
@@ -3547,32 +4511,7 @@ class OrdenController extends Controller
         }
 
         if ($estadoNuevo === 'cancelado') {
-            NotificacionService::crear(
-                'cancelado',
-                'Tu orden fue cancelada',
-                "Orden {$referenciaOriginal} — {$ordenFresh->cliente->nombre} fue cancelada",
-                ['orden_id' => $orden->id],
-                $orden->vendedor_id,
-            );
-
-            // Cerrar consultas de costo pendientes para evitar que queden huérfanas
-            \App\Models\ConsultaCosto::where('orden_id', $orden->id)
-                ->where('estado', 'pendiente')
-                ->each(function ($consulta) use ($orden, $ordenFresh) {
-                    $consulta->update(['estado' => 'respondida', 'respondido_at' => now()]);
-                    // Notificar al cotizador que la orden fue cancelada
-                    NotificacionService::crear(
-                        'cancelado',
-                        'Cotización cancelada',
-                        "La orden {$referenciaOriginal} de {$ordenFresh->cliente->nombre} fue cancelada. La consulta de costo ya no aplica.",
-                        ['consulta_id' => $consulta->id, 'orden_id' => $orden->id],
-                        $consulta->asignado_a_id,
-                    );
-                });
-
-            // Una orden cancelada que ya recibió plata deja un dinero sin destino:
-            // facturación tiene que decidir si se devuelve o queda a favor.
-            \App\Services\AvisoFacturacion::ordenCanceladaConPagos($ordenFresh, $usuario);
+            \App\Services\CancelacionDeOrden::avisar($ordenFresh, $usuario, $referenciaOriginal);
         }
 
         // Notificar inventario cuando se entrega o cancela
@@ -3591,16 +4530,140 @@ class OrdenController extends Controller
         return response()->json($ordenFresh);
     }
 
+    /** ¿El cliente ya tiene en la casa algo de esta orden? */
+    private static function tieneAlgoEntregado(Orden $orden): bool
+    {
+        // Algunas pruebas montan la orden sin renglones.
+        if (! \App\Support\Esquema::tabla('orden_items')) return false;
+        $orden->loadMissing('items');
+
+        return $orden->items->contains(fn (OrdenItem $i) => $i->estaVivo() && (int) $i->cantidad_entregada > 0);
+    }
+
+    /**
+     * Cancelar una orden que ya entregó algo: lo que falta sale de la orden
+     * (deja de cobrarse, se suelta lo apartado, el taller deja de hacerlo) y
+     * la orden queda ENTREGADA con lo que el cliente ya tiene. La venta y la
+     * comisión siguen con eso. Lo pagado de más queda a favor (se devuelve con
+     * "Devolver plata").
+     *
+     * La numeración no se corre: la orden sigue siendo una venta.
+     */
+    private function cancelarLoQueFalta(Orden $orden, Usuario $usuario)
+    {
+        if ($orden->tieneDespachoActivo()) {
+            return response()->json(['message' => 'Esta orden va en una entrega: espera a que termine para cancelar lo que falta.'], 422);
+        }
+
+        $quitados = [];
+        DB::transaction(function () use ($orden, $usuario, &$quitados) {
+            $orden = Orden::with('items.produccion', 'items.producto:id,nombre')->lockForUpdate()->findOrFail($orden->id);
+            $teniaApartado = ! in_array($orden->estado, Orden::ESTADOS_SIN_RESERVA, true);
+
+            // Avisar al taller antes de cancelarle las piezas (después ya no se ve).
+            \App\Services\AvisoProduccion::ordenCancelada($orden, $usuario);
+            // Y dejar anotado lo que ya está hecho de lo que sale (pieza
+            // terminada, sofá en la fábrica para retapizar).
+            $idsQueSalen = $orden->items->filter(fn ($i) => $i->pendienteEntregar() > 0)->pluck('id');
+            \App\Services\CancelacionDeOrden::anotarLoQueQuedaHecho($orden, $usuario,
+                Produccion::with('ordenItem.producto:id,nombre')->whereIn('orden_item_id', $idsQueSalen)
+                    ->whereNotIn('estado', ['cancelado', 'entregado'])->get());
+
+            foreach ($orden->items as $item) {
+                $n = $item->pendienteEntregar();
+                if ($n <= 0) continue;
+
+                if ($teniaApartado && ! $item->es_personalizado && ! $item->producto_unico && $item->producto_id) {
+                    self::soltarApartadoItem($orden, $item, $usuario, "Cancelado lo que faltaba de la orden #{$orden->id}", $n);
+                }
+
+                // Lo que se fabricaba para lo que falta ya no se hace.
+                $ids = Produccion::where('orden_item_id', $item->id)
+                    ->whereNotIn('estado', ['cancelado', 'entregado'])->pluck('id');
+                Produccion::whereIn('id', $ids)->update(['estado' => 'cancelado']);
+                \App\Models\ProduccionPaso::whereIn('produccion_id', $ids)
+                    ->whereIn('estado', ['pendiente', 'en_proceso'])->update(['estado' => 'cancelado']);
+
+                if ((int) $item->cantidad_entregada > 0) {
+                    $item->update(['cantidad' => (int) $item->cantidad_entregada]);
+                } else {
+                    $item->update(['devuelto_en' => \App\Services\RangoFechas::hoyTexto(), 'motivo_devolucion' => 'Cancelado: el cliente ya no lo quiere']);
+                }
+                $quitados[] = "{$n} × " . ($item->nombre_custom ?: ($item->producto?->nombre ?? 'Producto'));
+            }
+
+            ConsumoTelas::liberarOrden($orden);
+
+            $orden->refresh();
+            $estadoAntes = $orden->estado;
+            $orden->recalcularTotal();
+            ComisionController::sincronizarValorOrden($orden->fresh());
+            $orden->update(['estado' => 'entregado']);
+
+            \App\Models\OrdenEdicion::create([
+                'orden_id'   => $orden->id,
+                'usuario_id' => $usuario->id,
+                'cambios'    => [[
+                    'campo' => 'estado', 'label' => 'Se canceló lo que faltaba',
+                    'antes' => $estadoAntes, 'despues' => 'entregado — ' . implode(', ', $quitados),
+                ]],
+            ]);
+        });
+
+        $ordenFresh = $orden->fresh(['items.producto:id,nombre', 'items.produccion', 'pagos', 'cliente:id,nombre', 'tienda:id,nombre']);
+        $saldo      = $ordenFresh->saldoPendiente();
+        $texto      = 'Se canceló lo que faltaba (' . implode(', ', $quitados) . '). La orden queda entregada con lo que el cliente ya tiene'
+                    . ($saldo < -0.5 ? '. Le quedan $' . number_format(-$saldo, 0, ',', '.') . ' a favor' : '') . '.';
+
+        OrdenMensaje::delSistema(['orden_id' => $orden->id, 'usuario_id' => $usuario->id, 'mensaje' => $texto]);
+
+        if ($orden->vendedor_id && (int) $orden->vendedor_id !== (int) $usuario->id) {
+            NotificacionService::crear('orden_editada', 'Se canceló lo que faltaba de tu orden',
+                "Orden {$orden->referencia} — {$ordenFresh->cliente?->nombre}: {$texto}", ['orden_id' => $orden->id], $orden->vendedor_id);
+        }
+        if ($saldo < -0.5) {
+            \App\Services\AvisoFacturacion::saldoAFavor($ordenFresh, $usuario, -$saldo, 'Se canceló lo que faltaba');
+        }
+
+        event(new OrdenActualizada($orden->id, (int) $orden->tienda_id, 'entregado', $ordenFresh->cliente?->nombre ?? ''));
+        foreach ($ordenFresh->items->where('es_personalizado', false) as $item) {
+            if ($item->producto_id) {
+                event(new InventarioActualizado((int) ($item->tienda_origen_id ?? $orden->tienda_id), (int) $item->producto_id, 'liberacion'));
+            }
+        }
+
+        $ordenFresh->cancelado_lo_que_faltaba = true;
+        $ordenFresh->mensaje = $texto;
+
+        return response()->json($ordenFresh);
+    }
+
     /**
      * GET /api/ordenes/{id}/anulacion
      * Qué pasaría al cancelar esta orden corriendo las siguientes: cuáles
      * bajan de número y cuántas ya se entregaron. Solo mira, no toca nada.
+     *
+     * Si ya se le entregó algo, cancelar no anula la venta: cancela lo que
+     * falta (`lo_que_falta` dice qué sale y qué se queda).
      */
     public function previsualizarAnulacion(Request $request, int $id)
     {
         $orden = $this->ordenParaNumeracion($request, $id);
+        $r     = \App\Services\NumeracionOrdenes::previsualizarAnulacion($orden);
 
-        return response()->json(\App\Services\NumeracionOrdenes::previsualizarAnulacion($orden));
+        if (self::tieneAlgoEntregado($orden)) {
+            $nombre = fn (OrdenItem $i) => $i->nombre_custom ?: ($i->producto?->nombre ?? 'Producto');
+            $orden->loadMissing('items.producto:id,nombre');
+            $vivos  = $orden->items->filter->estaVivo();
+            $r['lo_que_falta'] = [
+                'sale'     => $vivos->filter(fn ($i) => $i->pendienteEntregar() > 0)
+                    ->map(fn ($i) => ['nombre' => $nombre($i), 'cantidad' => $i->pendienteEntregar()])->values()->all(),
+                'se_queda' => $vivos->filter(fn ($i) => (int) $i->cantidad_entregada > 0)
+                    ->map(fn ($i) => ['nombre' => $nombre($i), 'cantidad' => (int) $i->cantidad_entregada])->values()->all(),
+            ];
+        }
+
+        return response()->json($r);
     }
 
     /**
@@ -3609,6 +4672,21 @@ class OrdenController extends Controller
      */
     public function asignarFechas(Request $request, int $id)
     {
+        // Decía "solo supervisor" y no lo revisaba: cualquier sesión (un
+        // conductor, por la API) le cambiaba las fechas a cualquier orden y le
+        // llegaban avisos al vendedor (revisión de seguridad, 2026-11-14). La
+        // pantalla ya lo mostraba solo al supervisor.
+        // Desde la fase 6 es un permiso (`asigna_fechas`): los supervisores lo
+        // traen y se le puede dar a un vendedor que cuadra la fecha con el
+        // cliente. Quien no es supervisor solo en órdenes que puede ver.
+        $quien = $request->user();
+        if (! $quien->tienePermiso('asigna_fechas')) {
+            return response()->json(['message' => 'No tienes el permiso de asignar fechas de entrega.'], 403);
+        }
+        if ($quien->rol !== 'supervisor' && ! Orden::findOrFail($id)->laPuedeVer($quien)) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
         $data = $request->validate([
             'items'         => 'required|array|min:1',
             'items.*.id'    => 'required|integer|exists:orden_items,id',
@@ -3634,8 +4712,7 @@ class OrdenController extends Controller
                 // Sincronizar fecha_compromiso en producción si existe
                 $item = $orden->items->firstWhere('id', $itemData['id']);
                 if ($item) {
-                    \App\Models\Produccion::where('orden_item_id', $item->id)
-                        ->update(['fecha_compromiso' => $itemData['fecha']]);
+                    \App\Models\Produccion::moverFechaCompromiso($item->id, $itemData['fecha']);
                 }
             }
         });
@@ -3666,6 +4743,7 @@ class OrdenController extends Controller
             'items.producto:id,nombre,categoria',
             'items.variante', 'items.comboConfig.tipo', 'items.comboConfig.opcion',
             'items.tiendaOrigen:id,nombre',
+            ...(\App\Support\Esquema::columna('orden_items', 'promocion_id') ? ['items.promocion:id,nombre'] : []),
             'pagos',
         ])->findOrFail($id);
 
@@ -3759,6 +4837,23 @@ class OrdenController extends Controller
         // rama de abajo, que reparte números sin reservarlos.
         'armenia' => ['Decasa Norte', 'Decasa Vía El Edén', 'Decasa Vía Jardines', 'Bodega Fábrica', 'Tienda Virtual', 'Independientes'],
     ];
+
+    /**
+     * Por qué no se puede compartir una venta con esta persona (null si sí).
+     *
+     * Antes el servidor aceptaba a cualquiera y solo la pantalla filtraba. Se
+     * comparte con vendedores, supervisores, independientes y con quien tiene
+     * en su ficha "Apto para ventas" o "Apto para compartir ventas" (usuario,
+     * 2026-11-25: un conductor que ayudó a cerrar la venta).
+     */
+    private static function porQueNoSeComparteCon(int $usuarioId): ?string
+    {
+        $u = Usuario::find($usuarioId);
+        if (! $u) return 'No se encontró con quién se comparte la venta.';
+        if ($u->puedeCompartirVentas()) return null;
+
+        return "Con {$u->nombre} no se pueden compartir ventas: en Trabajadores → su ficha, prende \"Apto para compartir ventas\".";
+    }
 
     /**
      * Se lleva a la tienda nueva lo que la orden tenía apartado en la vieja.
@@ -3943,7 +5038,7 @@ class OrdenController extends Controller
             $bloqueos[] = 'Va en camino en un camión. Primero sácala de la ruta.';
         }
         if (Comision::where('orden_id', $orden->id)->where('estado', 'pagada')->exists()) {
-            $bloqueos[] = 'Tiene una comisión ya pagada. Esa plata ya salió: el ajuste se hace en la liquidación.';
+            $bloqueos[] = 'Tiene una bonificación ya pagada. Esa plata ya salió: el ajuste se hace en la liquidación.';
         }
 
         $pagos  = $orden->pagos()->get();
@@ -3968,7 +5063,7 @@ class OrdenController extends Controller
             $avisos[] = 'Lo que tenía apartado y no se ha entregado vuelve a quedar libre en el inventario.';
         }
         if (Comision::where('orden_id', $orden->id)->where('estado', '!=', 'pagada')->exists()) {
-            $avisos[] = 'Se borran sus comisiones sin pagar, y deja de sumar a la meta de la tienda.';
+            $avisos[] = 'Se borran sus bonificaciones sin pagar, y deja de sumar a la meta de la tienda.';
         }
 
         return [
@@ -4076,7 +5171,7 @@ class OrdenController extends Controller
             // La foto de cómo estaba, antes de tocar nada.
             $foto = $orden->fresh(['items.producto:id,nombre', 'pagos', 'cliente:id,nombre',
                                    'vendedor:id,nombre', 'tienda:id,nombre'])?->toArray() ?? [];
-            $foto['comisiones'] = Comision::where('orden_id', $orden->id)->get()->toArray();
+            $foto['comisiones'] = Comision::where('orden_id', $orden->id)->get()->makeVisible('reglas_usadas')->toArray();
 
             foreach ($orden->items as $item) {
                 if ($item->devuelto_en || ! $item->producto_id) continue;
@@ -4132,12 +5227,11 @@ class OrdenController extends Controller
             ]);
 
             // Lo que cuelga de la orden y no se borra solo.
-            DB::table('produccion_retornos')->whereIn('produccion_id', $produccionIds)->delete();
-            DB::table('produccion_pasos')->whereIn('produccion_id', $produccionIds)->delete();
-            Produccion::whereIn('id', $produccionIds)->delete();
+            // Las piezas del taller se van con la orden, también las canceladas.
+            Produccion::borrarConLoQueCuelga($produccionIds);
             DespachoItem::where('orden_id', $orden->id)->delete();
             Comision::where('orden_id', $orden->id)->delete();
-            $orden->pagos()->delete();
+            Pago::borrarDeLaOrden($orden->id, "Orden {$referencia} eliminada: {$data['motivo']}");
             OrdenItem::whereIn('id', $itemIds)->delete();
             $orden->delete();
         });
@@ -4242,10 +5336,10 @@ class OrdenController extends Controller
             ConsumoTelas::liberarOrden($orden);
 
             $itemIds = $orden->items->pluck('id');
-            Produccion::whereIn('orden_item_id', $itemIds)->delete();
+            Produccion::borrarConLoQueCuelga(Produccion::whereIn('orden_item_id', $itemIds)->pluck('id'));
             DB::table('consultas_costo')->where('orden_id', $orden->id)->delete();
             DB::table('orden_ediciones')->where('orden_id', $orden->id)->delete();
-            $orden->pagos()->delete();
+            Pago::borrarDeLaOrden($orden->id, 'Borrador eliminado');
             OrdenItem::whereIn('id', $itemIds)->delete();
             $orden->delete();
         });
@@ -4294,6 +5388,68 @@ class OrdenController extends Controller
         );
 
         return response()->json($resultado);
+    }
+
+    /**
+     * PATCH /api/ordenes/{id}/fecha-venta — la venta era del 31 y se subió el
+     * 1 (usuario, 2026-11-20). Solo un super admin: mueve la venta de mes en
+     * reportes, metas y bonificaciones. Ver App\Services\CambiarFechaDeVenta.
+     */
+    public function cambiarFechaVenta(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if (! \App\Support\RangoDeUsuarios::esSuperAdmin($usuario)) {
+            return response()->json(['message' => 'Solo un super admin puede cambiar la fecha de una venta.'], 403);
+        }
+
+        $data = $request->validate([
+            'fecha'  => 'required|date_format:Y-m-d|after:2020-01-01',
+            'motivo' => 'nullable|string|max:200',
+        ]);
+
+        $orden = Orden::findOrFail($id);
+        $r = \App\Services\CambiarFechaDeVenta::aplicar($orden, $data['fecha'], $usuario, $data['motivo'] ?? null);
+
+        return response()->json([
+            'created_at' => $r['orden']->created_at,
+            'avisos'     => $r['avisos'],
+        ]);
+    }
+
+    /**
+     * POST /api/ordenes/{id}/agregar-entregado
+     *
+     * Agregar a una orden ya entregada el producto que se le olvidó al
+     * vendedor (solo super admin, usuario 2026-11-24). Ver
+     * App\Services\AgregarProductoEntregado.
+     */
+    public function agregarProductoEntregado(Request $request, int $id)
+    {
+        $usuario = $request->user();
+        if (! \App\Support\RangoDeUsuarios::esSuperAdmin($usuario)) {
+            return response()->json(['message' => 'Solo un super admin puede agregar productos a una orden ya entregada.'], 403);
+        }
+
+        $data = $request->validate([
+            'tipo'            => 'required|in:catalogo,otro',
+            'producto_id'     => 'required_if:tipo,catalogo|nullable|integer|exists:productos,id',
+            'variante_id'     => 'nullable|integer',
+            'combo_config_id' => 'nullable|integer',
+            'sale_de'         => 'required_if:tipo,catalogo|nullable|in:tienda,ninguna',
+            'tienda_id'       => 'required_if:sale_de,tienda|nullable|integer|exists:tiendas,id',
+            'nombre'          => 'required_if:tipo,otro|nullable|string|max:200',
+            'cantidad'        => 'required|integer|min:1|max:999',
+            'precio_unitario' => 'required|numeric|min:1',
+            'motivo'          => 'required|string|min:3|max:300',
+        ]);
+
+        $orden = Orden::findOrFail($id);
+        $r = \App\Services\AgregarProductoEntregado::aplicar($orden, $data, $usuario);
+
+        return response()->json([
+            'message' => 'Producto agregado. La orden queda entregada con un total de $' . number_format((float) $r['orden']->valor_total, 0, ',', '.') . '.',
+            'avisos'  => $r['avisos'],
+        ]);
     }
 
     /** PATCH /api/ordenes/{id}/numeracion — corregir el número a mano. */

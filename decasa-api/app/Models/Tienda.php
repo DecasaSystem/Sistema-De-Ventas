@@ -9,7 +9,9 @@ class Tienda extends Model
     const UPDATED_AT = null;
 
     protected $fillable = ['nombre', 'ciudad', 'direccion', 'telefono', 'activa', 'cerrada_en', 'es_fabrica',
-                           'es_independientes', 'comisiones_compartidas', 'comision_periodicidad'];
+                           'es_independientes', 'comisiones_compartidas', 'comision_periodicidad',
+                           // Lo que se le dice al cliente (ver SedesYHorario).
+                           'visible_publico', 'nombre_publico', 'maps_url', 'horario'];
 
     protected function casts(): array
     {
@@ -21,6 +23,9 @@ class Tienda extends Model
             // Si aqui la comision es del equipo o de cada quien. Ver la
             // migracion `cada_tienda_decide_si_comparte_comisiones`.
             'comisiones_compartidas' => 'boolean',
+            'visible_publico'        => 'boolean',
+            // Solo si esta sede abre distinto del horario general.
+            'horario'                => 'array',
         ];
     }
 
@@ -77,6 +82,12 @@ class Tienda extends Model
         return self::$fechasDeCierre = static::whereNotNull('cerrada_en')->get(['id', 'cerrada_en'])
             ->mapWithKeys(fn ($t) => [(int) $t->id => $t->cerrada_en->toDateString()])
             ->all();
+    }
+
+    /** El día en que cerró la tienda ('Y-m-d'), o null si sigue abierta. */
+    public static function fechaDeCierre(int $tiendaId): ?string
+    {
+        return self::fechasDeCierre()[$tiendaId] ?? null;
     }
 
     private static array $cerradas = [];

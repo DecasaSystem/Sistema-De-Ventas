@@ -1,4 +1,9 @@
 <script setup>
+// Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import { useReglasComision } from '@/composables/useReglasComision'
+import { hoyBogota } from '@/utils/fechas'
+import { divisor } from '@/utils/reglasComision'
+const reglasCom = useReglasComision()
 import IconoS from '@/components/common/IconoS.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
@@ -9,24 +14,40 @@ import api from '@/api'
 import { getVariantes } from '@/api/inventario'
 import { getReservaInfo, getReservaStockLote } from '@/api/reserva'
 import { updateCliente } from '@/api/clientes'
+import AvisosCliente from '@/components/clientes/AvisosCliente.vue'
+import { digitoVerificacion } from '@/utils/revisarCliente'
 import { SPECS_TEMPLATES, resolverCategoria, camposParaModo, specsToDescripcion, extraerDimensiones } from '@/constants/specsConfig'
 import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
 import ResumenOrdenModal from '@/components/ordenes/ResumenOrdenModal.vue'
-import { cloudinaryOpt } from '@/utils/cloudinary'
-import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
+import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
+import { esVideo, miniatura } from '@/utils/video'
+import AgregarVideo from '@/components/common/AgregarVideo.vue'
+import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
+import { useVisorFoto } from '@/composables/useVisorFoto'
+import { comprimirImagen, comprimirAlTomar, fotoSigueAhi, errorFotoPerdida, esPdf, nombreParaSubir } from '@/utils/comprimirImagen'
 import { useBorradorLocal } from '@/composables/useBorradorLocal'
 import { piezasPorJuego, piezasDeOpcion, enJuegos, precioPieza } from '@/utils/juegos'
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
+import { getPromocionesVigentes } from '@/api/promociones'
+import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta, textoAlcance } from '@/utils/promociones'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
-import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, TruckIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AnexoFirma from '@/components/anexo/AnexoFirma.vue'
-import { crearAnexo, getAnexo, getAnexoPublico, firmarAnexo, enviarAnexoEmail, pdfAnexo } from '@/api/anexos'
+import { useTextosNegocio, cargarTextosNegocio, rellenar, datosEmpresa, FABRICA } from '@/utils/textosNegocio'
+import { specsParaCliente, soloHttps, tipoParaCliente, tipoDeItemCarrito, trabajoTexto } from '@/utils/resumenParaFirma'
+import { crearAnexo, getAnexo, anexoEnCurso, getAnexoPublico, firmarAnexo, enviarAnexoEmail, pdfAnexo, anularAnexo, pdfDeclaracion, anexosSinOrden, crearOrdenDeAnexo, cambiarCrearAlFirmar } from '@/api/anexos'
+import FichaEspecialEditor from '@/components/anexo/FichaEspecialEditor.vue'
+import { useAjustesDeclaracion, aplicaDeclaracion, limpiarFicha, faltaEnFicha } from '@/utils/declaracionEspeciales'
+import { useAjustesSistema } from '@/utils/ajustesSistema'
+import { describirTrabajo, trabajosParaFormulario } from '@/utils/trabajosRestauracion'
 import BocetoCanvas from '@/components/BocetoCanvas.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
+import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
 import ComboInput from '@/components/common/ComboInput.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
 const router = useRouter()
@@ -43,7 +64,10 @@ const modoCotizacion = computed(() => route.query.modo === 'cotizacion')
 // crear se confirma ese borrador por la misma puerta que una orden nueva
 // (stock, descuentos, firma, anticipo, producción, avisos). Ver
 // cargarBorradorServidor().
-const borradorId = Number(route.query.borrador) || null
+// Una cotización que se pasa a orden se carga igual que un borrador (misma
+// fila, mismos ítems) y se crea por la misma puerta, con todo lo de una venta.
+const cotizacionOrigenId = Number(route.query.cotizacion) || null
+const borradorId = Number(route.query.borrador) || cotizacionOrigenId || null
 const cargandoBorradorServidor = ref(!!borradorId)
 const borradorServidor = ref(null)   // { id, cliente } para el encabezado
 // Ya se le pidió el precio al taller cuando se guardó: no se pide otra vez.
@@ -62,7 +86,18 @@ const motivoSerie = ref('')
 const contactoNombre   = ref('')
 const contactoTelefono = ref('')
 const contactoEmail    = ref('')
-const diasVigencia     = ref(15)
+// Los días por defecto se cambian en Gestión → Documentos → Cotización. Solo
+// se ponen si el vendedor no ha escogido otros (ni vienen de un respaldo).
+const textosNegocio    = useTextosNegocio()
+const diasVigencia     = ref(textosNegocio.cotizacion.dias_vigencia)
+let vigenciaTocada = false
+cargarTextosNegocio().then(t => {
+  if (!vigenciaTocada && diasVigencia.value === FABRICA.cotizacion.dias_vigencia) diasVigencia.value = t.cotizacion.dias_vigencia
+})
+// Las opciones de siempre, más la de Gestión si es otra.
+const opcionesVigencia = computed(() =>
+  [...new Set([8, 15, 30, 60, Number(textosNegocio.cotizacion.dias_vigencia), Number(diasVigencia.value)])]
+    .filter(n => n > 0).sort((a, b) => a - b))
 
 // ── Pasos ─────────────────────────────────────────────────────────────────────
 const step = ref(1)
@@ -95,7 +130,7 @@ const clienteResultados = ref([])
 const clienteSeleccionado = ref(null)
 const buscandoCliente   = ref(false)
 const modoNuevoCliente  = ref(false)
-const nuevoCliente = ref({ nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '' })
+const nuevoCliente = ref({ nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' })
 const creandoCliente = ref(false)
 const errCliente = ref('')
 
@@ -139,7 +174,7 @@ function usarClienteExistente(c) {
   seleccionarCliente(c)
   modoNuevoCliente.value  = false
   posiblesDuplicados.value = []
-  nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '' }
+  nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' }
 }
 
 // Completar datos de interesado antes de continuar
@@ -167,6 +202,45 @@ watch(clienteSeleccionado, (c) => {
   }
 })
 
+/**
+ * Los avisos de datos mal escritos (utils/revisarCliente.js, la misma regla
+ * que revisa al facturar). En el formulario el arreglo solo llena los campos;
+ * en un cliente ya guardado se guarda de una vez.
+ */
+function esEmpresa(c) {
+  return c?.tipo_persona === 'juridica' || c?.tipo_documento === 'NIT'
+}
+function ponerTipoCliente(empresa) {
+  Object.assign(nuevoCliente.value, empresa
+    ? { tipo_persona: 'juridica', tipo_documento: 'NIT' }
+    : { tipo_persona: 'natural', tipo_documento: 'CC', dv: '' })
+}
+const dvNuevoCliente = computed(() => {
+  const d = String(nuevoCliente.value.cedula || '').replace(/\D/g, '')
+  return esEmpresa(nuevoCliente.value) && d.length >= 6 ? String(digitoVerificacion(d)) : ''
+})
+function arreglarNuevoCliente(a) {
+  Object.assign(nuevoCliente.value, a.arreglo.campos)
+}
+function arreglarCompletarCliente(a) {
+  Object.assign(formCompletarCliente.value, a.arreglo.campos)
+}
+const corrigiendoCliente = ref('')
+async function arreglarClienteSeleccionado(a) {
+  const c = clienteSeleccionado.value
+  if (!c?.id) return
+  corrigiendoCliente.value = a.codigo
+  try {
+    const { data } = await updateCliente(c.id, a.arreglo.campos)
+    clienteSeleccionado.value = { ...c, ...a.arreglo.campos, ...(data ?? {}) }
+    toast.success('Cliente corregido: ' + a.arreglo.texto)
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo corregir el cliente')
+  } finally {
+    corrigiendoCliente.value = ''
+  }
+}
+
 async function completarYConvertirCliente() {
   errCompletarCliente.value = ''
   const f = formCompletarCliente.value
@@ -184,6 +258,8 @@ async function completarYConvertirCliente() {
       telefono:  f.telefono.trim(),
       email:     f.email.trim() || null,
       direccion: f.direccion.trim(),
+      // Lo que se corrigió con un aviso (empresa con NIT, su dígito).
+      ...Object.fromEntries(['tipo_documento', 'tipo_persona', 'dv'].filter(k => f[k]).map(k => [k, f[k]])),
     }
     await updateCliente(clienteSeleccionado.value.id, payload)
     clienteSeleccionado.value = { ...clienteSeleccionado.value, ...payload }
@@ -268,10 +344,15 @@ async function crearCliente() {
   }
   creandoCliente.value = true
   try {
-    const { data } = await api.post('/clientes', nuevoCliente.value)
+    // Persona o empresa (NIT) va con el cliente para no corregirlo al facturar;
+    // sin documento no se manda (un interesado puede no tenerlo todavía).
+    const payload = { ...nuevoCliente.value }
+    if (!String(payload.cedula || '').trim()) { delete payload.tipo_documento; delete payload.dv }
+    if (payload.tipo_documento !== 'NIT') delete payload.dv
+    const { data } = await api.post('/clientes', payload)
     seleccionarCliente(data)
     modoNuevoCliente.value = false
-    nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '' }
+    nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' }
   } catch (e) {
     errCliente.value = e.response?.data?.message ?? 'Error al crear cliente'
   } finally {
@@ -283,6 +364,29 @@ async function crearCliente() {
 // ── Paso 1: Tienda + Canal ────────────────────────────────────────────────────
 const tiendaId = ref(auth.usuario?.tienda_default_id ?? '')
 const canal = ref('fisica')
+
+// Promociones que corren hoy en la tienda de la venta (Inventario →
+// Promociones). Cuenta la tienda donde se vende, no de dónde sale el mueble.
+// Si la consulta falla se vende a precio de lista: el vendedor todavía puede
+// poner el descuento a mano.
+const promocionesVigentes = ref([])
+let pedidoPromos = 0
+watch(tiendaId, async (id) => {
+  const este = ++pedidoPromos
+  if (!id) { promocionesVigentes.value = []; return }
+  try {
+    const { data } = await getPromocionesVigentes(id)
+    if (este === pedidoPromos) promocionesVigentes.value = data ?? []
+  } catch {
+    if (este === pedidoPromos) promocionesVigentes.value = []
+  }
+}, { immediate: true })
+
+/** La promoción que le toca a esa línea, o null. */
+function promoDe(item) {
+  // La tienda de la venta: de ahí sale la línea si no dice otra (la pieza puntual lo mira).
+  return promoParaItem(promocionesVigentes.value, item, tiendaId.value)
+}
 
 const canalesopts = [
   { value: 'fisica',     label: 'Física' },
@@ -312,6 +416,9 @@ watch(canal, (nuevoCanal) => {
 
 // Si las tiendas cargan después de que el usuario ya cambió el canal
 watch(tiendaVirtualId, (id) => {
+  // Al seguir un borrador la tienda es la suya: si las tiendas llegan después
+  // que el borrador, esto la cambiaba por Tienda Virtual.
+  if (borradorId) return
   if (id && canal.value !== 'fisica' && !auth.usuario?.tienda_default_id) tiendaId.value = id
 })
 
@@ -366,9 +473,66 @@ watch(tiendasConStock, (lista) => {
   }
 }, { immediate: true })
 
-// Formulario para restauraciones
-const restauracionItem = ref({ nombre_mueble: '', descripcion_trabajo: '', cantidad: 1, precio_unitario: 0, foto_blob: null, foto_preview: null, _retapizar: false, _telaSelections: {} })
+// Formulario para restauraciones. Los trabajos se marcan de la lista de
+// Gestión → Ajustes, cada uno con su cantidad, y `descripcion_trabajo` queda
+// como el espacio de notas; al agregar el mueble se juntan en un solo texto
+// (utils/trabajosRestauracion.js).
+const ajustesRest = useAjustesSistema()
+const nuevoRestauracionItem = () => ({
+  nombre_mueble: '', descripcion_trabajo: '', cantidad: 1, precio_unitario: 0, foto_blob: null, foto_preview: null,
+  _retapizar: false, _telaSelections: {},
+  trabajos: trabajosParaFormulario(ajustesRest.value.trabajos_restauracion),
+})
+const restauracionItem = ref(nuevoRestauracionItem())
 const restauracionCalc = ref({ calculando: false, resultado: null, mostrar: false })
+const trabajoPropio = ref('')
+
+// La lista llega después de abrir la pantalla (o la cambió un supervisor):
+// se agregan los que falten sin tocar lo que ya se marcó.
+watch(() => ajustesRest.value.trabajos_restauracion, (nombres) => {
+  const f = restauracionItem.value
+  f.trabajos ??= []
+  for (const n of nombres ?? []) {
+    if (!f.trabajos.some(t => t.nombre.toLowerCase() === n.toLowerCase())) {
+      f.trabajos.push({ nombre: n, marcado: false, cantidad: f.cantidad || 1, propio: false })
+    }
+  }
+}, { immediate: true })
+
+// Ningún trabajo puede ser para más unidades de las que trae el cliente; si
+// sube la cantidad, los marcados con el total suben con ella.
+watch(() => restauracionItem.value.cantidad, (nueva, vieja) => {
+  const n = Math.max(1, Math.floor(Number(nueva) || 1))
+  for (const t of restauracionItem.value.trabajos ?? []) {
+    if (t.cantidad > n || t.cantidad === vieja) t.cantidad = n
+  }
+})
+
+function marcarTrabajo(t) {
+  t.marcado = !t.marcado
+  if (t.marcado) t.cantidad = Math.max(1, Math.floor(Number(restauracionItem.value.cantidad) || 1))
+}
+
+function agregarTrabajoPropio() {
+  const nombre = trabajoPropio.value.trim()
+  if (!nombre) return
+  const f = restauracionItem.value
+  f.trabajos ??= []
+  const ya = f.trabajos.find(t => t.nombre.toLowerCase() === nombre.toLowerCase())
+  if (ya) { if (!ya.marcado) marcarTrabajo(ya) }
+  else f.trabajos.push({ nombre, marcado: true, cantidad: Math.max(1, Math.floor(Number(f.cantidad) || 1)), propio: true })
+  trabajoPropio.value = ''
+}
+
+function quitarTrabajoPropio(i) {
+  restauracionItem.value.trabajos.splice(i, 1)
+}
+
+/** Lo que hay que hacerle, ya junto: trabajos con su cantidad + notas. */
+const trabajoRestauracionTexto = computed(() => {
+  const f = restauracionItem.value
+  return describirTrabajo(f.trabajos, f.descripcion_trabajo, f.cantidad)
+})
 
 async function onFotoRestauracionForm(event) {
   const original = event.target.files[0]
@@ -407,7 +571,7 @@ async function calcularRestauracionForm() {
     const { data } = await api.post('/calcular-precio-item', {
       es_restauracion: true,
       nombre:     f.nombre_mueble.trim(),
-      trabajo:    f.descripcion_trabajo.trim() || undefined,
+      trabajo:    trabajoRestauracionTexto.value || undefined,
       cantidad:   f.cantidad,
       boceto_url: boceto_url || undefined,
     })
@@ -429,7 +593,8 @@ function agregarItemRestauracion() {
   const f = restauracionItem.value
   if (!f.nombre_mueble.trim()) return
   restauracionCalc.value = { calculando: false, resultado: null, mostrar: false }
-  const specsBase = f.descripcion_trabajo.trim() ? { descripcion_trabajo: f.descripcion_trabajo.trim() } : {}
+  const trabajo   = trabajoRestauracionTexto.value
+  const specsBase = trabajo ? { descripcion_trabajo: trabajo } : {}
   if (f._retapizar) specsBase.retapizar = true
   items.value.push({
     producto_id: null,
@@ -460,7 +625,8 @@ function agregarItemRestauracion() {
     _precioReferencia:   null,
     _telaSelections:     f._retapizar ? { ...f._telaSelections } : {},
   })
-  restauracionItem.value = { nombre_mueble: '', descripcion_trabajo: '', cantidad: 1, precio_unitario: 0, foto_blob: null, foto_preview: null, _retapizar: false, _telaSelections: {} }
+  restauracionItem.value = nuevoRestauracionItem()
+  trabajoPropio.value = ''
 }
 
 // Producto no catalogado
@@ -854,6 +1020,8 @@ function confirmarVCAPedido(sinVariante = false) {
     label:    selecciones.map(s => s.opcion_nombre).join(' · '),
     precio:   selecciones.reduce((sum, s) => sum + Number(s.precio_adicional ?? 0), 0),
     configId: selecciones.length === 1 ? (selecciones[0].config_id ?? null) : null,
+    // Todas, para saber si alguna está en promoción (1.40 + con baúl).
+    configIds: selecciones.map(s => s.config_id).filter(Boolean),
   } : null
 
   if (editandoIdx.value !== null) {
@@ -862,6 +1030,10 @@ function confirmarVCAPedido(sinVariante = false) {
     const precio = variante?.precio > 0 ? variante.precio : Number(prod.precio_base ?? it.precio_unitario ?? 0)
     it.variante_label = variante?.label ?? null
     it._config_id     = variante?.configId ?? null
+    it._config_ids    = variante?.configIds ?? []
+    // Vuelve al precio de lista de la nueva versión: si tiene promoción, le toca.
+    it._sin_promo     = false
+    it._promocion_id  = null
     if (Number(it.precio_unitario) !== precio) {
       it.precio_unitario = precio
       toast.info(`Precio actualizado a $${pesos(precio)} por la nueva selección.`)
@@ -888,10 +1060,11 @@ function confirmarVCPickerOrden() {
   // para engancharla, y con dos elegidas guardar la primera sería mentir. El
   // texto sí las lleva todas.
   const configId = selecciones.length === 1 ? (selecciones[0].config_id ?? null) : null
+  const configIds = selecciones.map(s => s.config_id).filter(Boolean)
   if (vcPickerEsFabrica.value) {
-    _pushItemFabricaVC(prod, label, precioAdicional, configId)
+    _pushItemFabricaVC(prod, label, precioAdicional, configId, configIds)
   } else {
-    _pushItemVC(prod, label, precioAdicional, configId)
+    _pushItemVC(prod, label, precioAdicional, configId, configIds)
   }
   mostrarVCPicker.value = false
 }
@@ -1008,11 +1181,11 @@ function _pushItemFabrica(producto, variante) {
   fabricaStock.value = {}
 }
 
-function _pushItemVC(producto, varianteLabel, precioAdicional, configId = null) {
+function _pushItemVC(producto, varianteLabel, precioAdicional, configId = null, configIds = []) {
   const esOtraTienda = tiendaBusqueda.value && tiendaBusqueda.value != tiendaId.value
   const existe = items.value.find(i => i.producto_id === producto.id && i.variante_label === varianteLabel && !i._fabricar_pedido)
   if (! _colocarItem({
-    producto_id: producto.id, variante_id: null, _config_id: configId,
+    producto_id: producto.id, variante_id: null, _config_id: configId, _config_ids: configIds,
     tienda_origen_id: esOtraTienda ? (tiendaBusqueda.value ?? null) : null,
     nombre: producto.nombre, categoria: producto.categoria,
     variante_label: varianteLabel,
@@ -1029,10 +1202,10 @@ function _pushItemVC(producto, varianteLabel, precioAdicional, configId = null) 
   productoQuery.value = ''
 }
 
-function _pushItemFabricaVC(producto, varianteLabel, precioAdicional, configId = null) {
+function _pushItemFabricaVC(producto, varianteLabel, precioAdicional, configId = null, configIds = []) {
   const existe = items.value.find(i => i.producto_id === producto.id && i.variante_label === varianteLabel && i.tienda_origen_id === fabricaId.value && !i._fabricar_pedido)
   if (! _colocarItem({
-    producto_id: producto.id, variante_id: null, _config_id: configId,
+    producto_id: producto.id, variante_id: null, _config_id: configId, _config_ids: configIds,
     tienda_origen_id: fabricaId.value,
     nombre: producto.nombre, categoria: producto.categoria,
     variante_label: varianteLabel,
@@ -1221,7 +1394,7 @@ async function cambiarVariante(idx) {
   try {
     const [producto, telas] = await Promise.all([
       api.get(`/productos/${item.producto_id}`, { params: { tienda_id: tienda } }).then(r => r.data),
-      getVariantes(item.producto_id, tienda).then(r => r.data).catch(() => []),
+      getVariantes(item.producto_id, tienda, false, true).then(r => r.data).catch(() => []),
     ])
 
     editandoIdx.value = idx
@@ -1321,7 +1494,7 @@ async function agregarItem(producto) {
     cargandoVariantes.value = true
     mostrarVariantePicker.value = true
     try {
-      const { data } = await getVariantes(producto.id, tiendaConsulta)
+      const { data } = await getVariantes(producto.id, tiendaConsulta, false, true)
       variantesDisponibles.value = data
       // Si no hay variantes tapizado registradas, buscar variantes personalizadas
       if (data.length === 0 && tiendaConsulta) {
@@ -1384,15 +1557,23 @@ function _pushItem(producto, variante) {
     ? (variante.stock_libre ?? 0)
     : stockLibre(producto)
 
+  // La medida sin tela ("1.40 · tela por definir"): la tela se escoge
+  // después, desde la orden, y no se despacha sin ella.
+  // Con el ajuste apagado es solo la medida ("Cuero"), como cualquier producto.
+  const telaPorDefinir = !!variante?._tela_por_definir && pideTela.value
   const varianteLabel = variante
-    ? (variante.medida
-        ? variante.medida
-        : [variante.marca, variante.marca_tela, variante.nombre_color, variante._config_label].filter(Boolean).join(' · '))
+    ? (variante._tela_por_definir
+        ? (telaPorDefinir ? `${variante._config_label} · tela por definir` : variante._config_label)
+        : variante.medida
+          ? variante.medida
+          : [variante.marca, variante.marca_tela, variante.nombre_color, variante._config_label].filter(Boolean).join(' · '))
     : null
 
   const comboKey = variante?._combo_id ?? null
+  // La medida también separa: "1.40 sin tela" y "sin especificar" no son el mismo.
   const existe = items.value.find((i) =>
-    i.producto_id === producto.id && i.variante_id === (variante?.id ?? null) && i._combo_id === comboKey && !i._fabricar_pedido
+    i.producto_id === producto.id && i.variante_id === (variante?.id ?? null) && i._combo_id === comboKey &&
+    (i._config_id ?? null) === (variante?._config_id ?? null) && !i._fabricar_pedido
   )
 
   if (! _colocarItem({
@@ -1400,6 +1581,7 @@ function _pushItem(producto, variante) {
     variante_id: variante?.id ?? null,
     _combo_id:   variante?._combo_id ?? null,
     _config_id:  variante?._config_id ?? null,
+    _tela_por_definir: telaPorDefinir,
     tienda_origen_id: esOtraTienda ? (tiendaBusqueda.value ?? null) : null,
     nombre: producto.nombre,
     categoria: producto.categoria,
@@ -1455,6 +1637,7 @@ function fabricarBajoPedido(producto, variante = null) {
     producto_id: producto.id,
     variante_id: null,
     _config_id: variante?.configId ?? null,
+    _config_ids: variante?.configIds ?? [],
     tienda_origen_id: null,
     nombre: producto.nombre,
     categoria: producto.categoria,
@@ -1498,6 +1681,7 @@ function agregarPersonalizado(producto, variante = null) {
     producto_id:         producto.id,
     variante_id:         null,
     _config_id:          variante?.configId ?? null,
+    _config_ids:         variante?.configIds ?? [],
     tienda_origen_id:    null,
     nombre:              producto.nombre,
     categoria:           producto.categoria,
@@ -1594,8 +1778,14 @@ function toggleRetapizar(item) {
  */
 const TRABAJOS_FABRICA = [
   { k: 'tela',    label: 'Cambio de tela',  icono: '🧵' },
-  { k: 'color',   label: 'Cambio de color', icono: '🎨' },
-  { k: 'arreglo', label: 'Arreglo',         icono: '🔧' },
+  { k: 'color',   label: 'Cambio de color', icono: '🎨',
+    pregunta: '¿Qué color lleva?', ejemplo: 'Ej: lacar en nogal oscuro, patas en negro mate…' },
+  { k: 'arreglo', label: 'Arreglo',         icono: '🔧',
+    pregunta: '¿Qué hay que arreglarle?', ejemplo: 'Ej: cambiar pata rota, ajustar cajón, retocar rayón del brazo…' },
+  // Agregarle o cambiarle algo que no está roto: el comedor de la tienda con
+  // cubierta de madera en vez de vidrio.
+  { k: 'modificacion', label: 'Modificación', icono: '🪚',
+    pregunta: '¿Qué se le agrega o se le cambia?', ejemplo: 'Ej: cubierta de madera en vez de vidrio, agregarle un cajón, otras patas…' },
 ]
 function trabajoDe(item) { return item._trabajoFabrica || 'tela' }
 function trabajoInfo(item) { return TRABAJOS_FABRICA.find(t => t.k === trabajoDe(item)) }
@@ -1640,6 +1830,13 @@ async function onAgregarFotosItem(item, event) {
     item.boceto_urls.push('')
     item.boceto_previews.push(URL.createObjectURL(file))
   }
+}
+
+/** Un video corto (ya subido: no se guarda en el respaldo del celular). */
+function onVideoItem(item, url) {
+  item.boceto_blobs.push(null)
+  item.boceto_urls.push(url)
+  item.boceto_previews.push(miniatura(url))
 }
 
 function onQuitarFotoItem(item, idx) {
@@ -1765,14 +1962,27 @@ const fechaSugeridaVendedor = ref('')
 const esCompartida         = ref(false)
 const covendedorId         = ref(null)
 
-// Un independiente que cierra una venta con el contacto de un almacen: la
-// mitad se le abona a esa tienda para su meta y la otra mitad queda para el.
+// Compartir la venta con otra tienda, 50/50: la mitad le suma a la meta (y a
+// la bonificación) de esa tienda y la otra mitad queda para quien vendió.
+// Nació para los independientes; desde el 2026-11-12 lo hace cualquiera
+// (dueño: vendedores de tienda y supervisores también). No se comparte con la
+// tienda de la orden ni con la propia.
 const tiendaAbonadaId = ref(null)
 const tiendasAbonables = computed(() =>
-  tiendas.value.filter(t => !t.es_fabrica && !t.es_independientes && t.id !== tiendaId.value)
+  tiendas.value.filter(t => !t.es_fabrica && !t.es_independientes && t.id !== tiendaId.value
+    && t.id !== auth.usuario?.tienda_default_id)
 )
+// Con otro asesor o con una tienda, no las dos (el servidor lo frena igual).
+watch(tiendaAbonadaId, (id) => { if (id) esCompartida.value = false })
+watch(tiendasAbonables, (lista) => {
+  if (tiendaAbonadaId.value && !lista.some(t => t.id === tiendaAbonadaId.value)) tiendaAbonadaId.value = null
+})
 const vendedoresLista      = ref([])
 const cargandoVendedores   = ref(false)
+// El co-vendedor escogido no es de ventas (conductor, taller): no tiene tienda
+// y su mitad no suma a ninguna meta (cobra su 5 % aparte).
+const covendedorAyuda      = computed(() =>
+  vendedoresLista.value.find(v => v.id === covendedorId.value && v.ayuda_en_ventas) ?? null)
 const submitting           = ref(false)
 
 // Una clave por formulario, la misma en cada reintento. Si el internet se
@@ -1785,6 +1995,7 @@ let claveEnvio = globalThis.crypto?.randomUUID?.()
   ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
 const modoGuardarBorrador  = ref(false)
 const entregaInmediata     = ref(false)  // venta directa: el cliente se lleva los productos ya
+const recogeEnTienda       = ref(false)  // lo recoge en la tienda más tarde: no va en el camión
 const enviarPdfAlGuardarBorrador = ref(false) // true solo si se usó "Guardar borrador y enviar PDF"
 const cooldown             = ref(0)   // segundos restantes antes de poder reintentar
 let   cooldownTimer        = null
@@ -1834,6 +2045,9 @@ function lineasDeLaOrden() {
     return {
       producto_id:   i.producto_id || null,
       nombre_custom: i.producto_id ? null : (i.nombre_custom || null),
+      // La tela y la medida también: si se cambian, lo firmado ya no es lo que va.
+      variante_id:     i.variante_id || null,
+      combo_config_id: i._config_id  || null,
       cantidad,
       precio_unitario,
     }
@@ -1843,39 +2057,215 @@ function huellaLocal() {
   return JSON.stringify({ l: lineasDeLaOrden(), t: Math.round(valorTotal.value) })
 }
 
-/** Lo que el cliente ve de su pedido antes de firmar. */
+/**
+ * Lo que el cliente ve de su pedido antes de firmar: TODO, como si tuviera la
+ * orden en la mano —productos con su tela y medida, cómo se hace lo
+ * personalizado y sus bocetos, la plata y la entrega—. La foto de cada
+ * producto la pone el servidor desde el catálogo. Ver utils/resumenParaFirma.
+ */
 function resumenParaCliente() {
+  const total    = Math.round(valorTotal.value)
+  const anticipo = Math.round(Number(anticipo_monto.value) || 0)
   return {
-    items: items.value.map(i => ({
-      nombre:   i.nombre,
-      detalle:  [i.variante_label, i._regalo ? 'Obsequio' : null, i._cotizarPrecio ? 'Precio por confirmar' : null].filter(Boolean).join(' · ') || null,
-      cantidad: i.cantidad,
-      precio:   i._cotizarPrecio ? 0 : precioEfectivo(i),
-    })),
-    descuentos:    Math.round((Number(descuentoTotal.value) || 0) + (Number(descuentoCondicionado.value) || 0)),
-    total:         Math.round(valorTotal.value),
-    anticipo:      Math.round(Number(anticipo_monto.value) || 0),
-    fecha_entrega: fechaSugeridaVendedor.value || null,
-    tienda:        tiendas.value.find(t => t.id == tiendaId.value)?.nombre ?? null,
-    lineas:        lineasDeLaOrden(),
+    items: items.value.map(i => {
+      const precio = i._cotizarPrecio ? 0 : precioEfectivo(i)
+      // El descuento propio de ese producto: el cliente ve el precio de
+      // antes y cuánto se le rebajó, no solo el precio final.
+      const rebaja = i._cotizarPrecio ? 0 : descuentoItemMonto(i)
+      return {
+        nombre:   i.nombre,
+        tipo:     tipoParaCliente(tipoDeItemCarrito(i), i._retapizar ? trabajoTexto(trabajoDe(i)) : null),
+        juego:    textoJuegoItem(i),
+        detalle:  [i.variante_label, i._regalo ? 'Obsequio (sin costo)' : null, i._cotizarPrecio ? 'Precio por confirmar' : null].filter(Boolean).join(' · ') || null,
+        cantidad: i.cantidad,
+        precio,
+        precio_lista: rebaja > 0 ? Number(i.precio_unitario) : null,
+        // Cuando se le prometió una fecha distinta a este producto.
+        fecha_entrega: i.fecha_entrega_prometida || null,
+        se_lo_lleva: !!(sePuedeLlevar(i) && i._llevar_ahora),
+        obsequio: !!i._regalo,
+        specs:    specsParaCliente(specsParaGuardar(i), i.nombre, i.categoria),
+        bocetos:  soloHttps(i.boceto_urls),
+      }
+    }),
+    // Lo que espera precio del taller no suma al total todavía.
+    precio_pendiente:   items.value.some(i => i._cotizarPrecio),
+    subtotal:           Math.round(subtotalItems.value),
+    descuentos:         Math.round((Number(descuentoTotal.value) || 0) + (Number(descuentoCondicionado.value) || 0)),
+    descuento_efectivo: Math.round(Number(descuentoCondicionado.value) || 0),
+    // El flete: el cliente ve que se le cobra (y entra en la huella).
+    costo_envio:        costoEnvio.value,
+    total,
+    anticipo,
+    saldo:              Math.max(0, total - anticipo),
+    fecha_entrega:      fechaSugeridaVendedor.value || null,
+    tienda:             tiendas.value.find(t => t.id == tiendaId.value)?.nombre ?? null,
+    envio: {
+      departamento: departamentoEnvio.value || null,
+      ciudad:       ciudadEnvio.value || null,
+      direccion:    direccionEnvio.value || null,
+    },
+    // Lo demás que dice la orden: sus notas y cómo se paga el anticipo.
+    notas:              notas.value.trim() || null,
+    abonos:             resumenOrden.value.abonos.map(a => ({ monto: Math.round(a.monto), metodo: a.metodo })),
+    lineas:             lineasDeLaOrden(),
+  }
+}
+
+/**
+ * Las especificaciones de lo que se fabrica o se lleva al taller, tal como se
+ * guardan en la orden: con la tela elegida y el trabajo de fábrica. Es la
+ * misma cuenta para crear la orden y para lo que el cliente ve al firmar —si
+ * no, el cliente no veía la tela que escogió para su personalizado—.
+ */
+function specsParaGuardar(i) {
+  if (!(i.es_personalizado || i._retapizar)) return undefined
+  const s = { ...i.specs }
+  // Un arreglo o un cambio de color no lleva tela nueva: si se colara una, el
+  // servidor le apartaría metros que nadie usa.
+  if (!i._retapizar || esCambioTela(i)) {
+    for (const key of Object.keys(i._telaSelections ?? {})) {
+      const tela = telaResumidaCampo(i, key)
+      if (tela) s[key] = tela
+    }
+  }
+  if (i.specs_notas) s.notas = i.specs_notas
+  if (i._retapizar) s.trabajo = trabajoDe(i)
+  return Object.keys(s).length ? s : undefined
+}
+
+/**
+ * Sube los bocetos/fotos de lo personalizado que todavía estén solo en el
+ * teléfono. Lo usa crear la orden y también mandarla a firmar: el cliente
+ * tiene que ver el boceto de lo que va a firmar.
+ */
+async function subirBocetosPendientes() {
+  for (const item of items.value) {
+    if (!(item.es_personalizado || item._retapizar)) continue
+    for (let fi = 0; fi < item.boceto_blobs.length; fi++) {
+      if (item.boceto_blobs[fi] && !item.boceto_urls[fi]) {
+        if (!(await fotoSigueAhi(item.boceto_blobs[fi]))) {
+          throw errorFotoPerdida(`del boceto de "${item.nombre ?? 'un producto'}"`, { yaSeQuito: false })
+        }
+        const fd = new FormData()
+        fd.append('foto', await comprimirImagen(item.boceto_blobs[fi]), fi === 0 ? 'boceto.jpg' : `boceto_${fi}.jpg`)
+        fd.append('folder', 'bocetos')
+        const { data: uploadData } = await api.post('/upload/foto', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        item.boceto_urls[fi] = uploadData.url
+      }
+    }
   }
 }
 
 // Si el cliente firmó a distancia y después se cambió la orden, lo que firmó
 // ya no es lo que va. El servidor tampoco la deja crear así.
 const anexoDesactualizado = computed(() =>
-  anexo.value?.modo === 'remoto' && anexo.value?.lo_que_vio && anexo.value.lo_que_vio !== huellaLocal()
+  (anexo.value?.modo === 'remoto' && anexo.value?.lo_que_vio && anexo.value.lo_que_vio !== huellaLocal())
+  || declaracionDesactualizada.value
 )
+
+// ── Declaración de diseños especiales ────────────────────────────────────────
+// Lo que no está en el catálogo (y lo personalizado, si lo prenden en Gestión
+// → Ajustes) lleva una ficha que el cliente aprueba producto por producto y
+// firma con el anexo: una sola firma, dos documentos. Ver
+// utils/declaracionEspeciales.js y App\Support\DeclaracionEspeciales.
+const ajustesDeclaracion = useAjustesDeclaracion()
+// "Tela por definir" se puede apagar en Gestión → Ajustes (dueño, 2026-11-06):
+// apagado, la medida se vende sola, sin la marca ni el freno del despacho.
+const ajustesSistema = useAjustesSistema()
+const pideTela = computed(() => ajustesSistema.value.tela_por_definir !== false)
+function pideDeclaracion(i) {
+  return aplicaDeclaracion(tipoDeItemCarrito(i), ajustesDeclaracion.value)
+}
+const itemsDeclaracion = computed(() => items.value.filter(pideDeclaracion))
+
+/** Los productos que el cliente aprueba, como los guarda el servidor. */
+function especialesParaCliente() {
+  return itemsDeclaracion.value.map(i => ({
+    nombre:        i.nombre,
+    cantidad:      i.cantidad,
+    tipo:          tipoDeItemCarrito(i) === 'diseno_especial' ? 'Diseño especial' : 'Personalizado',
+    // Lo mismo que viaja al crear la orden: con esto se sabe si cambió.
+    producto_id:   i.producto_id || null,
+    nombre_custom: i.producto_id ? null : (i.nombre_custom || null),
+    ficha:         limpiarFicha(i.ficha_especial),
+    bocetos:       soloHttps(i.boceto_urls),
+  }))
+}
+/** Lo que el cliente aprobó, para saber si después se cambió (sin los bocetos). */
+function huellaDeclaracionLocal() {
+  return JSON.stringify(itemsDeclaracion.value.map(i => [i.producto_id || i.nombre_custom || i.nombre, limpiarFicha(i.ficha_especial)]))
+}
+/** El primero al que le falta algo en la ficha: sin eso no se puede mandar a aprobar. */
+const fichaIncompleta = computed(() => {
+  for (const i of itemsDeclaracion.value) {
+    const falta = faltaEnFicha(i.ficha_especial)
+    if (falta) return { item: i, falta }
+  }
+  return null
+})
+function avisarFichaIncompleta() {
+  const f = fichaIncompleta.value
+  if (!f) return false
+  toast.error(`Llena la ficha de "${f.item.nombre}" para la declaración de diseños especiales: falta ${f.falta}.`)
+  return true
+}
+// El cliente firmó (o tiene el enlace) sin estos productos especiales, o con
+// otra ficha: lo que aprobó ya no es lo que se va a fabricar. Con precio por
+// consultar y sin declaración, se pide al confirmar la cotización (igual que
+// el servidor).
+const declaracionDesactualizada = computed(() => {
+  if (!anexo.value || modoCotizacion.value || !itemsDeclaracion.value.length) return false
+  if (!anexo.value.declaracion) return !hayItemsCotizar.value
+  return !!anexo.value.lo_que_vio_decl && anexo.value.lo_que_vio_decl !== huellaDeclaracionLocal()
+})
+
+async function verPdfDeclaracion() {
+  try {
+    const res = await pdfDeclaracion(anexo.value.id)
+    window.open(URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })), '_blank')
+  } catch {
+    toast.error('No se pudo abrir el PDF de la declaración.')
+  }
+}
+
+// Firmó en papel: la foto de la declaración, como la del anexo.
+const declaracionFotoFile    = ref(null)
+const declaracionFotoUrl     = ref('')
+const declaracionFotoPreview = ref('')
+const subiendoDeclaracion    = ref(false)
+watch(declaracionFotoFile, (file) => {
+  if (declaracionFotoPreview.value) URL.revokeObjectURL(declaracionFotoPreview.value)
+  declaracionFotoPreview.value = file ? URL.createObjectURL(file) : ''
+  declaracionFotoUrl.value = ''
+})
+async function onDeclaracionFotoChange(e) {
+  const original = e.target.files?.[0]
+  e.target.value = ''
+  if (original) declaracionFotoFile.value = await comprimirAlTomar(original)
+}
 
 async function firmarAnexoAqui() {
   if (!clienteSeleccionado.value?.id || preparandoAnexo.value) return
+  if (avisarFichaIncompleta()) return
   preparandoAnexo.value = true
   try {
-    const { data } = await crearAnexo({ cliente_id: clienteSeleccionado.value.id, modo: 'presencial' })
+    // En la tienda el cliente también ve los bocetos: hay que subirlos antes.
+    if (itemsDeclaracion.value.length) await subirBocetosPendientes()
+    const lo_que_vio_decl = huellaDeclaracionLocal()
+    const { data } = await crearAnexo({
+      cliente_id: clienteSeleccionado.value.id, modo: 'presencial',
+      especiales: especialesParaCliente(),
+      // Solo restauración: el cliente firma el anexo de restauraciones.
+      restauracion: tipoOrden.value === 'restauracion',
+    })
     const { data: pub } = await getAnexoPublico(data.token)
     anexoIdAqui.value    = data.id
     anexoToken.value     = data.token
     anexoContenido.value = pub
+    anexoContenido.value._lo_que_vio_decl = lo_que_vio_decl
     mostrarAnexoAqui.value = true
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo abrir el anexo.')
@@ -1889,12 +2279,15 @@ async function guardarAnexoAqui(payload) {
   try {
     await firmarAnexo(anexoToken.value, {
       secciones: payload.secciones, checklist: payload.checklist,
+      declaracion_aprobados: payload.declaracion_aprobados,
       nombre: payload.nombre, documento: payload.documento, firma: payload.firma,
     })
     const { data } = await getAnexo(anexoIdAqui.value)
     ponerAnexo(data)
+    // Lo que aprobó de los especiales: si después se cambia una ficha, se nota.
+    anexo.value = { ...anexo.value, lo_que_vio_decl: anexoContenido.value?._lo_que_vio_decl ?? null }
     mostrarAnexoAqui.value = false
-    toast.success('Anexo firmado.')
+    toast.success(data.declaracion ? 'Anexo y declaración firmados.' : 'Anexo firmado.')
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo guardar el anexo. Vuelve a darle.')
   } finally {
@@ -1902,25 +2295,129 @@ async function guardarAnexoAqui(payload) {
   }
 }
 
+// Al mandar el enlace, el vendedor escoge (pedido del usuario, 2026-10-28):
+// que la orden se cree sola apenas el cliente firme, o esperar la firma y
+// crearla él. En los dos casos la orden completa viaja con el enlace, así que
+// se puede crear aunque este formulario ya no esté (ver OrdenDelAnexo). Con
+// precio por consultar no se crea sola: hay que pedir la consulta de costo.
+const crearAlFirmar = ref(true)
+const puedeCrearSola = computed(() => !hayItemsCotizar.value)
+
 async function enviarAnexoAlCliente() {
   if (!clienteSeleccionado.value?.id || preparandoAnexo.value) return
   if (!items.value.length) { toast.error('Agrega los productos antes de enviárselo al cliente.'); return }
+  if (avisarFichaIncompleta()) return
+  // La orden se va a crear con lo que se manda: tiene que estar completa,
+  // igual que al darle "Crear orden" (menos la firma, que es lo que falta).
+  modoGuardarBorrador.value = false
+  if (!(await validarParaCrear({ paraFirmaRemota: true }))) return
   preparandoAnexo.value = true
   try {
+    await subirComprobantesPendientes()
+    await subirBocetosPendientes()
     const lo_que_vio = huellaLocal()
-    const { data } = await crearAnexo({ cliente_id: clienteSeleccionado.value.id, modo: 'remoto', resumen: resumenParaCliente() })
-    anexo.value = { ...data, lo_que_vio }
+    const lo_que_vio_decl = huellaDeclaracionLocal()
+    const { data } = await crearAnexo({
+      cliente_id: clienteSeleccionado.value.id, modo: 'remoto', resumen: resumenParaCliente(),
+      especiales: especialesParaCliente(),
+      orden: armarPayload(),
+      crear_al_firmar: puedeCrearSola.value && crearAlFirmar.value,
+    })
+    anexo.value = { ...data, lo_que_vio, lo_que_vio_decl }
     emailAnexo.value = clienteSeleccionado.value?.email ?? ''
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudo preparar el enlace.')
+    toast.error(e.fotoPerdida ? e.message : (e.response?.data?.message ?? 'No se pudo preparar el enlace.'))
   } finally {
     preparandoAnexo.value = false
   }
 }
 
+/** Cambiar de idea mientras el cliente no ha firmado. */
+async function alternarCrearAlFirmar() {
+  if (!anexo.value?.id) return
+  try {
+    const { data } = await cambiarCrearAlFirmar(anexo.value.id, !anexo.value.crear_al_firmar)
+    ponerAnexo(data)
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo cambiar.')
+  }
+}
+
+// La orden ya se creó con la firma (sola, o desde la lista de arriba): el
+// formulario sobra. Se borra el respaldo y se va a la orden, para que nadie
+// le dé "Crear orden" a algo que ya existe.
+let _yaSeFueALaOrden = false
+async function irALaOrdenCreada(ordenId, mensaje) {
+  if (_yaSeFueALaOrden) return
+  _yaSeFueALaOrden = true
+  await borradorLocal.borrar().catch(() => {})
+  toast.success(mensaje)
+  router.push({ name: 'orden-detalle', params: { id: ordenId } })
+}
+
+/** "Crear la orden" con lo que viajó en el enlace (esperó la firma, o no se pudo crear sola). */
+const creandoDeAnexo = ref(null)
+async function crearOrdenDelEnlace(a) {
+  if (creandoDeAnexo.value) return
+  creandoDeAnexo.value = a.id
+  try {
+    const { data } = await crearOrdenDeAnexo(a.id)
+    if (a.id === anexo.value?.id) {
+      await irALaOrdenCreada(data.orden_id, `Orden ${data.referencia ?? ''} creada.`)
+    } else {
+      toast.success(`Orden ${data.referencia ?? ''} creada.`)
+      router.push({ name: 'orden-detalle', params: { id: data.orden_id } })
+    }
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo crear la orden.')
+    if (e.response?.data?.anexo) {
+      if (a.id === anexo.value?.id) ponerAnexo(e.response.data.anexo)
+      enlacesSinOrden.value = enlacesSinOrden.value.map(x => x.id === a.id ? e.response.data.anexo : x)
+    }
+  } finally {
+    creandoDeAnexo.value = null
+  }
+}
+
+// ── Los enlaces que se mandaron con la orden y siguen sin orden ──────────────
+// Esperando la firma, o firmados y por crear. Salen arriba de Nueva orden
+// aunque el formulario ya se haya vencido o se esté armando otra orden: así
+// la firma de un cliente que se demoró nunca se queda sin su orden.
+const enlacesSinOrden = ref([])
+async function cargarEnlacesSinOrden() {
+  if (modoCotizacion.value) return
+  try {
+    const { data } = await anexosSinOrden()
+    enlacesSinOrden.value = Array.isArray(data) ? data : []
+  } catch { /* sin conexión: no se muestra la lista */ }
+}
+onMounted(cargarEnlacesSinOrden)
+// El que se está siguiendo en este formulario ya se ve abajo.
+const otrosEnlaces = computed(() => enlacesSinOrden.value.filter(a => a.id !== anexo.value?.id))
+async function quitarEnlaceDeLaLista(a) {
+  const firmado = a.estado === 'firmado'
+  if (!await confirmar(firmado
+    ? `¿Quitar el pedido de ${a.cliente_nombre ?? 'este cliente'} de la lista? Su firma queda guardada, pero la orden no se crea.`
+    : `¿Cancelar el envío a ${a.cliente_nombre ?? 'este cliente'}? El enlace deja de servir.`, { boton: 'Quitar de la lista', tono: 'peligro' })) return
+  try {
+    await anularAnexo(a.id)
+    enlacesSinOrden.value = enlacesSinOrden.value.filter(x => x.id !== a.id)
+  } catch {
+    toast.error('No se pudo. Revisa tu conexión.')
+  }
+}
+async function copiarEnlaceDe(a) {
+  try { await navigator.clipboard.writeText(a.url); toast.success('Enlace copiado.') } catch { toast.info(a.url) }
+}
+
 function ponerAnexo(data) {
   const antes = anexo.value
-  anexo.value = { ...data, lo_que_vio: antes?.id === data.id ? antes.lo_que_vio : null }
+  const mismo = antes?.id === data.id
+  anexo.value = { ...data, lo_que_vio: mismo ? antes.lo_que_vio : null, lo_que_vio_decl: mismo ? antes.lo_que_vio_decl : null }
+  // El cliente pidió un cambio en vez de firmar: que se note aquí al instante.
+  if (mismo && data.cambio_pedido && data.cambio_pedido_at !== antes.cambio_pedido_at) {
+    toast.info(`${clienteSeleccionado.value?.nombre?.split(' ')[0] ?? 'El cliente'} pidió un cambio: ${data.cambio_pedido}`)
+  }
   // Una sola firma: la del anexo queda como firma de la orden si todavía
   // no se firmó abajo.
   if (data.estado === 'firmado' && data.firma_url && !firmaBlob.value && !firmaUrl.value) {
@@ -1930,13 +2427,23 @@ function ponerAnexo(data) {
 
 function quitarAnexo() {
   if (firmaDesdeAnexo.value) firmaUrl.value = ''
+  // El enlace que el cliente tiene en el WhatsApp deja de servir: si no,
+  // podía firmar una versión que ya nadie está esperando.
+  if (anexo.value?.estado === 'pendiente' && anexo.value.id) {
+    anularAnexo(anexo.value.id).catch(() => {})
+  }
   anexo.value = null
 }
 
+// El texto se edita en Gestión → Documentos → Mensajes de WhatsApp.
 function mensajeWhatsAppAnexo() {
-  const nombre = clienteSeleccionado.value?.nombre?.split(' ')[0] ?? ''
-  return `Hola${nombre ? ` ${nombre}` : ''}, soy ${auth.usuario?.nombre ?? 'tu asesor'} de Decasa. ` +
-    `Aquí puedes revisar tu pedido y firmar el documento de garantías: ${anexo.value?.url}`
+  return rellenar(textosNegocio.mensajes.firma_pedido, {
+    ...datosEmpresa(textosNegocio),
+    cliente: clienteSeleccionado.value?.nombre?.split(' ')[0] ?? '',
+    asesor:  auth.usuario?.nombre ?? 'tu asesor',
+    enlace:  anexo.value?.url ?? '',
+    referencia: '',
+  })
 }
 function abrirWhatsAppAnexo() {
   let tel = String(clienteSeleccionado.value?.telefono ?? '').replace(/\D/g, '')
@@ -1981,25 +2488,37 @@ async function refrescarAnexo() {
   if (!anexo.value?.id) return
   try {
     const { data } = await getAnexo(anexo.value.id)
-    const yaEstaba = anexo.value?.estado === 'firmado'
+    const antes = anexo.value
     ponerAnexo(data)
-    if (!yaEstaba && data.estado === 'firmado') {
-      toast.success(`${data.nombre_firmante ?? 'El cliente'} firmó ✓`)
+    // Se creó sola al firmar: a la orden.
+    if (data.orden_id && data.estado === 'firmado') {
+      return irALaOrdenCreada(data.orden_id, `${data.nombre_firmante ?? 'El cliente'} firmó y se creó la orden ✓`)
+    }
+    if (antes?.estado !== 'firmado' && data.estado === 'firmado') {
+      toast.success(`${data.nombre_firmante ?? 'El cliente'} firmó ✓${data.crear_al_firmar ? ' Creando la orden…' : ''}`)
+    }
+    if (data.orden_auto_estado === 'fallo' && antes?.orden_auto_estado !== 'fallo') {
+      toast.error(`La orden no se pudo crear sola: ${data.orden_auto_error ?? ''}`)
     }
   } catch { /* se vuelve a intentar en el siguiente sondeo */ }
 }
+// Firmado y creándose sola (está en la cola): se sigue preguntando hasta
+// que aparezca la orden o el motivo por el que no se pudo.
+const esperandoOrdenSola = computed(() =>
+  anexo.value?.estado === 'firmado' && !!anexo.value.crear_al_firmar && !anexo.value.orden_id && !anexo.value.orden_auto_estado
+)
 function dejarDeEsperarAnexo() {
   if (_canalAnexo && window.Echo) window.Echo.leave(_canalAnexo)
   _canalAnexo = null
   clearInterval(_sondeoAnexo)
   _sondeoAnexo = null
 }
-watch(() => [anexo.value?.id, anexo.value?.estado], ([id, estado]) => {
+watch(() => [anexo.value?.id, anexo.value?.estado, esperandoOrdenSola.value], ([id, estado, creandose]) => {
   dejarDeEsperarAnexo()
-  if (!id || estado !== 'pendiente') return
+  if (!id || (estado !== 'pendiente' && !creandose)) return
   if (window.Echo) {
     _canalAnexo = `anexo.${id}`
-    window.Echo.channel(_canalAnexo).listen('.anexo.firmado', refrescarAnexo)
+    window.Echo.private(_canalAnexo).listen('.anexo.firmado', refrescarAnexo)
   }
   _sondeoAnexo = setInterval(() => {
     if (document.visibilityState === 'visible') refrescarAnexo()
@@ -2007,11 +2526,51 @@ watch(() => [anexo.value?.id, anexo.value?.estado], ([id, estado]) => {
 }, { immediate: true })
 onBeforeUnmount(dejarDeEsperarAnexo)
 
+// Retomar la espera al escoger el cliente. Si la página se recargó, Android
+// cerró la app, se siguió desde un borrador o desde otro aparato, la pantalla
+// no sabía que ya se le había mandado el enlace: volvía a ofrecer "Enviar",
+// y mandarlo otra vez dejaba sin servir el que el cliente tenía en el
+// WhatsApp (y su firma nunca aparecía aquí). El servidor sabe cuál está en
+// curso. No se sabe qué versión de la orden vio (`lo_que_vio` null): si
+// cambió, el servidor lo dice al crearla y sale "Enviar de nuevo".
+watch(() => clienteSeleccionado.value?.id, async (id) => {
+  if (!id || anexo.value || modoCotizacion.value) return
+  try {
+    const { data } = await anexoEnCurso(id)
+    // Mientras tanto se pudo cambiar de cliente o poner otro anexo.
+    if (!data?.id || anexo.value || clienteSeleccionado.value?.id !== id) return
+    ponerAnexo(data)
+    emailAnexo.value = clienteSeleccionado.value?.email ?? ''
+    toast.info(data.estado === 'firmado'
+      ? `${data.nombre_firmante ?? 'El cliente'} ya había firmado el enlace que le mandaste.`
+      : 'El enlace que le mandaste a este cliente sigue esperando su firma.')
+  } catch { /* sin conexión: se puede enviar como siempre */ }
+})
+
 // Foto del anexo firmado (solo presencial)
 const anexoFotoFile      = ref(null)
 const anexoFotoUrl       = ref('')
 const anexoFotoPreview   = ref('')
 const subiendoAnexo      = ref(false)
+
+// El anexo de garantías es obligatorio en la venta presencial (dueño,
+// 2026-10-16): firmado aquí en el sistema o la foto del papel. En una
+// restauración es opcional (la garantía es de lo que se vende), y con precio
+// por consultar se pide al confirmar la cotización. El servidor lo vuelve a
+// revisar al crear la orden (OrdenController::store).
+const exigeAnexo = computed(() =>
+  canal.value === 'fisica' && tipoOrden.value !== 'restauracion' && !hayItemsCotizar.value && !modoCotizacion.value
+)
+const tieneAnexo = computed(() =>
+  anexo.value?.estado === 'firmado' || !!anexoFotoFile.value || !!anexoFotoUrl.value
+)
+// La declaración de diseños especiales se pide donde se pide el anexo, si hay
+// productos que la piden: firmada aquí con el anexo, o la foto del papel.
+const exigeDeclaracion = computed(() => exigeAnexo.value && itemsDeclaracion.value.length > 0)
+const tieneDeclaracion = computed(() =>
+  (anexo.value?.estado === 'firmado' && !!anexo.value.declaracion && !declaracionDesactualizada.value)
+  || !!declaracionFotoFile.value || !!declaracionFotoUrl.value
+)
 watch(anexoFotoFile, (file) => {
   if (anexoFotoPreview.value) URL.revokeObjectURL(anexoFotoPreview.value)
   anexoFotoPreview.value = file ? URL.createObjectURL(file) : ''
@@ -2024,14 +2583,12 @@ const ciudadEnvio          = ref('')
 const direccionEnvio       = ref('')
 
 // Fecha mínima = hoy (para el date-picker de los ítems)
-const hoy = new Date().toISOString().split('T')[0]
+const hoy = hoyBogota()
 
-const fotoModal    = ref(false)
-const fotoProducto = ref(null)
-
+// Visor único: foto en grande con Descargar (JPG) y Compartir.
+const { abrirFoto } = useVisorFoto()
 function verFoto(p) {
-  fotoProducto.value = p
-  fotoModal.value = true
+  abrirFoto([p?.foto_url, p?.foto_url_2], { nombre: p?.nombre, detalle: p?.categoria })
 }
 
 const metodosOpts = [
@@ -2045,10 +2602,14 @@ const metodosOpts = [
 /**
  * Precio unitario ya con el descuento del ítem aplicado. El descuento se puede
  * escribir en pesos (por unidad) o en porcentaje; el resultado nunca baja de 0.
+ *
+ * Primero va la promoción de la tienda, si el producto tiene una, y el
+ * descuento que ponga el vendedor se aplica sobre lo que queda (el % de
+ * descuento es del precio de promoción, no del de lista).
  */
 function precioEfectivo(item) {
   if (item._regalo) return 0
-  const base  = item.precio_unitario ?? 0
+  const base  = (item.precio_unitario ?? 0) - rebajaDePromo(promoDe(item), item)
   const valor = Number(item._descuento_valor) || 0
   if (!valor) return base
 
@@ -2063,6 +2624,24 @@ function precioEfectivo(item) {
 function descuentoItemMonto(item) {
   if (item._regalo) return 0
   return Math.max(0, (item.precio_unitario ?? 0) - precioEfectivo(item))
+}
+
+/**
+ * El descuento propio del producto (sin la promoción), como lo guarda el
+ * servidor: en la misma unidad que el precio (piezas si va en juego) y el %
+ * si se escribió en %. El precio ya va rebajado; esto es para que el detalle,
+ * el PDF y la imagen digan cuánto se le descontó, y para seguir el borrador
+ * con el descuento puesto (antes se perdía).
+ */
+function descuentoParaEnviar(item) {
+  if (item._regalo || item._cotizarPrecio) return {}
+  const base  = (item.precio_unitario ?? 0) - rebajaDePromo(promoDe(item), item)
+  const monto = Math.max(0, base - precioEfectivo(item))
+  if (!(monto > 0)) return {}
+  const n = item._piezas_por_juego
+  const porUnidad = n && item._por_juego ? Math.round(monto / n * 100) / 100 : monto
+  const pct = (item._descuento_modo ?? 'monto') === 'pct' ? Math.min(100, Number(item._descuento_valor) || 0) : 0
+  return { descuento_unitario: porUnidad, ...(pct > 0 ? { descuento_pct: pct } : {}) }
 }
 
 /** Pesos con separador de miles, sin decimales: 1.020.000 */
@@ -2082,6 +2661,30 @@ function toggleRegalo(item) {
 
 const subtotalItems = computed(() =>
   items.value.reduce((s, i) => i._cotizarPrecio ? s : s + i.cantidad * precioEfectivo(i), 0)
+)
+
+// Para mostrar cuánto se rebajó en total (usuario, 2026-12-03: "al final no
+// me dice cuánto es el total de descuento en porcentaje y dinero"). Solo
+// informa: lo que se cobra sigue saliendo de precioEfectivo y valorTotal.
+// Sin lo que espera precio ni los obsequios (no tienen precio de lista que rebajar).
+const itemsConPrecio = computed(() => items.value.filter(i => !i._cotizarPrecio && !i._regalo))
+/** Lo que valdría todo a precio de lista, sin promociones ni descuentos. */
+const precioListaItems = computed(() =>
+  itemsConPrecio.value.reduce((s, i) => s + i.cantidad * (Number(i.precio_unitario) || 0), 0)
+)
+/** Lo rebajado por las promociones de la tienda. */
+const rebajaPromociones = computed(() =>
+  itemsConPrecio.value.reduce((s, i) => s + i.cantidad * Math.min(Number(i.precio_unitario) || 0, rebajaDePromo(promoDe(i), i)), 0)
+)
+/**
+ * Todo lo rebajado sobre el precio de lista: promociones, cada producto, el
+ * descuento al total y el de efectivo. Lo que espera precio no entra.
+ */
+const descuentoGeneral = computed(() => Math.max(0, precioListaItems.value - (Number(valorTotal.value || 0) - costoEnvio.value)))
+/** Lo rebajado producto por producto por el vendedor (sin la promoción). */
+const descuentoEnProductos = computed(() =>
+  Math.max(0, precioListaItems.value - rebajaPromociones.value
+    - itemsConPrecio.value.reduce((s, i) => s + i.cantidad * precioEfectivo(i), 0))
 )
 // ── Descuento global al total ────────────────────────────────────────────────
 // Se puede escribir en pesos o en porcentaje: el vendedor negocia "te descuento
@@ -2118,7 +2721,24 @@ const baseCondicionado = computed(() =>
   Math.max(0, subtotalItems.value - descuentoTotal.value)
 )
 
+// El anticipo con tarjeta, Addi u "otro" hace perder el descuento desde el
+// principio: el servidor no lo da al crear la orden (OrdenController::store,
+// mismos medios). Antes la pantalla lo seguía mostrando y el cliente firmaba
+// ese total; al crear la orden no cuadraba y pedía firmar otra vez, en bucle.
+const anticipoPierdeDescuento = computed(() => {
+  // (lo de "esperando precio" se mira directo: hayItemsCotizar se declara más abajo)
+  if (modoGuardarBorrador.value || items.value.some(i => i._cotizarPrecio) || !(Number(anticipo_monto.value) > 0)) return false
+  const metodos = pagoSplit.value
+    ? [
+        (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo.value : null,
+        Number(anticipo_monto.value) - (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo2.value : null,
+      ].filter(Boolean)
+    : [anticipo_metodo.value]
+  return metodos.some(m => !['efectivo', 'transferencia'].includes(m))
+})
+
 const descuentoCondicionado = computed(() => {
+  if (anticipoPierdeDescuento.value) return 0
   const v = Number(descuentoCondInput.value) || 0
   const bruto = descuentoCondModo.value === 'pct'
     ? montoDePct(pctValido(v), baseCondicionado.value)
@@ -2143,15 +2763,22 @@ const descuentoRecortado = computed(() => {
 
 /** El total quedaría en cero: casi siempre es un error de digitación. */
 const totalEnCero = computed(() =>
-  subtotalItems.value > 0 && valorTotal.value === 0
+  subtotalItems.value > 0 && valorTotal.value - costoEnvio.value === 0
 )
 
 const descuentoCondicionadoPct = computed(() =>
   pctDeMonto(descuentoCondicionado.value, baseCondicionado.value)
 )
 
+// ── Flete (costo de envío) ────────────────────────────────────────────────────
+// Usuario, 2026-12-04: un agregado que se le cobra al cliente. Va al final,
+// entero: ningún descuento lo rebaja, y no es venta (no suma a la meta ni a la
+// bonificación; eso lo cuenta el servidor, ver Orden::costoEnvio).
+const costoEnvioInput = ref(0)
+const costoEnvio = computed(() => Math.round(Math.max(0, Number(costoEnvioInput.value) || 0)))
+
 const valorTotal = computed(() =>
-  Math.max(0, baseCondicionado.value - descuentoCondicionado.value)
+  Math.max(0, baseCondicionado.value - descuentoCondicionado.value) + costoEnvio.value
 )
 
 const minimoAnticipo = computed(() =>
@@ -2188,6 +2815,8 @@ const hayItemsCotizar = computed(() =>
 function sePuedeLlevar(i) {
   // El que se manda a cambiar de tela existe, pero se va a la fábrica.
   if (i._retapizar) return false
+  // Sin tela escogida no se sabe cuál sale con el cliente.
+  if (i._tela_por_definir) return false
   return !!i._producto_unico || (!i.es_personalizado && !!i.producto_id)
 }
 const itemsQueSePuedenLlevar = computed(() => items.value.filter(sePuedeLlevar))
@@ -2208,12 +2837,28 @@ watch(() => items.value.map(i => sePuedeLlevar(i) && i._llevar_ahora), () => {
   entregaInmediata.value = marcables.length > 0 && marcables.every(i => i._llevar_ahora)
 }, { deep: true })
 
+// "Lo recoge en la tienda" (usuario, 2026-11-28): el cliente queda de ir por
+// él en unos días. No se entrega hoy ni va en el camión: la orden no entra a
+// Despacho y, cuando llegue, se entrega desde el detalle con "Entregar ahora".
+// Solo si todo ya existe (nada se fabrica ni se retapiza): lo del taller lo
+// lleva el camión. Con la tela por definir sí: se recoge cuando la escojan.
+function existeEnLaTienda(i) {
+  if (i._retapizar) return false
+  return !!i._producto_unico || (!i.es_personalizado && !!i.producto_id)
+}
+const puedeRecogerEnTienda = computed(() =>
+  items.value.length > 0 && items.value.every(existeEnLaTienda) && !seLlevaTodo.value
+)
+
 watch(esCompartida, async (val) => {
+  if (val) tiendaAbonadaId.value = null
   if (val && !vendedoresLista.value.length) {
     cargandoVendedores.value = true
     try {
-      const { data } = await api.get('/asesores')
-      vendedoresLista.value = data
+      // También los que no son de ventas pero ayudan a cerrarlas (un
+      // conductor con "Apto para compartir ventas" en su ficha).
+      const { data } = await api.get('/asesores', { params: { con_ayudantes: 1 } })
+      vendedoresLista.value = data.filter(v => v.puede_compartir !== false)
     } catch { vendedoresLista.value = [] }
     finally { cargandoVendedores.value = false }
   }
@@ -2231,7 +2876,13 @@ async function cargarReceptoresCotizar() {
 }
 
 async function irAPaso3() {
-  anticipo_monto.value = minimoAnticipo.value
+  // Lo que ya se había puesto (al volver del paso 2, o al seguir un borrador o
+  // el respaldo) se respeta si todavía alcanza y cabe; si no, el mínimo. Antes
+  // se pisaba siempre y el anticipo "no quedaba guardado".
+  const puesto = Number(anticipo_monto.value) || 0
+  if (!(puesto > 0 && puesto >= minimoAnticipo.value && puesto <= valorTotal.value)) {
+    anticipo_monto.value = minimoAnticipo.value
+  }
   step.value = 3
   if (hayItemsCotizar.value) await cargarReceptoresCotizar()
 }
@@ -2249,7 +2900,12 @@ watch(hayItemsCotizar, (hay) => {
  * al vendedor que revise algo que igual no se va a poder crear.
  * Devuelve false (y avisa por qué) si algo falta.
  */
-async function validarParaCrear() {
+/**
+ * `paraFirmaRemota`: se va a mandar la orden con el enlace de firma (se crea
+ * cuando el cliente firme). Se revisa todo lo mismo que al crearla, menos el
+ * anexo y la declaración: eso es justamente lo que va a firmar.
+ */
+async function validarParaCrear({ paraFirmaRemota = false } = {}) {
   if (clienteRequiereCompletar.value && !modoGuardarBorrador.value) {
     toast.error('Completa los datos del cliente antes de crear la orden.')
     return false
@@ -2285,9 +2941,40 @@ async function validarParaCrear() {
     return false
   }
 
+  if (!paraFirmaRemota && !modoGuardarBorrador.value && exigeAnexo.value && !tieneAnexo.value) {
+    toast.error('Falta el anexo de garantías: que el cliente lo firme aquí en el sistema o sube la foto del anexo firmado en papel.')
+    return false
+  }
+  if (!paraFirmaRemota && !modoGuardarBorrador.value && exigeDeclaracion.value && !tieneDeclaracion.value) {
+    toast.error(declaracionDesactualizada.value
+      ? 'Cambiaron los productos especiales después de que el cliente firmó: que firme otra vez o sube la foto de la declaración en papel.'
+      : 'Falta la declaración de diseños especiales: que el cliente la firme con el anexo o sube la foto de la declaración en papel.')
+    return false
+  }
+
   if (!modoGuardarBorrador.value && comprobantesRequeridos.value === 2 && faltanComprobantes.value) {
     toast.error('El pago va en dos métodos: sube el comprobante de cada uno.')
     return false
+  }
+
+  // Lo de stock que no alcanza se frena aquí, con el nombre del producto. Antes
+  // pasaba hasta el servidor y volvía "Stock insuficiente para variante ID 36":
+  // el vendedor veía el producto "con stock" (la lista suma todas las medidas o
+  // telas) y no sabía cuál del carrito era. El borrador no aparta stock, así
+  // que no se frena; sin dato de stock (null) decide el servidor.
+  if (!modoGuardarBorrador.value) {
+    const sinStock = items.value.find(i =>
+      !i.es_personalizado && i.producto_id && !i._producto_unico &&
+      i.stock_libre != null && i.cantidad > stockEnUnidad(i)
+    )
+    if (sinStock) {
+      const que = sinStock.variante_label ? `${sinStock.nombre} (${sinStock.variante_label})` : sinStock.nombre
+      const libre = stockEnUnidad(sinStock)
+      toast.error(libre > 0
+        ? `De "${que}" solo hay ${libre} en esa tienda y llevas ${sinStock.cantidad}. Baja la cantidad, escoge otra tienda o mándalo a fabricar.`
+        : `"${que}" no tiene stock en esa tienda. Cambia la medida o la tela, escoge otra tienda o mándalo a fabricar.`)
+      return false
+    }
   }
 
   // Validar disponibilidad de tela para lo que el taller va a tapizar: lo que
@@ -2371,7 +3058,9 @@ const resumenOrden = computed(() => {
     const etiquetas = []
     if (i._regalo)                                 etiquetas.push('Obsequio')
     if (i._cotizarPrecio)                          etiquetas.push('Precio por consultar')
-    if (i._producto_unico)                         etiquetas.push('Mueble único')
+    // La restauración va primero: obsequiada o no, es restauración, no diseño especial.
+    if (i._es_restauracion)                        etiquetas.push('Restauración')
+    else if (i._producto_unico)                    etiquetas.push('Mueble único')
     else if (i.producto_id === null)               etiquetas.push('Diseño especial')
     else if (i._fabricar_pedido)                   etiquetas.push('Para fabricar')
     else if (i.es_personalizado)                   etiquetas.push('Personalizado')
@@ -2411,6 +3100,14 @@ const resumenOrden = computed(() => {
     subtotal:    subtotalItems.value,
     descuento:   Number(descuentoTotal.value) || 0,
     descuentoCondicionado: Number(descuentoCondicionado.value) || 0,
+    flete:       costoEnvio.value,
+    // Lo rebajado sumado, para el resumen (en pesos y % del precio de lista).
+    descuentos: {
+      lista:       precioListaItems.value,
+      promociones: rebajaPromociones.value,
+      productos:   descuentoEnProductos.value,
+      general:     descuentoGeneral.value,
+    },
     total:       valorTotal.value,
     hayCotizar:  hayItemsCotizar.value,
     consultaA:   hayItemsCotizar.value ? (receptoresCotizar.value.find(r => r.id === cotizarReceptorId.value)?.nombre ?? null) : null,
@@ -2424,6 +3121,10 @@ const resumenOrden = computed(() => {
     firma:       tieneFirma.value,
     seLlevaTodo: seLlevaTodo.value,
     seLlevaAlgo: seLlevaAlgo.value,
+    // Pasando una cotización a orden: de cuál sale y qué cambió.
+    cotizacion:  borradorServidor.value?.cotizacion
+      ? { ref: borradorServidor.value.ref, avisos: borradorServidor.value.avisos }
+      : null,
   }
 })
 
@@ -2445,46 +3146,22 @@ async function submit() {
 
   submitting.value = true
   try {
-    // Subir las fotos del comprobante que falten (no aplica para borrador).
-    // Una por una: si se cae la red a mitad, las que ya subieron se quedan.
-    if (!modoGuardarBorrador.value && facturaFotos.value.some(f => !f.url)) {
-      subiendoFactura.value = true
-      for (const f of facturaFotos.value) {
-        if (f.url) continue
-        const fd = new FormData()
-        fd.append('foto', await comprimirImagen(f.file), 'factura.jpg')
-        fd.append('folder', 'facturas')
-        const { data: uploadData } = await api.post('/upload/foto', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        })
-        f.url = uploadData.url
-      }
-      subiendoFactura.value = false
-    }
+    await subirComprobantesPendientes()
 
     // Bocetos/fotos de ítems personalizados (y del que se retapiza): subir
     // los que tengan blob pendiente
-    for (const item of items.value) {
-      if (item.es_personalizado || item._retapizar) {
-        for (let fi = 0; fi < item.boceto_blobs.length; fi++) {
-          if (item.boceto_blobs[fi] && !item.boceto_urls[fi]) {
-            const fd = new FormData()
-            fd.append('foto', await comprimirImagen(item.boceto_blobs[fi]), fi === 0 ? 'boceto.jpg' : `boceto_${fi}.jpg`)
-            fd.append('folder', 'bocetos')
-            const { data: uploadData } = await api.post('/upload/foto', fd, {
-              headers: { 'Content-Type': 'multipart/form-data' },
-            })
-            item.boceto_urls[fi] = uploadData.url
-          }
-        }
-      }
-    }
+    await subirBocetosPendientes()
 
-    // Foto del anexo firmado (no aplica para borrador)
-    if (!modoGuardarBorrador.value && anexoFotoFile.value && !anexoFotoUrl.value) {
+    // Foto del anexo firmado. También en el borrador, por lo mismo que el
+    // comprobante: si ya se tomó, que siga ahí al continuarlo.
+    if (anexoFotoFile.value && !anexoFotoUrl.value) {
+      if (!(await fotoSigueAhi(anexoFotoFile.value))) {
+        anexoFotoFile.value = null
+        throw errorFotoPerdida('del anexo')
+      }
       subiendoAnexo.value = true
       const fd = new FormData()
-      fd.append('foto', await comprimirImagen(anexoFotoFile.value), 'anexo.jpg')
+      fd.append('foto', await comprimirImagen(anexoFotoFile.value), nombreParaSubir(anexoFotoFile.value, 'anexo'))
       fd.append('folder', 'facturas')
       const { data: uploadData } = await api.post('/upload/foto', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -2492,9 +3169,26 @@ async function submit() {
       anexoFotoUrl.value  = uploadData.url
       subiendoAnexo.value = false
     }
+    // La declaración de diseños especiales en papel, igual.
+    if (declaracionFotoFile.value && !declaracionFotoUrl.value) {
+      if (!(await fotoSigueAhi(declaracionFotoFile.value))) {
+        declaracionFotoFile.value = null
+        throw errorFotoPerdida('de la declaración')
+      }
+      subiendoDeclaracion.value = true
+      const fd = new FormData()
+      fd.append('foto', await comprimirImagen(declaracionFotoFile.value), 'declaracion.jpg')
+      fd.append('folder', 'facturas')
+      const { data: uploadData } = await api.post('/upload/foto', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      declaracionFotoUrl.value  = uploadData.url
+      subiendoDeclaracion.value = false
+    }
 
-    // Firma del cliente: subir el blob dibujado en el canvas (no aplica para borrador)
-    if (!modoGuardarBorrador.value && firmaBlob.value && !firmaUrl.value) {
+    // Firma del cliente: subir el blob dibujado en el canvas. También en el
+    // borrador: si el cliente ya firmó, no se le vuelve a pedir al continuarlo.
+    if (firmaBlob.value && !firmaUrl.value) {
       const fd = new FormData()
       fd.append('foto', firmaBlob.value, 'firma.png')
       fd.append('folder', 'firmas')
@@ -2504,100 +3198,7 @@ async function submit() {
       firmaUrl.value = uploadData.url
     }
 
-    const payload = {
-      clave_envio:          claveEnvio,
-      borrador_id:          borradorServidor.value?.id || undefined,
-      cliente_id:           clienteSeleccionado.value.id,
-      tienda_id:            tiendaId.value,
-      canal:                canal.value,
-      tipo:                 tipoOrden.value,
-      anticipo_pct:         anticipo_pct.value,
-      anticipo_monto:       (modoGuardarBorrador.value || hayItemsCotizar.value) ? 0 : anticipo_monto.value,
-      anticipo_metodo:      anticipo_metodo.value,
-      anticipo_referencia:  pagoSplit.value ? undefined : (anticipo_referencia.value || undefined),
-      ...(pagoSplit.value && !(modoGuardarBorrador.value || hayItemsCotizar.value) && anticipo_monto.value > 0 ? {
-        anticipo_pagos: [
-          { monto: anticipo_monto1_input.value,                                                      metodo: anticipo_metodo.value,  referencia: anticipo_referencia.value  || undefined },
-          { monto: Math.max(0, anticipo_monto.value - anticipo_monto1_input.value), metodo: anticipo_metodo2.value, referencia: anticipo_referencia2.value || undefined },
-        ].filter(p => p.monto > 0)
-      } : {}),
-      guardar_borrador:     modoGuardarBorrador.value || undefined,
-      es_fv2:               esFv2.value || undefined,
-      motivo_serie:         esFv2.value ? (motivoSerie.value.trim() || undefined) : undefined,
-      fv2_sin_iva:          (esFv2.value && auth.usuario?.puede_fv2_sin_iva && fv2SinIva.value) || undefined,
-      // Se manda el monto, no el %: si el vendedor escribió "100.000" el backend
-      // debe guardar esos 100.000 exactos, no recalcularlos desde un % redondeado.
-      descuento_condicionado_monto: Number(descuentoCondicionado.value) > 0
-        ? Number(descuentoCondicionado.value)
-        : undefined,
-      // Solo cuando se lo lleva TODO (la marca vieja de toda la orden); lo
-      // demás va producto por producto en `llevar_ahora`.
-      entrega_inmediata:    seLlevaTodo.value || undefined,
-      descuento_total:      Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
-      notas:                notas.value || undefined,
-      fecha_sugerida_vendedor: fechaSugeridaVendedor.value || undefined,
-      es_compartida:        esCompartida.value || undefined,
-      tienda_abonada_id:    (auth.isIndependiente && tiendaAbonadaId.value) ? tiendaAbonadaId.value : undefined,
-      covendedor_id:        (esCompartida.value && covendedorId.value) ? covendedorId.value : undefined,
-      factura_foto_url:     facturaFotoUrl.value  || undefined,
-      factura_fotos:        facturaFotos.value.map(f => f.url).filter(Boolean),
-      firma_url:            firmaUrl.value        || undefined,
-      anexo_foto_url:       anexoFotoUrl.value    || undefined,
-      anexo_id:             anexo.value?.estado === 'firmado' ? anexo.value.id : undefined,
-      departamento_envio:   departamentoEnvio.value || undefined,
-      ciudad_envio:         ciudadEnvio.value || undefined,
-      direccion_envio:      direccionEnvio.value || undefined,
-      items: items.value.map((i) => ({
-        // El que ya estaba en el borrador se actualiza en su sitio.
-        id:                      (borradorServidor.value && i.id) || undefined,
-        producto_id:             i.producto_id || undefined,
-        nombre_custom:           i.nombre_custom || undefined,
-        categoria_custom:        i.categoria_custom || undefined,
-        variante_id:             i.variante_id || undefined,
-        combo_config_id:         i._config_id  || undefined,
-        // Qué se eligió, escrito: la medida de la cama, la tela. Sin esto la
-        // orden y el PDF salían con el nombre del mueble a secas.
-        variante_detalle:        i.variante_label || undefined,
-        tienda_origen_id:        i.tienda_origen_id || undefined,
-        // En piezas si va en juego: así se cuenta el stock (ver lineaParaEnviar).
-        ...lineaParaEnviar(i, i._cotizarPrecio ? 0 : precioEfectivo(i)),
-        es_personalizado:        i.es_personalizado,
-        fabricar_pedido:         i._fabricar_pedido || undefined,
-        es_restauracion:         i._es_restauracion || undefined,
-        // Ya está hecho: el backend lo guarda sin crearle producción.
-        producto_unico:          i._producto_unico || undefined,
-        // De stock, pero se va a la fábrica a cambiarle la tela: el backend
-        // lo aparta como catálogo y además le crea producción.
-        retapizar:               (sePuedeRetapizar(i) && i._retapizar) || undefined,
-        // Sale con el cliente hoy. Por producto: el reloj sí, el comedor no.
-        llevar_ahora:            (sePuedeLlevar(i) && i._llevar_ahora) || undefined,
-        // El obsequio se manda, no se deduce del precio: en $0 tambien esta
-        // lo que todavia espera cotizacion, y son cosas distintas.
-        es_regalo:               i._regalo || undefined,
-        fecha_entrega_prometida: i.fecha_entrega_prometida || undefined,
-        specs_personalizacion:   (i.es_personalizado || i._retapizar)
-          ? (() => {
-              const s = { ...i.specs }
-              // Un arreglo o un cambio de color no lleva tela nueva: si se
-              // colara una, el servidor le apartaría metros que nadie usa.
-              if (!i._retapizar || esCambioTela(i)) {
-                for (const key of Object.keys(i._telaSelections ?? {})) {
-                  const tela = telaResumidaCampo(i, key)
-                  if (tela) s[key] = tela
-                }
-              }
-              if (i.specs_notas) s.notas = i.specs_notas
-              if (i._retapizar) s.trabajo = trabajoDe(i)
-              return Object.keys(s).length ? s : undefined
-            })()
-          : undefined,
-        boceto_urls:             (i.es_personalizado || i._retapizar) && i.boceto_urls.some(Boolean)
-          ? i.boceto_urls.filter(Boolean)
-          : undefined,
-      })),
-    }
-
-    const { data } = await api.post('/ordenes', payload)
+    const { data } = await api.post('/ordenes', armarPayload())
     // Ya está en el servidor: el respaldo del teléfono sobra.
     await borradorLocal.borrar()
 
@@ -2656,12 +3257,20 @@ async function submit() {
       router.push({ name: 'orden-detalle', params: { id: e.response.data.orden_id } })
       return
     }
+    // El servidor dice que la orden ya no es la que el cliente firmó (pasa al
+    // seguir un borrador: aquí no quedó guardado lo que vio). Se marca el
+    // anexo como desactualizado para que salga el botón "Enviar de nuevo".
+    if (e.response?.data?.codigo === 'anexo_desactualizado' && anexo.value) {
+      anexo.value = { ...anexo.value, modo: 'remoto', lo_que_vio: '__cambio_servidor__' }
+    }
     const errores = e.response?.data?.errors
     const detalle = errores ? ' · ' + Object.entries(errores).map(([k, v]) => `${k}: ${v[0]}`).join(', ') : ''
     // Sin respuesta del servidor no es lo mismo que un 422: puede ser que la
     // petición nunca salió (un error de JS armando la orden) o que se cortó
     // por tiempo. Decir cuál es lo que permite saber dónde buscar.
     let mensaje = e.response?.data?.message
+    // Una foto que el teléfono ya borró no es falta de internet.
+    if (e.fotoPerdida) mensaje = e.message
     if (!mensaje) {
       if (e.response) {
         mensaje = `Error del servidor (${e.response.status}) al crear la orden`
@@ -2687,8 +3296,157 @@ async function submit() {
   } finally {
     submitting.value = false
     subiendoFactura.value = false
+    // Si la subida del anexo falla a mitad, el botón no se puede quedar
+    // trabado en "subiendo".
+    subiendoAnexo.value = false
+    subiendoDeclaracion.value = false
     modoGuardarBorrador.value = false
     enviarPdfAlGuardarBorrador.value = false
+  }
+}
+
+/**
+ * Sube las fotos del comprobante que falten. También al guardar como
+ * borrador: antes se saltaban, la foto se quedaba solo en el teléfono y al
+ * seguir el borrador ya no estaba (había que tomarla otra vez). Lo que ya se
+ * haya tomado se guarda; lo que falte se pide al confirmar. Una por una: si
+ * se cae la red a mitad, las que ya subieron se quedan. Lo usa crear la orden
+ * y también mandarla a firmar (la orden viaja con el enlace).
+ */
+async function subirComprobantesPendientes() {
+  if (!facturaFotos.value.some(f => !f.url)) return
+  subiendoFactura.value = true
+  try {
+    for (const f of [...facturaFotos.value]) {
+      if (f.url) continue
+      // Ya no está en el teléfono: se quita y se pide otra vez (ver
+      // comprimirAlTomar). Reintentar con la misma nunca funcionaría.
+      if (!(await fotoSigueAhi(f.file))) {
+        removeFacturaFoto(facturaFotos.value.indexOf(f))
+        throw errorFotoPerdida('del comprobante')
+      }
+      const fd = new FormData()
+      fd.append('foto', await comprimirImagen(f.file), nombreParaSubir(f.file, 'factura'))
+      fd.append('folder', 'facturas')
+      const { data: uploadData } = await api.post('/upload/foto', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      f.url = uploadData.url
+    }
+  } finally {
+    subiendoFactura.value = false
+  }
+}
+
+/**
+ * La orden tal como va a POST /ordenes. La misma para crearla aquí y para
+ * guardarla con el enlace de firma (el servidor la crea cuando el cliente
+ * firme, ver OrdenDelAnexo): si fueran dos armados distintos, la orden que se
+ * crea sola podría no ser la que se ve aquí. Las fotos ya tienen que estar
+ * subidas.
+ */
+function armarPayload() {
+  return {
+      clave_envio:          claveEnvio,
+      borrador_id:          (!borradorServidor.value?.cotizacion && borradorServidor.value?.id) || undefined,
+      cotizacion_id:        (borradorServidor.value?.cotizacion && borradorServidor.value.id) || undefined,
+      cliente_id:           clienteSeleccionado.value.id,
+      tienda_id:            tiendaId.value,
+      canal:                canal.value,
+      tipo:                 tipoOrden.value,
+      anticipo_pct:         anticipo_pct.value,
+      anticipo_monto:       (modoGuardarBorrador.value || hayItemsCotizar.value) ? 0 : anticipo_monto.value,
+      anticipo_metodo:      anticipo_metodo.value,
+      // Un borrador no registra el anticipo (va en $0), pero lo guarda para
+      // seguirlo igual: antes al seguirlo volvía a $0 y en efectivo.
+      anticipo_plan: modoGuardarBorrador.value ? {
+        monto:       Number(anticipo_monto.value) || 0,
+        metodo:      anticipo_metodo.value,
+        referencia:  anticipo_referencia.value || undefined,
+        partido:     !!pagoSplit.value,
+        monto1:      Number(anticipo_monto1_input.value) || 0,
+        metodo2:     anticipo_metodo2.value,
+        referencia2: anticipo_referencia2.value || undefined,
+      } : undefined,
+      anticipo_referencia:  pagoSplit.value ? undefined : (anticipo_referencia.value || undefined),
+      ...(pagoSplit.value && !(modoGuardarBorrador.value || hayItemsCotizar.value) && anticipo_monto.value > 0 ? {
+        anticipo_pagos: [
+          { monto: anticipo_monto1_input.value,                                                      metodo: anticipo_metodo.value,  referencia: anticipo_referencia.value  || undefined },
+          { monto: Math.max(0, anticipo_monto.value - anticipo_monto1_input.value), metodo: anticipo_metodo2.value, referencia: anticipo_referencia2.value || undefined },
+        ].filter(p => p.monto > 0)
+      } : {}),
+      guardar_borrador:     modoGuardarBorrador.value || undefined,
+      es_fv2:               esFv2.value || undefined,
+      motivo_serie:         esFv2.value ? (motivoSerie.value.trim() || undefined) : undefined,
+      fv2_sin_iva:          (esFv2.value && auth.usuario?.puede_fv2_sin_iva && fv2SinIva.value) || undefined,
+      // Se manda el monto, no el %: si el vendedor escribió "100.000" el backend
+      // debe guardar esos 100.000 exactos, no recalcularlos desde un % redondeado.
+      descuento_condicionado_monto: Number(descuentoCondicionado.value) > 0
+        ? Number(descuentoCondicionado.value)
+        : undefined,
+      // Solo cuando se lo lleva TODO (la marca vieja de toda la orden); lo
+      // demás va producto por producto en `llevar_ahora`.
+      entrega_inmediata:    seLlevaTodo.value || undefined,
+      // Lo recoge en la tienda más tarde (el servidor lo vuelve a revisar).
+      recoge_en_tienda:     (puedeRecogerEnTienda.value && recogeEnTienda.value) || undefined,
+      descuento_total:      Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
+      // Siempre, también en 0: al seguir un borrador que lo tenía, quitarlo es mandarlo en 0.
+      costo_envio:          costoEnvio.value,
+      notas:                notas.value || undefined,
+      fecha_sugerida_vendedor: fechaSugeridaVendedor.value || undefined,
+      es_compartida:        esCompartida.value || undefined,
+      tienda_abonada_id:    (tiendaAbonadaId.value && !esCompartida.value) ? tiendaAbonadaId.value : undefined,
+      covendedor_id:        (esCompartida.value && covendedorId.value) ? covendedorId.value : undefined,
+      factura_foto_url:     facturaFotoUrl.value  || undefined,
+      factura_fotos:        facturaFotos.value.map(f => f.url).filter(Boolean),
+      firma_url:            firmaUrl.value        || undefined,
+      anexo_foto_url:       anexoFotoUrl.value    || undefined,
+      declaracion_foto_url: declaracionFotoUrl.value || undefined,
+      anexo_id:             anexo.value?.estado === 'firmado' ? anexo.value.id : undefined,
+      departamento_envio:   departamentoEnvio.value || undefined,
+      ciudad_envio:         ciudadEnvio.value || undefined,
+      direccion_envio:      direccionEnvio.value || undefined,
+      items: items.value.map((i) => ({
+        // El que ya estaba en el borrador se actualiza en su sitio.
+        id:                      (borradorServidor.value && i.id) || undefined,
+        producto_id:             i.producto_id || undefined,
+        nombre_custom:           i.nombre_custom || undefined,
+        categoria_custom:        i.categoria_custom || undefined,
+        variante_id:             i.variante_id || undefined,
+        combo_config_id:         i._config_id  || undefined,
+        // Qué se eligió, escrito: la medida de la cama, la tela. Sin esto la
+        // orden y el PDF salían con el nombre del mueble a secas.
+        variante_detalle:        i.variante_label || undefined,
+        // Se sabe la medida, la tela se define después desde la orden.
+        tela_por_definir:        (!i.variante_id && i._tela_por_definir) || undefined,
+        tienda_origen_id:        i.tienda_origen_id || undefined,
+        // En piezas si va en juego: así se cuenta el stock (ver lineaParaEnviar).
+        ...lineaParaEnviar(i, i._cotizarPrecio ? 0 : precioEfectivo(i)),
+        ...descuentoParaEnviar(i),
+        es_personalizado:        i.es_personalizado,
+        fabricar_pedido:         i._fabricar_pedido || undefined,
+        es_restauracion:         i._es_restauracion || undefined,
+        // Ya está hecho: el backend lo guarda sin crearle producción.
+        producto_unico:          i._producto_unico || undefined,
+        // De stock, pero se va a la fábrica a cambiarle la tela: el backend
+        // lo aparta como catálogo y además le crea producción.
+        retapizar:               (sePuedeRetapizar(i) && i._retapizar) || undefined,
+        // Sale con el cliente hoy. Por producto: el reloj sí, el comedor no.
+        llevar_ahora:            (sePuedeLlevar(i) && i._llevar_ahora) || undefined,
+        // El obsequio se manda, no se deduce del precio: en $0 tambien esta
+        // lo que todavia espera cotizacion, y son cosas distintas.
+        es_regalo:               i._regalo || undefined,
+        // Con qué promoción salió el precio (ya va rebajado arriba). La del
+        // borrador se conserva: su precio ya la traía.
+        promocion_id:            (promoDe(i)?.id ?? i._promocion_id) || undefined,
+        fecha_entrega_prometida: i.fecha_entrega_prometida || undefined,
+        specs_personalizacion:   specsParaGuardar(i),
+        // Lo que el cliente aprueba en la declaración de diseños especiales.
+        ficha_especial:          pideDeclaracion(i) ? (limpiarFicha(i.ficha_especial) ?? undefined) : undefined,
+        boceto_urls:             (i.es_personalizado || i._retapizar) && i.boceto_urls.some(Boolean)
+          ? i.boceto_urls.filter(Boolean)
+          : undefined,
+      })),
   }
 }
 
@@ -2704,9 +3462,12 @@ async function submitCotizacion() {
     return
   }
 
-  const sinPrecio = items.value.filter(i => !precioEfectivo(i) && !i._regalo)
+  // Lo marcado "consultar precio" sí puede ir sin precio: para eso está la
+  // consulta de costo de abajo. Antes se frenaba aquí y nunca se podía
+  // guardar una cotización con algo por consultar.
+  const sinPrecio = items.value.filter(i => !precioEfectivo(i) && !i._regalo && !i._cotizarPrecio)
   if (sinPrecio.length) {
-    toast.error(`${sinPrecio.length} ítem(s) sin precio. Una cotización necesita todos los precios definidos.`)
+    toast.error(`${sinPrecio.length} producto(s) sin precio. Ponle precio o marca "Consultar precio".`)
     return
   }
 
@@ -2746,6 +3507,9 @@ async function submitCotizacion() {
       canal:             canal.value,
       notas:             notas.value || undefined,
       descuento_total:   Number(descuentoTotal.value) > 0 ? Number(descuentoTotal.value) : undefined,
+      // El de efectivo o transferencia también se cotiza (antes se perdía).
+      descuento_condicionado_monto: Number(descuentoCondicionado.value) > 0 ? Number(descuentoCondicionado.value) : undefined,
+      costo_envio:       costoEnvio.value > 0 ? costoEnvio.value : undefined,
       dias_vigencia:     Number(diasVigencia.value) || undefined,
       items: items.value.map((i) => ({
         producto_id:           i.producto_id || undefined,
@@ -2756,10 +3520,18 @@ async function submitCotizacion() {
         variante_detalle:      i.variante_label || undefined,
         tienda_origen_id:      i.tienda_origen_id || undefined,
         // En piezas si va en juego (cantidad, precio y venta_juego).
-        ...lineaParaEnviar(i, precioEfectivo(i)),
+        ...lineaParaEnviar(i, i._cotizarPrecio ? 0 : precioEfectivo(i)),
+        ...descuentoParaEnviar(i),
         es_personalizado:      i.es_personalizado,
         fabricar_pedido:       i._fabricar_pedido || undefined,
         producto_unico:        i._producto_unico || undefined,
+        // Lo mismo que en una orden: sin esto la restauración pasaba a orden
+        // como venta, el obsequio como producto sin precio y la promoción y
+        // la "tela por definir" se perdían.
+        es_restauracion:       i._es_restauracion || undefined,
+        es_regalo:             i._regalo || undefined,
+        promocion_id:          (promoDe(i)?.id ?? i._promocion_id) || undefined,
+        tela_por_definir:      (!i.variante_id && i._tela_por_definir) || undefined,
         specs_personalizacion: i.es_personalizado
           ? (() => {
               const s = { ...i.specs }
@@ -2771,6 +3543,7 @@ async function submitCotizacion() {
               return Object.keys(s).length ? s : undefined
             })()
           : undefined,
+        ficha_especial: pideDeclaracion(i) ? (limpiarFicha(i.ficha_especial) ?? undefined) : undefined,
         boceto_urls: i.es_personalizado && i.boceto_urls.some(Boolean)
           ? i.boceto_urls.filter(Boolean)
           : undefined,
@@ -2887,6 +3660,12 @@ function removeFacturaFoto(i = 0) {
   if (quitada?.preview) URL.revokeObjectURL(quitada.preview)
 }
 
+/** Un video corto del comprobante (máx. 30 s): ya subido, cuenta como un comprobante más. */
+function onVideoComprobante(url) {
+  if (facturaFotos.value.length >= 10) return
+  facturaFotos.value.push({ file: null, preview: miniatura(url), url })
+}
+
 // ── Respaldo en el teléfono ───────────────────────────────────────────────────
 // Si Android cierra la app mientras el vendedor está en WhatsApp o en la cámara,
 // o se recarga sin querer, la orden a medio hacer no se pierde: al volver se
@@ -2900,21 +3679,33 @@ const camposBorrador = {
   clienteQuery, clienteSeleccionado, modoNuevoCliente, nuevoCliente, formCompletarCliente,
   tiendaId, canal, tiendaBusqueda,
   items, mostrarFormRestauracion, restauracionItem, modoProductoCustom, productoCustomForm,
-  descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput,
+  descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput, costoEnvioInput,
   anticipo_pct, anticipo_monto, anticipo_metodo, anticipo_referencia,
   pagoSplit, anticipo_monto1_input, anticipo_metodo2, anticipo_referencia2,
-  notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata,
+  notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata, recogeEnTienda,
   departamentoEnvio, ciudadEnvio, direccionEnvio,
   facturaFotos, firmaBlob, firmaUrl, anexoFotoFile, anexoFotoUrl, anexo,
+  declaracionFotoFile, declaracionFotoUrl,
   cotizarReceptorId, cotizarNotas,
 }
+
+// Al seguir un borrador del servidor, una copia guardada antes de la última vez
+// que se guardó el borrador ya está vieja: lo pisaría. Se sabe al cargarlo.
+let avisarBorradorCargado = () => {}
+const borradorCargadoEn = borradorId
+  ? new Promise(resolve => { avisarBorradorCargado = resolve })
+  : null
 
 const borradorLocal = useBorradorLocal({
   // Seguir un borrador del servidor tiene su propio respaldo: no se mezcla
   // con una orden nueva que se haya dejado a medias en el teléfono.
   clave: auth.usuario?.id
-    ? `nueva-orden:${auth.usuario.id}:${modoCotizacion.value ? 'cotizacion' : 'orden'}${borradorId ? `:b${borradorId}` : ''}`
+    ? `nueva-orden:${auth.usuario.id}:${modoCotizacion.value ? 'cotizacion' : 'orden'}${cotizacionOrigenId ? `:c${cotizacionOrigenId}` : borradorId ? `:b${borradorId}` : ''}`
     : null,
+  // También en la cuenta: lo que se empezó en el celular se sigue en el
+  // computador (y al revés), y al crearla deja de ofrecerse en los dos.
+  nube: true,
+  noAntesDe: borradorCargadoEn ? () => borradorCargadoEn : null,
   fuentes: Object.values(camposBorrador),
   // Las vistas previas (blob:) no sirven después de recargar: se rehacen
   // desde la foto guardada.
@@ -2941,7 +3732,39 @@ const borradorLocal = useBorradorLocal({
   restaurar: restaurarBorrador,
 })
 const borradorPendiente = borradorLocal.pendiente
+const borradorConflicto = borradorLocal.conflicto
 const confirmandoDescarte = ref(false)
+// El aviso va arriba del formulario; si se está más abajo, que se entere igual.
+watch(borradorConflicto, (c) => {
+  if (c) toast.info(c.tipo === 'editada'
+    ? `Esta orden se siguió en ${c.aparato}: arriba escoges con cuál sigues.`
+    : 'Esta orden ya se terminó en otro aparato: mira el aviso de arriba.', 6000)
+})
+
+// La orden ya se terminó en otro aparato: aquí se suelta y se va a la lista.
+async function soltarBorrador() {
+  await borradorLocal.soltar()
+  router.replace({ name: modoCotizacion.value ? 'cotizaciones' : 'ordenes' })
+}
+
+/**
+ * Lo guardado, con la forma que espera la pantalla: donde ella tiene un texto
+ * y llega null, vuelve a ser ''. Los respaldos que se guardaron en la cuenta
+ * antes del 2026-10-27 traen null en vez de '' (el servidor convertía los
+ * textos vacíos) y Nueva orden quedaba en blanco al hacer .trim() sobre las
+ * notas, el motivo o la dirección. Entra en objetos (nuevo cliente, formularios);
+ * lo que en la pantalla ya es null (cliente escogido, anexo) llega tal cual.
+ */
+function sinNulos(actual, entrante) {
+  if (entrante === null && typeof actual === 'string') return ''
+  const esObjeto = (v) => v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Blob)
+  if (esObjeto(actual) && esObjeto(entrante)) {
+    const out = { ...entrante }
+    for (const k of Object.keys(actual)) if (k in out) out[k] = sinNulos(actual[k], out[k])
+    return out
+  }
+  return entrante
+}
 
 async function restaurarBorrador(d) {
   if (d.claveEnvio) claveEnvio = d.claveEnvio
@@ -2954,24 +3777,28 @@ async function restaurarBorrador(d) {
     const quedan = blobs.map((b, i) => i).filter(i => blobs[i] || urls[i])
     it.boceto_blobs    = quedan.map(i => blobs[i] ?? null)
     it.boceto_urls     = quedan.map(i => urls[i] ?? '')
-    it.boceto_previews = quedan.map(i => blobs[i] ? URL.createObjectURL(blobs[i]) : urls[i])
+    it.boceto_previews = quedan.map(i => blobs[i] ? URL.createObjectURL(blobs[i]) : miniatura(urls[i]))
     it._calculandoPrecio = false
   }
   if (d.restauracionItem) {
     d.restauracionItem.foto_preview = d.restauracionItem.foto_blob
       ? URL.createObjectURL(d.restauracionItem.foto_blob) : null
+    // Respaldo de antes de separar los trabajos: arranca con la lista de hoy.
+    if (!Array.isArray(d.restauracionItem.trabajos)) {
+      d.restauracionItem.trabajos = trabajosParaFormulario(ajustesRest.value.trabajos_restauracion)
+    }
   }
   if (d.productoCustomForm) {
     d.productoCustomForm.fotos = (d.productoCustomForm.fotos ?? [])
       .filter(f => f.blob || f.url)
-      .map(f => ({ blob: f.blob ?? null, url: f.url, preview: f.blob ? URL.createObjectURL(f.blob) : f.url }))
+      .map(f => ({ blob: f.blob ?? null, url: f.url, preview: f.blob ? URL.createObjectURL(f.blob) : miniatura(f.url) }))
   }
   d.facturaFotos = (d.facturaFotos ?? [])
     .filter(f => f.file || f.url)
-    .map(f => ({ ...f, preview: f.file ? URL.createObjectURL(f.file) : f.url }))
+    .map(f => ({ ...f, preview: f.file ? URL.createObjectURL(f.file) : miniatura(f.url) }))
 
   const poner = () => {
-    for (const [k, r] of Object.entries(camposBorrador)) if (k in d) r.value = d[k]
+    for (const [k, r] of Object.entries(camposBorrador)) if (k in d) r.value = sinNulos(r.value, d[k])
   }
   poner()
   // Algunos watchers reaccionan a lo que se acaba de poner y pisan otros
@@ -2982,6 +3809,10 @@ async function restaurarBorrador(d) {
   poner()
 
   if (step.value === 3 && hayItemsCotizar.value) cargarReceptoresCotizar()
+  // Si se le mandó el enlace al cliente, pudo firmar mientras la app estaba
+  // cerrada: se pregunta ya, sin esperar el siguiente sondeo. Y si firmó,
+  // la orden pudo crearse sola mientras tanto.
+  if (anexo.value?.estado === 'pendiente' || (anexo.value?.modo === 'remoto' && anexo.value?.estado === 'firmado')) refrescarAnexo()
   toast.success('Recuperamos la orden que llevabas.')
 }
 
@@ -3031,12 +3862,18 @@ function itemDesdeServidor(i) {
 
   const fotos = i.bocetos_list ?? []
   const precio = Number(i.precio_unitario) || 0
+  // El descuento propio que se le había puesto: vuelve a ser descuento, no
+  // parte del precio. Antes el precio rebajado pasaba a ser el de lista y el
+  // descuento desaparecía (2026-12-03).
+  const descGuardado = i.es_regalo ? 0 : Math.max(0, Number(i.descuento_unitario) || 0)
+  const precioLista  = precio + descGuardado
   const item = {
     id:               i.id,
     producto_id:      i.producto_id ?? null,
     variante_id:      i.variante_id ?? null,
     _combo_id:        null,
     _config_id:       i.combo_config_id ?? null,
+    _tela_por_definir: !!i.tela_por_definir,
     tienda_origen_id: i.tienda_origen_id ?? null,
     tienda_origen:    i.tienda_origen?.nombre ?? null,
     nombre,
@@ -3049,14 +3886,15 @@ function itemDesdeServidor(i) {
     stock_libre:      i.stock_libre ?? null,
     personalizable:   !!i.producto?.personalizable,
     cantidad:         Number(i.cantidad) || 1,
-    precio_unitario:  precio,
+    precio_unitario:  precioLista,
     es_personalizado: esPersonalizado,
     specs,
     specs_notas:      notasItem,
     fecha_entrega_prometida: null,
     boceto_blobs:     fotos.map(() => null),
     boceto_urls:      [...fotos],
-    boceto_previews:  [...fotos],
+    boceto_previews:  fotos.map(f => miniatura(f)),
+    ficha_especial:   i.ficha_especial ?? null,
     _fabricar_pedido: !!i.fabricar_pedido,
     _es_restauracion: !!i.es_restauracion,
     _producto_unico:  !!i.producto_unico,
@@ -3070,7 +3908,11 @@ function itemDesdeServidor(i) {
     _cotizarPrecio:   (esPersonalizado || (i.retapizar && (trabajo ?? 'tela') === 'tela'))
                       && precio === 0 && !i.es_regalo && !i.producto_unico,
     _descuento_modo:  'monto',
-    _descuento_valor: 0,
+    _descuento_valor: descGuardado,
+    // El precio guardado ya trae la promoción (o se guardó sin ella): no se
+    // vuelve a aplicar, se recuerda cuál era.
+    _sin_promo:       true,
+    _promocion_id:    i.promocion_id ?? null,
     _mostrarCalculadora: false,
     _calculandoPrecio:   false,
     _precioCalc:         null,
@@ -3084,18 +3926,44 @@ function itemDesdeServidor(i) {
     item._piezas_por_juego = n
     if (i.es_pieza_suelta) {
       item._por_juego    = false
-      item._precio_pieza = precio
-      item._precio_juego = Math.round(precio * n)
+      item._precio_pieza = precioLista
+      item._precio_juego = Math.round(precioLista * n)
     } else {
       item._por_juego      = true
       item.cantidad        = Math.max(1, Math.round(item.cantidad / n))
-      item.precio_unitario = Math.round(precio * n)
+      item.precio_unitario = Math.round(precioLista * n)
       item._precio_juego   = item.precio_unitario
-      item._precio_pieza   = precio
+      // La pieza suelta a su propio precio (si el producto lo tiene), como al
+      // venderla; antes se repartía el del juego.
+      item._precio_pieza   = Number(i.producto?.piezas_por_juego) === n && i.producto?.precio_pieza != null
+        ? Number(i.producto.precio_pieza) : precioLista
+      // El descuento en pesos es por unidad de venta: aquí, por juego.
+      item._descuento_valor = Math.round(descGuardado * n)
     }
   }
 
+  // Si se había escrito en %, vuelve en % (solo si da lo mismo que lo
+  // guardado: el precio de la versión pudo cambiar).
+  const pct = Number(i.descuento_pct) || 0
+  if (pct > 0 && item._descuento_valor > 0
+      && Math.abs(Math.round(item.precio_unitario * pct / 100) - item._descuento_valor) <= 1) {
+    item._descuento_modo  = 'pct'
+    item._descuento_valor = pct
+  }
+
   return item
+}
+
+/**
+ * Lo que cambió desde que se cotizó (vencida, precios de catálogo distintos,
+ * sin stock). Los precios cotizados se respetan: solo se avisa, aquí y en el
+ * resumen final antes de crear la orden.
+ */
+async function cargarAvisosCotizacion(id) {
+  try {
+    const { data } = await api.post(`/cotizaciones/${id}/verificar`)
+    if (borradorServidor.value?.id === id) borradorServidor.value.avisos = data
+  } catch { /* sin avisos: se crea igual */ }
 }
 
 async function cargarBorradorServidor() {
@@ -3111,6 +3979,14 @@ async function cargarBorradorServidor() {
     tiendaId.value = o.tienda_id
 
     if (o.cliente) seleccionarCliente(o.cliente)
+    else if (o.es_cotizacion && (o.contacto_nombre || o.contacto_telefono)) {
+      // Se cotizó con un contacto suelto: para la orden hace falta el cliente.
+      // Se deja escrito en "cliente nuevo" para no volver a teclearlo.
+      modoNuevoCliente.value = true
+      nuevoCliente.value.nombre   = o.contacto_nombre ?? ''
+      nuevoCliente.value.telefono = o.contacto_telefono ?? ''
+      nuevoCliente.value.email    = o.contacto_email ?? ''
+    }
 
     esFv2.value       = !!o.serie
     motivoSerie.value = o.motivo_serie ?? ''
@@ -3122,7 +3998,19 @@ async function cargarBorradorServidor() {
     descuentoInput.value     = Number(o.descuento_total) || 0
     descuentoCondModo.value  = 'monto'
     descuentoCondInput.value = Number(o.descuento_condicionado) || 0
+    costoEnvioInput.value    = Number(o.costo_envio) || 0
     anticipo_pct.value       = Number(o.anticipo_pct) || 50
+    // El anticipo que se había puesto (el borrador no lo registra como pago).
+    const ap = o.anticipo_borrador
+    if (ap && typeof ap === 'object') {
+      anticipo_monto.value        = Number(ap.monto) || 0
+      anticipo_metodo.value       = ap.metodo || 'efectivo'
+      anticipo_referencia.value   = ap.referencia ?? ''
+      pagoSplit.value             = !!ap.partido
+      anticipo_monto1_input.value = Number(ap.monto1) || 0
+      anticipo_metodo2.value      = ap.metodo2 || 'transferencia'
+      anticipo_referencia2.value  = ap.referencia2 ?? ''
+    }
 
     notas.value                 = o.notas ?? ''
     fechaSugeridaVendedor.value = (o.fecha_sugerida_vendedor ?? '').slice(0, 10)
@@ -3130,6 +4018,7 @@ async function cargarBorradorServidor() {
     await nextTick()   // su watcher limpia el covendedor al cargar
     covendedorId.value          = o.covendedor_id ?? null
     tiendaAbonadaId.value       = o.tienda_abonada_id ?? null
+    recogeEnTienda.value        = !!o.recoge_en_tienda
 
     departamentoEnvio.value = o.departamento_envio ?? ''
     ciudadEnvio.value       = o.ciudad_envio ?? ''
@@ -3137,21 +4026,36 @@ async function cargarBorradorServidor() {
 
     // Lo que ya se hubiera subido se aprovecha; si falta, se pide en el paso 3.
     facturaFotos.value = (o.factura_fotos?.length ? o.factura_fotos : (o.factura_foto_url ? [o.factura_foto_url] : []))
-      .map(url => ({ file: null, preview: url, url }))
+      .map(url => ({ file: null, preview: miniatura(url), url }))
     firmaUrl.value     = o.firma_url ?? ''
     anexoFotoUrl.value = o.anexo_foto_url ?? ''
+    declaracionFotoUrl.value = o.declaracion_foto_url ?? ''
 
     consultaYaPedida.value = !!o.consulta_pendiente
     // El anexo que se firmó antes de guardar el borrador sigue valiendo (si
     // la orden cambió, el servidor lo dice al crearla).
     if (o.anexo_firmado) anexo.value = { ...o.anexo_firmado, lo_que_vio: null }
-    borradorServidor.value = { id: o.id, cliente: o.cliente?.nombre ?? null }
-    step.value = 2
+    borradorServidor.value = {
+      id: o.id, cliente: o.cliente?.nombre ?? o.contacto_nombre ?? null,
+      // Viene de una cotización: se manda como cotizacion_id y el resumen
+      // final dice de cuál sale y qué cambió desde que se cotizó.
+      cotizacion: !!o.es_cotizacion,
+      ref:        o.es_cotizacion ? (o.referencia ?? null) : null,
+      avisos:     null,
+    }
+    if (o.es_cotizacion) cargarAvisosCotizacion(o.id)
+    // Sin cliente (cotización a un contacto suelto) se empieza por el cliente.
+    step.value = o.cliente ? 2 : 1
+    avisarBorradorCargado(o.updated_at ? Date.parse(o.updated_at) : null)
   } catch (e) {
+    avisarBorradorCargado(null)
     const orden = e.response?.data?.orden_id
     toast.error(e.response?.data?.message ?? 'No se pudo abrir el borrador.')
-    // Ya se confirmó (otra pestaña, otra persona): a la orden.
-    router.replace(orden ? { name: 'orden-detalle', params: { id: orden } } : { name: 'ordenes' })
+    // Ya se confirmó (otra pestaña, otra persona): a la orden. Una cotización
+    // que no se pudo abrir vuelve a su detalle.
+    router.replace(orden ? { name: 'orden-detalle', params: { id: orden } }
+      : cotizacionOrigenId ? { name: 'cotizacion-detalle', params: { id: cotizacionOrigenId } }
+      : { name: 'ordenes' })
   } finally {
     cargandoBorradorServidor.value = false
   }
@@ -3227,7 +4131,7 @@ onBeforeUnmount(() => {
         class="text-blue-600 text-sm font-medium"
       >← Atrás</button>
       <h2 class="text-lg font-bold text-gray-800 flex-1">
-        {{ modoCotizacion ? 'Nueva cotización' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
+        {{ modoCotizacion ? 'Nueva cotización' : cotizacionOrigenId ? 'Pasar cotización a orden' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
       </h2>
       <span class="text-xs text-gray-400">{{ step }}/3</span>
     </div>
@@ -3263,6 +4167,17 @@ onBeforeUnmount(() => {
     <div v-if="cargandoBorradorServidor" class="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
       <IconoS class="w-5 h-5" /> Abriendo el borrador...
     </div>
+    <!-- Pasando una cotización a orden: viene con todo lo cotizado. -->
+    <div v-else-if="borradorServidor?.cotizacion" class="bg-violet-50 border border-violet-200 rounded-xl p-3 space-y-1.5">
+      <p class="text-sm font-semibold text-violet-900">
+        Pasar a orden la cotización {{ borradorServidor.ref }}{{ borradorServidor.cliente ? ` de ${borradorServidor.cliente}` : '' }}
+      </p>
+      <p class="text-xs text-violet-800">
+        Viene con los productos, precios, descuentos y notas que se cotizaron. Completa lo de la venta (cliente,
+        dirección, anexo, anticipo) y antes de crearla te mostramos el resumen para revisarlo todo.
+      </p>
+      <AvisosCotizacion :avisos="borradorServidor.avisos" />
+    </div>
     <div v-else-if="borradorServidor" class="bg-amber-50 border border-amber-200 rounded-xl p-3">
       <p class="text-sm font-semibold text-amber-900">
         Borrador{{ borradorServidor.cliente ? ` de ${borradorServidor.cliente}` : '' }}
@@ -3271,6 +4186,44 @@ onBeforeUnmount(() => {
         Está todo como lo dejaste. Puedes cambiar productos, precios y descuentos; al crear la orden
         se confirma este mismo borrador, sin duplicarlo. "Guardar borrador" lo deja guardado otra vez.
       </p>
+    </div>
+
+    <!-- Se siguió (o se terminó) en otro aparato mientras esta pantalla estaba
+         abierta: no se pisa nada hasta que la persona escoja. -->
+    <div v-if="borradorConflicto" class="bg-white border border-amber-300 rounded-xl shadow-sm p-3 space-y-2">
+      <template v-if="borradorConflicto.tipo === 'editada'">
+        <p class="text-sm font-semibold text-gray-800">
+          Esta {{ modoCotizacion ? 'cotización' : 'orden' }} se siguió en {{ borradorConflicto.aparato }}
+        </p>
+        <p class="text-xs text-gray-500">
+          Allá se guardó {{ haceCuanto(borradorConflicto.guardadoEn) }}. ¿Con cuál sigues?
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button @click="borradorLocal.traerDelOtro()" class="bg-blue-600 text-white rounded-lg text-xs font-semibold px-3 py-2">
+            Traer lo de {{ borradorConflicto.aparato }}
+          </button>
+          <button @click="borradorLocal.quedarmeConEste()" class="border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold px-3 py-2">
+            Seguir con lo de aquí
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <p class="text-sm font-semibold text-gray-800">
+          Esta {{ modoCotizacion ? 'cotización' : 'orden' }} ya se terminó en otro aparato
+        </p>
+        <p class="text-xs text-gray-500">
+          Se creó o se descartó {{ haceCuanto(borradorConflicto.guardadoEn) }}. Si la sigues aquí, revisa
+          en la lista que no quede repetida.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button @click="soltarBorrador" class="bg-blue-600 text-white rounded-lg text-xs font-semibold px-3 py-2">
+            Ir a {{ modoCotizacion ? 'cotizaciones' : 'órdenes' }}
+          </button>
+          <button @click="borradorLocal.quedarmeConEste()" class="border border-gray-300 text-gray-700 rounded-lg text-xs font-semibold px-3 py-2">
+            Seguir aquí igual
+          </button>
+        </div>
+      </template>
     </div>
 
     <!-- Barra de pasos -->
@@ -3308,6 +4261,43 @@ onBeforeUnmount(() => {
       >
         Ir a Mi Perfil → Registrar firma
       </button>
+    </div>
+
+    <!-- Pedidos mandados a firmar que siguen sin orden: esperando la firma,
+         o firmados y por crear. Viven en el servidor, no en este formulario. -->
+    <div v-if="otrosEnlaces.length && !modoCotizacion" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+      <p class="text-sm font-semibold text-gray-800">Pedidos enviados a firmar</p>
+      <div v-for="a in otrosEnlaces" :key="a.id" class="rounded-lg border border-gray-200 px-3 py-2.5 space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-gray-800 truncate">{{ a.cliente_nombre ?? 'Cliente' }}</p>
+            <p class="text-xs text-gray-500">
+              <template v-if="a.total">${{ new Intl.NumberFormat('es-CO').format(Math.round(a.total)) }} · </template>
+              {{ a.estado === 'firmado'
+                ? `Firmó el ${new Date(a.firmado_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}`
+                : (a.crear_al_firmar ? 'Se crea sola al firmar' : 'Tú la creas al firmar') }}
+            </p>
+          </div>
+          <span :class="['text-[11px] font-semibold rounded-full px-2 py-0.5 whitespace-nowrap',
+            a.estado !== 'firmado' ? 'text-amber-700 bg-amber-50 border border-amber-200'
+            : a.orden_auto_estado === 'fallo' ? 'text-red-700 bg-red-50 border border-red-200'
+            : 'text-green-700 bg-green-50 border border-green-200']">
+            {{ a.estado !== 'firmado' ? 'Esperando firma' : a.orden_auto_estado === 'fallo' ? 'No se pudo crear' : 'Por crear' }}
+          </span>
+        </div>
+        <p v-if="a.estado === 'firmado' && a.orden_auto_estado === 'fallo'" class="text-xs text-red-700">{{ a.orden_auto_error }}</p>
+        <p v-if="a.cambio_pedido && a.estado !== 'firmado'" class="text-xs text-amber-800">Pidió un cambio: "{{ a.cambio_pedido }}"</p>
+        <div class="flex items-center gap-3">
+          <button
+            v-if="a.estado === 'firmado'" type="button" @click="crearOrdenDelEnlace(a)" :disabled="!!creandoDeAnexo"
+            class="bg-blue-600 text-white rounded-lg text-xs font-semibold px-3 py-1.5 disabled:opacity-40"
+          >{{ creandoDeAnexo === a.id ? 'Creando…' : 'Crear la orden' }}</button>
+          <button v-else type="button" @click="copiarEnlaceDe(a)" class="text-xs font-semibold text-blue-600">Copiar enlace</button>
+          <button type="button" @click="quitarEnlaceDeLaLista(a)" class="text-xs text-gray-500 hover:text-red-600 ml-auto">
+            {{ a.estado === 'firmado' ? 'Quitar' : 'Cancelar envío' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- ═══════════════════════════════════════════════════════ PASO 1 ══ -->
@@ -3451,6 +4441,9 @@ onBeforeUnmount(() => {
             <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 flex-shrink-0" />
             <p class="text-xs text-amber-700">Los datos del cliente se completarán al finalizar la venta.</p>
           </div>
+
+          <!-- Datos mal escritos de un cliente que ya existe: se corrigen aquí con un toque -->
+          <AvisosCliente :cliente="clienteSeleccionado" :ocupado="corrigiendoCliente" @aplicar="arreglarClienteSeleccionado" />
         </div>
       </div>
 
@@ -3471,11 +4464,8 @@ onBeforeUnmount(() => {
       <!-- Vigencia -->
       <div v-if="modoCotizacion">
         <label class="label">Validez de la cotización</label>
-        <select v-model.number="diasVigencia" class="input">
-          <option :value="8">8 días</option>
-          <option :value="15">15 días</option>
-          <option :value="30">30 días</option>
-          <option :value="60">60 días</option>
+        <select v-model.number="diasVigencia" class="input" @change="vigenciaTocada = true">
+          <option v-for="n in opcionesVigencia" :key="n" :value="n">{{ n }} días</option>
         </select>
         <p class="text-xs text-gray-500 mt-1">
           Aparece en el PDF. Después de esa fecha los precios quedan sujetos a cambio.
@@ -3548,17 +4538,37 @@ onBeforeUnmount(() => {
         <div v-if="nuevoCliente.tipo === 'oficial'" class="text-xs text-gray-400">
           Todos los campos marcados con <span class="text-red-500">*</span> son obligatorios.
         </div>
+        <!-- Persona o empresa: la factura electrónica la necesita así (una SAS va con NIT) -->
+        <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+          <button type="button" @click="ponerTipoCliente(false)"
+            :class="['flex-1 py-1.5 text-xs font-semibold rounded-lg', !esEmpresa(nuevoCliente) ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500']">
+            Persona
+          </button>
+          <button type="button" @click="ponerTipoCliente(true)"
+            :class="['flex-1 py-1.5 text-xs font-semibold rounded-lg', esEmpresa(nuevoCliente) ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500']">
+            Empresa (NIT)
+          </button>
+        </div>
         <input
           v-model="nuevoCliente.nombre"
           class="input"
-          :placeholder="nuevoCliente.tipo === 'oficial' ? 'Nombre completo *' : 'Nombre completo (opcional)'"
+          :placeholder="esEmpresa(nuevoCliente)
+            ? (nuevoCliente.tipo === 'oficial' ? 'Razón social (ej. Muebles El Roble SAS) *' : 'Razón social (opcional)')
+            : (nuevoCliente.tipo === 'oficial' ? 'Nombre completo *' : 'Nombre completo (opcional)')"
         />
-        <input
-          v-model="nuevoCliente.cedula"
-          class="input"
-          inputmode="numeric"
-          :placeholder="nuevoCliente.tipo === 'oficial' ? 'Cédula / NIT *' : 'Cédula / NIT (opcional)'"
-        />
+        <div>
+          <input
+            v-model="nuevoCliente.cedula"
+            class="input"
+            inputmode="numeric"
+            :placeholder="esEmpresa(nuevoCliente)
+              ? (nuevoCliente.tipo === 'oficial' ? 'NIT sin el dígito de verificación *' : 'NIT (opcional)')
+              : (nuevoCliente.tipo === 'oficial' ? 'Cédula *' : 'Cédula (opcional)')"
+          />
+          <p v-if="dvNuevoCliente" class="text-[11px] text-gray-400 mt-0.5">
+            Dígito de verificación: <b class="text-gray-600">{{ dvNuevoCliente }}</b> · NIT {{ nuevoCliente.cedula.replace(/\D/g, '') }}-{{ dvNuevoCliente }}
+          </p>
+        </div>
         <input
           v-model="nuevoCliente.telefono"
           class="input"
@@ -3576,6 +4586,7 @@ onBeforeUnmount(() => {
           class="input"
           :placeholder="nuevoCliente.tipo === 'oficial' ? 'Dirección *' : 'Dirección (opcional)'"
         />
+        <AvisosCliente :cliente="nuevoCliente" @aplicar="arreglarNuevoCliente" />
 
         <!-- Campos para interesado -->
         <template v-if="nuevoCliente.tipo === 'interesado'">
@@ -3711,6 +4722,13 @@ onBeforeUnmount(() => {
                   class="ml-1 bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">
                   {{ nombreTiendaBusqueda() }}
                 </span>
+              </p>
+              <!-- Para que el vendedor sepa que puede ofrecerla: "1.40 −15 %". -->
+              <p v-if="promosDelProducto(promocionesVigentes, p.id).length" class="flex flex-wrap gap-1 mt-0.5">
+                <span
+                  v-for="pr in promosDelProducto(promocionesVigentes, p.id)" :key="pr.clave ?? pr.id"
+                  class="bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full text-xs font-semibold"
+                >🏷️ {{ pr.version ? pr.version + ' ' : '' }}{{ textoRebaja(pr) }}</span>
               </p>
             </div>
 
@@ -3939,7 +4957,7 @@ onBeforeUnmount(() => {
                ni al inventario, pero tampoco pueden irse al taller, porque el
                mueble ya está terminado y no se va a fabricar otro. -->
           <label class="flex items-center gap-2.5 cursor-pointer select-none">
-            <div
+            <div class="cursor-pointer"
               @click="productoCustomForm.unico = !productoCustomForm.unico"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', productoCustomForm.unico ? 'bg-emerald-500' : 'bg-gray-300']"
             >
@@ -4003,6 +5021,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap gap-2">
               <div v-for="(f, i) in productoCustomForm.fotos" :key="f.preview" class="relative">
                 <img :src="f.preview" alt="Foto" class="w-20 h-20 rounded-lg object-cover border border-gray-200" />
+                <span v-if="f.url" class="absolute inset-0 flex items-center justify-center pointer-events-none"><PlayIcon class="w-7 h-7 text-white drop-shadow" /></span>
                 <button
                   type="button"
                   @click="quitarFotoProductoCustom(i)"
@@ -4017,6 +5036,14 @@ onBeforeUnmount(() => {
                 Subir foto
                 <input type="file" accept="image/*" multiple class="hidden" @change="onFotosProductoCustom" />
               </label>
+              <!-- Un video corto (máx. 30 s): pasa al carrito como las fotos. -->
+              <AgregarVideo
+                v-if="productoCustomForm.fotos.length < 10"
+                carpeta="bocetos"
+                :class="['w-20 h-20 flex flex-col items-center justify-center gap-1 border-2 border-dashed rounded-lg text-xs text-gray-400 cursor-pointer transition-colors',
+                  productoCustomForm.unico ? 'border-emerald-200 hover:border-emerald-400 hover:text-emerald-600' : 'border-purple-200 hover:border-purple-400 hover:text-purple-600']"
+                @subido="url => productoCustomForm.fotos.push({ blob: null, url, preview: miniatura(url) })"
+              />
             </div>
           </div>
 
@@ -4064,11 +5091,56 @@ onBeforeUnmount(() => {
             class="input text-sm"
             placeholder="Mueble (ej: Sofá 3 puestos, Silla comedor...)"
           />
-          <input
-            v-model="restauracionItem.descripcion_trabajo"
-            class="input text-sm"
-            placeholder="Trabajo a realizar (ej: Tapizado + laca)"
-          />
+          <!-- Cantidad arriba: los trabajos dicen a cuántas unidades se les hace -->
+          <div>
+            <label class="text-xs text-gray-500">¿Cuántas unidades trae el cliente?</label>
+            <input v-model.number="restauracionItem.cantidad" type="number" min="1" class="input text-sm" />
+          </div>
+
+          <!-- Trabajos a realizar, separados (lista de Gestión → Ajustes) -->
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-gray-600">Trabajos a realizar</p>
+            <div
+              v-for="(t, i) in restauracionItem.trabajos ?? []" :key="t.nombre"
+              :class="['flex items-center gap-2 rounded-lg border px-2.5 py-1.5 bg-white',
+                t.marcado ? 'border-indigo-400' : 'border-gray-200']"
+            >
+              <label class="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none">
+                <input type="checkbox" :checked="t.marcado" @change="marcarTrabajo(t)" class="w-4 h-4 rounded accent-indigo-600 flex-shrink-0" />
+                <span :class="['text-sm truncate', t.marcado ? 'text-gray-800 font-medium' : 'text-gray-600']">{{ t.nombre }}</span>
+              </label>
+              <template v-if="t.marcado && restauracionItem.cantidad > 1">
+                <input
+                  v-model.number="t.cantidad" type="number" min="1" :max="restauracionItem.cantidad"
+                  class="w-14 rounded-md border border-gray-300 px-1.5 py-1 text-sm text-center"
+                  :aria-label="`Cuántas unidades llevan ${t.nombre}`"
+                />
+                <span class="text-xs text-gray-400 whitespace-nowrap">de {{ restauracionItem.cantidad }}</span>
+              </template>
+              <button
+                v-if="t.propio" type="button" @click="quitarTrabajoPropio(i)"
+                class="text-gray-400 hover:text-red-500 flex-shrink-0" :aria-label="`Quitar ${t.nombre}`"
+              ><XMarkIcon class="w-4 h-4" /></button>
+            </div>
+            <form class="flex gap-2" @submit.prevent="agregarTrabajoPropio">
+              <input v-model="trabajoPropio" maxlength="60" class="input text-sm flex-1 min-w-0" placeholder="Otro trabajo (solo para este mueble)" />
+              <button type="submit" :disabled="!trabajoPropio.trim()" class="px-3 py-2 bg-indigo-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">Agregar</button>
+            </form>
+          </div>
+
+          <!-- Notas: salen junto a los trabajos en lo que hay que hacerle -->
+          <div>
+            <label class="text-xs text-gray-500">Notas de lo que hay que hacerle <span class="text-gray-400">(opcional)</span></label>
+            <textarea
+              v-model="restauracionItem.descripcion_trabajo"
+              rows="2"
+              class="input text-sm"
+              placeholder="Ej: la pata trasera está suelta, conservar el color original"
+            />
+          </div>
+          <p v-if="trabajoRestauracionTexto" class="text-xs text-indigo-800 bg-white border border-indigo-100 rounded-lg px-3 py-2">
+            <span class="font-semibold">Quedará así:</span> {{ trabajoRestauracionTexto }}
+          </p>
 
           <!-- Foto del mueble -->
           <div>
@@ -4097,16 +5169,10 @@ onBeforeUnmount(() => {
             </label>
           </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="text-xs text-gray-500">Cantidad</label>
-              <input v-model.number="restauracionItem.cantidad" type="number" min="1" class="input text-sm" />
-            </div>
-            <div>
-              <label class="text-xs text-gray-500">Precio</label>
-              <InputPesos v-model="restauracionItem.precio_unitario" permite-vacio placeholder="0" class="input text-sm"
-              />
-            </div>
+          <div>
+            <label class="text-xs text-gray-500">Precio{{ restauracionItem.cantidad > 1 ? ' por unidad' : '' }}</label>
+            <InputPesos v-model="restauracionItem.precio_unitario" permite-vacio placeholder="0" class="input text-sm"
+            />
           </div>
 
           <!-- Retapizar -->
@@ -4156,11 +5222,11 @@ onBeforeUnmount(() => {
 
               <div v-if="restauracionCalc.resultado" class="bg-white rounded-lg border border-indigo-100 p-3 space-y-2">
                 <div class="flex justify-between items-center text-sm">
-                  <span class="text-gray-500">Costo del servicio</span>
+                  <span class="text-gray-500">Costo del servicio{{ restauracionCalc.resultado.cantidad > 1 ? ' (c/u)' : '' }}</span>
                   <span class="font-semibold text-gray-800">${{ (restauracionCalc.resultado.precio_fabricacion ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
                 <div class="flex justify-between items-center text-sm">
-                  <span class="text-gray-500">Precio sugerido al cliente</span>
+                  <span class="text-gray-500">Precio sugerido al cliente{{ restauracionCalc.resultado.cantidad > 1 ? ' (c/u)' : '' }}</span>
                   <span class="font-bold text-green-700">${{ (restauracionCalc.resultado.precio_sugerido_venta ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
 
@@ -4249,6 +5315,15 @@ onBeforeUnmount(() => {
                   class="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full text-xs font-semibold">
                   🏷️ Único — ya hecho
                 </span>
+                <!-- Antes que "Diseño especial": por dentro una restauración
+                     también es un personalizado sin catálogo, y salía así
+                     (sobre todo al obsequiarla: el regalo esconde lo demás que
+                     la nombra). Obsequiada sigue siendo una restauración
+                     (usuario, 2026-11-28). Misma regla que OrdenItem::tipo_item. -->
+                <span v-else-if="item._es_restauracion"
+                  class="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full text-xs font-semibold">
+                  🛠️ Restauración
+                </span>
                 <span v-else-if="item.producto_id === null && item.es_personalizado"
                   class="bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full text-xs font-semibold">
                   ✏️ Diseño especial
@@ -4264,6 +5339,10 @@ onBeforeUnmount(() => {
                 <span v-if="item.tienda_origen"
                   class="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium text-xs">
                   <MapPinIcon class="w-3.5 h-3.5 inline-block mr-0.5 -mt-0.5" />{{ item.tienda_origen }}
+                </span>
+                <span v-if="promoDe(item)"
+                  class="bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full text-xs font-semibold">
+                  🏷️ Promoción {{ textoRebaja(promoDe(item)) }}
                 </span>
                 <span v-if="!item._fabricar_pedido && !(item.producto_id === null && item.es_personalizado) && !item.variante_label && !item.tienda_origen" class="text-xs text-gray-400">
                   {{ item.categoria }}
@@ -4331,6 +5410,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <!-- Sin esto solo se veía "0 disp." en gris y la orden se caía al crearla. -->
+          <p v-if="!item._piezas_por_juego && !item.es_personalizado && !item._producto_unico && item.producto_id && item.stock_libre != null && item.cantidad > stockEnUnidad(item)"
+            class="text-xs text-red-600 font-medium">
+            {{ stockEnUnidad(item) > 0
+              ? `Solo hay ${stockEnUnidad(item)} en esa tienda.`
+              : 'Sin stock en esa tienda: cambia la medida o la tela, la tienda, o mándalo a fabricar.' }}
+          </p>
+
           <!-- Producto que viene en juego: se vende completo o por piezas
                (el cliente quiere una sola, o solo queda media pareja). -->
           <div v-if="item._piezas_por_juego" class="space-y-1">
@@ -4381,9 +5468,24 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <!-- Promoción de la tienda: el precio de arriba es el de lista; lo
+               que paga el cliente es este. Lo pone el sistema, no el vendedor. -->
+          <div
+            v-if="promoDe(item)"
+            class="text-xs border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-baseline gap-1.5 flex-wrap"
+          >
+            <span class="font-semibold text-rose-700">{{ promoDe(item).nombre || 'Promoción' }}</span>
+            <span class="text-gray-400 line-through">${{ pesos(item.precio_unitario) }}</span>
+            <span class="text-gray-400">→</span>
+            <span class="font-bold text-gray-800">${{ pesos(item.precio_unitario - rebajaDePromo(promoDe(item), item)) }}</span>
+            <span class="text-gray-400">· hasta el {{ textoHasta(promoDe(item).fecha_fin) }}</span>
+            <span class="text-gray-500">· {{ textoAlcance(promoDe(item)) }}</span>
+            <span v-if="promoDe(item).nota" class="w-full text-gray-500">{{ promoDe(item).nota }}</span>
+          </div>
+
           <!-- Regalo / cortesía — cualquier ítem se puede obsequiar -->
           <label class="flex items-center gap-2.5 cursor-pointer select-none">
-            <div
+            <div class="cursor-pointer"
               @click="toggleRegalo(item)"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', item._regalo ? 'bg-pink-500' : 'bg-gray-300']"
             >
@@ -4430,10 +5532,11 @@ onBeforeUnmount(() => {
             <!-- En cuánto estaba y en cuánto queda: lo justo para confirmar
                  que el descuento entró bien, sin ir a comprobarlo al total. -->
             <div
-              v-if="descuentoItemMonto(item) > 0"
+              v-if="descuentoItemMonto(item) > 0 && Number(item._descuento_valor)"
               class="text-xs bg-green-50 px-2 py-1 rounded-lg flex items-baseline gap-1.5 flex-shrink-0"
             >
-              <span class="text-gray-400 line-through">${{ pesos(item.precio_unitario) }}</span>
+              <!-- Con promoción, el descuento se hace sobre el precio de promoción. -->
+              <span class="text-gray-400 line-through">${{ pesos(item.precio_unitario - rebajaDePromo(promoDe(item), item)) }}</span>
               <span class="text-gray-400">→</span>
               <span class="text-green-700 font-bold">${{ pesos(precioEfectivo(item)) }}</span>
             </div>
@@ -4445,7 +5548,7 @@ onBeforeUnmount(() => {
             v-if="(item.es_personalizado || esCambioTela(item)) && !item._regalo && !item._producto_unico"
             class="flex items-center gap-2.5 cursor-pointer select-none mt-0.5"
           >
-            <div
+            <div class="cursor-pointer"
               @click="item._cotizarPrecio = !item._cotizarPrecio"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', item._cotizarPrecio ? 'bg-violet-600' : 'bg-gray-300']"
             >
@@ -4478,11 +5581,11 @@ onBeforeUnmount(() => {
             <span class="text-gray-400">— arreglo o cambio; se aparta y entra a producción</span>
           </label>
 
-          <div v-if="item._retapizar" class="flex gap-1.5">
+          <div v-if="item._retapizar" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <button
               v-for="t in TRABAJOS_FABRICA" :key="t.k" type="button"
               @click="elegirTrabajo(item, t.k)"
-              :class="['flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors',
+              :class="['rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors',
                 trabajoDe(item) === t.k
                   ? 'bg-orange-600 border-orange-600 text-white'
                   : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300']"
@@ -4565,7 +5668,7 @@ onBeforeUnmount(() => {
           <div v-if="item._retapizar && !esCambioTela(item)" class="bg-orange-50 border border-orange-200 rounded-xl p-3 space-y-2">
             <div>
               <p class="text-xs font-semibold text-orange-800">
-                {{ trabajoDe(item) === 'color' ? '¿Qué color lleva?' : '¿Qué hay que arreglarle?' }}
+                {{ trabajoInfo(item).pregunta }}
                 <span class="text-red-500">*</span>
               </p>
               <p class="text-xs text-gray-500 mt-0.5">
@@ -4576,9 +5679,7 @@ onBeforeUnmount(() => {
             </div>
             <textarea
               v-model="item.specs_notas"
-              :placeholder="trabajoDe(item) === 'color'
-                ? 'Ej: lacar en nogal oscuro, patas en negro mate…'
-                : 'Ej: cambiar pata rota, ajustar cajón, retocar rayón del brazo…'"
+              :placeholder="trabajoInfo(item).ejemplo"
               rows="2"
               class="input text-sm resize-none"
             />
@@ -4747,6 +5848,9 @@ onBeforeUnmount(() => {
                     :src="preview"
                     class="w-full h-full rounded-lg border-2 border-purple-200 object-cover bg-white"
                   />
+                  <span v-if="esVideo(item.boceto_urls[fi])" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <PlayIcon class="w-7 h-7 text-white drop-shadow" />
+                  </span>
                   <button
                     type="button"
                     @click="onQuitarFotoItem(item, fi)"
@@ -4763,12 +5867,20 @@ onBeforeUnmount(() => {
                 @update:modelValue="onBocetoUpdate(item, $event)"
               />
 
-              <!-- Agregar fotos -->
-              <label class="flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors">
-                <PhotoIcon class="w-4 h-4" />
-                {{ item.boceto_previews.length ? 'Agregar otra foto' : 'Subir foto' }}
-                <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
-              </label>
+              <!-- Agregar fotos o un video corto (máx. 30 s, se recorta antes) -->
+              <div class="flex gap-1.5">
+                <label class="flex-1 flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors">
+                  <PhotoIcon class="w-4 h-4" />
+                  {{ item.boceto_previews.length ? 'Agregar otra foto' : 'Subir foto' }}
+                  <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
+                </label>
+                <AgregarVideo
+                  v-if="item.boceto_previews.length < 10"
+                  carpeta="bocetos"
+                  class="flex items-center justify-center gap-1.5 border border-dashed border-purple-200 rounded-lg py-2 px-3 text-xs text-purple-500 cursor-pointer hover:border-purple-400 hover:text-purple-700 transition-colors"
+                  @subido="onVideoItem(item, $event)"
+                />
+              </div>
             </div>
 
             <!-- Modo restauración: trabajo, notas y fotos -->
@@ -4803,6 +5915,9 @@ onBeforeUnmount(() => {
                   class="relative aspect-square"
                 >
                   <img :src="preview" class="w-full h-full rounded-xl object-cover border border-gray-200" />
+                  <span v-if="esVideo(item.boceto_urls[fi])" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <PlayIcon class="w-7 h-7 text-white drop-shadow" />
+                  </span>
                   <button
                     type="button"
                     @click="onQuitarFotoItem(item, fi)"
@@ -4814,6 +5929,12 @@ onBeforeUnmount(() => {
                   <span class="text-xs mt-0.5">Agregar</span>
                   <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
                 </label>
+                <AgregarVideo
+                  v-if="item.boceto_previews.length < 10"
+                  carpeta="bocetos"
+                  class="flex flex-col items-center justify-center aspect-square border-2 border-dashed border-gray-200 rounded-xl text-gray-400 cursor-pointer hover:border-indigo-300 hover:text-indigo-500 transition-colors text-xs"
+                  @subido="onVideoItem(item, $event)"
+                />
               </div>
 
               <!-- Estado vacío -->
@@ -4825,9 +5946,28 @@ onBeforeUnmount(() => {
                 Seleccionar fotos
                 <input type="file" accept="image/*" multiple class="hidden" @change="onAgregarFotosItem(item, $event)" />
               </label>
+              <AgregarVideo
+                v-if="!item.boceto_previews.length"
+                carpeta="bocetos"
+                class="flex items-center justify-center gap-1.5 border border-dashed border-gray-200 rounded-xl py-2 text-xs text-gray-400 cursor-pointer hover:border-indigo-300 hover:text-indigo-500 transition-colors"
+                @subido="onVideoItem(item, $event)"
+              >
+                o un video corto (máx. 30 s)
+              </AgregarVideo>
             </div>
 
           </template>
+
+          <!-- Declaración de diseños especiales: lo que el cliente aprueba y
+               firma de este mueble (Gestión → Ajustes dice en cuáles). -->
+          <FichaEspecialEditor
+            v-if="pideDeclaracion(item)"
+            v-model="item.ficha_especial"
+            :specs="specsParaGuardar(item) ?? null"
+            :nombre="item.nombre"
+            :bocetos="item.boceto_previews.length"
+            :firmada="anexo?.estado === 'firmado' && !!anexo?.declaracion"
+          />
 
           <!-- Cotizador de precio con IA. El mueble único no lo lleva: no se
                estima lo que cuesta fabricar algo que ya está fabricado. -->
@@ -4893,12 +6033,20 @@ onBeforeUnmount(() => {
                   <p class="text-xs text-red-600 italic">Envía una consulta de costo antes de confirmar este precio con el cliente.</p>
                 </div>
 
+                <!-- Solo retapizado o solo ajuste sobre un producto del catálogo
+                     (`costo_es_del_cambio`): el costo es solo el del cambio. "Usar
+                     fabricación" pondría ese costo como precio de todo el mueble, por eso
+                     no se ofrece. Con precio de catálogo, el sugerido es catálogo + cambio. -->
                 <div class="flex justify-between items-center text-sm">
-                  <span class="text-gray-500">Costo fabricación</span>
+                  <span class="text-gray-500">
+                    {{ item._precioCalc.costo_es_del_cambio ? 'Costo del cambio' : 'Costo fabricación' }}{{ item._es_restauracion && item._precioCalc.cantidad > 1 ? ' (c/u)' : '' }}
+                  </span>
                   <span class="font-semibold text-gray-800">${{ (item._precioCalc.precio_fabricacion ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
                 <div class="flex justify-between items-center text-sm">
-                  <span class="text-gray-500">Precio venta sugerido</span>
+                  <span class="text-gray-500">
+                    {{ item._precioCalc.regla_venta === 'catalogo_mas_costo' ? 'Precio catálogo + cambio' : 'Precio venta sugerido' }}{{ item._es_restauracion && item._precioCalc.cantidad > 1 ? ' (c/u)' : '' }}
+                  </span>
                   <span class="font-bold text-green-700">${{ (item._precioCalc.precio_sugerido_venta ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
 
@@ -4935,8 +6083,8 @@ onBeforeUnmount(() => {
                   </template>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                  <button type="button" @click="aplicarPrecio(item, item._precioCalc.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
+                <div :class="['grid gap-2 pt-1', item._precioCalc.costo_es_del_cambio ? 'grid-cols-1' : 'grid-cols-2']">
+                  <button v-if="!item._precioCalc.costo_es_del_cambio" type="button" @click="aplicarPrecio(item, item._precioCalc.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
                     {{ item._es_restauracion ? 'Usar costo' : 'Usar fabricación' }}
                   </button>
                   <button type="button" @click="aplicarPrecio(item, item._precioCalc.precio_sugerido_venta)" class="btn-primary text-xs py-1.5">
@@ -4948,14 +6096,37 @@ onBeforeUnmount(() => {
           </div>
 
           <p class="text-xs text-right text-gray-500">
+            <!-- Con la promoción y el descuento: lo que suma al total. -->
             Subtotal: <strong class="text-gray-800">
-              ${{ (item.cantidad * item.precio_unitario).toLocaleString('es-CO') }}
+              ${{ pesos(item.cantidad * precioEfectivo(item)) }}
             </strong>
           </p>
         </div>
 
         <!-- Descuento al total de la orden -->
         <div class="space-y-2">
+          <!-- Lo rebajado producto por producto, sumado: antes había que sacar
+               la cuenta a mano mirando cada producto. -->
+          <template v-if="descuentoEnProductos > 0 || rebajaPromociones > 0">
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-gray-500">Precio de lista</span>
+              <span class="text-gray-500">${{ pesos(precioListaItems) }}</span>
+            </div>
+            <div v-if="rebajaPromociones > 0" class="flex justify-between items-center text-sm">
+              <span class="text-rose-600">Promociones</span>
+              <span class="text-rose-600">
+                − ${{ pesos(rebajaPromociones) }}
+                <span class="text-xs">({{ formatPct(pctDeMonto(rebajaPromociones, precioListaItems)) }}%)</span>
+              </span>
+            </div>
+            <div v-if="descuentoEnProductos > 0" class="flex justify-between items-center text-sm">
+              <span class="text-green-700">Descuentos por producto</span>
+              <span class="text-green-700">
+                − ${{ pesos(descuentoEnProductos) }}
+                <span class="text-xs">({{ formatPct(pctDeMonto(descuentoEnProductos, precioListaItems)) }}%)</span>
+              </span>
+            </div>
+          </template>
           <div class="flex justify-between items-center text-sm">
             <span class="text-gray-500">Subtotal</span>
             <span class="font-medium text-gray-700">${{ subtotalItems.toLocaleString('es-CO') }}</span>
@@ -5078,10 +6249,35 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <!-- Flete: un agregado que se cobra entero, después de los descuentos -->
+        <div class="bg-white rounded-xl shadow-sm px-4 py-3 space-y-1">
+          <div class="flex items-center gap-2">
+            <TruckIcon class="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <span class="text-sm text-gray-600 flex-shrink-0">Flete (costo de envío)</span>
+            <div class="flex items-center gap-1 ml-auto">
+              <span class="text-xs text-gray-400">+$</span>
+              <InputPesos v-model="costoEnvioInput" placeholder="0" class="input text-sm text-right w-28" />
+            </div>
+          </div>
+          <p class="text-xs text-gray-400">
+            Se suma al total y lo paga el cliente. No lleva descuentos ni suma a la meta ni a la bonificación.
+          </p>
+        </div>
+
         <!-- Total -->
-        <div class="bg-blue-50 rounded-xl px-4 py-3 flex justify-between items-center">
-          <span class="font-semibold text-gray-700">Total</span>
-          <span class="text-lg font-bold text-blue-700">${{ valorTotal.toLocaleString('es-CO') }}</span>
+        <div class="bg-blue-50 rounded-xl px-4 py-3 space-y-1">
+          <div class="flex justify-between items-center">
+            <span class="font-semibold text-gray-700">Total</span>
+            <span class="text-lg font-bold text-blue-700">${{ valorTotal.toLocaleString('es-CO') }}</span>
+          </div>
+          <!-- Todo lo rebajado junto (promociones, cada producto, al total y
+               por efectivo), en pesos y en % del precio de lista. -->
+          <div v-if="descuentoGeneral > 0" class="flex justify-between items-center text-sm">
+            <span class="text-green-700 font-medium">Descuento total</span>
+            <span class="text-green-700 font-semibold">
+              − ${{ pesos(descuentoGeneral) }} ({{ formatPct(pctDeMonto(descuentoGeneral, precioListaItems)) }}%)
+            </span>
+          </div>
         </div>
       </div>
 
@@ -5113,7 +6309,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="space-y-1.5">
-            <div v-if="cargandoReceptores" class="text-xs text-gray-400">Cargando...</div>
+            <div v-if="cargandoReceptores" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
             <div v-else class="space-y-2">
               <label
                 v-for="r in receptoresCotizar"
@@ -5208,7 +6404,7 @@ onBeforeUnmount(() => {
             <span class="text-sm font-semibold text-gray-800">Orden con descuento especial (FV2)</span>
             <span class="block text-xs text-gray-500 mt-0.5">
               Lleva numeración propia FV2-N en vez de número de orden, pero es una venta normal:
-              descuenta inventario, cuenta en las estadísticas y genera comisión igual.
+              descuenta inventario, cuenta en las estadísticas y genera bonificación igual.
             </span>
           </span>
         </label>
@@ -5228,7 +6424,7 @@ onBeforeUnmount(() => {
             <span class="min-w-0">
               <span class="text-sm font-semibold text-gray-800">No se resta el IVA</span>
               <span class="block text-xs text-gray-500 mt-0.5">
-                Tu comisión de esta orden se saca sobre el valor completo, sin dividir por 1,19.
+                Tu bonificación de esta orden se saca sobre el valor completo, sin dividir por {{ divisor(reglasCom.iva_divisor) }}.
               </span>
             </span>
           </label>
@@ -5297,6 +6493,7 @@ onBeforeUnmount(() => {
             <label class="text-xs text-gray-500 mb-1 block">Dirección <span class="text-red-500">*</span></label>
             <input v-model="formCompletarCliente.direccion" type="text" placeholder="Dirección de entrega" class="input" />
           </div>
+          <AvisosCliente :cliente="{ ...clienteSeleccionado, ...formCompletarCliente }" @aplicar="arreglarCompletarCliente" />
           <p v-if="errCompletarCliente" class="text-xs text-red-600">{{ errCompletarCliente }}</p>
           <button
             @click="completarYConvertirCliente"
@@ -5314,7 +6511,7 @@ onBeforeUnmount(() => {
       <div v-if="puedeEntregaInmediata" class="rounded-xl border p-3"
         :class="seLlevaAlgo ? 'border-green-300 bg-green-50' : 'border-gray-200 bg-white'">
         <label class="flex items-center gap-2.5 cursor-pointer select-none">
-          <div
+          <div class="cursor-pointer"
             @click="marcarTodoParaLlevar(!entregaInmediata)"
             :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', entregaInmediata ? 'bg-green-600' : 'bg-gray-300']"
           >
@@ -5333,6 +6530,26 @@ onBeforeUnmount(() => {
         </p>
         <p v-else class="text-xs text-gray-400 mt-1.5 ml-[52px]">
           También puedes marcarlo producto por producto en el carrito: "Se lo lleva ahora".
+        </p>
+      </div>
+
+      <!-- "Lo recoge en la tienda": queda de ir por él después; el camión no lo lleva. -->
+      <div v-if="puedeRecogerEnTienda" class="rounded-xl border p-3"
+        :class="recogeEnTienda ? 'border-blue-300 bg-blue-50' : 'border-gray-200 bg-white'">
+        <label class="flex items-center gap-2.5 cursor-pointer select-none">
+          <div class="cursor-pointer"
+            @click="recogeEnTienda = !recogeEnTienda"
+            :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', recogeEnTienda ? 'bg-blue-600' : 'bg-gray-300']"
+          >
+            <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform', recogeEnTienda ? 'translate-x-5' : 'translate-x-0.5']" />
+          </div>
+          <span class="text-sm font-medium text-gray-700">🏬 Lo recoge en la tienda más tarde</span>
+        </label>
+        <p v-if="recogeEnTienda" class="text-xs text-blue-700 mt-1.5 ml-[52px]">
+          Queda apartado en la tienda y <strong>no va en el camión</strong>. Cuando el cliente llegue, entrégalo desde el detalle de la orden con "Entregar ahora".
+        </p>
+        <p v-else class="text-xs text-gray-400 mt-1.5 ml-[52px]">
+          Para cuando el cliente va por él en unos días. Si no lo marcas, la orden va a la cola de despacho.
         </p>
       </div>
 
@@ -5357,6 +6574,15 @@ onBeforeUnmount(() => {
             >{{ pct }}%</button>
           </div>
         </div>
+
+        <!-- Pusieron el 5 % de efectivo y el anticipo va con tarjeta/Addi/otro:
+             el descuento no aplica y el total ya se ve sin él (igual que lo
+             guarda el servidor y lo ve el cliente al firmar). -->
+        <p v-if="anticipoPierdeDescuento && Number(descuentoCondInput) > 0"
+          class="text-xs text-amber-700 border border-amber-300 rounded-lg px-3 py-2">
+          Con este medio de pago no aplica el descuento por pagar en efectivo o transferencia:
+          el total ya está sin él. Si el cliente paga en efectivo o transferencia, cambia el medio y el descuento vuelve.
+        </p>
 
         <!-- Modo pago simple (un solo método) -->
         <template v-if="!pagoSplit">
@@ -5465,15 +6691,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Media venta abonada a una tienda (solo independientes) -->
-      <div v-if="auth.isIndependiente" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+      <!-- Media venta para otra tienda (50/50). Antes solo independientes. -->
+      <div v-if="tiendasAbonables.length" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <div class="flex items-center gap-2">
           <BuildingStorefrontIcon class="w-5 h-5 text-emerald-500" />
-          <span class="text-sm font-semibold text-gray-700">Compartir la venta con un almacén</span>
+          <span class="text-sm font-semibold text-gray-700">Compartir la venta con otra tienda</span>
         </div>
         <p class="text-xs text-gray-500 -mt-1">
-          Si el almacén te pasó el contacto, la venta se reparte: la mitad
-          cuenta para ellos y la otra mitad para ti.
+          Si otra tienda ayudó o pasó el contacto, la venta se reparte 50/50:
+          la mitad cuenta para su meta y su bonificación, y la otra mitad para ti.
         </p>
 
         <div class="grid grid-cols-2 gap-2">
@@ -5524,8 +6750,12 @@ onBeforeUnmount(() => {
         </p>
 
         <template v-if="esCompartida">
-          <p class="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">
-            Cada vendedor suma <strong>${{ Math.round(valorTotal / 2).toLocaleString('es-CO') }}</strong> a su meta mensual.
+          <p v-if="covendedorAyuda" class="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">
+            Tu mitad, <strong>${{ Math.round((valorTotal - costoEnvio) / 2).toLocaleString('es-CO') }}</strong>, suma a tu meta.
+            {{ covendedorAyuda.nombre }} no es de una tienda: cobra su bonificación sobre su mitad y esa mitad no suma a ninguna meta.
+          </p>
+          <p v-else class="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">
+            Cada vendedor suma <strong>${{ Math.round((valorTotal - costoEnvio) / 2).toLocaleString('es-CO') }}</strong> a su meta mensual.
           </p>
 
           <div v-if="cargandoVendedores" class="text-xs text-gray-400 text-center py-2">Cargando asesores...</div>
@@ -5544,7 +6774,7 @@ onBeforeUnmount(() => {
                     : 'border-gray-200 bg-white text-gray-700 hover:border-indigo-300']"
               >
                 <span>{{ v.nombre }}</span>
-                <span class="text-xs text-gray-400">{{ v.tienda }}</span>
+                <span class="text-xs text-gray-400">{{ v.ayuda_en_ventas ? 'Ayuda en ventas' : v.tienda }}</span>
               </button>
               <p v-if="!vendedoresLista.length" class="text-xs text-gray-400 text-center py-2">No hay otros asesores activos.</p>
             </div>
@@ -5590,7 +6820,7 @@ onBeforeUnmount(() => {
            enlace al cliente y su firma aparece aquí al instante. -->
       <div class="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-sm font-semibold text-gray-800">Anexo de garantías</p>
+          <p class="text-sm font-semibold text-gray-800">Firma del cliente y anexo de garantías</p>
           <span v-if="anexo?.estado === 'firmado'" class="text-[11px] font-semibold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-0.5">Firmado ✓</span>
           <span v-else-if="anexo?.estado === 'pendiente'" class="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">Esperando firma</span>
         </div>
@@ -5602,12 +6832,44 @@ onBeforeUnmount(() => {
             {{ anexo.modo === 'remoto' ? 'desde su teléfono' : 'en la tienda' }}.
             Su firma queda también como firma de la orden.
           </p>
+          <!-- Firmar se puede igual, pero si algo no le quedó claro hay que explicárselo. -->
+          <div v-if="anexo.respuestas_no?.length" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+            <p class="font-semibold">El cliente respondió "No" en el check list:</p>
+            <p v-for="q in anexo.respuestas_no" :key="q">• {{ q }}</p>
+            <p>Explícaselo antes de cerrar la venta.</p>
+          </div>
+          <p v-if="anexo.declaracion && !declaracionDesactualizada" class="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+            Con la declaración de diseños especiales: aprobó
+            {{ anexo.productos_declarados?.length ? anexo.productos_declarados.join(', ') : 'los productos especiales' }}.
+          </p>
+          <!-- La orden que viajó con el enlace: creándose sola, o por crear -->
+          <p v-if="esperandoOrdenSola" class="text-xs text-blue-600 border border-blue-200 rounded-lg px-3 py-2 flex items-center gap-2">
+            <IconoS class="w-4 h-4" /> Creando la orden… aparece aquí sola en unos segundos.
+          </p>
+          <div v-else-if="anexo.orden_guardada && !anexo.orden_id" class="text-xs rounded-lg px-3 py-2 space-y-2"
+            :class="anexo.orden_auto_estado === 'fallo' ? 'text-red-600 border border-red-200' : 'text-gray-700 bg-gray-50 border border-gray-200'">
+            <p v-if="anexo.orden_auto_estado === 'fallo'">
+              <strong>No se pudo crear sola:</strong> {{ anexo.orden_auto_error }}
+              Corrige lo que dice y créala desde aquí, o con "Crear orden" abajo.
+            </p>
+            <p v-else>Firmó la orden que le mandaste. Créala cuando quieras: queda guardada con su firma por 30 días.</p>
+            <button
+              type="button" @click="crearOrdenDelEnlace(anexo)" :disabled="!!creandoDeAnexo || anexoDesactualizado"
+              class="w-full rounded-lg py-2 text-xs font-semibold bg-blue-600 text-white disabled:opacity-40"
+            >{{ creandoDeAnexo === anexo.id ? 'Creando…' : 'Crear la orden que firmó' }}</button>
+          </div>
           <div v-if="anexoDesactualizado" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 space-y-2">
-            <p>Cambiaste la orden después de que el cliente la firmó: lo que firmó ya no es lo que va. Envíasela de nuevo.</p>
-            <button type="button" @click="quitarAnexo(); enviarAnexoAlCliente()" class="font-semibold underline">Enviar de nuevo</button>
+            <p v-if="declaracionDesactualizada && anexo.declaracion">Cambiaste la ficha de un producto especial después de que el cliente la aprobó: lo que firmó ya no es lo que se va a fabricar.</p>
+            <p v-else-if="declaracionDesactualizada">El cliente firmó sin la declaración de los productos especiales que tiene la orden: tiene que aprobarlos y firmar otra vez.</p>
+            <p v-else>Cambiaste la orden después de que el cliente la firmó: lo que firmó ya no es lo que va. Envíasela de nuevo.</p>
+            <div class="flex flex-wrap gap-x-4 gap-y-1">
+              <button v-if="canal === 'fisica'" type="button" @click="quitarAnexo(); firmarAnexoAqui()" class="font-semibold underline">Firmar de nuevo aquí</button>
+              <button type="button" @click="quitarAnexo(); enviarAnexoAlCliente()" class="font-semibold underline">Enviar de nuevo</button>
+            </div>
           </div>
           <div class="flex gap-2">
-            <button type="button" @click="verPdfAnexo" class="flex-1 text-xs font-semibold border border-gray-300 rounded-lg py-2 hover:bg-gray-50">Ver anexo (PDF)</button>
+            <button type="button" @click="verPdfAnexo" class="flex-1 text-xs font-semibold border border-gray-300 rounded-lg py-2 hover:bg-gray-50">Anexo (PDF)</button>
+            <button v-if="anexo.declaracion" type="button" @click="verPdfDeclaracion" class="flex-1 text-xs font-semibold border border-gray-300 rounded-lg py-2 hover:bg-gray-50">Declaración (PDF)</button>
             <button type="button" @click="quitarAnexo" class="text-xs font-medium text-gray-500 px-3 hover:text-red-600">Quitar</button>
           </div>
         </template>
@@ -5618,6 +6880,29 @@ onBeforeUnmount(() => {
             <IconoS class="w-4 h-4" />
             Esperando a que {{ clienteSeleccionado?.nombre?.split(' ')[0] ?? 'el cliente' }} revise y firme. Aparece aquí solo, sin recargar.
           </p>
+          <p v-if="anexo.declaracion" class="text-xs text-gray-500">
+            Incluye la declaración de diseños especiales: {{ anexo.productos_declarados?.join(', ') }}.
+          </p>
+          <!-- Qué pasa cuando firme: se puede cambiar mientras espera. -->
+          <div v-if="anexo.orden_guardada" class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2">
+            <p class="text-xs text-gray-700">
+              {{ anexo.crear_al_firmar ? 'La orden se crea sola apenas firme.' : 'Cuando firme, tú creas la orden (tienes 30 días).' }}
+            </p>
+            <button
+              v-if="puedeCrearSola" type="button" @click="alternarCrearAlFirmar"
+              class="text-xs font-semibold text-blue-600 whitespace-nowrap"
+            >{{ anexo.crear_al_firmar ? 'Mejor la creo yo' : 'Que se cree sola' }}</button>
+          </div>
+          <p v-if="anexo.vence_at" class="text-[11px] text-gray-400">
+            El enlace sirve hasta el {{ new Date(anexo.vence_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' }) }}.
+          </p>
+          <!-- El cliente revisó y pidió un cambio en vez de firmar -->
+          <div v-if="anexo.cambio_pedido" class="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+            <p class="font-semibold">{{ clienteSeleccionado?.nombre?.split(' ')[0] ?? 'El cliente' }} pidió un cambio:</p>
+            <p class="whitespace-pre-wrap">"{{ anexo.cambio_pedido }}"</p>
+            <p>Corrige la orden y mándale la nueva versión.</p>
+            <button type="button" @click="quitarAnexo(); enviarAnexoAlCliente()" class="font-semibold underline">Ya lo corregí: enviar la nueva</button>
+          </div>
           <div v-if="anexoDesactualizado" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             Cambiaste la orden después de enviarla: el cliente está viendo la versión anterior.
             <button type="button" @click="quitarAnexo(); enviarAnexoAlCliente()" class="font-semibold underline">Enviar la nueva</button>
@@ -5646,10 +6931,48 @@ onBeforeUnmount(() => {
 
         <!-- Sin anexo todavía -->
         <template v-else>
-          <p class="text-xs text-gray-500">
-            El cliente lo lee, marca cada parte, responde el check list y firma con el dedo.
-            {{ canal === 'fisica' ? 'Hazlo aquí en la tienda, o mándaselo si se fue.' : 'Mándaselo: ve el resumen de su pedido antes de firmar.' }}
+          <p v-if="exigeAnexo && !tieneAnexo" class="text-xs text-amber-600 flex items-center gap-1">
+            <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 flex-shrink-0" />
+            Obligatorio en la venta: fírmalo aquí o sube la foto del anexo en papel.
           </p>
+          <p v-else-if="canal === 'fisica' && tipoOrden === 'restauracion'" class="text-xs text-gray-400">
+            En una restauración el anexo es opcional.
+          </p>
+          <p v-if="itemsDeclaracion.length" class="text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+            Lleva la declaración de diseños especiales: el cliente aprueba
+            {{ itemsDeclaracion.length === 1 ? `"${itemsDeclaracion[0].nombre}"` : `los ${itemsDeclaracion.length} productos especiales` }}
+            (ficha y bocetos) y firma una sola vez.
+            <span v-if="fichaIncompleta" class="block mt-1 text-amber-700 font-medium">
+              Antes llena la ficha de "{{ fichaIncompleta.item.nombre }}": falta {{ fichaIncompleta.falta }}.
+            </span>
+          </p>
+          <p class="text-xs text-gray-500">
+            El cliente lee el anexo, responde el check list y firma con el dedo; esa firma es también la de la orden.
+            {{ canal === 'fisica'
+              ? 'Hazlo aquí en la tienda, o mándaselo si se fue: desde su teléfono ve toda la orden antes de firmar.'
+              : 'Mándaselo: desde su teléfono ve toda la orden (productos, valor, entrega y sus datos) antes de firmar.' }}
+          </p>
+          <!-- Antes de mandarlo: ¿la orden se crea sola cuando firme? -->
+          <div class="rounded-lg border border-gray-200 px-3 py-2.5 space-y-1.5">
+            <p class="text-xs font-semibold text-gray-700">Si se lo mandas, cuando el cliente firme:</p>
+            <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+              <button
+                type="button" @click="crearAlFirmar = true" :disabled="!puedeCrearSola"
+                :class="['flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors disabled:opacity-40',
+                  crearAlFirmar && puedeCrearSola ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500']"
+              >Crear la orden sola</button>
+              <button
+                type="button" @click="crearAlFirmar = false"
+                :class="['flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors',
+                  !crearAlFirmar || !puedeCrearSola ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500']"
+              >Esperar y crearla yo</button>
+            </div>
+            <p class="text-[11px] text-gray-500">
+              <template v-if="!puedeCrearSola">Con precio por consultar la creas tú (hay que pedir la consulta de costo).</template>
+              <template v-else-if="crearAlFirmar">Apenas firme se crea con todo lo que tienes aquí (anticipo, entrega, notas) y te avisa. Si algo no deja crearla, te dice qué.</template>
+              <template v-else>La orden queda guardada con su firma: la creas cuando quieras, dentro de 30 días, aunque cierres esta pantalla.</template>
+            </p>
+          </div>
           <div :class="['grid gap-2', canal === 'fisica' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1']">
             <button
               v-if="canal === 'fisica'"
@@ -5664,7 +6987,7 @@ onBeforeUnmount(() => {
               :disabled="preparandoAnexo || !clienteSeleccionado"
               :class="['rounded-lg py-2.5 text-sm font-semibold disabled:opacity-40',
                 canal === 'fisica' ? 'border border-gray-300 text-gray-700 hover:bg-gray-50' : 'bg-gray-900 text-white hover:bg-gray-800']"
-            >{{ preparandoAnexo && canal !== 'fisica' ? 'Preparando…' : 'Enviar al cliente para firmar' }}</button>
+            >{{ preparandoAnexo && canal !== 'fisica' ? 'Preparando…' : 'Enviar al cliente para revisar y firmar' }}</button>
           </div>
         </template>
       </div>
@@ -5672,14 +6995,22 @@ onBeforeUnmount(() => {
       <!-- Foto del anexo en papel — sigue siendo posible en la tienda -->
       <div v-if="canal === 'fisica' && anexo?.estado !== 'firmado'">
         <label class="label">
-          ¿Lo firmó en papel? Foto del anexo
-          <span class="text-xs font-normal text-gray-400 ml-1">(opcional)</span>
+          ¿Lo firmó en papel? Foto o PDF del anexo
+          <span v-if="!exigeAnexo" class="text-xs font-normal text-gray-400 ml-1">(opcional)</span>
         </label>
-        <p class="text-xs text-gray-400 mb-2">Si el cliente firmó el documento impreso, súbele la foto.</p>
+        <p class="text-xs text-gray-400 mb-2">Si el cliente firmó el documento impreso, súbele la foto o el PDF escaneado.</p>
 
-        <div v-if="anexoFotoFile" class="space-y-2">
+        <!-- También la que ya estaba subida en el borrador (sin archivo en el teléfono). -->
+        <div v-if="anexoFotoFile || anexoFotoUrl" class="space-y-2">
           <div class="relative">
+            <TarjetaPdf
+              v-if="anexoFotoUrl ? esUrlDePdf(anexoFotoUrl) : esPdf(anexoFotoFile)"
+              :href="anexoFotoUrl || anexoFotoPreview"
+              :nombre="anexoFotoFile?.name || 'Anexo firmado'"
+              class="pr-12"
+            />
             <img
+              v-else
               :src="anexoFotoUrl || anexoFotoPreview"
               alt="Vista previa anexo"
               class="w-full rounded-xl border-2 border-gray-200 object-contain bg-gray-50"
@@ -5692,23 +7023,54 @@ onBeforeUnmount(() => {
               <XMarkIcon class="w-4 h-4" />
             </button>
           </div>
-          <p class="text-xs text-gray-400 truncate">{{ anexoFotoFile.name }}</p>
-          <p v-if="subiendoAnexo" class="text-xs text-blue-600">Subiendo imagen...</p>
+          <p v-if="anexoFotoFile" class="text-xs text-gray-400 truncate">{{ anexoFotoFile.name }}</p>
+          <p v-if="subiendoAnexo" class="text-xs text-blue-600">Subiendo anexo...</p>
         </div>
         <label v-else class="flex flex-col items-center gap-2 border-2 border-dashed border-gray-300 rounded-xl p-5 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors">
           <PhotoIcon class="w-7 h-7 text-gray-300" />
-          <span class="text-sm text-gray-500">Toca para adjuntar foto del anexo</span>
-          <span class="text-xs text-gray-400">JPG, PNG — máx 5 MB</span>
+          <span class="text-sm text-gray-500">Toca para adjuntar foto o PDF del anexo</span>
+          <span class="text-xs text-gray-400">JPG, PNG o PDF — máx 10 MB</span>
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             @change="onAnexoFotoChange"
             class="hidden"
           />
         </label>
       </div>
 
-      <!-- Foto del comprobante -->
+      <!-- Foto de la declaración de diseños especiales en papel -->
+      <div v-if="canal === 'fisica' && itemsDeclaracion.length && !(anexo?.estado === 'firmado' && anexo.declaracion && !declaracionDesactualizada)">
+        <label class="label">
+          ¿La declaración de diseños especiales la firmó en papel? Foto
+          <span v-if="!exigeDeclaracion" class="text-xs font-normal text-gray-400 ml-1">(opcional)</span>
+        </label>
+        <p class="text-xs text-gray-400 mb-2">Si no la firmó en el sistema con el anexo, súbele la foto del papel firmado.</p>
+        <div v-if="declaracionFotoFile || declaracionFotoUrl" class="relative">
+          <img
+            :src="declaracionFotoUrl || declaracionFotoPreview"
+            alt="Declaración en papel"
+            class="w-full rounded-xl border-2 border-gray-200 object-contain bg-gray-50"
+            style="max-height: 200px;"
+          />
+          <button
+            type="button"
+            @click="declaracionFotoFile = null; declaracionFotoUrl = ''; declaracionFotoPreview = ''"
+            class="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1.5 shadow-lg"
+            aria-label="Quitar la foto de la declaración"
+          >
+            <XMarkIcon class="w-4 h-4" />
+          </button>
+          <p v-if="subiendoDeclaracion" class="text-xs text-blue-600 mt-1">Subiendo imagen...</p>
+        </div>
+        <label v-else class="flex flex-col items-center gap-2 border-2 border-dashed border-gray-300 rounded-xl p-5 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors">
+          <PhotoIcon class="w-7 h-7 text-gray-300" />
+          <span class="text-sm text-gray-500">Toca para adjuntar foto de la declaración</span>
+          <input type="file" accept="image/*" @change="onDeclaracionFotoChange" class="hidden" />
+        </label>
+      </div>
+
+      <!-- Foto o PDF del comprobante -->
       <div>
         <label class="label">
           {{ pagosDivididos ? 'Fotos de los comprobantes (una por cada pago)' : 'Foto del comprobante' }}
@@ -5717,12 +7079,23 @@ onBeforeUnmount(() => {
         <div v-if="facturaFotos.length" class="space-y-2">
           <div :class="facturaFotos.length > 1 ? 'grid grid-cols-2 gap-2' : ''">
             <div v-for="(f, i) in facturaFotos" :key="f.preview" class="relative">
+              <TarjetaPdf
+                v-if="f.file ? esPdf(f.file) : esUrlDePdf(f.url)"
+                :href="f.url || f.preview"
+                :nombre="f.file?.name || `Comprobante ${i + 1}`"
+                :compacta="facturaFotos.length > 1"
+                :class="facturaFotos.length > 1 ? '' : 'pr-12'"
+              />
               <img
-                :src="f.url || f.preview"
+                v-else
+                :src="f.url ? miniatura(f.url) : f.preview"
                 :alt="`Comprobante ${i + 1}`"
                 :class="['w-full rounded-xl border-2 border-gray-200 bg-gray-50', facturaFotos.length > 1 ? 'h-32 object-cover' : 'object-contain']"
                 :style="facturaFotos.length > 1 ? '' : 'max-height: 240px;'"
               />
+              <span v-if="esVideo(f.url)" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <PlayIcon class="w-9 h-9 text-white drop-shadow" />
+              </span>
               <p v-if="pagosDivididos?.[i]" class="text-[11px] text-gray-500 mt-1 truncate">
                 Pago {{ i + 1 }} · {{ pagosDivididos[i].metodo }} · ${{ pesos(pagosDivididos[i].monto) }}
               </p>
@@ -5734,18 +7107,24 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <p v-if="subiendoFactura" class="text-xs text-blue-600">Subiendo imágenes...</p>
+          <p v-if="subiendoFactura" class="text-xs text-blue-600">Subiendo comprobantes...</p>
           <!-- Falta el del segundo pago: se pide en grande, igual que el primero -->
           <label v-if="pagoSinComprobante" class="flex flex-col items-center gap-1 border-2 border-dashed border-amber-300 rounded-xl p-5 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors">
             <PhotoIcon class="w-7 h-7 text-amber-300" />
             <span class="text-sm font-medium text-gray-600">Toca para adjuntar el comprobante del pago {{ pagoSinComprobante.n }}</span>
             <span class="text-xs text-gray-400">{{ pagoSinComprobante.metodo }} · ${{ pesos(pagoSinComprobante.monto) }}</span>
-            <input type="file" accept="image/*" multiple @change="onFacturaFotoChange" class="hidden" />
+            <input type="file" accept="image/*,application/pdf" multiple @change="onFacturaFotoChange" class="hidden" />
           </label>
           <label v-else-if="facturaFotos.length < 10" class="flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400">
-            <PhotoIcon class="w-4 h-4 text-gray-400" /> Agregar otra foto del comprobante
-            <input type="file" accept="image/*" multiple @change="onFacturaFotoChange" class="hidden" />
+            <PhotoIcon class="w-4 h-4 text-gray-400" /> Agregar otra foto o PDF del comprobante
+            <input type="file" accept="image/*,application/pdf" multiple @change="onFacturaFotoChange" class="hidden" />
           </label>
+          <AgregarVideo
+            v-if="facturaFotos.length < 10"
+            carpeta="facturas"
+            class="flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400"
+            @subido="onVideoComprobante"
+          >o un video corto del comprobante (máx. 30 s)</AgregarVideo>
         </div>
         <label v-else class="flex flex-col items-center gap-2 border-2 border-dashed border-amber-300 rounded-xl p-6 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors">
           <PhotoIcon class="w-8 h-8 text-amber-300" />
@@ -5754,18 +7133,24 @@ onBeforeUnmount(() => {
             <span class="text-xs text-gray-400">{{ pagoSinComprobante.metodo }} · ${{ pesos(pagoSinComprobante.monto) }}</span>
           </template>
           <template v-else>
-            <span class="text-sm text-gray-500">Toca para adjuntar foto del comprobante</span>
+            <span class="text-sm text-gray-500">Toca para adjuntar foto o PDF del comprobante</span>
           </template>
-          <span class="text-xs text-gray-400">JPG, PNG — puedes subir varias</span>
+          <span class="text-xs text-gray-400">JPG, PNG o PDF — puedes subir varios</span>
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             multiple
             @change="onFacturaFotoChange"
             class="hidden"
           />
         </label>
-        <p v-if="!facturaFotoFile || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
+        <AgregarVideo
+          v-if="!facturaFotos.length"
+          carpeta="facturas"
+          class="mt-1.5 flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400"
+          @subido="onVideoComprobante"
+        >o un video corto del comprobante (máx. 30 s)</AgregarVideo>
+        <p v-if="!facturaFotos.length || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
           <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 inline-block" />
           {{ comprobantesRequeridos === 2
             ? `Se requiere el comprobante de los dos pagos para crear la orden (llevas ${facturaFotos.length} de 2)`
@@ -5798,7 +7183,7 @@ onBeforeUnmount(() => {
         </p>
         <div v-else class="space-y-1.5">
           <label class="block text-xs font-semibold text-gray-700">Enviar consulta a <span class="text-red-500">*</span></label>
-          <div v-if="cargandoReceptores" class="text-xs text-gray-400">Cargando...</div>
+          <div v-if="cargandoReceptores" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
           <div v-else class="space-y-2">
             <label
               v-for="r in receptoresCotizar"
@@ -5837,7 +7222,7 @@ onBeforeUnmount(() => {
         </label>
         <!-- Ya firmó: en el anexo, o al guardar el borrador. No se le pide otra vez. -->
         <div v-if="firmaUrl && !firmaBlob" class="rounded-xl border border-green-200 bg-green-50 p-3 space-y-2">
-          <img :src="firmaUrl" alt="Firma del cliente" class="h-20 mx-auto object-contain bg-white rounded-lg border border-green-100" />
+          <img :src="firmaUrl" alt="Firma del cliente" class="h-20 mx-auto object-contain bg-white papel rounded-lg border border-green-100" />
           <p class="text-xs text-green-800 text-center">
             {{ firmaDesdeAnexo ? 'Es la firma que puso en el anexo de garantías.' : 'Ya había firmado.' }}
           </p>
@@ -5903,6 +7288,7 @@ onBeforeUnmount(() => {
         </div>
         <AnexoFirma
           :contenido="anexoContenido.contenido"
+          :declaracion="anexoContenido.declaracion"
           :nombre="anexoContenido.cliente?.nombre ?? clienteSeleccionado?.nombre ?? ''"
           :documento="anexoContenido.cliente?.cedula ?? clienteSeleccionado?.cedula ?? ''"
           :enviando="firmandoAnexo"
@@ -5912,7 +7298,6 @@ onBeforeUnmount(() => {
     </div>
   </Transition>
 
-  <!-- Modal picker de variante -->
   <Transition name="fade">
     <!-- Orden sin terminar guardada en el teléfono. No se cierra tocando
          afuera: si se escribe encima sin decidir, lo nuevo pisaría lo que
@@ -5925,7 +7310,8 @@ onBeforeUnmount(() => {
             Tienes {{ modoCotizacion ? 'una cotización' : 'una orden' }} sin terminar
           </h3>
           <p class="text-xs text-gray-500 mt-0.5">
-            Se guardó en este teléfono {{ haceCuanto(borradorPendiente.guardadoEn) }}.
+            Se guardó {{ borradorPendiente.aparato ? `en ${borradorPendiente.aparato}` : 'en este aparato' }}
+            {{ haceCuanto(borradorPendiente.guardadoEn) }}.
           </p>
         </div>
         <div v-if="borradorPendiente.resumen" class="bg-gray-50 border border-gray-200 rounded-xl p-3">
@@ -5961,7 +7347,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+  </Transition>
 
+  <!-- Modal picker de variante. Va en su propio Transition: compartía uno con
+       el aviso de borrador de arriba, y un Transition admite un solo hijo; en
+       desarrollo eso tumbaba la pantalla entera ("expects exactly one child"). -->
+  <Transition name="fade">
     <div v-if="mostrarVariantePicker" class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center" @click.self="mostrarVariantePicker = false">
       <div class="absolute inset-0 bg-black/50" @click="mostrarVariantePicker = false" />
       <!-- Se topa en la pantalla y rueda la LISTA, no el modal entero: un
@@ -6011,7 +7402,18 @@ onBeforeUnmount(() => {
                   ? 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                   : 'border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed']"
           >
-            <template v-if="v.medida">
+            <!-- Se sabe la medida, no la tela: se escoge después desde la orden. -->
+            <template v-if="v._tela_por_definir">
+              <span class="font-medium">{{ v._config_label }}</span>
+              <template v-if="pideTela">
+                <span class="text-gray-400 mx-1">·</span>
+                <span class="text-amber-600">tela por definir</span>
+              </template>
+              <span v-if="v.precio_variante" class="text-xs ml-2 font-semibold text-blue-600">
+                ${{ Number(v.precio_variante).toLocaleString('es-CO') }}
+              </span>
+            </template>
+            <template v-else-if="v.medida">
               <span class="font-medium">{{ v.medida }}</span>
               <span v-if="v.precio_variante" class="text-xs ml-2 font-semibold text-blue-600">
                 ${{ Number(v.precio_variante).toLocaleString('es-CO') }}
@@ -6202,35 +7604,6 @@ onBeforeUnmount(() => {
     </div>
   </Transition>
 
-  <!-- Lightbox foto producto -->
-  <Transition name="fade">
-    <div
-      v-if="fotoModal"
-      class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-      @click.self="fotoModal = false"
-    >
-      <div class="absolute inset-0 bg-black/85" @click="fotoModal = false" />
-      <div class="relative w-full max-w-sm">
-        <button
-          @click="fotoModal = false"
-          class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg"
-        >
-          <XMarkIcon class="w-5 h-5 text-gray-700" />
-        </button>
-        <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
-          <img
-            :src="cloudinaryOpt(fotoProducto?.foto_url, 800)"
-            :alt="fotoProducto?.nombre"
-            class="w-full object-contain max-h-72"
-          />
-          <div class="px-4 py-3 border-t border-gray-100">
-            <p class="text-sm font-semibold text-gray-800 text-center">{{ fotoProducto?.nombre }}</p>
-            <p v-if="fotoProducto?.categoria" class="text-xs text-gray-400 text-center mt-0.5">{{ fotoProducto?.categoria }}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </Transition>
   </div>
 </template>
 

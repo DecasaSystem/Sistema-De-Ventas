@@ -42,8 +42,11 @@ class PdfOrdenUnaHoja
         $ultimo = null;
         $ultimaEscala = 1.0;
 
+        // Se arma una vez, sin lo que Helvetica pinta como "?" (TextoPdf).
+        $html = TextoPdf::limpiar(view('pdf.orden', $datos)->render());
+
         foreach (self::ESCALAS as $escala) {
-            $pdf = Pdf::loadView('pdf.orden', $datos);
+            $pdf = Pdf::loadHTML($html);
             $pdf->setPaper('letter');
             // Menos DPI = más puntos por px = todo más grande.
             $pdf->setOption('dpi', self::DPI_BASE / $escala);

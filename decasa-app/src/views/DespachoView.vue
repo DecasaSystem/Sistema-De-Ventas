@@ -1,22 +1,30 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import { hoyBogota } from '@/utils/fechas'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { useVisorFoto } from '@/composables/useVisorFoto'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import { useDespachoStore } from '@/stores/despacho'
 import { useDespachoSocket } from '@/composables/useDespachoSocket'
-import { asignar, asignados, historialDespacho, detalleDespacho, camiones as getCamiones, crearCamion, actualizarCamion, listarRutas, crearRuta, actualizarRuta, eliminarRuta as apiEliminarRuta, agregarOrdenARuta, quitarOrdenDeRuta, reordenarRuta, enviarRuta, reprogramarRuta as apiReprogramarRuta } from '@/api/despacho'
+import { asignar, asignados, historialDespacho, detalleDespacho, camiones as getCamiones, crearCamion, actualizarCamion, listarRutas, crearRuta, actualizarRuta, eliminarRuta as apiEliminarRuta, agregarOrdenARuta, quitarOrdenDeRuta, fijarFleteViaje, reordenarRuta, enviarRuta, reprogramarRuta as apiReprogramarRuta } from '@/api/despacho'
 import { useToast } from '@/composables/useToast'
 import { ChevronDownIcon, XMarkIcon, ArrowTopRightOnSquareIcon, TruckIcon, PencilSquareIcon, CheckIcon, TrashIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
 import DespachoCard from '@/components/despacho/DespachoCard.vue'
-import { descargarHojaRuta } from '@/api/despacho'
+import { descargarHojaRuta, descargarOrdenesEntregaRuta } from '@/api/despacho'
+import OrdenEntregaVistaPrevia from '@/components/despacho/OrdenEntregaVistaPrevia.vue'
+import { DocumentTextIcon } from '@heroicons/vue/24/outline'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
+import FleteDelViaje from '@/components/despacho/FleteDelViaje.vue'
+import InputPesos from '@/components/common/InputPesos.vue'
 import ColaCamionesModal from '@/components/despacho/ColaCamionesModal.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import RecogidasPendientes from '@/components/despacho/RecogidasPendientes.vue'
+import { confirmar } from '@/composables/useConfirmar'
 
 const router   = useRouter()
 const despacho = useDespachoStore()
@@ -58,6 +66,24 @@ watch(() => despacho.cola, (cola) => {
   }
   lineasPorOrden.value = vigentes
 })
+// ── Flete de los viajes extra ────────────────────────────────────────────────
+// Usuario, 2026-12-10: el flete de Nueva orden cubre el primer viaje; desde el
+// segundo, cada viaje cobra el suyo. Arranca con el de la orden
+// (flete_sugerido, lo calcula el servidor) y Despacho lo cambia o lo deja en
+// $0. Ver FleteDeViaje en el servidor.
+const fletePorOrden = ref({})
+/** ¿La orden ya tuvo una entrega? Entonces este viaje es uno extra. */
+function esViajeExtra(orden) {
+  return (orden.entrega?.entregados ?? 0) > 0
+}
+function fleteDe(orden) {
+  return fletePorOrden.value[orden.id] ?? Number(orden.flete_sugerido ?? 0)
+}
+/** Lo que va en la petición: solo en los viajes extra. */
+function fleteParaEnviar(orden) {
+  return esViajeExtra(orden) ? Math.round(Number(fleteDe(orden)) || 0) : undefined
+}
+
 function tieneEntregables(orden) {
   return Object.keys(lineasPorDefecto(orden)).length > 0
 }
@@ -144,6 +170,7 @@ async function confirmarAsignacion({ camion, fecha, nombre_ruta, instrucciones }
       // viejos de la cola), se manda sin líneas: el servidor mira la base y
       // sube todo lo que se pueda entregar, o dice qué orden no tiene nada.
       lineas:   o.items && tieneEntregables(o) ? comoLista(lineasDe(o)) : undefined,
+      flete:    fleteParaEnviar(o),
     }))
     const vacia = ordenesSeleccionadas.value.find((o, i) => ordenes[i].lineas && !ordenes[i].lineas.length)
     if (vacia) {
@@ -243,7 +270,7 @@ const guardandoFecha   = ref(false)
 function abrirReprogramar(grupo) {
   reprogramando.value = {
     despacho_id: grupo.despacho_id,
-    nueva_fecha: new Date().toISOString().slice(0, 10),
+    nueva_fecha: hoyBogota(),
   }
 }
 
@@ -265,7 +292,7 @@ async function confirmarReprogramar() {
 function esAtrasada(grupo) {
   const fecha = grupo[0]?.despacho?.fecha_despacho
   if (!fecha) return false
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = hoyBogota()
   return String(fecha).slice(0, 10) < hoy && grupo[0]?.despacho?.estado === 'asignado'
 }
 
@@ -397,7 +424,7 @@ async function guardarEditRuta() {
 }
 
 async function borrarRuta(ruta) {
-  if (!confirm(`¿Eliminar la ruta "${ruta.nombre_ruta || 'sin nombre'}"? Las órdenes volverán a la cola.`)) return
+  if (!await confirmar(`¿Eliminar la ruta "${ruta.nombre_ruta || 'sin nombre'}"? Las órdenes volverán a la cola.`, { boton: 'Eliminar ruta', tono: 'peligro' })) return
   if (borrandoRutaId.value) return
   borrandoRutaId.value = ruta.id
   try {
@@ -449,7 +476,7 @@ async function agregarOrden(ruta, orden) {
   if (lineas && !lineas.length) { toast.error('Marca al menos un producto para el camión.'); return }
   agregandoOrdenId.value = orden.id
   try {
-    const { data } = await agregarOrdenARuta(ruta.id, { orden_id: orden.id, lineas })
+    const { data } = await agregarOrdenARuta(ruta.id, { orden_id: orden.id, lineas, flete: fleteParaEnviar(orden) })
     ruta.items = [...(ruta.items ?? []), data]
     // quitar de la cola local
     despacho.quitarDeCola(orden.id)
@@ -461,6 +488,38 @@ async function agregarOrden(ruta, orden) {
     toast.error(e.response?.data?.message || 'Error al agregar orden')
   } finally {
     agregandoOrdenId.value = null
+  }
+}
+
+/** El flete del viaje que todavía no está en el saldo de la orden (se suma al entregar). */
+function fleteSinCobrar(item) {
+  return Math.max(0, (Number(item.flete) || 0) - (Number(item.flete_cobrado) || 0))
+}
+/** Lo que se cobra en esa parada: el saldo más el flete del viaje extra. */
+function saldoConFlete(item) {
+  return (parseFloat(item.orden?.saldo_pendiente) || 0) + fleteSinCobrar(item)
+}
+// Cambiar el flete de una parada ya en la ruta (se equivocaron, o el viaje
+// extra resultó ser por la fábrica y va en $0).
+const editandoFleteId = ref(null)
+const fleteEditado    = ref(0)
+const guardandoFlete  = ref(false)
+function editarFlete(item) {
+  editandoFleteId.value = item.id
+  fleteEditado.value    = Number(item.flete) || 0
+}
+async function guardarFlete(item) {
+  if (guardandoFlete.value) return
+  guardandoFlete.value = true
+  try {
+    const { data } = await fijarFleteViaje(item.id, Math.round(Number(fleteEditado.value) || 0))
+    item.flete = data.flete
+    editandoFleteId.value = null
+    toast.success('Flete del viaje guardado')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar el flete')
+  } finally {
+    guardandoFlete.value = false
   }
 }
 
@@ -538,6 +597,55 @@ async function imprimirHojaRuta(despachoId) {
   }
 }
 
+// ── Orden de entrega de cada orden, con vista previa ─────────────────────────
+// En la cola sale con lo marcado para el camión (por defecto, lo que está
+// listo: lo del taller queda como pendiente); en una ruta o un despacho
+// activo, con lo que se cargó en ese viaje.
+const vistaPrevia = ref(null)   // { ordenId, entregaId, lineas, contexto }
+
+function ordenEntregaDeCola(orden) {
+  let lineas = null
+  if (orden.items && tieneEntregables(orden)) {
+    lineas = comoLista(lineasDe(orden))
+    if (!lineas.length) { toast.error('Marca al menos un producto para el camión.'); return }
+  }
+  vistaPrevia.value = { ordenId: orden.id, entregaId: null, lineas, contexto: orden.cliente?.nombre ?? '' }
+}
+
+function ordenEntregaDeParada(item, nombreRuta) {
+  vistaPrevia.value = {
+    ordenId: item.orden_id ?? item.orden?.id,
+    entregaId: item.id,
+    lineas: null,
+    contexto: [nombreRuta, item.posicion ? `parada ${item.posicion}` : null].filter(Boolean).join(' · '),
+  }
+}
+
+// Todas las órdenes de entrega de la ruta en un PDF, una por hoja, para
+// imprimirlas de una vez antes de cargar el camión.
+const descargandoOrdenesRuta = ref(null)
+async function descargarOrdenesDeRuta(despachoId, nombre) {
+  if (!despachoId || descargandoOrdenesRuta.value) return
+  descargandoOrdenesRuta.value = despachoId
+  try {
+    const res = await descargarOrdenesEntregaRuta(despachoId)
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
+    const a   = document.createElement('a')
+    a.href     = url
+    a.download = `ordenes-entrega-${(nombre || `ruta-${despachoId}`).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000)
+  } catch (e) {
+    let msg = null
+    try { msg = JSON.parse(await e.response?.data?.text?.())?.message } catch {}
+    toast.error(msg || 'No se pudieron generar las órdenes de entrega')
+  } finally {
+    descargandoOrdenesRuta.value = null
+  }
+}
+
 function fmtFechaCorta(f) {
   if (!f) return ''
   return new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -547,7 +655,7 @@ function fmtDinero(n) {
   return Number(n || 0).toLocaleString('es-CO')
 }
 
-const verFactura = ref(false)
+const { abrirFoto } = useVisorFoto()
 
 async function toggleDetalle(despachoId) {
   if (detalleExpandido.value?.id === despachoId) {
@@ -686,6 +794,9 @@ onBeforeUnmount(() => {
 
     <!-- Tab: Cola pendiente -->
     <div v-if="tab === 'pendientes'" class="space-y-3">
+      <!-- Lo que un cliente devolvió en un cambio de producto y falta traer -->
+      <RecogidasPendientes />
+
       <div v-if="asignando" class="text-center py-4 text-sm text-gray-400">Asignando...</div>
 
       <template v-if="despacho.cola.length === 0">
@@ -704,11 +815,14 @@ onBeforeUnmount(() => {
           :seleccionado="seleccionadas.has(o.id)"
           :posicion="seleccionadas.get(o.id)"
           :lineas="lineasDe(o)"
+          :flete="esViajeExtra(o) ? fleteDe(o) : null"
           permite-retorno
           @update:lineas="v => { lineasPorOrden[o.id] = v }"
+          @update:flete="v => { fletePorOrden[o.id] = v }"
           @toggle="toggleSeleccion"
           @ver-detalle="verDetalle"
           @devolver-al-taller="abrirRetorno"
+          @orden-entrega="ordenEntregaDeCola"
         />
 
         <!-- Botón Asignar flotante -->
@@ -853,7 +967,7 @@ onBeforeUnmount(() => {
         <div v-if="ruta.items?.length" class="px-4 py-2 bg-green-50 border-b border-green-100 flex items-center justify-between">
           <span class="text-xs text-green-600 font-medium">Total a cobrar en esta ruta</span>
           <span class="text-sm font-bold text-green-700">
-            ${{ fmtDinero(ruta.items.reduce((s, i) => s + (parseFloat(i.orden?.saldo_pendiente) || 0), 0)) }}
+            ${{ fmtDinero(ruta.items.reduce((s, i) => s + saldoConFlete(i), 0)) }}
           </span>
         </div>
 
@@ -875,13 +989,37 @@ onBeforeUnmount(() => {
               <p v-if="resumenLineas(item)" class="text-[11px] truncate" :class="resumenLineas(item).parcial ? 'text-teal-700 font-medium' : 'text-gray-500'">
                 {{ resumenLineas(item).parcial ? `Va ${resumenLineas(item).n} de ${resumenLineas(item).total}: ` : '' }}{{ resumenLineas(item).nombres.join(', ') }}
               </p>
-              <p v-if="item.orden?.saldo_pendiente > 0" class="text-xs text-orange-600 font-medium">
-                {{ resumenLineas(item)?.parcial ? 'Debe' : 'Cobra' }}: ${{ fmtDinero(item.orden.saldo_pendiente) }}
+              <p v-if="saldoConFlete(item) > 0" class="text-xs text-orange-600 font-medium">
+                {{ resumenLineas(item)?.parcial ? 'Debe' : 'Cobra' }}: ${{ fmtDinero(saldoConFlete(item)) }}
                 <span v-if="resumenLineas(item)?.parcial" class="text-gray-400 font-normal">· el saldo se cobra en la última entrega</span>
               </p>
+              <!-- Flete del viaje extra: solo en órdenes que ya tuvieron una entrega -->
+              <div v-if="editandoFleteId === item.id" class="flex items-center gap-1.5 mt-1">
+                <span class="text-[11px] text-gray-500">Flete del viaje +$</span>
+                <InputPesos v-model="fleteEditado" placeholder="0" class="w-20 border border-gray-300 rounded px-1.5 py-0.5 text-xs text-right focus:ring-1 focus:ring-blue-500 outline-none" />
+                <button @click="guardarFlete(item)" :disabled="guardandoFlete" class="bg-blue-600 text-white rounded-lg px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50">Guardar</button>
+                <button @click="editandoFleteId = null" class="text-[11px] text-gray-400 hover:text-gray-600">Cancelar</button>
+              </div>
+              <button
+                v-else-if="item.estado === 'pendiente' && (Number(item.flete) > 0 || item.orden?.items?.some(i => Number(i.cantidad_entregada) > 0))"
+                @click="editarFlete(item)"
+                class="mt-0.5 text-[11px] text-gray-500 hover:text-blue-600 flex items-center gap-1"
+              >
+                <TruckIcon class="w-3 h-3" />
+                Flete del viaje: ${{ fmtDinero(item.flete || 0) }}
+                <PencilSquareIcon class="w-3 h-3" />
+              </button>
             </div>
             <!-- Botones subir/bajar/quitar -->
             <div class="flex items-center gap-1 flex-shrink-0">
+              <button
+                @click="ordenEntregaDeParada(item, ruta.nombre_ruta)"
+                title="Orden de entrega (vista previa y PDF)"
+                aria-label="Orden de entrega"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all"
+              >
+                <DocumentTextIcon class="w-4 h-4" />
+              </button>
               <button @click="subirOrden(ruta, idx)" :disabled="idx === 0" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 transition-all text-sm font-bold">↑</button>
               <button @click="bajarOrden(ruta, idx)" :disabled="idx >= ruta.items.length - 1" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 transition-all text-sm font-bold">↓</button>
               <button
@@ -928,6 +1066,7 @@ onBeforeUnmount(() => {
             </button>
             <div v-if="ordenAbriendo === orden.id" class="px-3 pb-2 space-y-2">
               <ProductosParaRuta :items="orden.items ?? []" :lineas="lineasDe(orden)" @update:lineas="v => { lineasPorOrden[orden.id] = v }" />
+              <FleteDelViaje v-if="esViajeExtra(orden)" :model-value="fleteDe(orden)" @update:model-value="v => { fletePorOrden[orden.id] = v }" />
               <button
                 @click="agregarOrden(ruta, orden)"
                 :disabled="agregandoOrdenId !== null"
@@ -940,30 +1079,42 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Acciones -->
-        <div class="px-4 py-3 flex gap-2 border-t border-gray-100">
-          <button
-            @click="rutaAgregando = rutaAgregando === ruta.id ? null : ruta.id"
-            class="flex-1 border border-blue-200 text-blue-600 rounded-lg py-2 text-xs font-semibold hover:bg-blue-50 transition-colors"
-          >
-            {{ rutaAgregando === ruta.id ? 'Cerrar lista' : '+ Agregar orden' }}
-          </button>
-          <button
-            v-if="ruta.items?.length > 0"
-            @click="imprimirHojaRuta(ruta.id)"
-            :disabled="imprimiendoRuta === ruta.id"
-            title="Hoja de ruta para imprimir"
-            class="border border-gray-300 text-gray-700 rounded-lg px-3 py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
-          >
-            {{ imprimiendoRuta === ruta.id ? '…' : '🖨 Hoja' }}
-          </button>
-          <button
-            v-if="ruta.items?.length > 0"
-            @click="rutaEnviando = ruta; camionEnvio = camionesList[0]?.id ?? ''; editNombreRuta = ruta.nombre_ruta ?? ''; editInstrucciones = ruta.instrucciones ?? ''"
-            class="flex-1 bg-green-600 text-white rounded-lg py-2 text-xs font-semibold hover:bg-green-700 transition-colors"
-          >
-            🚛 Cerrar y enviar
-          </button>
+        <!-- Acciones. En dos filas: con los cuatro botones en una sola, a 390 px
+             "Agregar orden" y "Cerrar y enviar" se partían en dos renglones. -->
+        <div class="px-4 py-3 space-y-2 border-t border-gray-100">
+          <div class="flex gap-2">
+            <button
+              @click="rutaAgregando = rutaAgregando === ruta.id ? null : ruta.id"
+              class="flex-1 border border-blue-200 text-blue-600 rounded-lg py-2 text-xs font-semibold hover:bg-blue-50 transition-colors"
+            >
+              {{ rutaAgregando === ruta.id ? 'Cerrar lista' : '+ Agregar orden' }}
+            </button>
+            <button
+              v-if="ruta.items?.length > 0"
+              @click="rutaEnviando = ruta; camionEnvio = camionesList[0]?.id ?? ''; editNombreRuta = ruta.nombre_ruta ?? ''; editInstrucciones = ruta.instrucciones ?? ''"
+              class="flex-1 bg-green-600 text-white rounded-lg py-2 text-xs font-semibold hover:bg-green-700 transition-colors"
+            >
+              🚛 Cerrar y enviar
+            </button>
+          </div>
+          <div v-if="ruta.items?.length > 0" class="flex gap-2">
+            <button
+              @click="imprimirHojaRuta(ruta.id)"
+              :disabled="imprimiendoRuta === ruta.id"
+              title="Hoja de ruta para imprimir"
+              class="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              {{ imprimiendoRuta === ruta.id ? '…' : '🖨 Hoja de ruta' }}
+            </button>
+            <button
+              @click="descargarOrdenesDeRuta(ruta.id, ruta.nombre_ruta)"
+              :disabled="descargandoOrdenesRuta === ruta.id"
+              title="Las órdenes de entrega de todas las paradas, una por hoja"
+              class="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              {{ descargandoOrdenesRuta === ruta.id ? '…' : '📄 Órdenes de entrega' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1266,6 +1417,14 @@ onBeforeUnmount(() => {
                 <p v-if="item.orden?.cliente?.direccion" class="text-xs text-gray-400 truncate">{{ item.orden.cliente.direccion }}</p>
               </div>
               <BadgeEstado :estado="item.estado" />
+              <button
+                @click.stop="ordenEntregaDeParada(item, grupo[0]?.despacho?.nombre_ruta)"
+                title="Orden de entrega (vista previa y PDF)"
+                aria-label="Orden de entrega"
+                class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-blue-50 flex-shrink-0"
+              >
+                <DocumentTextIcon class="w-4 h-4" />
+              </button>
               <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
             </div>
           </div>
@@ -1274,12 +1433,18 @@ onBeforeUnmount(() => {
             @click="toggleDetalleAsignado(grupo)"
             class="flex items-center gap-2 cursor-pointer hover:bg-gray-50 transition-colors -mx-4 px-4 pb-2 pt-2 border-t border-gray-100 mt-2"
           >
-            <span class="text-xs text-blue-600 font-medium flex-1">Ver detalle del despacho</span>
+            <span class="text-xs text-blue-600 font-medium flex-1 whitespace-nowrap">Ver detalle</span>
             <button
               @click.stop="imprimirHojaRuta(grupo[0]?.despacho_id)"
               :disabled="imprimiendoRuta === grupo[0]?.despacho_id"
               class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-2.5 py-1 hover:bg-gray-100 disabled:opacity-50"
             >{{ imprimiendoRuta === grupo[0]?.despacho_id ? '…' : '🖨 Hoja de ruta' }}</button>
+            <button
+              @click.stop="descargarOrdenesDeRuta(grupo[0]?.despacho_id, grupo[0]?.despacho?.nombre_ruta)"
+              :disabled="descargandoOrdenesRuta === grupo[0]?.despacho_id"
+              title="Las órdenes de entrega de todas las paradas, una por hoja"
+              class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-2.5 py-1 hover:bg-gray-100 disabled:opacity-50"
+            >{{ descargandoOrdenesRuta === grupo[0]?.despacho_id ? '…' : '📄 Órdenes' }}</button>
             <ChevronDownIcon
               class="w-4 h-4 text-gray-400 transition-transform"
               :class="detalleExpandidoAsignado?.id === grupo[0]?.despacho_id ? 'rotate-180' : ''"
@@ -1288,7 +1453,7 @@ onBeforeUnmount(() => {
 
           <!-- Expanded detail -->
           <div v-if="detalleExpandidoAsignado?.id === grupo[0]?.despacho_id" class="-mx-4 px-4 pb-4">
-            <div v-if="cargandoDetalleAsignado" class="py-4 text-center text-sm text-gray-400">Cargando...</div>
+            <div v-if="cargandoDetalleAsignado" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
             <template v-else>
               <div class="divide-y divide-gray-50 border-t border-gray-100">
                 <div
@@ -1318,13 +1483,13 @@ onBeforeUnmount(() => {
                       :key="url"
                       :src="cloudinaryOpt(fotoUrl(url), 200)"
                       class="w-16 h-16 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                      @click="verFactura = url"
+                      @click="abrirFoto(url)"
                       />
                     <img
                       v-if="item.foto_pago"
                       :src="cloudinaryOpt(fotoUrl(item.foto_pago), 200)"
                       class="w-16 h-16 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                      @click="verFactura = item.foto_pago"
+                      @click="abrirFoto(item.foto_pago)"
                     />
                   </div>
                 </div>
@@ -1372,7 +1537,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="cargandoHistorial" class="text-center py-8 text-sm text-gray-400">Cargando...</div>
+      <div v-if="cargandoHistorial" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
       <template v-else-if="historial.length === 0">
         <EmptyState message="No hay despachos completados" />
@@ -1442,13 +1607,13 @@ onBeforeUnmount(() => {
                         :key="url"
                         :src="cloudinaryOpt(fotoUrl(url), 200)"
                         class="w-16 h-16 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                        @click="verFactura = url"
+                        @click="abrirFoto(url)"
                         />
                       <img
                         v-if="item.foto_pago"
                         :src="cloudinaryOpt(fotoUrl(item.foto_pago), 200)"
                         class="w-16 h-16 object-cover rounded-lg border border-gray-200 cursor-pointer"
-                        @click="verFactura = item.foto_pago"
+                        @click="abrirFoto(item.foto_pago)"
                       />
                     </div>
                   </div>
@@ -1499,6 +1664,16 @@ onBeforeUnmount(() => {
       @devuelto="trasDevolverAlTaller"
     />
 
+    <!-- Orden de entrega de una orden: vista previa y descarga -->
+    <OrdenEntregaVistaPrevia
+      v-if="vistaPrevia"
+      :orden-id="vistaPrevia.ordenId"
+      :entrega-id="vistaPrevia.entregaId"
+      :lineas="vistaPrevia.lineas"
+      :contexto="vistaPrevia.contexto"
+      @cerrar="vistaPrevia = null"
+    />
+
     <!-- Modal reprogramar ruta -->
     <div v-if="reprogramando" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
       <div class="fixed inset-0 bg-black/40" @click="reprogramando = null" />
@@ -1532,29 +1707,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Lightbox -->
-    <div
-      v-if="verFactura"
-      class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-      @click.self="verFactura = false"
-    >
-      <div class="absolute inset-0 bg-black/85" @click="verFactura = false" />
-      <div class="relative w-full max-w-lg">
-        <button
-          @click="verFactura = false"
-          class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg"
-        >
-          <XMarkIcon class="w-5 h-5 text-gray-700" />
-        </button>
-        <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
-          <img
-            :src="verFactura"
-            alt="Foto"
-            class="w-full object-contain max-h-96"
-          />
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 

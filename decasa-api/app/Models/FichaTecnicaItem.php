@@ -17,6 +17,8 @@ class FichaTecnicaItem extends Model
         'es_mano_obra',
         'material_id',
         'tarifa_proceso_id',
+        // Mano de obra sin costo fijo (Esqueletería…): el costo es el que se escribió en la ficha
+        'tipo_mano_obra_id',
         'orden',
     ];
 
@@ -33,5 +35,11 @@ class FichaTecnicaItem extends Model
     public function fichaTecnica()
     {
         return $this->belongsTo(FichaTecnica::class);
+    }
+
+    /** El material del catálogo (null si está escrito a mano o es mano de obra). */
+    public function material()
+    {
+        return $this->belongsTo(Material::class);
     }
 }

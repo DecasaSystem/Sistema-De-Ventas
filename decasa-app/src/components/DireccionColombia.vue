@@ -11,17 +11,21 @@ const props = defineProps({
   // Dirección del cliente: se ofrece como atajo para no volver a escribirla.
   sugerencia:    { type: String, default: '' },
   sugerenciaLabel: { type: String, default: 'Usar la dirección del cliente' },
+  // Facturación electrónica la usa para la dirección fiscal del cliente.
+  titulo:        { type: String, default: 'Dirección de envío' },
 })
 
 const emit = defineEmits(['update:departamento', 'update:ciudad', 'update:direccion'])
 
-const deptLocal   = ref(props.departamento)
-const ciudadLocal = ref(props.ciudad)
-const dirLocal    = ref(props.direccion)
+// `?? ''`: el default de la prop no cubre un null (una orden sin dirección, un
+// respaldo viejo) y mostrarSugerencia hace .trim(): con null la pantalla quedaba en blanco.
+const deptLocal   = ref(props.departamento ?? '')
+const ciudadLocal = ref(props.ciudad ?? '')
+const dirLocal    = ref(props.direccion ?? '')
 
-watch(() => props.departamento, v => { deptLocal.value = v })
-watch(() => props.ciudad,       v => { ciudadLocal.value = v })
-watch(() => props.direccion,    v => { dirLocal.value = v })
+watch(() => props.departamento, v => { deptLocal.value = v ?? '' })
+watch(() => props.ciudad,       v => { ciudadLocal.value = v ?? '' })
+watch(() => props.direccion,    v => { dirLocal.value = v ?? '' })
 
 const municipios = computed(() => {
   if (!deptLocal.value) return []
@@ -48,12 +52,12 @@ function onDir(e) {
 // Atajo: usar la dirección registrada del cliente. Solo se ofrece si hay una y
 // no coincide ya con lo escrito.
 const mostrarSugerencia = computed(() => {
-  const s = props.sugerencia.trim()
+  const s = (props.sugerencia ?? '').trim()
   return !!s && s !== dirLocal.value.trim()
 })
 
 function usarSugerencia() {
-  dirLocal.value = props.sugerencia.trim()
+  dirLocal.value = (props.sugerencia ?? '').trim()
   emit('update:direccion', dirLocal.value)
 }
 </script>
@@ -64,7 +68,7 @@ function usarSugerencia() {
     <!-- Encabezado -->
     <div class="flex items-center gap-1.5">
       <MapPinIcon class="w-4 h-4 text-blue-500 flex-shrink-0" />
-      <span class="text-sm font-semibold text-gray-700">Dirección de envío</span>
+      <span class="text-sm font-semibold text-gray-700">{{ titulo }}</span>
       <span v-if="!requerida" class="ml-auto text-xs text-gray-400 font-normal">opcional</span>
     </div>
 

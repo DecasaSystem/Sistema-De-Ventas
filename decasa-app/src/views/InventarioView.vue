@@ -1,6 +1,8 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { getPromocionesVigentes } from '@/api/promociones'
+import { promosDelProducto, textoRebaja } from '@/utils/promociones'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -22,7 +24,14 @@ import {
   ArrowRightIcon,
   ArrowDownTrayIcon,
   ArrowsUpDownIcon,
+  TagIcon,
+  RectangleStackIcon,
+  DocumentDuplicateIcon,
 } from '@heroicons/vue/24/outline'
+import { textoDelProducto, opcionesParaCopiar } from '@/utils/textoProducto'
+import PromocionesModal from '@/components/inventario/PromocionesModal.vue'
+import CategoriasModal from '@/components/inventario/CategoriasModal.vue'
+import TipoQuitarDelProducto from '@/components/inventario/TipoQuitarDelProducto.vue'
 import { exportarExcelHojas } from '@/utils/exportarExcel'
 import { getInventario, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
 import SurtidosPendientesPanel from '@/components/inventario/SurtidosPendientesPanel.vue'
@@ -32,17 +41,20 @@ import { useRealtime } from '@/composables/useRealtime'
 import { TELAS_CATALOGO, marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { getTiendas } from '@/api/ordenes'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
+import ListaEscoger from '@/components/common/ListaEscoger.vue'
 import api from '@/api'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { pesos } from '@/utils/pesos'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { piezasPorJuego, enJuegos, precioPieza } from '@/utils/juegos'
 import { crearCola, conReintento } from '@/utils/colaPeticiones'
+import { confirmar } from '@/composables/useConfirmar'
 
 // Las telas y medidas de cada tarjeta se piden en fila, de a 4: todas a la vez
 // (hasta 80 por página) hacían que el servidor respondiera 500 a muchas.
@@ -86,6 +98,19 @@ const categoriaFiltro = ref('')
 const ordenInv        = ref('stock_desc')
 const existenciaInv   = ref('')
 useFiltrosRecordados('inventario', { tiendaId, busqueda, categoriaFiltro, ordenInv, existenciaInv })
+
+// Lo que está en promoción hoy en la tienda que se mira (en "todas" no se
+// marca: cada tienda tiene las suyas).
+const promosTienda = ref([])
+async function cargarPromosTienda() {
+  const id = tiendaId.value
+  if (!id || id === 'todas') { promosTienda.value = []; return }
+  try {
+    const { data } = await getPromocionesVigentes(id)
+    if (id === tiendaId.value) promosTienda.value = data ?? []
+  } catch { promosTienda.value = [] }
+}
+watch(tiendaId, cargarPromosTienda, { immediate: true })
 
 // ── Ordenar y filtrar por existencias ────────────────────────────────────────
 const ORDENES_INV = [
@@ -192,6 +217,65 @@ async function copiarLinkSeccion() {
     toast.error('No se pudo copiar solo. Selecciona el link que sale debajo y cópialo.')
   }
 }
+
+/**
+ * Copiar de la tarjeta: el producto listo para pegarle al cliente por
+ * WhatsApp cuando pregunta por él (utils/textoProducto.js dice qué lleva).
+ * La promoción es la de la tienda que se está mirando, la misma que marca la
+ * pastilla 🏷️; en "Todas las tiendas" no se copia ninguna, porque cada tienda
+ * tiene las suyas y el cliente compraría en una sola.
+ */
+const productoCopiado = ref(null)
+// Si el producto tiene versiones con precio, antes de copiar se pregunta
+// cuál precio va: el general, una versión o todo (usuario, 2026-11-14).
+const eligiendoCopia = ref(null) // { item, opciones }
+
+function datosParaCopiar(item) {
+  const pid = item.producto_id
+  return {
+    producto:  { ...item.producto, id: pid },
+    grupos:    vcConfigsCard.value[pid] ?? [],
+    variantes: (esTapizado(item) || esTalla(item)) ? (variantesData.value[pid] ?? []) : [],
+    esTalla:   esTalla(item),
+  }
+}
+
+async function copiarProducto(item) {
+  const pid = item.producto_id
+  // Lo normal es que la tarjeta ya tenga sus medidas y telas; si todavía no
+  // llegaron, se esperan para no copiar el producto a medias.
+  if (vcConfigsCard.value[pid] === undefined) await cargarVCConfigsCard(item)
+  if ((esTapizado(item) || esTalla(item)) && variantesData.value[pid] === undefined) await cargarVariantes(item)
+
+  const opciones = opcionesParaCopiar(datosParaCopiar(item))
+  if (opciones.preguntar) {
+    eligiendoCopia.value = { item, opciones }
+    return
+  }
+  await copiarTextoDe(item, 'general')
+}
+
+/** Copia con lo que se escogió; se llama desde el toque (el portapapeles lo pide). */
+async function copiarTextoDe(item, eleccion) {
+  const pid = item.producto_id
+  eligiendoCopia.value = null
+  const texto = textoDelProducto({ ...datosParaCopiar(item), promos: promosTienda.value, eleccion })
+
+  let ok = false
+  try {
+    await navigator.clipboard.writeText(texto)
+    ok = true
+  } catch {
+    ok = copiarALaAntigua(texto)
+  }
+  if (ok) {
+    productoCopiado.value = pid
+    toast.success('Copiado: pégalo en el chat del cliente')
+    setTimeout(() => { if (productoCopiado.value === pid) productoCopiado.value = null }, 2000)
+  } else {
+    toast.error('No se pudo copiar. Intenta otra vez.')
+  }
+}
 const categoriasDisponibles = ref([])
 const loading = ref(!!auth.usuario?.tienda_default_id)
 const currentPage = ref(1)
@@ -283,9 +367,17 @@ function vcSetPrecio(tipoId, opcionId, valor) {
   vcPrecios.value[tipoId] = { ...vcPrecios.value[tipoId], [opcionId]: Number(valor) || 0 }
 }
 
+/**
+ * En cuánto se vende esa versión. El valor de la opción es su precio
+ * completo, no un recargo: así lo cobran Nueva orden y Editar orden desde
+ * 8be6205 (y así lo dice Elena). En 0, cuesta lo mismo que el producto.
+ * Aquí decía "base + valor" y "+$": la cama de 1.40 a $1.800.000 salía
+ * "se vende en $3.300.000" y se cobraba $1.800.000.
+ */
 function vcPrecioFinal(tipoId, opcionId) {
-  const base = Number(itemGestionar.value?.producto?.precio_base ?? 0)
-  return base + Number(vcPrecios.value[tipoId]?.[opcionId] ?? 0)
+  const base  = Number(itemGestionar.value?.producto?.precio_base ?? 0)
+  const propio = Number(vcPrecios.value[tipoId]?.[opcionId] ?? 0)
+  return propio > 0 ? propio : base
 }
 
 // ── Renombrar una opción desde gestionar ─────────────────────────────────────
@@ -349,8 +441,6 @@ const vcStockSinAsignar = computed(() => {
 const vcConfigsCard        = ref({})   // { producto_id: grupos[] }
 const vcConfigsCardCargando = ref({}) // { producto_id: bool }
 
-const fotoModal = ref(false)
-const fotoProducto = ref(null)
 
 // ── Cambiar nombre / descripción desde gestionar ─────────────────────────────
 const gestionNombre        = ref('')
@@ -463,6 +553,24 @@ async function guardarFoto2Producto() {
     await cargarInventario(true)
   } catch (e) {
     gestionFoto2Error.value = e.response?.data?.message ?? 'Error al subir la foto.'
+  } finally {
+    gestionFoto2Loading.value = false
+  }
+}
+
+// Antes la segunda foto solo se podía cambiar, no quitar: si era de otro
+// producto, Elena la seguía mandando al cliente.
+async function borrarFoto2Producto() {
+  if (!await confirmar('¿Quitar la foto adicional? Elena dejará de mandarla.', { boton: 'Quitar foto', tono: 'peligro' })) return
+  gestionFoto2Error.value = ''
+  gestionFoto2Loading.value = true
+  try {
+    await api.patch(`/productos/${itemGestionar.value.producto_id}`, { foto_url_2: null })
+    if (itemGestionar.value.producto) itemGestionar.value.producto.foto_url_2 = null
+    toast.success('Foto adicional quitada.')
+    await cargarInventario(true)
+  } catch (e) {
+    gestionFoto2Error.value = e.response?.data?.message ?? 'No se pudo quitar la foto.'
   } finally {
     gestionFoto2Loading.value = false
   }
@@ -685,7 +793,7 @@ async function corregirDescuadre(d = null, tipo = 'reservado') {
   // volver a calcular cuando sea), pero completar una entrega que no descontó
   // SÍ baja el stock físico. Se dice cuántas unidades y de qué antes de
   // tocarlo — pulsar un botón no puede ser la única forma de enterarse.
-  if (! d && ! confirm(textoConfirmarTodos())) return
+  if (! d && ! await confirmar(textoConfirmarTodos(), { titulo: '¿Corregir todos?', boton: 'Corregir todos', tono: 'aviso' })) return
 
   corrigiendoDescuadre.value = true
   try {
@@ -741,9 +849,10 @@ async function corregirDesdeReservas() {
   }
 }
 
+// Visor único: foto en grande con Descargar (JPG) y Compartir.
+const { abrirFoto } = useVisorFoto()
 function verFoto(producto) {
-  fotoProducto.value = producto
-  fotoModal.value = true
+  abrirFoto([producto?.foto_url, producto?.foto_url_2], { nombre: producto?.nombre, detalle: producto?.categoria })
 }
 
 async function abrirHistorial(item) {
@@ -765,6 +874,8 @@ async function abrirHistorial(item) {
 // ── Agregar producto ──────────────────────────────────────────────────────────
 const mostrarAgregarProducto = ref(false)
 const mostrarVariantes = ref(false)
+const mostrarPromociones = ref(false)
+const mostrarCategorias = ref(false)
 const creandoProducto = ref(false)
 const subiendoFoto = ref(false)
 const errCrearProducto = ref('')
@@ -925,7 +1036,25 @@ async function cargarCategorias() {
   try {
     const { data } = await api.get('/productos/categorias')
     categoriasDisponibles.value = data.filter(c => c)
+    // El filtro se recuerda en cada aparato: si esa categoría se renombró
+    // desde otro, la pantalla quedaba vacía con una pastilla que ya no existe.
+    if (categoriaFiltro.value && !categoriasDisponibles.value.includes(categoriaFiltro.value)) {
+      categoriaFiltro.value = ''
+      resumenCategoria.value = null
+    }
   } catch {}
+}
+
+// Se renombró o se juntó una categoría (Inventario → Categorías): la que se
+// estaba mirando sigue escogida con su nombre nuevo.
+async function categoriaRenombrada({ de, a, juntadaCon }) {
+  if (categoriaFiltro.value && (categoriaFiltro.value === de || categoriaFiltro.value === juntadaCon)) {
+    categoriaFiltro.value = a
+  }
+  await cargarCategorias()
+  if (!tiendaId.value) return
+  cargarInventario(true)
+  cargarResumenCategoria()
 }
 
 function seleccionarCategoria(cat) {
@@ -941,21 +1070,70 @@ function seleccionarCategoria(cat) {
 const resumenCategoria         = ref(null)
 const cargandoResumenCategoria = ref(false)
 
-async function cargarResumenCategoria() {
-  resumenCategoria.value = null
-  if (!tiendaId.value || !categoriaFiltro.value) return
+// En "Todas" también: el total de todo el inventario y cuánto hay en cada
+// categoría. Al supervisor le dice además cuánta plata es (unidades × precio
+// de venta, cada variante a su precio: ver ValorInventario en la API).
+//
+// `silencioso`: al llegar un cambio de inventario en vivo se recalcula sin
+// borrar la tarjeta (si no, parpadea cada vez que alguien vende algo).
+async function cargarResumenCategoria({ silencioso = false } = {}) {
+  if (!silencioso) resumenCategoria.value = null
+  if (!tiendaId.value) return
 
-  cargandoResumenCategoria.value = true
+  const tienda = String(tiendaId.value)
+  const cat    = categoriaFiltro.value
+  if (!silencioso) cargandoResumenCategoria.value = true
   try {
-    const { data } = await getResumenCategoria(tiendaId.value, categoriaFiltro.value)
-    // Puede haber cambiado de categoría mientras la respuesta viajaba; si ya
-    // no es la que se está mirando, se descarta para no pisar la correcta.
-    if (categoriaFiltro.value === data.categoria) resumenCategoria.value = data
+    const { data } = await getResumenCategoria(tiendaId.value, cat)
+    // Puede haber cambiado de categoría o de tienda mientras la respuesta
+    // viajaba; si ya no es lo que se está mirando, se descarta.
+    if (categoriaFiltro.value === (data.categoria ?? '') && categoriaFiltro.value === cat
+        && String(tiendaId.value) === tienda) {
+      resumenCategoria.value = data
+    }
   } catch {
-    resumenCategoria.value = null
+    if (!silencioso) resumenCategoria.value = null
   } finally {
     cargandoResumenCategoria.value = false
   }
+}
+
+// La plata solo la ve el supervisor, y él puede esconderla con el
+// interruptor (usuario, 2026-11-17). Se guarda en su cuenta, no en el
+// aparato: vale en el celular, en el computador y al recargar.
+const puedeVerPlata = computed(() => auth.isSupervisor && resumenCategoria.value?.valor != null)
+const mostrarPlata = computed(() => auth.usuario?.ver_valor_inventario !== false)
+const verPlataInventario = computed(() => puedeVerPlata.value && mostrarPlata.value)
+// El desglose "Por categoría" de "Todas" también lo esconde el interruptor
+// (usuario, 2026-11-30: "lo tengo apagado y me sigue saliendo"): con él
+// apagado, "Todas" se ve como una categoría sola. Quien no tiene el
+// interruptor (no supervisor) lo sigue viendo, en unidades.
+const verDesgloseCategorias = computed(() => !puedeVerPlata.value || mostrarPlata.value)
+const guardandoVerPlata = ref(false)
+async function alternarVerPlata() {
+  if (guardandoVerPlata.value) return
+  const antes = mostrarPlata.value
+  auth.setVerValorInventario(!antes)   // se ve el cambio de una vez
+  guardandoVerPlata.value = true
+  try {
+    await api.patch('/auth/mi-inventario', { ver_valor: !antes })
+  } catch (e) {
+    auth.setVerValorInventario(antes)
+    toast.error(e.response?.data?.message ?? 'No se pudo guardar. Revisa tu conexión.')
+  } finally {
+    guardandoVerPlata.value = false
+  }
+}
+
+/** "$ 31 M", "$ 1,5 M", "$ 850 mil": para las pastillas, donde no cabe la cifra entera. */
+function pesosCortos(v) {
+  const n = Number(v) || 0
+  if (Math.abs(n) >= 1e6) {
+    const m = n / 1e6
+    return `$ ${m.toLocaleString('es-CO', { maximumFractionDigits: m >= 100 ? 0 : 1 })} M`
+  }
+  if (Math.abs(n) >= 1e3) return `$ ${Math.round(n / 1e3).toLocaleString('es-CO')} mil`
+  return pesos(n)
 }
 
 async function cargarInventario(reset = false) {
@@ -1113,7 +1291,7 @@ async function exportarExcelInventario() {
     let lastP = 1
     const todos = []
     do {
-      const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, categoriaFiltro.value, 200, filtrosInv())
+      const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, categoriaFiltro.value, 200, { ...filtrosInv(), conValor: true })
       todos.push(...(data.data ?? []))
       lastP = data.last_page ?? 1
       page++
@@ -1135,6 +1313,10 @@ async function exportarExcelInventario() {
       || num(b.stock_libre) - num(a.stock_libre)
       || (a.producto?.nombre ?? '').localeCompare(b.producto?.nombre ?? '', 'es')
 
+    // Lo que vale cada producto lo calcula la API con sus variantes (la cama de
+    // 1.60 a lo de la 1.60, no al precio base). Si no llega, el de antes.
+    const valorDe = it => it.valor != null ? num(it.valor) : num(it.producto?.precio_base) * num(it.cantidad_disponible)
+
     const aFila = it => ({
       'Producto':   it.producto?.nombre ?? '',
       'En tienda':  num(it.cantidad_disponible),
@@ -1144,7 +1326,7 @@ async function exportarExcelInventario() {
       // lugar interesa en cuántas tiendas está repartido.
       ...(global ? { 'En tiendas': num(it.tiendas_count) } : { 'Mínimo': num(it.stock_minimo) }),
       'Precio':     num(it.producto?.precio_base),
-      'Valor en tienda': num(it.producto?.precio_base) * num(it.cantidad_disponible),
+      'Valor en tienda': valorDe(it),
     })
 
     const grupos = new Map()
@@ -1162,7 +1344,7 @@ async function exportarExcelInventario() {
         reservado:  items.reduce((s, i) => s + num(i.cantidad_reservada), 0),
         libre:      items.reduce((s, i) => s + num(i.stock_libre), 0),
         agotados:   items.filter(i => num(i.cantidad_disponible) === 0).length,
-        valor:      items.reduce((s, i) => s + num(i.producto?.precio_base) * num(i.cantidad_disponible), 0),
+        valor:      items.reduce((s, i) => s + valorDe(i), 0),
       }))
       .sort((a, b) => b.disponible - a.disponible || a.cat.localeCompare(b.cat, 'es'))
 
@@ -1205,7 +1387,7 @@ async function exportarExcelInventario() {
             'Apartado':   num(t.cantidad_reservada),
             'Disponible': disp - num(t.cantidad_reservada),
             'Precio':     precio,
-            'Valor en tienda': precio * disp,
+            'Valor en tienda': t.valor != null ? num(t.valor) : precio * disp,
           })
         }
       }
@@ -1238,6 +1420,13 @@ async function exportarExcelInventario() {
       ? 'todas'
       : (tiendas.value.find(t => t.id == tiendaId.value)?.nombre ?? 'tienda')
         .toLowerCase().replace(/\s+/g, '_')
+    // La plata del inventario es solo para el supervisor (dueño, 2026-11-06):
+    // al resto le sale el Excel con unidades y precio, sin "Valor en tienda".
+    if (!auth.isSupervisor) {
+      for (const h of hojas) {
+        h.filas = h.filas.map(({ 'Valor en tienda': _valor, ...resto }) => resto)
+      }
+    }
     exportarExcelHojas(hojas, { nombreArchivo: `inventario_${nombreTienda}` })
   } catch (e) {
     toast.error('No se pudo generar el Excel. Intenta de nuevo.')
@@ -1267,7 +1456,7 @@ async function eliminarProducto() {
     mostrarGestionar.value = false
     eliminarConfirm.value  = false
   } catch (e) {
-    alert(e.response?.data?.message ?? 'Error al eliminar el producto.')
+    toast.error(e.response?.data?.message ?? 'Error al eliminar el producto.')
   } finally {
     eliminarLoading.value = false
   }
@@ -1659,16 +1848,20 @@ async function vcGuardarNuevoTipo() {
   }
 }
 
-async function vcQuitarTipo(tipoId) {
-  if (!confirm('¿Quitar este tipo de variante del producto?')) return
-  try {
-    await api.delete(`/productos/${itemGestionar.value.producto_id}/variante-configs/tipo/${tipoId}`)
-    toast.success('Tipo removido.')
-    await cargarVarConfigs()
-    await _recargarCardVariantes(itemGestionar.value.producto_id)
-  } catch {
-    toast.error('Error al quitar tipo.')
-  }
+// Quitar un tipo del producto abre su propia hoja (TipoQuitarDelProducto):
+// dice qué tiene y deja reemplazarlo por otro tipo. Antes era el confirm() del
+// navegador y se borraba todo (usuario, 2026-12-09).
+const vcQuitandoTipo = ref(null)   // { productoId, tipoId }
+
+function vcQuitarTipo(tipoId) {
+  vcQuitandoTipo.value = { productoId: itemGestionar.value.producto_id, tipoId }
+}
+
+async function vcTipoQuitado() {
+  const pid = vcQuitandoTipo.value?.productoId
+  vcQuitandoTipo.value = null
+  await cargarVarConfigs()
+  if (pid) await _recargarCardVariantes(pid)
 }
 
 async function _recargarCardVariantes(pid) {
@@ -1760,6 +1953,24 @@ const mostrarEliminarVariante = ref(false)
 const eliminarVarianteUso     = ref(null)   // { stock_total, stock, combos, ordenes_count, ordenes }
 const eliminarVarianteCargando = ref(false) // cargando el resumen de uso
 const eliminarVarianteLoading  = ref(false) // ejecutando el borrado
+// Reemplazar por otra variante del mismo producto, como los materiales de Costos
+// (usuario, 2026-12-07). El stock se junta en la otra y lo vivo pasa a ella.
+const eliminarVarianteModo      = ref('dejar')   // 'reemplazar' | 'dejar'
+const eliminarVarianteReemplazo = ref('')
+const eliminarVarianteSeguro    = ref(false)
+const nombreVariante = v => [v?.medida, v?.marca, v?.marca_tela, v?.nombre_color].filter(Boolean).join(' · ') || 'Sin nombre'
+const eliminarVarianteDestino = computed(() => eliminarVarianteModo.value === 'reemplazar'
+  ? (eliminarVarianteUso.value?.otras ?? []).find(o => o.id === Number(eliminarVarianteReemplazo.value)) ?? null
+  : null)
+// Las otras variantes para la lista con buscador: nombre, foto y cuántas tiene.
+const opcionesReemplazoVariante = computed(() => (eliminarVarianteUso.value?.otras ?? []).map(o => ({
+  id: o.id,
+  nombre: nombreVariante(o),
+  foto: o.foto_url,
+  detalle: o.stock ? `${o.stock} en inventario` : 'Sin stock',
+})))
+const puedeEliminarVariante = computed(() => !eliminarVarianteLoading.value && eliminarVarianteSeguro.value
+  && (eliminarVarianteModo.value !== 'reemplazar' || !!eliminarVarianteDestino.value))
 
 async function abrirEliminarVariante() {
   const v   = varianteStockItem.value?.variante
@@ -1767,10 +1978,14 @@ async function abrirEliminarVariante() {
   if (!v || !pid) return
   mostrarEliminarVariante.value  = true
   eliminarVarianteUso.value      = null
+  eliminarVarianteModo.value      = 'dejar'
+  eliminarVarianteReemplazo.value = ''
+  eliminarVarianteSeguro.value    = false
   eliminarVarianteCargando.value = true
   try {
     const { data } = await getVarianteUso(pid, v.id)
     eliminarVarianteUso.value = data
+    if (data.otras?.length) eliminarVarianteModo.value = 'reemplazar'
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo cargar el uso de la variante.')
     mostrarEliminarVariante.value = false
@@ -1782,17 +1997,18 @@ async function abrirEliminarVariante() {
 async function confirmarEliminarVariante() {
   const v   = varianteStockItem.value?.variante
   const pid = varianteStockItem.value?.item?.producto_id
-  if (!v || !pid) return
+  if (!v || !pid || !puedeEliminarVariante.value) return
   eliminarVarianteLoading.value = true
   try {
-    await eliminarVariante(pid, v.id)
-    toast.success('Variante eliminada.')
+    const destino = eliminarVarianteDestino.value
+    await eliminarVariante(pid, v.id, destino?.id ?? null)
+    toast.success(destino ? `Variante eliminada: lo suyo pasó a "${nombreVariante(destino)}".` : 'Variante eliminada.')
     mostrarEliminarVariante.value = false
     mostrarStockVariante.value    = false
     const { data } = await getVariantes(pid, esVistaGlobal.value ? null : tiendaId.value)
     variantesData.value[pid] = data
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'Error al eliminar la variante.')
+    toast.error(e.response?.data?.errors?.reemplazar_con_id?.[0] ?? e.response?.data?.message ?? 'Error al eliminar la variante.')
   } finally {
     eliminarVarianteLoading.value = false
   }
@@ -2205,9 +2421,10 @@ const tPendCantidades     = ref({})     // { item.id: cantidad_aceptada }
 const tPendAceptandoLoad  = ref(false)
 
 async function cargarTrasladosPendientes() {
-  // Lo que se manda a la Bodega Fábrica lo recibe quien maneja la Reserva,
-  // que no tiene por qué ser vendedor.
-  if (auth.usuario?.rol !== 'vendedor' && !auth.usuario?.acceso_reserva) return
+  // Se pregunta siempre: el servidor solo devuelve los que le tocan a uno.
+  // Quien recibe puede ser un vendedor, quien maneja la Reserva o un
+  // supervisor; antes al supervisor le llegaba el aviso y en Inventario no
+  // le salía nada para aceptar.
   try {
     const { data } = await getTrasladosPendientes()
     trasladosPend.value = data
@@ -2264,8 +2481,9 @@ onMounted(async () => {
   cargarTrasladosPendientes()
   if (tiendaId.value) {
     await cargarInventario(true)
-    // La categoría puede venir recordada de antes: su total también.
-    if (categoriaFiltro.value) cargarResumenCategoria()
+    // La categoría puede venir recordada de antes: su total también (y en
+    // "Todas", el de todo el inventario).
+    cargarResumenCategoria()
   }
 
   listen('inventario', 'inventario.actualizado', (e) => {
@@ -2277,6 +2495,7 @@ onMounted(async () => {
       variantesCardAbiertas.value = {}
       vcConfigsCard.value = {}
       cargarInventario(true)
+      cargarResumenCategoria({ silencioso: true })
     }
   })
 
@@ -2324,6 +2543,24 @@ onMounted(async () => {
       </button>
       <button
         v-if="auth.isSupervisor"
+        @click="mostrarPromociones = true"
+        title="Rebajas por tienda y por fechas"
+        class="flex-shrink-0 flex items-center gap-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg hover:bg-gray-50 transition-colors whitespace-nowrap"
+      >
+        <TagIcon class="w-4 h-4 flex-shrink-0" />
+        Promociones
+      </button>
+      <button
+        v-if="auth.isSupervisor"
+        @click="mostrarCategorias = true"
+        title="Renombrar o juntar categorías"
+        class="flex-shrink-0 flex items-center gap-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg hover:bg-gray-50 transition-colors whitespace-nowrap"
+      >
+        <RectangleStackIcon class="w-4 h-4 flex-shrink-0" />
+        Categorías
+      </button>
+      <button
+        v-if="auth.isSupervisor"
         @click="abrirDescuadres"
         title="Productos donde &quot;Apartado&quot; no coincide con lo real"
         class="flex-shrink-0 flex items-center gap-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-semibold px-3 py-2 rounded-lg hover:bg-gray-50 transition-colors whitespace-nowrap"
@@ -2345,7 +2582,7 @@ onMounted(async () => {
       <label class="block text-xs font-medium text-gray-500 mb-1">Tienda</label>
       <select
         v-model="tiendaId"
-        @change="categoriaFiltro = ''; resumenCategoria = null; if (tiendaId === 'todas' && existenciaInv === 'bajo_minimo') existenciaInv = ''; cargarInventario(true)"
+        @change="categoriaFiltro = ''; resumenCategoria = null; if (tiendaId === 'todas' && existenciaInv === 'bajo_minimo') existenciaInv = ''; cargarInventario(true); cargarResumenCategoria()"
         class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       >
         <option value="">Seleccionar tienda...</option>
@@ -2463,18 +2700,58 @@ onMounted(async () => {
     <!-- Total de la categoría: la lista de abajo llega paginada, así que este
          número no sale de sumar lo que ya cargó en pantalla -- es una consulta
          aparte contra toda la categoría (ver cargarResumenCategoria). -->
-    <div v-if="categoriaFiltro" class="bg-white border border-gray-200 rounded-xl p-3">
+    <div v-if="tiendaId" class="bg-white border border-gray-200 rounded-xl p-3">
       <div v-if="cargandoResumenCategoria" class="flex items-center gap-2 text-xs text-gray-400 py-1">
-        <span class="w-3.5 h-3.5 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
+        <IconoS class="w-3.5 h-3.5 text-blue-500" />
         Calculando el total...
       </div>
       <template v-else-if="resumenCategoria">
-        <p class="text-sm font-semibold text-gray-800">
-          {{ CATEGORY_LABELS[categoriaFiltro] ?? categoriaFiltro }}
-          <span class="font-normal text-gray-400">
-            · {{ resumenCategoria.productos }} producto{{ resumenCategoria.productos === 1 ? '' : 's' }}
-          </span>
-        </p>
+        <div class="flex items-start justify-between gap-2">
+          <p class="text-sm font-semibold text-gray-800">
+            {{ categoriaFiltro ? (CATEGORY_LABELS[categoriaFiltro] ?? categoriaFiltro) : 'Todo el inventario' }}
+            <span class="font-normal text-gray-400">
+              · {{ resumenCategoria.productos }} producto{{ resumenCategoria.productos === 1 ? '' : 's' }}
+            </span>
+          </p>
+          <!-- Ver u ocultar la plata (solo supervisor; queda en su cuenta) -->
+          <label v-if="puedeVerPlata" class="flex items-center gap-1.5 flex-shrink-0 cursor-pointer select-none">
+            <span class="text-xs text-gray-500">Ver valor</span>
+            <button
+              type="button" role="switch" :aria-checked="mostrarPlata" aria-label="Ver el valor en plata del inventario"
+              :disabled="guardandoVerPlata" @click="alternarVerPlata"
+              :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0 disabled:opacity-50',
+                mostrarPlata ? 'bg-blue-600' : 'bg-gray-300']"
+            >
+              <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
+                mostrarPlata ? 'translate-x-5' : 'translate-x-0.5']" />
+            </button>
+          </label>
+        </div>
+
+        <!-- Cuánta plata hay: unidades × precio de venta, cada variante a su
+             precio (la 1.60 vale lo de la 1.60). Solo el supervisor.
+             Lo grande es lo DISPONIBLE (lo que se puede vender); lo apartado ya
+             lo compró un cliente y está esperando entrega (dueño, 2026-11-06). -->
+        <div v-if="verPlataInventario" class="mt-2 rounded-lg border border-emerald-200 px-3 py-2">
+          <p class="text-xs text-gray-500">
+            Disponible para vender {{ esVistaGlobal ? 'en todas las tiendas' : 'en esta tienda' }} (a precio de venta)
+          </p>
+          <p class="text-xl font-bold text-emerald-700 leading-tight">{{ pesos(resumenCategoria.valor_libre) }}</p>
+          <div class="mt-1 space-y-0.5 text-xs text-gray-500">
+            <p class="flex justify-between gap-2">
+              <span>Apartado (comprado, sin entregar)</span>
+              <span class="font-semibold text-gray-700 whitespace-nowrap">{{ pesos(resumenCategoria.valor_apartado) }}</span>
+            </p>
+            <p class="flex justify-between gap-2">
+              <span>Total en {{ esVistaGlobal ? 'las tiendas' : 'la tienda' }}</span>
+              <span class="font-semibold text-gray-700 whitespace-nowrap">{{ pesos(resumenCategoria.valor) }}</span>
+            </p>
+          </div>
+          <p v-if="resumenCategoria.sin_marcar > 0" class="text-[11px] text-amber-600 mt-1 leading-snug">
+            {{ resumenCategoria.sin_marcar }} unidad{{ resumenCategoria.sin_marcar === 1 ? '' : 'es' }}
+            sin medida u opción marcada: se cuenta{{ resumenCategoria.sin_marcar === 1 ? '' : 'n' }} al precio del producto.
+          </p>
+        </div>
         <div class="grid grid-cols-3 gap-2 text-center mt-2">
           <div class="bg-gray-50 rounded-lg p-1.5">
             <p class="text-lg font-bold text-gray-800">{{ resumenCategoria.cantidad_disponible }}</p>
@@ -2513,8 +2790,40 @@ onMounted(async () => {
               <span v-if="t.cantidad_reservada > 0" class="text-[10px] opacity-70">
                 (+{{ t.cantidad_reservada }} apartado{{ t.cantidad_reservada === 1 ? '' : 's' }})
               </span>
+              <span v-if="verPlataInventario && t.valor_libre > 0" class="font-semibold text-emerald-700"
+                :title="`${pesos(t.valor_libre)} disponible` + (t.valor_apartado > 0 ? ` · ${pesos(t.valor_apartado)} apartado` : '')">
+                · {{ pesosCortos(t.valor_libre) }}
+              </span>
             </span>
           </div>
+        </div>
+
+        <!-- "Todas": cuánto hay en cada categoría. Tocar una la abre. -->
+        <div v-if="!categoriaFiltro && verDesgloseCategorias && resumenCategoria.por_categoria?.length" class="mt-3">
+          <p class="text-xs text-gray-400 mb-1">
+            Por categoría<span v-if="verPlataInventario"> · disponible para vender</span>
+          </p>
+          <ul class="divide-y divide-gray-100">
+            <li v-for="c in resumenCategoria.por_categoria" :key="c.categoria">
+              <button
+                type="button"
+                @click="categoriasDisponibles.includes(c.categoria) && seleccionarCategoria(c.categoria)"
+                class="w-full flex items-center gap-2 py-1.5 text-left hover:bg-gray-50 rounded"
+              >
+                <span class="flex-1 min-w-0 truncate text-sm text-gray-700">
+                  {{ CATEGORY_LABELS[c.categoria] ?? c.categoria }}
+                </span>
+                <span class="text-xs text-gray-500 whitespace-nowrap">
+                  {{ c.unidades }} u.
+                  <span v-if="c.apartadas > 0" class="text-gray-400">({{ c.apartadas }} apart.)</span>
+                </span>
+                <span v-if="verPlataInventario" class="w-24 text-right text-sm font-semibold text-emerald-700 whitespace-nowrap"
+                  :title="`${pesos(c.valor_libre)} disponible` + (c.valor_apartado > 0 ? ` · ${pesos(c.valor_apartado)} apartado` : '')">
+                  {{ pesosCortos(c.valor_libre) }}
+                </span>
+              </button>
+            </li>
+          </ul>
         </div>
       </template>
     </div>
@@ -2617,6 +2926,56 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+
+    <!-- Copiar: qué precio se le manda al cliente -->
+    <Transition name="fade">
+      <div
+        v-if="eligiendoCopia"
+        class="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+        @click.self="eligiendoCopia = null"
+      >
+        <div class="absolute inset-0 bg-black/40" @click="eligiendoCopia = null" />
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3 max-h-[85vh] flex flex-col">
+          <div class="flex items-center justify-between flex-shrink-0">
+            <div class="min-w-0">
+              <h3 class="text-base font-bold text-gray-800">¿Qué precio copias?</h3>
+              <p class="text-xs text-gray-500 truncate">{{ eligiendoCopia.item.producto?.nombre }}</p>
+            </div>
+            <button @click="eligiendoCopia = null" class="text-gray-400 text-2xl leading-none">&times;</button>
+          </div>
+          <div class="overflow-y-auto flex-1 space-y-2">
+            <button
+              type="button"
+              @click="copiarTextoDe(eligiendoCopia.item, 'general')"
+              class="w-full flex items-center justify-between gap-3 bg-gray-50 hover:bg-gray-100 rounded-lg px-3 py-2.5 text-left"
+            >
+              <span class="text-sm font-medium text-gray-800">Precio general</span>
+              <span class="text-sm font-bold text-gray-700">{{ pesos(eligiendoCopia.opciones.base) }}</span>
+            </button>
+            <div v-for="g in eligiendoCopia.opciones.grupos" :key="g.nombre" class="space-y-1.5">
+              <p class="text-xs font-semibold text-gray-400 pt-1">{{ g.nombre }}</p>
+              <button
+                v-for="o in g.items"
+                :key="o.clave"
+                type="button"
+                @click="copiarTextoDe(eligiendoCopia.item, o.clave)"
+                class="w-full flex items-center justify-between gap-3 bg-gray-50 hover:bg-gray-100 rounded-lg px-3 py-2.5 text-left"
+              >
+                <span class="text-sm font-medium text-gray-800 truncate">{{ o.nombre }}</span>
+                <span class="text-sm font-bold text-gray-700 flex-shrink-0">{{ pesos(o.precio) }}</span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            @click="copiarTextoDe(eligiendoCopia.item, 'todo')"
+            class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 flex-shrink-0"
+          >
+            Copiar todo: general y cada versión
+          </button>
+        </div>
+      </div>
+    </Transition>
 
     <!-- Modal confirmar recepción de traslado (por item) -->
     <Transition name="fade">
@@ -2774,6 +3133,10 @@ onMounted(async () => {
                 <span v-if="esVistaGlobal && item.tiendas_count" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
                   {{ item.tiendas_count }} {{ item.tiendas_count === 1 ? 'tienda' : 'tiendas' }}
                 </span>
+                <span
+                  v-for="pr in promosDelProducto(promosTienda, item.producto_id)" :key="pr.clave ?? pr.id"
+                  class="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700 whitespace-nowrap"
+                >🏷️ {{ pr.version ? pr.version + ' ' : '' }}{{ textoRebaja(pr) }}</span>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
@@ -2856,16 +3219,31 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- Precio y badge bajo stock -->
-          <div class="flex justify-between items-center">
+          <!-- Precio, badge bajo stock y Copiar (el producto para el cliente) -->
+          <div class="flex justify-between items-center gap-2">
             <MoneyDisplay :amount="parseFloat(item.producto?.precio_base ?? 0)" bold />
-            <span
-              v-if="item.bajo_stock"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
-            >
-              <ExclamationTriangleIcon class="w-3.5 h-3.5" />
-              Bajo stock
-            </span>
+            <div class="flex items-center gap-1.5">
+              <span
+                v-if="item.bajo_stock"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
+              >
+                <ExclamationTriangleIcon class="w-3.5 h-3.5" />
+                Bajo stock
+              </span>
+              <button
+                type="button"
+                @click="copiarProducto(item)"
+                :class="['inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors',
+                  productoCopiado === item.producto_id
+                    ? 'bg-green-100 text-green-700'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200']"
+                title="Copiar nombre, precio, medidas, versiones y promoción para mandárselo al cliente"
+              >
+                <CheckIcon v-if="productoCopiado === item.producto_id" class="w-3.5 h-3.5" />
+                <DocumentDuplicateIcon v-else class="w-3.5 h-3.5" />
+                {{ productoCopiado === item.producto_id ? 'Copiado' : 'Copiar' }}
+              </button>
+            </div>
           </div>
 
           <!-- Variantes personalizadas en tarjeta -->
@@ -2882,10 +3260,10 @@ onMounted(async () => {
                       ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
                       : 'bg-gray-50 border-gray-200 text-gray-400',
                     (!esVistaGlobal && puedeGestionar) ? 'cursor-pointer hover:opacity-75' : 'cursor-default']"
-                  :title="opt.opcion_nombre + (opt.precio_adicional > 0 ? ' +' + pesos(opt.precio_adicional) : '') + ((!esVistaGlobal && puedeGestionar) ? ' — clic para agregar stock' : '')"
+                  :title="opt.opcion_nombre + (opt.precio_adicional > 0 ? ' ' + pesos(opt.precio_adicional) : '') + ((!esVistaGlobal && puedeGestionar) ? ' — clic para agregar stock' : '')"
                 >
                   {{ opt.opcion_nombre }}
-                  <span v-if="opt.precio_adicional > 0" class="ml-1 text-emerald-600 font-semibold">+{{ pesos(opt.precio_adicional) }}</span>
+                  <span v-if="opt.precio_adicional > 0" class="ml-1 text-emerald-600 font-semibold">{{ pesos(opt.precio_adicional) }}</span>
                   <span class="ml-1 font-bold">{{ opt.stock_disponible ?? 0 }}</span>
                   <!-- En juego: en piezas, y cuántos juegos son con SU número -->
                   <span v-if="piezasPorJuego(item.producto)" class="ml-1 text-[10px] font-normal opacity-75">
@@ -3003,7 +3381,11 @@ onMounted(async () => {
     </template>
 
     <!-- Modal Catálogo Tela -->
-    <ModalVariantes v-if="mostrarVariantes" @close="mostrarVariantes = false" />
+    <ModalVariantes v-if="mostrarVariantes" @close="mostrarVariantes = false" @cambio="cargarInventario(true)" />
+    <PromocionesModal :show="mostrarPromociones" :tiendas="tiendas" @close="mostrarPromociones = false" @cambio="cargarPromosTienda" />
+    <CategoriasModal :show="mostrarCategorias" :etiquetas="CATEGORY_LABELS" @close="mostrarCategorias = false" @cambio="categoriaRenombrada" />
+    <TipoQuitarDelProducto v-if="vcQuitandoTipo" :producto-id="vcQuitandoTipo.productoId" :tipo-id="vcQuitandoTipo.tipoId"
+      @cerrar="vcQuitandoTipo = null" @quitado="vcTipoQuitado" />
 
     <!-- Modal Agregar Producto -->
     <Transition name="fade">
@@ -3182,36 +3564,6 @@ onMounted(async () => {
       </div>
     </Transition>
 
-    <!-- Lightbox foto -->
-    <Transition name="fade">
-      <div
-        v-if="fotoModal"
-        class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-        @click.self="fotoModal = false"
-      >
-        <div class="absolute inset-0 bg-black/85" @click="fotoModal = false" />
-        <div class="relative w-full max-w-sm">
-          <button
-            @click="fotoModal = false"
-            class="absolute -top-3 -right-3 z-10 bg-white rounded-full p-1.5 shadow-lg"
-          >
-            <XMarkIcon class="w-5 h-5 text-gray-700" />
-          </button>
-          <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
-            <img
-              :src="cloudinaryOpt(fotoProducto?.foto_url, 800)"
-              :alt="fotoProducto?.nombre"
-              class="w-full object-contain max-h-72"
-            />
-            <div class="px-4 py-3 border-t border-gray-100">
-              <p class="text-sm font-semibold text-gray-800 text-center">{{ fotoProducto?.nombre }}</p>
-              <p v-if="fotoProducto?.categoria" class="text-xs text-gray-400 text-center mt-0.5">{{ fotoProducto?.categoria }}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
-
     <!-- Modal Gestionar -->
     <Transition name="fade">
       <div v-if="mostrarGestionar" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="mostrarGestionar = false">
@@ -3241,15 +3593,15 @@ onMounted(async () => {
           <!-- Cuerpo scrollable -->
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-4">
 
-            <!-- Cambiar precio: solo el supervisor (decisión del dueño 2026-12-11).
-                 El precio base es lo que cobra Nueva orden y lo que Elena les dice
-                 a los clientes; el servidor también lo exige. -->
-            <div v-if="!auth.isSupervisor">
-              <p class="block text-sm font-medium text-gray-700 mb-1">Precio base</p>
-              <MoneyDisplay :amount="parseFloat(itemGestionar?.producto?.precio_base ?? 0)" bold />
-              <p class="text-xs text-gray-500 mt-1">Solo un supervisor cambia el precio.</p>
-            </div>
-            <div v-else>
+            <!-- Precio, nombre, fotos y marcas del producto: solo supervisor (dueño,
+                 2026-11-14). El servidor también lo frena. -->
+            <!-- Desde la fase 6 es el permiso "editar catálogo" (los supervisores lo traen). -->
+            <p v-if="!auth.puedeEditarCatalogo" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+              El precio, el nombre y las fotos los cambia quien tenga el permiso de editar el catálogo.
+            </p>
+            <template v-if="auth.puedeEditarCatalogo">
+            <!-- Cambiar precio -->
+            <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">Precio base</label>
               <InputPesos
                 v-model="nuevoPrecio"
@@ -3419,6 +3771,16 @@ onMounted(async () => {
                   <p class="text-xs text-gray-400">JPG, PNG, WEBP · ángulo diferente del producto</p>
                 </div>
               </button>
+              <div v-if="!gestionFoto2PreviewUrl && itemGestionar?.producto?.foto_url_2" class="flex items-start justify-between gap-2 mt-1.5">
+                <p class="text-[11px] text-gray-500 leading-snug">
+                  Elena manda las dos fotos cuando el cliente pide la del producto y reconoce el mueble con cualquiera de las dos.
+                </p>
+                <button
+                  type="button" @click="borrarFoto2Producto" :disabled="gestionFoto2Loading"
+                  class="text-xs text-red-500 font-medium flex-shrink-0 disabled:opacity-50"
+                >Quitar</button>
+              </div>
+              <p v-if="!gestionFoto2PreviewUrl && gestionFoto2Error" class="text-xs text-red-600 mt-1">{{ gestionFoto2Error }}</p>
             </div>
 
             <div class="border-t border-gray-100" />
@@ -3488,6 +3850,7 @@ onMounted(async () => {
                 />
               </button>
             </div>
+            </template>
 
             <!-- Venta en juego (unas mesas de a 2). Cambia cómo se cuenta el
                  stock en todas las tiendas: solo el supervisor lo toca. -->
@@ -3630,9 +3993,7 @@ onMounted(async () => {
               </div>
 
               <!-- Cargando -->
-              <div v-if="vcCargando && !vcTiposAsignados.length" class="space-y-2">
-                <div v-for="i in 2" :key="i" class="h-20 bg-gray-100 rounded-xl animate-pulse" />
-              </div>
+              <div v-if="vcCargando && !vcTiposAsignados.length" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-blue-500" /></div>
 
               <template v-else>
                 <!-- Buscador: solo cuando la lista ya es larga -->
@@ -3714,7 +4075,7 @@ onMounted(async () => {
                           v-if="grupo.tipo.afecta_precio"
                           class="flex items-center w-32 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 flex-shrink-0"
                         >
-                          <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">+$</span>
+                          <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">$</span>
                           <InputPesos
                             :model-value="vcPrecios[grupo.tipo_variante_id]?.[item.opcion_id] ?? 0"
                             @update:model-value="vcSetPrecio(grupo.tipo_variante_id, item.opcion_id, $event)"
@@ -3751,7 +4112,7 @@ onMounted(async () => {
                           v-if="grupo.tipo.afecta_precio"
                           class="flex items-center w-32 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 flex-shrink-0"
                         >
-                          <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">+$</span>
+                          <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">$</span>
                           <InputPesos
                             :model-value="vcPrecios[grupo.tipo_variante_id]?.[op.opcion_id] ?? 0"
                             @update:model-value="vcSetPrecio(grupo.tipo_variante_id, op.opcion_id, $event)"
@@ -3865,21 +4226,21 @@ onMounted(async () => {
                     <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide text-blue-600 flex-shrink-0">Nuevo</span>
                   </div>
                   <p v-if="vcTipoNuevo?.afecta_precio" class="px-3 pt-2 text-xs text-gray-500">
-                    Pon cuánto se le suma al precio base. Déjalo en 0 si cuesta lo mismo.
+                    Pon el precio de venta de cada versión. Déjalo en 0 si cuesta lo mismo que el producto.
                   </p>
                   <div class="divide-y divide-gray-100">
                     <div v-for="op in vcPendingOpciones" :key="op.opcion_id" class="flex items-center gap-2 px-3 py-2">
                       <div class="flex-1 min-w-0">
                         <p class="text-sm text-gray-700 truncate">{{ op.nombre }}</p>
                         <p v-if="vcTipoNuevo?.afecta_precio" class="text-[11px] text-gray-400">
-                          Se vende en {{ pesos(Number(itemGestionar?.producto?.precio_base ?? 0) + Number(op.precio_adicional || 0)) }}
+                          Se vende en {{ pesos(Number(op.precio_adicional) > 0 ? Number(op.precio_adicional) : Number(itemGestionar?.producto?.precio_base ?? 0)) }}
                         </p>
                       </div>
                       <div
                         v-if="vcTipoNuevo?.afecta_precio"
                         class="flex items-center w-32 rounded-lg border border-gray-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 flex-shrink-0"
                       >
-                        <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">+$</span>
+                        <span class="pl-2.5 text-xs font-semibold text-gray-400 select-none">$</span>
                         <InputPesos
                           v-model="op.precio_adicional"
                           placeholder="0"
@@ -4043,7 +4404,7 @@ onMounted(async () => {
             <button @click="mostrarHistorial = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="movimientosLoading" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="movimientosLoading" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="movimientos.length === 0" class="text-sm text-gray-400 text-center py-8">Sin movimientos registrados</div>
             <div v-else v-for="m in movimientos" :key="m.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">
               <span
@@ -4093,7 +4454,7 @@ onMounted(async () => {
             <button @click="mostrarReservas = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
-            <div v-if="reservasLoading" class="text-sm text-gray-400 text-center py-8">Cargando...</div>
+            <div v-if="reservasLoading" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
             <!-- El servidor atrapó un error suyo y lo manda escrito. Se
                  muestra tal cual: es para copiarlo y arreglarlo, no para
@@ -4522,18 +4883,46 @@ onMounted(async () => {
               </div>
             </div>
 
-            <p class="text-xs text-gray-500">
-              La variante se <strong>ocultará</strong> del inventario y del selector de órdenes, pero se conserva para no afectar el historial. Podrás recrearla con el mismo tela+color para recuperarla.
-            </p>
+            <fieldset class="space-y-2 min-w-0">
+              <legend class="text-sm font-semibold text-gray-700 mb-1.5">¿Qué pasa con lo que tiene?</legend>
+              <div :class="['rounded-xl border-2 transition-colors', eliminarVarianteModo === 'reemplazar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200', eliminarVarianteUso.otras?.length ? '' : 'opacity-50']">
+                <label :class="['flex gap-3 px-3 py-2.5', eliminarVarianteUso.otras?.length ? 'cursor-pointer' : '']">
+                  <input v-model="eliminarVarianteModo" type="radio" value="reemplazar" :disabled="!eliminarVarianteUso.otras?.length" class="mt-0.5 accent-blue-600" />
+                  <span class="flex-1 min-w-0">
+                    <span class="block text-sm font-medium text-gray-800">Reemplazarla por otra variante</span>
+                    <span class="block text-xs text-gray-500">
+                      <template v-if="eliminarVarianteUso.otras?.length">Su stock (y lo apartado) se suma a la otra en cada tienda, y las órdenes sin entregar, surtidos, traslados y promociones pasan a la otra. Lo ya entregado no cambia.</template>
+                      <template v-else>Este producto no tiene otra variante. Créala primero si la quieres usar.</template>
+                    </span>
+                  </span>
+                </label>
+                <div v-if="eliminarVarianteModo === 'reemplazar' && eliminarVarianteUso.otras?.length" class="px-3 pb-3">
+                  <ListaEscoger v-model="eliminarVarianteReemplazo" :opciones="opcionesReemplazoVariante"
+                    placeholder="Buscar tela, color o medida…" etiqueta="Variante que la reemplaza" />
+                </div>
+              </div>
+              <label :class="['flex gap-3 rounded-xl border-2 px-3 py-2.5 cursor-pointer transition-colors', eliminarVarianteModo === 'dejar' ? 'border-blue-500 bg-blue-50' : 'border-gray-200']">
+                <input v-model="eliminarVarianteModo" type="radio" value="dejar" class="mt-0.5 accent-blue-600" />
+                <span>
+                  <span class="block text-sm font-medium text-gray-800">Solo eliminarla</span>
+                  <span class="block text-xs text-gray-500">Se oculta del inventario y del selector de órdenes, pero se conserva para el historial. Su stock deja de verse. Se recupera creándola otra vez con la misma tela y color.</span>
+                </span>
+              </label>
+            </fieldset>
+
+            <label class="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer select-none">
+              <input v-model="eliminarVarianteSeguro" type="checkbox" class="mt-0.5 accent-red-600" />
+              <span>Sí, estoy seguro de eliminar esta variante.</span>
+            </label>
 
             <div class="flex gap-2">
               <button @click="mostrarEliminarVariante = false"
                 class="flex-1 rounded-lg border border-gray-300 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50">
                 Cancelar
               </button>
-              <button @click="confirmarEliminarVariante" :disabled="eliminarVarianteLoading"
+              <button @click="confirmarEliminarVariante" :disabled="!puedeEliminarVariante"
                 class="flex-1 rounded-lg bg-red-600 text-white py-2.5 text-sm font-semibold hover:bg-red-700 disabled:opacity-50">
-                {{ eliminarVarianteLoading ? 'Eliminando...' : 'Eliminar de todos modos' }}
+                {{ eliminarVarianteLoading ? 'Eliminando...' : (eliminarVarianteDestino ? 'Reemplazar y eliminar' : 'Eliminar') }}
               </button>
             </div>
           </template>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ModulosDeVenta;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -16,7 +17,8 @@ class Usuario extends Authenticatable
 
     /**
      * `rol` (el string) sigue siendo una columna real, sincronizada sola con
-     * la `clave` del rol asignado. Así, los ~40 sitios del código que ya
+     * el rol asignado: su clave en los de fábrica, la palabra de su arquetipo
+     * en los que crea la empresa (Rol::rolEnElCodigo). Así, los sitios que ya
      * comparan `$usuario->rol === 'ebanista'` —o lo hacen en una consulta
      * SQL, como `Usuario::where('rol', 'ebanista')`— siguen funcionando
      * exactamente igual, sin enterarse de que el rol ahora es configurable.
@@ -25,7 +27,9 @@ class Usuario extends Authenticatable
     {
         static::saving(function (Usuario $usuario) {
             if ($usuario->isDirty('rol_id') && $usuario->rol_id) {
-                $usuario->rol = Rol::find($usuario->rol_id)?->clave ?? $usuario->rol;
+                // La palabra con la que se comporta, no la clave: un rol nuevo
+                // de tipo supervisor tiene que ser `supervisor` (Rol::rolEnElCodigo).
+                $usuario->rol = Rol::find($usuario->rol_id)?->rolEnElCodigo() ?? $usuario->rol;
             }
         });
     }
@@ -45,6 +49,8 @@ class Usuario extends Authenticatable
         'notif_stock',
         'acceso_redes',
         'acceso_comisiones',
+        // Cambiar las reglas de comisión (ReglaComisionController).
+        'acceso_reglas_comision',
         'recarga_telas',
         'acceso_telas',
         'acceso_surtir',
@@ -56,7 +62,19 @@ class Usuario extends Authenticatable
         'gestiona_produccion',
         'acceso_reserva',
         'acceso_nomina',
+        // Ve Finanzas (además de ser supervisor): la utilidad de la empresa.
+        'acceso_finanzas',
         'acceso_compras',
+        // Vender como módulos (App\Support\ModulosDeVenta).
+        'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
+        'acceso_caja', 'acceso_consultas_costo', 'acceso_estadisticas',
+        // Lo que se le agregó o quitó encima de su rol, y la marca de super
+        // admin (la cuida RangoDeUsuarios).
+        'modulos_ajustados', 'es_super_admin',
+        // Permisos especiales (fase 6).
+        'asigna_fechas', 'edita_catalogo',
+        // Traslados entre tiendas, aparte de Surtir (fase 7).
+        'acceso_traslado',
         // Encargos: responder por herramientas es una cosa (`lleva_encargos`,
         // que le sirve hasta a quien no entra al programa) y administrar el
         // módulo es otra (`acceso_encargos`).
@@ -73,6 +91,9 @@ class Usuario extends Authenticatable
         'cedula',
         'no_usa_programa',
         'apto_comisiones',
+        // Se puede compartir una venta con él aunque no sea vendedor (un
+        // conductor que ayudó a cerrarla). Ver puedeCompartirVentas().
+        'apto_compartir_ventas',
         'apto_produccion',
         'nomina_sueldo_id',
         'nomina_desde',
@@ -81,12 +102,21 @@ class Usuario extends Authenticatable
         // social. Los valores viven en el sueldo; aquí solo si le aplican.
         'nomina_auxilio',
         'nomina_seguridad_social',
+        // Prestaciones y liquidación: cuándo se retiró, qué contrato tenía y a
+        // qué fondo se le consignan las cesantías.
+        'nomina_retiro',
+        'nomina_tipo_contrato',
+        'nomina_fondo_cesantias',
         'periodicidad',
         'tienda_default_id',
         'activo',
         'firma_url',
         // Qué módulos puso cada quien en la barra de abajo (nombres de ruta).
         'nav_favoritos',
+        'nav_mas',
+        // El supervisor ve (o esconde) la plata del inventario. Ver AuthController::guardarInventario.
+        'ver_valor_inventario',
+        'ver_valor_reserva',
         'created_at',
     ];
 
@@ -101,8 +131,15 @@ class Usuario extends Authenticatable
             'independiente'       => 'boolean',
             'notif_asignar_fecha' => 'boolean',
             'notif_stock'         => 'boolean',
+            // Grupos de avisos apagados (App\Support\TiposNotificacion).
+            'notificaciones_apagadas' => 'array',
+            // Grupos que le llegan como urgentes (null = de fábrica: menciones).
+            'notificaciones_urgentes' => 'array',
+            // Avisos repetitivos que le llegan en un resumen al día (TiposNotificacion::RESUMIBLES).
+            'notificaciones_resumen'  => 'array',
             'acceso_redes'        => 'boolean',
             'acceso_comisiones'   => 'boolean',
+            'acceso_reglas_comision' => 'boolean',
             'recarga_telas'       => 'boolean',
             'acceso_telas'        => 'boolean',
             'acceso_surtir'       => 'boolean',
@@ -114,7 +151,20 @@ class Usuario extends Authenticatable
             'gestiona_produccion' => 'boolean',
             'acceso_reserva'      => 'boolean',
             'acceso_nomina'       => 'boolean',
+            'acceso_finanzas'     => 'boolean',
             'acceso_compras'      => 'boolean',
+            'acceso_nueva_orden'     => 'boolean',
+            'acceso_ordenes'         => 'boolean',
+            'acceso_clientes'        => 'boolean',
+            'acceso_cotizaciones'    => 'boolean',
+            'acceso_caja'            => 'boolean',
+            'acceso_consultas_costo' => 'boolean',
+            'acceso_estadisticas'    => 'boolean',
+            'es_super_admin'         => 'boolean',
+            'asigna_fechas'          => 'boolean',
+            'edita_catalogo'         => 'boolean',
+            'acceso_traslado'        => 'boolean',
+            'modulos_ajustados'      => 'array',
             'lleva_encargos'      => 'boolean',
             'acceso_encargos'     => 'boolean',
             'revisa_encargos'     => 'boolean',
@@ -122,11 +172,16 @@ class Usuario extends Authenticatable
             'puede_fv2_sin_iva'   => 'boolean',
             'no_usa_programa'     => 'boolean',
             'apto_comisiones'     => 'boolean',
+            'apto_compartir_ventas' => 'boolean',
             'apto_produccion'     => 'boolean',
             'nomina_auxilio'      => 'boolean',
             'nomina_seguridad_social' => 'boolean',
             'nomina_desde'        => 'date',
+            'nomina_retiro'       => 'date',
             'nav_favoritos'       => 'array',
+            'nav_mas'             => 'array',
+            'ver_valor_inventario' => 'boolean',
+            'ver_valor_reserva'    => 'boolean',
         ];
     }
 
@@ -136,11 +191,15 @@ class Usuario extends Authenticatable
     /**
      * Con quiénes alterna, en el orden en que los agregó. Antes era una sola
      * cuenta (`perfil_alterno_id`); ahora hasta MAX_PERFILES - 1.
+     *
+     * `autorizado_at`: cuándo la otra persona escribió su contraseña (o la
+     * confirmó desde un aparato con su sesión) para turnarse con esta cuenta.
+     * Solo los autorizados se abren solos en otro aparato.
      */
     public function perfilesAlternos()
     {
         return $this->belongsToMany(Usuario::class, 'perfiles_alternos', 'usuario_id', 'alterno_id')
-            ->withPivot('posicion')->orderBy('perfiles_alternos.posicion');
+            ->withPivot('posicion', 'autorizado_at')->orderBy('perfiles_alternos.posicion');
     }
 
     public function tiendaDefault()
@@ -181,9 +240,37 @@ class Usuario extends Authenticatable
         return $this->hasMany(NominaPrestamo::class, 'usuario_id');
     }
 
+    /**
+     * El pago de nómina que llega más lejos. La liquidación lo usa para no
+     * volver a pagar días que ya cubrió cuando cambió la frecuencia de pago
+     * (NominaLiquidador::rangoSinLoPagado).
+     */
+    public function ultimoPagoNomina()
+    {
+        return $this->hasOne(NominaPago::class, 'usuario_id')->ofMany('fecha_fin', 'max');
+    }
+
+    /** Horas extra y recargos anotados (Nómina → Novedades → Horas extra). */
+    public function horasExtra()
+    {
+        return $this->hasMany(NominaHoraExtra::class, 'usuario_id');
+    }
+
     public function ajustes()
     {
         return $this->hasMany(NominaAjuste::class, 'usuario_id');
+    }
+
+    /** Vacaciones registradas en Prestaciones (la quincena las lee para saber qué días descansó). */
+    public function vacaciones()
+    {
+        return $this->hasMany(NominaPrestacionPago::class, 'usuario_id')->where('tipo', 'vacaciones');
+    }
+
+    /** Sueldo entregado antes del día de pago (ver NominaAdelanto). */
+    public function adelantos()
+    {
+        return $this->hasMany(NominaAdelanto::class, 'usuario_id');
     }
 
     public function producciones()
@@ -219,6 +306,15 @@ class Usuario extends Authenticatable
     public function aportaSeguridadSocial(): bool
     {
         return (bool) ($this->nomina_seguridad_social ?? true);
+    }
+
+    /**
+     * Sus excepciones a lo que paga la empresa por detrás: a quién no se le
+     * paga pensión, quién tiene otra ARL (ver App\Services\CostoEmpleador).
+     */
+    public function conceptosEmpleador()
+    {
+        return $this->hasMany(\App\Models\NominaConceptoTrabajador::class, 'usuario_id');
     }
 
     /**
@@ -291,40 +387,35 @@ class Usuario extends Authenticatable
     }
 
     /**
-     * ¿Ve, edita y cobra TODAS las órdenes? El supervisor, y a quien se le
-     * prende "puede ver todas las órdenes". Nadie más.
+     * ¿Tiene prendido este permiso? Lo usa el middleware `permiso:`.
      *
-     * Las reglas de las órdenes (Orden::visiblesPara / laPuede*) preguntaban
-     * `! soloVeSusOrdenes()`, que solo es cierto para el rol que se llama
-     * exactamente 'vendedor': un conductor, un ebanista, un costurero o un rol
-     * creado en Gestión (su clave no es 'vendedor') veía, editaba y cobraba
-     * todas las órdenes de todas las tiendas. El dueño decidió (2026-12-10)
-     * que todos ellos van como un vendedor: lo suyo y lo de su tienda.
-     * Revisión de seguridad, H2.
-     *
-     * soloVeSusOrdenes() se queda como estaba para el tablero del taller
-     * (ProduccionController), donde la gente del taller entra por su permiso
-     * (veProduccion) y no por las órdenes que vendió.
+     * Los módulos de venta (ModulosDeVenta) son columnas nuevas: si la fila
+     * no las trae (esquema de pruebas montado a mano, o antes de migrar), vale
+     * lo de antes —los tenía todo el que no fuera conductor ni despachador—,
+     * para que el cambio no le cierre la venta a nadie por un descuido.
      */
-    public function veTodasLasOrdenes(): bool
-    {
-        return $this->rol === 'supervisor' || (bool) $this->ve_todas_ordenes;
-    }
-
     /**
-     * Cierra sus sesiones abiertas en todos los aparatos.
-     *
-     * Se llama al desactivarlo y al cambiarle la contraseña. Antes ninguna de
-     * las dos cosas tocaba los tokens: a quien se iba de la empresa se le
-     * desactivaba y su celular seguía entrando a órdenes, clientes y caja
-     * hasta que el token venciera (60 días). Con `$menos` se deja viva la
-     * sesión desde la que la persona misma cambió su contraseña.
+     * Permisos especiales que antes eran solo del supervisor (fase 6). Sin la
+     * columna (pruebas con esquema a mano, o antes de migrar), vale lo de
+     * antes: los tiene el supervisor.
      */
-    public function cerrarSesiones(?int $menos = null): void
+    public const PERMISOS_ESPECIALES = ['asigna_fechas', 'edita_catalogo'];
+
+    public function tienePermiso(string $columna): bool
     {
-        $this->tokens()
-            ->when($menos, fn ($q) => $q->where('id', '!=', $menos))
-            ->delete();
+        if (ModulosDeVenta::es($columna) && ! array_key_exists($columna, $this->getAttributes())) {
+            return ModulosDeVenta::comoAntes($this->rol);
+        }
+        if (in_array($columna, self::PERMISOS_ESPECIALES, true) && ! array_key_exists($columna, $this->getAttributes())) {
+            return $this->rol === 'supervisor';
+        }
+        // Traslado (fase 7): antes de la columna, crear un traslado no pedía
+        // ningún permiso. Sin ella vale lo de antes.
+        if ($columna === 'acceso_traslado' && ! array_key_exists($columna, $this->getAttributes())) {
+            return true;
+        }
+
+        return (bool) $this->getAttribute($columna);
     }
 
     /**
@@ -340,6 +431,41 @@ class Usuario extends Authenticatable
     public static function puedeSerIndependiente(?string $arquetipo): bool
     {
         return in_array($arquetipo, ['vendedor', 'supervisor'], true);
+    }
+
+    /** Los roles que venden por oficio: con ellos siempre se puede vender y compartir. */
+    public const ROLES_DE_VENTA = ['vendedor', 'supervisor'];
+
+    /**
+     * ¿Puede quedar como el vendedor de una orden?
+     *
+     * Vendedores y supervisores siempre; cualquier otro (un conductor, alguien
+     * del taller) solo si en su ficha está "Apto para ventas"
+     * (`apto_comisiones`, usuario 2026-11-25: "los mismos trabajadores que no
+     * son vendedores ayudan a cerrar ventas o incluso las hacen"). Los
+     * independientes también, sean del rol que sean (Henry es ebanista).
+     */
+    public function puedeVender(): bool
+    {
+        return in_array($this->rol, self::ROLES_DE_VENTA, true)
+            || (bool) $this->independiente
+            || (bool) $this->apto_comisiones;
+    }
+
+    /** ¿Se puede compartir una venta con él? Quien puede vender, y quien tiene "Apto para compartir ventas". */
+    public function puedeCompartirVentas(): bool
+    {
+        return $this->puedeVender() || (bool) ($this->apto_compartir_ventas ?? false);
+    }
+
+    /**
+     * ¿Ayuda a vender sin ser de ventas? (no es vendedor, ni supervisor, ni
+     * independiente). Para bonificaciones no tiene tienda: cobra su 5 % directo
+     * y lo suyo no suma a la meta de nadie (ComisionController::esAyudanteDeVentas).
+     */
+    public function ayudaEnVentas(): bool
+    {
+        return ! in_array($this->rol, self::ROLES_DE_VENTA, true) && ! $this->independiente;
     }
 
     /**
@@ -375,6 +501,20 @@ class Usuario extends Authenticatable
     public function gestionaProduccion(): bool
     {
         return (bool) $this->gestiona_produccion;
+    }
+
+    /**
+     * A quién le llegan los avisos de facturar una orden de esta tienda: los
+     * facturadores que venden en esa tienda y los que facturan sin vender (el
+     * contador, que no es de ninguna tienda). Antes se buscaba solo
+     * `rol = vendedor`, y un contador con Facturación no se enteraba de nada
+     * (docs/metodologia-de-trabajo-por-rol.md, fase 5).
+     */
+    public function scopeFacturadoresDe($query, ?int $tiendaId)
+    {
+        return $query->where('facturacion', true)->where('activo', true)
+            ->where(fn ($q) => $q->where('rol', '!=', 'vendedor')->where('rol', '!=', 'supervisor')
+                ->orWhere(fn ($q2) => $q2->where('rol', 'vendedor')->where('tienda_default_id', $tiendaId)));
     }
 
     public function scopeAptoProduccion($query)

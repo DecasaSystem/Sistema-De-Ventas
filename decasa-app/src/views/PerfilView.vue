@@ -1,16 +1,107 @@
 <script setup>
+/**
+ * Configuración (el engrane del encabezado; ruta /perfil).
+ *
+ * Pedido del usuario (2026-12-03): "un buen módulo de configuración
+ * profesional, separado por secciones". Antes era una sola columna larga
+ * (cuenta, avisos, contraseña, firma, apariencia, perfiles) y lo de avisos
+ * quedaba enterrado. Ahora:
+ *  - en el celular, una lista de secciones (como los ajustes del teléfono) y
+ *    cada una se abre con su botón de volver;
+ *  - en el PC, el menú a la izquierda y la sección a la derecha.
+ * La sección vive en la pantalla, no en la dirección: App.vue vuelve a montar
+ * la página cuando cambia la dirección y se perdería lo escrito. `?seccion=`
+ * sirve para llegar directo (p. ej. ?seccion=notificaciones).
+ *
+ * Nada de lo que hace cada sección cambió; solo cómo se ordena.
+ */
 import { cloudinaryOpt } from '@/utils/cloudinary'
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAuthStore, MAX_PERFILES } from '@/stores/auth'
 import { useAppearanceStore } from '@/stores/appearance'
 import api from '@/api'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
+import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
+import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
+import { registrarPush } from '@/composables/usePushNotifications'
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/solid'
-import { Cog6ToothIcon, SunIcon, MoonIcon, UserCircleIcon, ArrowsRightLeftIcon, TrashIcon, PlusCircleIcon } from '@heroicons/vue/24/outline'
+import { confirmar } from '@/composables/useConfirmar'
+import {
+  SunIcon, MoonIcon, UserCircleIcon, TrashIcon, PlusCircleIcon,
+  LockClosedIcon, BellIcon, SwatchIcon, PencilSquareIcon, UsersIcon,
+  ChevronRightIcon, ChevronLeftIcon, DevicePhoneMobileIcon,
+} from '@heroicons/vue/24/outline'
 
 const auth       = useAuthStore()
 const appearance = useAppearanceStore()
+const route      = useRoute()
 const ocultarFirma = computed(() => ['conductor', 'despachador'].includes(auth.usuario?.rol))
+
+// ── Secciones ────────────────────────────────────────────────────────────────
+const secciones = computed(() => [
+  { clave: 'cuenta',         nombre: 'Mi cuenta',      icono: UserCircleIcon,   color: 'text-blue-600',
+    descripcion: 'Tus datos en el sistema.', resumen: auth.usuario?.email ?? 'Nombre, correo y puesto' },
+  { clave: 'notificaciones', nombre: 'Notificaciones', icono: BellIcon,         color: 'text-red-500',
+    descripcion: 'Qué te llega como urgente, qué te llega en un resumen al día y los avisos en este aparato.',
+    resumen: textoPush.value },
+  { clave: 'apariencia',     nombre: 'Apariencia',     icono: SwatchIcon,       color: 'text-amber-500',
+    descripcion: 'Modo claro u oscuro y tamaño de la letra. Se guarda en este aparato.',
+    resumen: `${appearance.darkMode ? 'Oscuro' : 'Claro'} · letra ${(fontOptions.find(o => o.value === appearance.fontSize)?.label ?? 'normal').toLowerCase()}` },
+  { clave: 'firma',          nombre: 'Mi firma',       icono: PencilSquareIcon, color: 'text-emerald-600', ve: !ocultarFirma.value,
+    descripcion: 'Se usa automáticamente al crear órdenes.', resumen: auth.usuario?.firma_url ? 'Guardada' : 'Sin firma guardada' },
+  { clave: 'perfiles',       nombre: 'Varios perfiles', icono: UsersIcon,       color: 'text-purple-600',
+    descripcion: `Cambiar de usuario sin cerrar sesión cuando varias personas comparten un equipo. Hasta ${MAX_PERFILES}.`,
+    resumen: `${auth.perfiles.length} de ${MAX_PERFILES} en este equipo` },
+  { clave: 'seguridad',      nombre: 'Seguridad',      icono: LockClosedIcon,   color: 'text-gray-600',
+    descripcion: 'Cambia tu correo o tu contraseña. Siempre se pide la contraseña actual.', resumen: 'Correo y contraseña' },
+].filter(s => s.ve !== false))
+
+// En el PC hay espacio para el menú y la sección a la vez.
+const consultaAncha = window.matchMedia('(min-width: 640px)')
+const esAncha = ref(consultaAncha.matches)
+const alCambiarAncho = (e) => { esAncha.value = e.matches }
+onMounted(() => consultaAncha.addEventListener('change', alCambiarAncho))
+onUnmounted(() => consultaAncha.removeEventListener('change', alCambiarAncho))
+
+const elegida = ref(route.query.seccion ?? null)
+const abierta = computed(() => {
+  const s = secciones.value.find(x => x.clave === elegida.value)
+  return s ?? (esAncha.value ? secciones.value[0] : null)
+})
+
+function abrir(clave) {
+  elegida.value = clave
+  if (!esAncha.value) window.scrollTo({ top: 0 })
+}
+function volver() {
+  elegida.value = null
+  window.scrollTo({ top: 0 })
+}
+
+// ── Avisos en este aparato (push) ────────────────────────────────────────────
+const soportaPush = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window
+const permisoPush = ref(soportaPush ? Notification.permission : 'no')
+const activandoPush = ref(false)
+const textoPush = computed(() => ({
+  granted: 'Avisos activos en este aparato',
+  denied:  'Avisos bloqueados en este aparato',
+  default: 'Avisos sin activar en este aparato',
+  no:      'Urgentes y resumen del día',
+}[permisoPush.value]))
+
+async function activarPush() {
+  activandoPush.value = true
+  try {
+    await registrarPush()
+  } finally {
+    permisoPush.value = Notification.permission
+    activandoPush.value = false
+  }
+}
+
+const iniciales = computed(() => (auth.usuario?.nombre ?? '?')
+  .split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join(''))
 
 const fontOptions = [
   { value: 'sm',   label: 'Pequeña', sizeClass: 'text-sm' },
@@ -164,8 +255,8 @@ async function activarPerfilAlternativo() {
   }
 }
 
-function quitarPerfil(p) {
-  if (!confirm(`¿Quitar a ${p.usuario?.nombre} de este equipo? Su sesión aquí se cierra.`)) return
+async function quitarPerfil(p) {
+  if (!await confirmar(`¿Quitar a ${p.usuario?.nombre} de este equipo? Su sesión aquí se cierra.`, { boton: 'Quitar', tono: 'peligro' })) return
   auth.eliminarPerfilAlternativo(p.idx)
 }
 
@@ -184,367 +275,389 @@ function rolLabel(usuario) {
 </script>
 
 <template>
-  <div class="p-4 max-w-lg mx-auto space-y-4 pb-10">
+  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-10">
 
-    <h2 class="text-lg font-bold text-gray-800">Mi Perfil</h2>
-
-    <!-- Datos del usuario -->
-    <div class="bg-white rounded-xl shadow-sm p-4 space-y-2">
-      <p class="text-xs font-semibold text-gray-400 uppercase mb-3">Información de cuenta</p>
-      <div class="flex justify-between text-sm">
-        <span class="text-gray-500">Nombre</span>
-        <span class="font-medium text-gray-800">{{ auth.usuario?.nombre }}</span>
-      </div>
-      <div class="flex justify-between text-sm">
-        <span class="text-gray-500">Correo</span>
-        <span class="font-medium text-gray-800">{{ auth.usuario?.email ?? '—' }}</span>
-      </div>
-      <div class="flex justify-between text-sm">
-        <span class="text-gray-500">Rol</span>
-        <span :class="['font-medium text-gray-800', auth.usuario?.rol_nombre ? '' : 'capitalize']">
-          {{ auth.usuario?.rol_nombre ?? auth.usuario?.rol }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Seguridad -->
-    <div class="bg-white rounded-xl shadow-sm p-4 space-y-4">
-      <p class="text-xs font-semibold text-gray-400 uppercase">Seguridad</p>
-
-      <!-- Éxito -->
-      <div v-if="segOk" class="flex items-center gap-2 text-green-600 text-sm bg-green-50 rounded-lg px-3 py-2">
-        <CheckCircleIcon class="w-4 h-4 flex-shrink-0" />
-        Cambios guardados correctamente.
-      </div>
-
-      <!-- Contraseña actual -->
-      <div class="space-y-1">
-        <label class="block text-xs font-semibold text-gray-600">Contraseña actual <span class="text-red-500">*</span></label>
-        <div class="relative">
-          <input
-            v-model="segForm.password_actual"
-            :type="mostrarActual ? 'text' : 'password'"
-            placeholder="Tu contraseña actual"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            :class="{ 'border-red-400': segFieldErrs.password_actual }"
-          />
-          <button type="button" @click="mostrarActual = !mostrarActual" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
-            <EyeSlashIcon v-if="mostrarActual" class="w-4 h-4" />
-            <EyeIcon v-else class="w-4 h-4" />
-          </button>
-        </div>
-        <p v-if="segFieldErrs.password_actual" class="text-xs text-red-500">{{ segFieldErrs.password_actual[0] }}</p>
-      </div>
-
-      <p class="text-xs text-gray-400 -mt-2">Rellena uno o los dos campos a continuación:</p>
-
-      <!-- Nuevo email -->
-      <div class="space-y-1">
-        <label class="block text-xs font-semibold text-gray-600">Nuevo correo electrónico</label>
-        <input
-          v-model="segForm.email"
-          type="email"
-          placeholder="nuevo@correo.com"
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          :class="{ 'border-red-400': segFieldErrs.email }"
-        />
-        <p v-if="segFieldErrs.email" class="text-xs text-red-500">{{ segFieldErrs.email[0] }}</p>
-      </div>
-
-      <!-- Nueva contraseña -->
-      <div class="space-y-1">
-        <label class="block text-xs font-semibold text-gray-600">Nueva contraseña</label>
-        <div class="relative">
-          <input
-            v-model="segForm.password_nuevo"
-            :type="mostrarNuevo ? 'text' : 'password'"
-            placeholder="Mínimo 8 caracteres"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            :class="{ 'border-red-400': segFieldErrs.password_nuevo }"
-          />
-          <button type="button" @click="mostrarNuevo = !mostrarNuevo" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
-            <EyeSlashIcon v-if="mostrarNuevo" class="w-4 h-4" />
-            <EyeIcon v-else class="w-4 h-4" />
-          </button>
-        </div>
-        <p v-if="segFieldErrs.password_nuevo" class="text-xs text-red-500">{{ segFieldErrs.password_nuevo[0] }}</p>
-      </div>
-
-      <!-- Confirmar nueva contraseña -->
-      <div v-if="segForm.password_nuevo" class="space-y-1">
-        <label class="block text-xs font-semibold text-gray-600">Confirmar nueva contraseña</label>
-        <input
-          v-model="segForm.password_nuevo_confirmation"
-          :type="mostrarNuevo ? 'text' : 'password'"
-          placeholder="Repite la nueva contraseña"
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          :class="{ 'border-red-400': segFieldErrs.password_nuevo_confirmation }"
-        />
-        <p v-if="segFieldErrs.password_nuevo_confirmation" class="text-xs text-red-500">{{ segFieldErrs.password_nuevo_confirmation[0] }}</p>
-      </div>
-
-      <!-- Error general -->
-      <p v-if="segErr" class="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{{ segErr }}</p>
-
+    <!-- Encabezado: en el celular, dentro de una sección se vuelve a la lista -->
+    <div class="flex items-center gap-2">
       <button
-        @click="guardarCuenta"
-        :disabled="segGuardando || !segForm.password_actual"
-        class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+        v-if="!esAncha && abierta"
+        type="button" @click="volver"
+        class="-ml-2 p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+        aria-label="Volver a Configuración"
       >
-        {{ segGuardando ? 'Guardando...' : 'Guardar cambios' }}
+        <ChevronLeftIcon class="w-5 h-5" />
       </button>
+      <h2 class="text-lg font-bold text-gray-800">
+        {{ !esAncha && abierta ? abierta.nombre : 'Configuración' }}
+      </h2>
     </div>
 
-    <!-- Firma guardada — solo vendedor y supervisor -->
-    <div v-if="!ocultarFirma" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-      <div class="flex items-start justify-between">
-        <div>
-          <p class="text-sm font-semibold text-gray-700">Mi firma</p>
-          <p class="text-xs text-gray-400 mt-0.5">Se usa automáticamente al crear órdenes</p>
-        </div>
-        <button
-          v-if="auth.usuario?.firma_url && !cambiandoFirma"
-          @click="iniciarCambio"
-          class="text-xs text-blue-600 font-medium hover:underline flex-shrink-0"
-        >
-          Cambiar
-        </button>
-      </div>
+    <div class="sm:grid sm:grid-cols-[13rem_1fr] sm:gap-4 sm:items-start">
 
-      <!-- Firma actual guardada -->
-      <div v-if="auth.usuario?.firma_url && !cambiandoFirma">
-        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 inline-block">
-          <img
-            :src="cloudinaryOpt(auth.usuario.firma_url, 200)"
-            alt="Mi firma"
-            class="h-20 max-w-xs object-contain"
-          />
-        </div>
-        <div v-if="guardado" class="flex items-center gap-1.5 text-green-600 text-sm mt-2">
-          <CheckCircleIcon class="w-4 h-4" />
-          Firma guardada correctamente
-        </div>
-      </div>
-
-      <!-- Estado sin firma -->
-      <div v-else-if="!cambiandoFirma" class="text-center py-6 text-gray-400 text-sm bg-gray-50 rounded-lg border border-dashed border-gray-200">
-        Sin firma guardada
-      </div>
-
-      <!-- Editor de firma -->
-      <div v-if="cambiandoFirma" class="space-y-3">
-        <FirmaCanvas v-model="firmaBlob" />
-
-        <p v-if="errFirma" class="text-sm text-red-600">{{ errFirma }}</p>
-
-        <div class="flex gap-2">
-          <button
-            v-if="auth.usuario?.firma_url"
-            type="button"
-            @click="cancelarCambio"
-            class="flex-1 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            @click="guardarFirma"
-            :disabled="!firmaBlob || guardando"
-            class="flex-1 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
-          >
-            {{ guardando ? 'Guardando...' : 'Guardar firma' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Apariencia -->
-    <div class="bg-white rounded-xl shadow-sm p-4 space-y-5">
-
-      <!-- Encabezado sección -->
-      <div class="flex items-center gap-2">
-        <Cog6ToothIcon class="w-4 h-4 text-gray-400" />
-        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide">Apariencia</p>
-      </div>
-
-      <!-- Modo claro / oscuro -->
-      <div class="flex items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <div
-            :class="['w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors', appearance.darkMode ? 'bg-indigo-900' : 'bg-amber-100']"
-          >
-            <MoonIcon v-if="appearance.darkMode" class="w-5 h-5 text-indigo-300" />
-            <SunIcon  v-else                      class="w-5 h-5 text-amber-500" />
+      <!-- ── Menú de secciones ─────────────────────────────────────────── -->
+      <nav v-if="esAncha || !abierta" class="space-y-4 sm:sticky sm:top-4">
+        <!-- Quién eres -->
+        <div class="bg-white rounded-xl shadow-sm p-4 flex items-center gap-3">
+          <div class="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold flex-shrink-0">
+            {{ iniciales }}
           </div>
-          <div>
-            <p class="text-sm font-semibold text-gray-800">{{ appearance.darkMode ? 'Modo oscuro' : 'Modo claro' }}</p>
-            <p class="text-xs text-gray-400 mt-0.5">{{ appearance.darkMode ? 'Interfaz oscura activa' : 'Interfaz clara activa' }}</p>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-gray-800 truncate">{{ auth.usuario?.nombre }}</p>
+            <p class="text-xs text-gray-500 truncate">{{ rolLabel(auth.usuario) }}</p>
           </div>
         </div>
 
-        <!-- Toggle switch animado -->
-        <button
-          @click="appearance.toggleDark()"
-          :class="['relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500', appearance.darkMode ? 'bg-indigo-600' : 'bg-gray-300']"
-          :aria-pressed="appearance.darkMode"
-          aria-label="Alternar modo oscuro"
-        >
-          <span
-            :class="['pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg transition duration-200 ease-in-out', appearance.darkMode ? 'translate-x-6' : 'translate-x-1']"
-          />
-        </button>
-      </div>
-
-      <hr class="border-gray-100" />
-
-      <!-- Tamaño de fuente -->
-      <div class="space-y-3">
-        <p class="text-sm font-semibold text-gray-700">Tamaño de letra</p>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="bg-white rounded-xl shadow-sm divide-y divide-gray-100 overflow-hidden">
           <button
-            v-for="opt in fontOptions"
-            :key="opt.value"
-            @click="appearance.setFontSize(opt.value)"
-            :class="[
-              'flex flex-col items-center gap-1.5 py-4 rounded-xl border-2 transition-all duration-150',
-              appearance.fontSize === opt.value
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50'
-            ]"
+            v-for="s in secciones" :key="s.clave"
+            type="button" @click="abrir(s.clave)"
+            :class="['w-full flex items-center gap-3 px-4 py-3 text-left transition-colors',
+              esAncha && abierta?.clave === s.clave ? 'bg-gray-100' : 'hover:bg-gray-50']"
           >
-            <span
-              :class="['font-bold leading-none transition-colors', opt.sizeClass, appearance.fontSize === opt.value ? 'text-blue-600' : 'text-gray-700']"
-            >Aa</span>
-            <span :class="['text-xs font-medium transition-colors', appearance.fontSize === opt.value ? 'text-blue-600' : 'text-gray-400']">{{ opt.label }}</span>
+            <div class="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
+              <component :is="s.icono" :class="['w-5 h-5', s.color]" />
+            </div>
+            <div class="flex-1 min-w-0">
+              <p :class="['text-sm font-semibold truncate', esAncha && abierta?.clave === s.clave ? 'text-blue-600' : 'text-gray-800']">{{ s.nombre }}</p>
+              <p class="text-xs text-gray-500 truncate sm:hidden">{{ s.resumen }}</p>
+            </div>
+            <ChevronRightIcon class="w-4 h-4 text-gray-300 flex-shrink-0 sm:hidden" />
           </button>
         </div>
-        <p class="text-xs text-gray-400 text-center">Los cambios se aplican de inmediato y se guardan automáticamente</p>
-      </div>
-    </div>
+      </nav>
 
-    <!-- ── Perfiles alternativos ──────────────────────────────────────── -->
-    <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <p class="text-xs font-semibold text-gray-400 uppercase flex items-center gap-1.5">
-          <ArrowsRightLeftIcon class="w-3.5 h-3.5" /> Varios perfiles
-        </p>
-        <span class="text-[11px] text-gray-400">{{ auth.perfiles.length }} de {{ MAX_PERFILES }}</span>
-      </div>
-      <p class="text-xs text-gray-500">
-        Permite cambiar de usuario sin cerrar sesión — ideal cuando varias personas comparten un mismo equipo. Hasta {{ MAX_PERFILES }} perfiles.
-      </p>
-
-      <!-- Los perfiles de este aparato. El principal es la sesión: no se quita. -->
-      <div
-        v-for="p in auth.perfiles" :key="p.idx"
-        :class="[
-          'flex items-center gap-3 rounded-xl p-3 border-2 transition-all',
-          p.activo
-            ? 'border-blue-400 bg-blue-50'
-            : 'border-gray-200 bg-gray-50 cursor-pointer hover:border-blue-200'
-        ]"
-        @click="!p.activo && auth.cambiarPerfil(p.idx)"
-      >
-        <div :class="['w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-white text-sm font-bold', AVATAR_COLORS[p.idx % AVATAR_COLORS.length]]">
-          {{ p.usuario?.nombre?.charAt(0)?.toUpperCase() }}
+      <!-- ── Sección abierta ────────────────────────────────────────────── -->
+      <section v-if="abierta" class="space-y-4 min-w-0">
+        <div class="hidden sm:block">
+          <h3 class="text-base font-bold text-gray-800">{{ abierta.nombre }}</h3>
+          <p class="text-xs text-gray-500 mt-0.5">{{ abierta.descripcion }}</p>
         </div>
-        <div class="flex-1 min-w-0">
-          <p class="text-sm font-semibold text-gray-800 truncate">{{ p.usuario?.nombre }}</p>
+        <p class="text-xs text-gray-500 sm:hidden">{{ abierta.descripcion }}</p>
+
+        <!-- Mi cuenta -->
+        <template v-if="abierta.clave === 'cuenta'">
+          <div class="bg-white rounded-xl shadow-sm divide-y divide-gray-100">
+            <div class="flex justify-between gap-4 px-4 py-3 text-sm">
+              <span class="text-gray-500">Nombre</span>
+              <span class="font-medium text-gray-800 text-right">{{ auth.usuario?.nombre }}</span>
+            </div>
+            <div class="flex justify-between gap-4 px-4 py-3 text-sm">
+              <span class="text-gray-500">Correo</span>
+              <span class="font-medium text-gray-800 text-right break-all">{{ auth.usuario?.email ?? '—' }}</span>
+            </div>
+            <div class="flex justify-between gap-4 px-4 py-3 text-sm">
+              <span class="text-gray-500">Puesto</span>
+              <span class="font-medium text-gray-800 text-right">{{ rolLabel(auth.usuario) }}</span>
+            </div>
+          </div>
           <p class="text-xs text-gray-500">
-            {{ rolLabel(p.usuario) }}<span v-if="p.principal" class="text-gray-400"> · principal</span>
+            El nombre y el puesto los cambia un supervisor en Trabajadores. El correo y la contraseña, tú en
+            <button type="button" @click="abrir('seguridad')" class="text-blue-600 font-semibold">Seguridad</button>.
           </p>
-        </div>
-        <span v-if="p.activo" class="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
-          Activo
-        </span>
-        <span v-else class="text-xs text-blue-600 font-semibold flex-shrink-0">
-          Cambiar →
-        </span>
-        <!-- Quitar: solo los alternativos. Se frena el click para no cambiar
-             de perfil al mismo tiempo. -->
-        <button
-          v-if="!p.principal"
-          @click.stop="quitarPerfil(p)"
-          class="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors flex-shrink-0"
-          title="Quitar de este equipo"
-        >
-          <TrashIcon class="w-4 h-4" />
-        </button>
-      </div>
+        </template>
 
-      <!-- La cuenta recuerda con quiénes alterna, aunque este aparato no los
-           tenga activos. La sesión del otro perfil no puede viajar —es su
-           contraseña—, pero saber quién es evita tener que acordarse. -->
-      <div
-        v-if="auth.perfilesPorActivar.length && auth.puedeAgregarPerfil"
-        class="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2.5 space-y-2"
-      >
-        <p class="text-xs text-blue-800 leading-snug">
-          En tu cuenta también alternas con estas personas, pero en este dispositivo todavía no
-          están activas. Escribe su contraseña una vez y quedan listas aquí también.
-        </p>
-        <button
-          v-for="r in auth.perfilesPorActivar" :key="r.id"
-          @click="abrirFormAlt(r)"
-          class="w-full flex items-center justify-between gap-2 rounded-lg bg-white border border-blue-200 px-3 py-2 text-sm hover:bg-blue-100 transition-colors"
-        >
-          <span class="font-medium text-gray-800 truncate">{{ r.nombre }}</span>
-          <span class="text-xs text-blue-600 font-semibold flex-shrink-0">Activar aquí →</span>
-        </button>
-      </div>
-
-      <!-- Agregar uno más -->
-      <template v-if="auth.puedeAgregarPerfil">
-        <button
-          v-if="!mostrarFormAlt"
-          @click="abrirFormAlt()"
-          class="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-dashed border-blue-300 text-blue-600 text-sm font-semibold hover:bg-blue-50 transition-colors"
-        >
-          <PlusCircleIcon class="w-5 h-5" />
-          {{ auth.tienePerfilAlternativo ? 'Agregar otro perfil' : 'Activar perfil alternativo' }}
-        </button>
-
-        <!-- Formulario para añadir otro perfil -->
-        <div v-else class="space-y-3">
-          <p class="text-xs text-gray-700 font-medium">Ingresa el correo y contraseña de la otra persona:</p>
-          <p class="text-xs text-gray-400">Debe ser un usuario que ya tenga cuenta en Decasa (creado en el módulo Usuarios).</p>
-          <input
-            v-model="altEmail"
-            type="email"
-            placeholder="Correo con el que esa persona inicia sesión"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <div class="relative">
-            <input
-              v-model="altPassword"
-              :type="altMostrarPass ? 'text' : 'password'"
-              placeholder="Contraseña"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button type="button" @click="altMostrarPass = !altMostrarPass" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
-              <EyeIcon v-if="!altMostrarPass" class="w-4 h-4" />
-              <EyeSlashIcon v-else class="w-4 h-4" />
-            </button>
-          </div>
-          <p v-if="altErr" class="text-xs text-red-500">{{ altErr }}</p>
-          <div class="flex gap-2">
-            <button @click="cancelarAlt" class="flex-1 py-2 rounded-xl border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition-colors">
-              Cancelar
-            </button>
+        <!-- Notificaciones -->
+        <template v-else-if="abierta.clave === 'notificaciones'">
+          <!-- En este aparato -->
+          <div class="bg-white rounded-xl shadow-sm p-4 flex items-start gap-3">
+            <DevicePhoneMobileIcon class="w-5 h-5 text-gray-500 flex-shrink-0 mt-0.5" />
+            <div class="flex-1 min-w-0 space-y-1">
+              <p class="text-sm font-semibold text-gray-800">Avisos en este aparato</p>
+              <p v-if="permisoPush === 'granted'" class="text-xs text-gray-500">
+                Activos: los avisos te llegan aunque la app esté cerrada.
+              </p>
+              <p v-else-if="permisoPush === 'denied'" class="text-xs text-gray-500">
+                Bloqueados en el navegador. Para recibirlos, permite las notificaciones de este sitio en los
+                ajustes del navegador o del celular.
+              </p>
+              <p v-else-if="permisoPush === 'default'" class="text-xs text-gray-500">
+                Sin activar: solo los ves en la campana mientras la app está abierta.
+              </p>
+              <p v-else class="text-xs text-gray-500">Este navegador no recibe avisos con la app cerrada.</p>
+            </div>
+            <span v-if="permisoPush === 'granted'" class="text-xs font-semibold rounded-full px-2 py-0.5 bg-gray-100 text-emerald-600 flex-shrink-0">Activos</span>
             <button
-              @click="activarPerfilAlternativo"
-              :disabled="altGuardando"
-              class="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
-            >
-              {{ altGuardando ? 'Verificando...' : 'Activar' }}
-            </button>
+              v-else-if="permisoPush === 'default'"
+              type="button" @click="activarPush" :disabled="activandoPush"
+              class="bg-blue-600 text-white rounded-lg text-xs font-semibold px-3 py-1.5 disabled:opacity-50 flex-shrink-0"
+            >{{ activandoPush ? 'Activando…' : 'Activar' }}</button>
           </div>
-        </div>
-      </template>
-      <p v-else class="text-[11px] text-gray-400 text-center">
-        Ya están los {{ MAX_PERFILES }} perfiles que caben en un equipo. Quita uno para agregar otro.
-      </p>
-    </div>
 
+          <div class="bg-white rounded-xl shadow-sm p-4">
+            <AvisosUrgentes incrustado />
+          </div>
+          <div class="bg-white rounded-xl shadow-sm p-4">
+            <AvisosDelDia incrustado />
+          </div>
+          <p class="text-xs text-gray-500">
+            Qué avisos te llegan (o cuáles se apagan) lo decide un supervisor en Trabajadores → Notificaciones.
+          </p>
+        </template>
+
+        <!-- Apariencia -->
+        <template v-else-if="abierta.clave === 'apariencia'">
+          <div class="bg-white rounded-xl shadow-sm p-4 space-y-5">
+            <div class="flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center flex-shrink-0">
+                  <MoonIcon v-if="appearance.darkMode" class="w-5 h-5 text-indigo-400" />
+                  <SunIcon  v-else                      class="w-5 h-5 text-amber-500" />
+                </div>
+                <div>
+                  <p class="text-sm font-semibold text-gray-800">{{ appearance.darkMode ? 'Modo oscuro' : 'Modo claro' }}</p>
+                  <p class="text-xs text-gray-500 mt-0.5">{{ appearance.darkMode ? 'Interfaz oscura activa' : 'Interfaz clara activa' }}</p>
+                </div>
+              </div>
+              <button
+                @click="appearance.toggleDark()"
+                :class="['relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500', appearance.darkMode ? 'bg-indigo-600' : 'bg-gray-300']"
+                role="switch"
+                :aria-checked="appearance.darkMode"
+                aria-label="Alternar modo oscuro"
+              >
+                <span :class="['pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg transition duration-200 ease-in-out', appearance.darkMode ? 'translate-x-6' : 'translate-x-1']" />
+              </button>
+            </div>
+
+            <hr class="border-gray-100" />
+
+            <div class="space-y-3">
+              <p class="text-sm font-semibold text-gray-800">Tamaño de letra</p>
+              <div class="grid grid-cols-3 gap-2">
+                <button
+                  v-for="opt in fontOptions" :key="opt.value"
+                  @click="appearance.setFontSize(opt.value)"
+                  :class="['flex flex-col items-center gap-1.5 py-4 rounded-xl border-2 transition-all duration-150',
+                    appearance.fontSize === opt.value ? 'border-blue-500 bg-white' : 'border-gray-200 bg-white hover:border-gray-300']"
+                >
+                  <span :class="['font-bold leading-none', opt.sizeClass, appearance.fontSize === opt.value ? 'text-blue-600' : 'text-gray-700']">Aa</span>
+                  <span :class="['text-xs font-medium', appearance.fontSize === opt.value ? 'text-blue-600' : 'text-gray-500']">{{ opt.label }}</span>
+                </button>
+              </div>
+              <p class="text-xs text-gray-500 text-center">Se aplica de inmediato y se guarda solo.</p>
+            </div>
+          </div>
+        </template>
+
+        <!-- Mi firma -->
+        <template v-else-if="abierta.clave === 'firma'">
+          <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+            <div class="flex items-start justify-between">
+              <p class="text-sm font-semibold text-gray-800">Firma guardada</p>
+              <button
+                v-if="auth.usuario?.firma_url && !cambiandoFirma"
+                @click="iniciarCambio"
+                class="text-xs text-blue-600 font-semibold hover:underline flex-shrink-0"
+              >Cambiar</button>
+            </div>
+
+            <div v-if="auth.usuario?.firma_url && !cambiandoFirma">
+              <div class="border border-gray-200 rounded-lg p-3 inline-block bg-white papel">
+                <img :src="cloudinaryOpt(auth.usuario.firma_url, 200)" alt="Mi firma" class="h-20 max-w-xs object-contain" />
+              </div>
+              <div v-if="guardado" class="flex items-center gap-1.5 text-green-600 text-sm mt-2">
+                <CheckCircleIcon class="w-4 h-4" />
+                Firma guardada correctamente
+              </div>
+            </div>
+
+            <div v-else-if="!cambiandoFirma" class="text-center py-6 text-gray-500 text-sm rounded-lg border border-dashed border-gray-200">
+              Sin firma guardada
+            </div>
+
+            <div v-if="cambiandoFirma" class="space-y-3">
+              <FirmaCanvas v-model="firmaBlob" />
+              <p v-if="errFirma" class="text-sm text-red-600">{{ errFirma }}</p>
+              <div class="flex gap-2">
+                <button
+                  v-if="auth.usuario?.firma_url"
+                  type="button" @click="cancelarCambio"
+                  class="flex-1 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50"
+                >Cancelar</button>
+                <button
+                  type="button" @click="guardarFirma" :disabled="!firmaBlob || guardando"
+                  class="flex-1 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+                >{{ guardando ? 'Guardando...' : 'Guardar firma' }}</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Varios perfiles -->
+        <template v-else-if="abierta.clave === 'perfiles'">
+          <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold text-gray-800">Perfiles en este equipo</p>
+              <span class="text-xs font-semibold rounded-full px-2 py-0.5 bg-gray-100 text-gray-600">{{ auth.perfiles.length }} de {{ MAX_PERFILES }}</span>
+            </div>
+
+            <!-- Los perfiles de este aparato. El principal es la sesión: no se quita. -->
+            <div
+              v-for="p in auth.perfiles" :key="p.idx"
+              :class="['flex items-center gap-3 rounded-xl p-3 border-2 transition-all',
+                p.activo ? 'border-blue-500' : 'border-gray-200 cursor-pointer hover:border-blue-300']"
+              @click="!p.activo && auth.cambiarPerfil(p.idx)"
+            >
+              <div :class="['w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-white text-sm font-bold', AVATAR_COLORS[p.idx % AVATAR_COLORS.length]]">
+                {{ p.usuario?.nombre?.charAt(0)?.toUpperCase() }}
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-semibold text-gray-800 truncate">{{ p.usuario?.nombre }}</p>
+                <p class="text-xs text-gray-500">
+                  {{ rolLabel(p.usuario) }}<span v-if="p.principal" class="text-gray-400"> · principal</span>
+                </p>
+              </div>
+              <span v-if="p.activo" class="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-semibold flex-shrink-0">Activo</span>
+              <span v-else class="text-xs text-blue-600 font-semibold flex-shrink-0">Cambiar →</span>
+              <!-- Quitar: solo los alternativos. Se frena el click para no cambiar de perfil al mismo tiempo. -->
+              <button
+                v-if="!p.principal"
+                @click.stop="quitarPerfil(p)"
+                class="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-gray-100 transition-colors flex-shrink-0"
+                title="Quitar de este equipo"
+              ><TrashIcon class="w-4 h-4" /></button>
+            </div>
+
+            <!-- La cuenta recuerda con quiénes alterna. Los que ya autorizaron se
+                 abren solos en cualquier aparato; aquí solo quedan los que todavía
+                 no han escrito su contraseña (vínculos viejos, o la cambiaron). -->
+            <div
+              v-if="auth.perfilesPorActivar.length && auth.puedeAgregarPerfil"
+              class="border border-blue-200 rounded-xl px-3 py-2.5 space-y-2"
+            >
+              <p class="text-xs text-gray-600 leading-snug">
+                En tu cuenta también alternas con estas personas, pero todavía no están activas.
+                Escribe su contraseña una vez y quedan listas en todos tus dispositivos.
+              </p>
+              <button
+                v-for="r in auth.perfilesPorActivar" :key="r.id"
+                @click="abrirFormAlt(r)"
+                class="w-full flex items-center justify-between gap-2 rounded-lg bg-white border border-blue-200 px-3 py-2 text-sm hover:bg-gray-50 transition-colors"
+              >
+                <span class="font-medium text-gray-800 truncate">{{ r.nombre }}</span>
+                <span class="text-xs text-blue-600 font-semibold flex-shrink-0">Activar aquí →</span>
+              </button>
+            </div>
+
+            <template v-if="auth.puedeAgregarPerfil">
+              <button
+                v-if="!mostrarFormAlt"
+                @click="abrirFormAlt()"
+                class="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-dashed border-blue-300 text-blue-600 text-sm font-semibold hover:bg-gray-50 transition-colors"
+              >
+                <PlusCircleIcon class="w-5 h-5" />
+                {{ auth.tienePerfilAlternativo ? 'Agregar otro perfil' : 'Activar perfil alternativo' }}
+              </button>
+
+              <div v-else class="space-y-3">
+                <p class="text-xs text-gray-700 font-medium">Ingresa el correo y contraseña de la otra persona:</p>
+                <p class="text-xs text-gray-500">Debe ser un usuario que ya tenga cuenta en Decasa (creado en el módulo Usuarios).</p>
+                <input
+                  v-model="altEmail" type="email"
+                  placeholder="Correo con el que esa persona inicia sesión"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div class="relative">
+                  <input
+                    v-model="altPassword" :type="altMostrarPass ? 'text' : 'password'" placeholder="Contraseña"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button type="button" @click="altMostrarPass = !altMostrarPass" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
+                    <EyeIcon v-if="!altMostrarPass" class="w-4 h-4" />
+                    <EyeSlashIcon v-else class="w-4 h-4" />
+                  </button>
+                </div>
+                <p v-if="altErr" class="text-xs text-red-500">{{ altErr }}</p>
+                <div class="flex gap-2">
+                  <button @click="cancelarAlt" class="flex-1 py-2 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition-colors">Cancelar</button>
+                  <button
+                    @click="activarPerfilAlternativo" :disabled="altGuardando"
+                    class="flex-1 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  >{{ altGuardando ? 'Verificando...' : 'Activar' }}</button>
+                </div>
+              </div>
+            </template>
+            <p v-else class="text-xs text-gray-500 text-center">
+              Ya están los {{ MAX_PERFILES }} perfiles que caben en un equipo. Quita uno para agregar otro.
+            </p>
+          </div>
+        </template>
+
+        <!-- Seguridad -->
+        <template v-else-if="abierta.clave === 'seguridad'">
+          <div class="bg-white rounded-xl shadow-sm p-4 space-y-4">
+            <div v-if="segOk" class="flex items-center gap-2 text-green-600 text-sm border border-green-200 rounded-lg px-3 py-2">
+              <CheckCircleIcon class="w-4 h-4 flex-shrink-0" />
+              Cambios guardados correctamente.
+            </div>
+
+            <div class="space-y-1">
+              <label class="block text-xs font-semibold text-gray-600">Contraseña actual <span class="text-red-500">*</span></label>
+              <div class="relative">
+                <input
+                  v-model="segForm.password_actual" :type="mostrarActual ? 'text' : 'password'"
+                  placeholder="Tu contraseña actual" autocomplete="current-password"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  :class="{ 'border-red-400': segFieldErrs.password_actual }"
+                />
+                <button type="button" @click="mostrarActual = !mostrarActual" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
+                  <EyeSlashIcon v-if="mostrarActual" class="w-4 h-4" />
+                  <EyeIcon v-else class="w-4 h-4" />
+                </button>
+              </div>
+              <p v-if="segFieldErrs.password_actual" class="text-xs text-red-500">{{ segFieldErrs.password_actual[0] }}</p>
+            </div>
+
+            <hr class="border-gray-100" />
+            <p class="text-xs text-gray-500 -mt-1">Llena uno o los dos:</p>
+
+            <div class="space-y-1">
+              <label class="block text-xs font-semibold text-gray-600">Nuevo correo electrónico</label>
+              <input
+                v-model="segForm.email" type="email" placeholder="nuevo@correo.com" autocomplete="email"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                :class="{ 'border-red-400': segFieldErrs.email }"
+              />
+              <p v-if="segFieldErrs.email" class="text-xs text-red-500">{{ segFieldErrs.email[0] }}</p>
+            </div>
+
+            <div class="space-y-1">
+              <label class="block text-xs font-semibold text-gray-600">Nueva contraseña</label>
+              <div class="relative">
+                <input
+                  v-model="segForm.password_nuevo" :type="mostrarNuevo ? 'text' : 'password'"
+                  placeholder="Mínimo 8 caracteres" autocomplete="new-password"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  :class="{ 'border-red-400': segFieldErrs.password_nuevo }"
+                />
+                <button type="button" @click="mostrarNuevo = !mostrarNuevo" class="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
+                  <EyeSlashIcon v-if="mostrarNuevo" class="w-4 h-4" />
+                  <EyeIcon v-else class="w-4 h-4" />
+                </button>
+              </div>
+              <p v-if="segFieldErrs.password_nuevo" class="text-xs text-red-500">{{ segFieldErrs.password_nuevo[0] }}</p>
+            </div>
+
+            <div v-if="segForm.password_nuevo" class="space-y-1">
+              <label class="block text-xs font-semibold text-gray-600">Confirmar nueva contraseña</label>
+              <input
+                v-model="segForm.password_nuevo_confirmation" :type="mostrarNuevo ? 'text' : 'password'"
+                placeholder="Repite la nueva contraseña" autocomplete="new-password"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                :class="{ 'border-red-400': segFieldErrs.password_nuevo_confirmation }"
+              />
+              <p v-if="segFieldErrs.password_nuevo_confirmation" class="text-xs text-red-500">{{ segFieldErrs.password_nuevo_confirmation[0] }}</p>
+            </div>
+
+            <p v-if="segErr" class="text-sm text-red-600 border border-red-200 rounded-lg px-3 py-2">{{ segErr }}</p>
+
+            <button
+              @click="guardarCuenta" :disabled="segGuardando || !segForm.password_actual"
+              class="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            >{{ segGuardando ? 'Guardando...' : 'Guardar cambios' }}</button>
+          </div>
+        </template>
+      </section>
+    </div>
   </div>
 </template>

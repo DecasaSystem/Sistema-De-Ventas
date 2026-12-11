@@ -8,9 +8,9 @@ class Surtido extends Model
 {
     protected $table = 'surtidos';
 
-    protected $fillable = ['supervisor_id', 'notas', 'estado', 'programado_para', 'fuente_fabrica'];
+    protected $fillable = ['supervisor_id', 'notas', 'estado', 'programado_para', 'fuente_fabrica', 'cancelado_at', 'cancelado_por_id', 'motivo_cancelacion'];
 
-    protected $casts = ['programado_para' => 'datetime', 'fuente_fabrica' => 'boolean'];
+    protected $casts = ['programado_para' => 'datetime', 'fuente_fabrica' => 'boolean', 'cancelado_at' => 'datetime'];
 
     public function supervisor()
     {

@@ -26,13 +26,15 @@ class BuscarOrdenPorNumeroTest extends TestCase
         parent::setUp();
 
         Schema::create('clientes', function (Blueprint $t) {
-            $t->id(); $t->string('nombre');
+            $t->id(); $t->string('nombre'); $t->string('telefono')->nullable();
         });
         Schema::create('ordenes', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('cliente_id')->nullable();
             $t->unsignedInteger('numero_orden')->nullable();
             $t->string('serie')->nullable(); $t->unsignedInteger('serie_numero')->nullable();
             $t->string('numero_anulado')->nullable();
+            $t->string('estado')->default('pendiente_anticipo');
+            $t->string('contacto_nombre')->nullable(); $t->string('contacto_telefono')->nullable();
         });
 
         DB::table('clientes')->insert([
@@ -108,5 +110,62 @@ class BuscarOrdenPorNumeroTest extends TestCase
     {
         $this->assertSame([8], $this->buscar('rosa'));
         $this->assertSame([1, 2, 3, 4, 5, 6, 7], $this->buscar('carlos'));
+    }
+
+    // ── Mejoras del 2026-12-01 (usuario: "a veces es raro") ──────────────────
+
+    public function test_el_nombre_se_busca_por_palabras_en_cualquier_orden(): void
+    {
+        DB::table('clientes')->insert(['id' => 3, 'nombre' => 'María Elena Gómez']);
+        DB::table('ordenes')->insert(['id' => 9, 'cliente_id' => 3, 'numero_orden' => 3100]);
+
+        $this->assertSame([9], $this->buscar('maría gómez'));
+        $this->assertSame([9], $this->buscar('gómez maría'));
+        $this->assertSame([], $this->buscar('maría pérez'));
+    }
+
+    public function test_la_orden_sin_cliente_se_encuentra_por_el_contacto(): void
+    {
+        DB::table('ordenes')->insert(['id' => 9, 'cliente_id' => null, 'numero_orden' => 3100, 'contacto_nombre' => 'Luisa Fernanda Ríos', 'contacto_telefono' => '3104567890']);
+
+        $this->assertSame([9], $this->buscar('luisa ríos'));
+        $this->assertSame([9], $this->buscar('3104567890'));
+    }
+
+    public function test_el_celular_del_cliente_encuentra_sus_ordenes(): void
+    {
+        DB::table('clientes')->where('id', 1)->update(['telefono' => '3001234567']);
+        $this->assertSame([8], $this->buscar('3001234567'));
+    }
+
+    public function test_el_id_interno_no_cuenta_si_la_orden_ya_tiene_numero(): void
+    {
+        // La orden de id 55 es la #3200: buscar "55" no la trae por su id.
+        DB::table('ordenes')->insert(['id' => 55, 'cliente_id' => 2, 'numero_orden' => 3200]);
+        $this->assertSame([], $this->buscar('55'));
+        // La que todavía no tiene consecutivo sí se muestra con su id.
+        DB::table('ordenes')->insert(['id' => 77, 'cliente_id' => 2, 'numero_orden' => null, 'estado' => 'borrador']);
+        $this->assertSame([77], $this->buscar('77'));
+    }
+
+    public function test_primero_la_exacta_luego_las_que_empiezan_asi(): void
+    {
+        DB::table('ordenes')->insert([
+            ['id' => 20, 'cliente_id' => 2, 'numero_orden' => 2045],
+            ['id' => 21, 'cliente_id' => 2, 'numero_orden' => 4512],
+        ]);
+        // 45 (FV2-45) exacta, después 450 y 4512 que empiezan por 45, al final 2045.
+        $this->assertSame([5, 6, 21, 20], $this->buscar('45'));
+    }
+
+    public function test_al_buscar_lo_activo_va_primero_y_lo_entregado_al_final(): void
+    {
+        DB::table('ordenes')->where('id', 1)->update(['estado' => 'entregado']);
+        DB::table('ordenes')->where('id', 3)->update(['estado' => 'cancelado']);
+        DB::table('ordenes')->where('id', 4)->update(['estado' => 'en_produccion']);
+
+        // Carlos: lo vivo primero (2, 4, 5, 6, 7), después la entregada (1) y
+        // al final la cancelada (3).
+        $this->assertSame([2, 4, 5, 6, 7, 1, 3], $this->buscar('carlos'));
     }
 }

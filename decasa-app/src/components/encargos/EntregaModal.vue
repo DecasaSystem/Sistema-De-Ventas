@@ -1,4 +1,5 @@
 <script setup>
+import IconoS from '@/components/common/IconoS.vue'
 /**
  * Entregarle cosas a un trabajador.
  *
@@ -215,7 +216,7 @@ async function guardar() {
             @click="guardar" :disabled="guardando || !conNombre.length"
             class="flex-1 bg-teal-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-teal-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
-            <span v-if="guardando" class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+            <IconoS v-if="guardando" class="w-3.5 h-3.5 text-white" />
             {{ guardando ? 'Guardando...' : 'Entregar' }}
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { hoyBogota } from '@/utils/fechas'
 import api from './index'
 
 export const getClientes = (params = {}) => api.get('/clientes', { params })
@@ -17,7 +18,7 @@ export async function exportarClientes({ tipo = '', search = '' } = {}) {
   const a   = document.createElement('a')
   const label = tipo === 'oficial' ? 'oficiales' : tipo === 'interesado' ? 'interesados' : 'todos'
   a.href     = url
-  a.download = `clientes_${label}_${new Date().toISOString().slice(0, 10)}.xlsx`
+  a.download = `clientes_${label}_${hoyBogota()}.xlsx`
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -36,3 +37,10 @@ export const CATEGORIAS_DISPONIBLES = [
   'Mesas auxiliares',
   'Camas o colchones',
 ]
+
+// Clientes de redes: quienes escribieron por WhatsApp/Instagram (ver ClienteRedController).
+export const getClientesRedes = (params = {}) => api.get('/clientes-redes', { params })
+export const getClienteRed = (id) => api.get(`/clientes-redes/${id}`)
+export const createClienteRed = (data) => api.post('/clientes-redes', data)
+export const updateClienteRed = (id, data) => api.put(`/clientes-redes/${id}`, data)
+export const convertirClienteRed = (id) => api.post(`/clientes-redes/${id}/convertir`)

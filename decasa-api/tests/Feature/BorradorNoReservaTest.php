@@ -149,6 +149,8 @@ class BorradorNoReservaTest extends TestCase
             'cliente_id'     => 1,
             'tienda_id'      => 1,
             'canal'          => 'fisica',
+            'anexo_foto_url' => 'https://ejemplo/anexo.png',
+            'declaracion_foto_url' => 'https://ejemplo/declaracion.png',
             'anticipo_monto' => 0,
             'firma_url'      => 'https://ejemplo/firma.png',
             'items'          => [[
@@ -198,6 +200,7 @@ class BorradorNoReservaTest extends TestCase
             'anticipo_monto'     => 0,
             'factura_foto_url'   => 'https://ejemplo/factura.png',
             'anexo_foto_url'     => 'https://ejemplo/anexo.png',
+            'declaracion_foto_url' => 'https://ejemplo/declaracion.png',
             'departamento_envio' => 'Risaralda',
             'ciudad_envio'       => 'Pereira',
             'direccion_envio'    => 'Calle 1 # 2-3',
@@ -205,6 +208,93 @@ class BorradorNoReservaTest extends TestCase
 
         $this->assertSame('pendiente_anticipo', Orden::first()->estado);
         $this->assertSame(1, $this->reservado(), 'al confirmar el borrador SÍ se reserva');
+    }
+
+    // ── Anexo de garantías: obligatorio en la venta, opcional en restauración ─
+    // Dueño, 2026-10-16: la garantía es de lo que se vende. En una venta
+    // presencial se pide (firmado en el sistema o la foto del papel); en una
+    // restauración (el mueble es del cliente) no.
+
+    private function completarSinAnexo(Usuario $v, int $ordenId)
+    {
+        return $this->actingAs($v)->postJson("/api/ordenes/{$ordenId}/completar-borrador", [
+            'firma_url'          => 'https://ejemplo/firma-cliente.png',
+            'anticipo_monto'     => 0,
+            'factura_foto_url'   => 'https://ejemplo/factura.png',
+            'departamento_envio' => 'Risaralda',
+            'ciudad_envio'       => 'Pereira',
+            'direccion_envio'    => 'Calle 1 # 2-3',
+        ]);
+    }
+
+    public function test_una_restauracion_presencial_se_completa_sin_anexo(): void
+    {
+        $v = $this->vendedor();
+
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'tipo'  => 'restauracion',
+            'items' => [[
+                'nombre_custom'    => 'Sofá del cliente',
+                'cantidad'         => 1,
+                'precio_unitario'  => 80000,
+                'es_personalizado' => true,
+                'es_restauracion'  => true,
+                'specs_personalizacion' => ['descripcion_trabajo' => 'Cambiar la tela y arreglar un brazo'],
+            ]],
+        ]))->assertCreated();
+
+        $this->completarSinAnexo($v, $r->json('id'))->assertOk();
+        $this->assertSame('pendiente_anticipo', Orden::first()->estado);
+    }
+
+    public function test_una_venta_presencial_sigue_pidiendo_el_anexo(): void
+    {
+        $v = $this->vendedor();
+
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['guardar_borrador' => true]))->assertCreated();
+
+        $this->completarSinAnexo($v, $r->json('id'))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('anexo_foto_url');
+    }
+
+    public function test_crear_una_venta_presencial_sin_anexo_no_se_deja(): void
+    {
+        $v = $this->vendedor();
+
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['anexo_foto_url' => null]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('anexo_foto_url');
+
+        $this->assertSame(0, Orden::count());
+    }
+
+    public function test_crear_una_restauracion_presencial_sin_anexo_si_se_deja(): void
+    {
+        $v = $this->vendedor();
+
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'anexo_foto_url' => null,
+            'tipo'  => 'restauracion',
+            'items' => [[
+                'nombre_custom'    => 'Sofá del cliente',
+                'cantidad'         => 1,
+                'precio_unitario'  => 80000,
+                'es_personalizado' => true,
+                'es_restauracion'  => true,
+                'specs_personalizacion' => ['descripcion_trabajo' => 'Cambiar la tela y arreglar un brazo'],
+            ]],
+        ]))->assertCreated();
+    }
+
+    public function test_guardar_el_borrador_sin_anexo_si_se_deja(): void
+    {
+        $v = $this->vendedor();
+
+        // El borrador todavía no es venta: el anexo se pide al confirmarlo.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['anexo_foto_url' => null, 'guardar_borrador' => true]))
+            ->assertCreated();
     }
 
     // ── Seguir el borrador en la pantalla de Nueva orden ─────────────────────
@@ -273,6 +363,34 @@ class BorradorNoReservaTest extends TestCase
         $this->assertNull(Orden::find($ordenId)->numero_orden);
         $this->assertSame(0, $this->reservado());
         $this->assertSame(1, OrdenItem::where('orden_id', $ordenId)->count());
+    }
+
+    /**
+     * El anticipo puesto se guarda con el borrador (sin registrar ningún pago)
+     * y vuelve al seguirlo. Antes volvía a $0 y en efectivo (2026-11-23).
+     */
+    public function test_el_borrador_guarda_el_anticipo_que_se_puso_sin_cobrarlo(): void
+    {
+        (require base_path('database/migrations/2026_11_23_000001_anticipo_en_borradores.php'))->up();
+        $v = $this->vendedor();
+        [$ordenId] = $this->borradorCon2Items($v);
+
+        $plan = ['monto' => 100000, 'metodo' => 'transferencia', 'referencia' => 'TX-9', 'partido' => true,
+                 'monto1' => 60000, 'metodo2' => 'efectivo'];
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'borrador_id' => $ordenId, 'guardar_borrador' => true, 'anticipo_plan' => $plan,
+        ]))->assertCreated();
+
+        $this->assertSame(0, DB::table('pagos')->count(), 'un borrador no registra pagos');
+        $this->actingAs($v)->getJson("/api/ordenes/{$ordenId}/para-continuar")->assertOk()
+            ->assertJsonPath('anticipo_borrador.monto', 100000)
+            ->assertJsonPath('anticipo_borrador.metodo', 'transferencia')
+            ->assertJsonPath('anticipo_borrador.partido', true)
+            ->assertJsonPath('anticipo_borrador.monto1', 60000);
+
+        // Al confirmarla ya no es un borrador: lo guardado se quita.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['borrador_id' => $ordenId]))->assertCreated();
+        $this->assertNull(Orden::find($ordenId)->anticipo_borrador);
     }
 
     public function test_un_borrador_ya_confirmado_no_se_confirma_dos_veces(): void
@@ -361,5 +479,78 @@ class BorradorNoReservaTest extends TestCase
         $this->assertSame(1, $this->reservado());
         $this->assertSame(1, DB::table('inventario_movimientos')->where('tipo', 'liberacion')
             ->where('motivo', 'like', 'Borrador%')->count());
+    }
+
+    // ── Descuento propio de cada producto (usuario, 2026-12-03) ──────────────
+    // El precio ya llegaba rebajado y el descuento no quedaba en ningún lado:
+    // el detalle y el PDF no lo decían y al seguir el borrador desaparecía.
+
+    public function test_el_borrador_guarda_el_descuento_de_cada_producto(): void
+    {
+        $v = $this->vendedor();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'items' => [[
+                'producto_id' => 5, 'cantidad' => 2, 'precio_unitario' => 90000,
+                'descuento_unitario' => 10000, 'descuento_pct' => 10, 'es_personalizado' => false,
+            ]],
+        ]))->assertCreated();
+        $ordenId = $r->json('id');
+
+        // No cambia lo que se cobra: el precio ya viene rebajado.
+        $this->assertEquals(180000, (float) Orden::find($ordenId)->valor_total);
+
+        $this->actingAs($v)->getJson("/api/ordenes/{$ordenId}/para-continuar")->assertOk()
+            ->assertJsonPath('items.0.precio_unitario', '90000.00')
+            ->assertJsonPath('items.0.descuento_unitario', '10000.00')
+            ->assertJsonPath('items.0.descuento_pct', '10.00');
+    }
+
+    public function test_al_seguir_el_borrador_sin_descuento_se_suelta(): void
+    {
+        $v = $this->vendedor();
+        [$ordenId, $mesaId] = $this->borradorCon2Items($v);
+        $conDesc = ['id' => $mesaId, 'producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 95000,
+                    'descuento_unitario' => 5000, 'es_personalizado' => false];
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'borrador_id' => $ordenId, 'guardar_borrador' => true, 'items' => [$conDesc],
+        ]))->assertCreated();
+        $this->assertEquals(5000, (float) OrdenItem::find($mesaId)->descuento_unitario);
+        $this->assertNull(OrdenItem::find($mesaId)->descuento_pct);
+
+        $sinDesc = ['id' => $mesaId, 'producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false];
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload(['borrador_id' => $ordenId, 'items' => [$sinDesc]]))
+            ->assertCreated();
+        $this->assertEquals(0, (float) OrdenItem::find($mesaId)->descuento_unitario);
+    }
+
+    public function test_un_obsequio_no_lleva_descuento(): void
+    {
+        $v = $this->vendedor();
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'items' => [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 0, 'es_regalo' => true,
+                         'descuento_unitario' => 100000, 'es_personalizado' => false]],
+        ]))->assertCreated();
+        $this->assertEquals(0, (float) Orden::find($r->json('id'))->items()->first()->descuento_unitario);
+    }
+
+    public function test_el_pdf_de_la_orden_muestra_el_descuento_del_producto(): void
+    {
+        $v = $this->vendedor();
+        $orden = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $v->id,
+            'estado' => 'pendiente_anticipo', 'valor_total' => 180000]);
+        $item = OrdenItem::create(['orden_id' => $orden->id, 'producto_id' => 5, 'cantidad' => 2,
+            'precio_unitario' => 90000, 'descuento_unitario' => 10000, 'descuento_pct' => 10, 'es_personalizado' => false]);
+        $orden->load(['items.producto', 'items.tiendaOrigen', 'cliente', 'tienda', 'vendedor', 'pagos']);
+        $orden->total_pagado = 0; $orden->saldo_pendiente = 180000; $orden->porcentaje_pagado = 0;
+
+        $html = view('pdf.orden', [
+            'orden' => $orden, 'firmaCliente' => null, 'firmaVendedor' => null, 'logoBase64' => null,
+        ])->render();
+
+        $this->assertStringContainsString('100.000', $html, 'el precio de antes del descuento');
+        $this->assertStringContainsString('Desc. - $ 20.000 (10%)', $html);
+        $this->assertStringContainsString('Descuentos por producto', $html);
     }
 }

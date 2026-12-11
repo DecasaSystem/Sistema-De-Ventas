@@ -15,6 +15,9 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { useCostos } from './useCostos'
+import TiposManoObra from './TiposManoObra.vue'
+import { confirmar } from '@/composables/useConfirmar'
+import AjustesGeneralesCostos from './AjustesGeneralesCostos.vue'
 
 const emit = defineEmits(['fichas-cambiaron'])
 
@@ -48,7 +51,7 @@ const huerfanos = computed(() => procesos.value.filter(p => !salarios.value.some
 async function guardar() {
   guardando.value = true
   try {
-    await guardarCostos({
+    const { data } = await guardarCostos({
       salarios: salarios.value.map(s => ({
         cargo:              s.cargo,
         salario_mensual:    Number(s._salario) || 0,
@@ -59,7 +62,10 @@ async function guardar() {
     })
     hayCambios.value = false
     await cargarTarifas(true)
-    toast.success('Tarifas guardadas · fichas recalculadas')
+    // Cuántas recetas movió el cambio (mejora 4)
+    toast.success(data?.fichas_afectadas
+      ? `Tarifas guardadas · ${data.fichas_afectadas} recetas cambiaron (${data.impacto_total >= 0 ? '+' : ''}${formatPeso(data.impacto_total)})`
+      : 'Tarifas guardadas · ninguna receta cambió')
     emit('fichas-cambiaron')
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudieron guardar las tarifas.')
@@ -69,7 +75,7 @@ async function guardar() {
 }
 
 async function descartar() {
-  if (!confirm('¿Descartar los cambios sin guardar?')) return
+  if (!await confirmar('¿Descartar los cambios sin guardar?', { boton: 'Descartar', tono: 'peligro' })) return
   hayCambios.value = false
   await cargarTarifas(true)
 }
@@ -125,7 +131,7 @@ async function crearOficio() {
 }
 
 async function borrarOficio(cargo) {
-  if (!confirm(`¿Eliminar el oficio "${nombreCargo(cargo)}"?`)) return
+  if (!await confirmar(`¿Eliminar el oficio "${nombreCargo(cargo)}"?`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     await eliminarCargo(cargo)
     await cargarTarifas(true)
@@ -156,7 +162,7 @@ async function crearTrabajo() {
 }
 
 async function borrarTrabajo(p) {
-  if (!confirm(`¿Eliminar el trabajo "${nombreProceso(p)}"?`)) return
+  if (!await confirmar(`¿Eliminar el trabajo "${nombreProceso(p)}"?`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     await eliminarProceso(p.id)
     await cargarTarifas(true)
@@ -193,6 +199,11 @@ async function borrarTrabajo(p) {
         </button>
       </div>
     </section>
+
+    <AjustesGeneralesCostos @fichas-cambiaron="emit('fichas-cambiaron')" />
+
+    <!-- Mano de obra sin costo fijo: el costo se escribe en cada ficha -->
+    <TiposManoObra />
 
     <div class="flex items-center justify-between px-1">
       <h2 class="text-sm font-semibold text-gray-500">Oficios y sus trabajos</h2>

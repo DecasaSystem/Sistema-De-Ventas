@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
+import { ArrowTopRightOnSquareIcon, ArrowUturnLeftIcon, DocumentTextIcon } from '@heroicons/vue/24/outline'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
+import FleteDelViaje from '@/components/despacho/FleteDelViaje.vue'
 
 const props = defineProps({
   orden: { type: Object, required: true },
@@ -14,9 +15,11 @@ const props = defineProps({
   lineas: { type: Object, default: null },
   /** ¿Se ofrece devolver una pieza al taller? Solo en la cola, antes del camión. */
   permiteRetorno: { type: Boolean, default: false },
+  /** El flete de este viaje si la orden ya tuvo uno (ver FleteDelViaje). null = no se pide. */
+  flete: { type: [Number, String], default: null },
 })
 
-const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'devolver-al-taller'])
+const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'update:flete', 'devolver-al-taller', 'orden-entrega'])
 
 /**
  * Lo que se puede mandar de vuelta al taller: lo que el taller ya dio por
@@ -47,7 +50,7 @@ function formatFecha(iso) {
     class="w-full text-left bg-white rounded-xl border-2 transition-all duration-150 shadow-sm hover:shadow-md"
     :class="seleccionado ? 'border-blue-500 shadow-md' : 'border-transparent'"
   >
-    <div class="flex items-start gap-3 p-4" @click="emit('toggle', orden.id)">
+    <div class="flex items-start gap-3 p-4 cursor-pointer" @click="emit('toggle', orden.id)">
       <!-- Círculo numerado -->
       <div
         v-if="seleccionado"
@@ -83,6 +86,7 @@ function formatFecha(iso) {
         <div v-if="lineas && seleccionado && orden.items?.length" class="mt-2">
           <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">Va en el camión</p>
           <ProductosParaRuta :items="orden.items" :lineas="lineas" @update:lineas="v => emit('update:lineas', v)" />
+          <FleteDelViaje v-if="flete !== null" class="mt-1" :model-value="flete" @update:model-value="v => emit('update:flete', v)" />
         </div>
         <p v-else-if="orden.items?.length && orden.items.some(i => !i.entregable && (i.pendiente_entregar ?? 0) > 0)" class="mt-1.5 text-[11px] text-purple-700">
           Solo va lo que está listo; lo del taller queda para otra ruta.
@@ -117,13 +121,22 @@ function formatFecha(iso) {
       </div>
     </div>
 
-    <!-- Botón ver detalle de orden -->
-    <button
-      @click.stop="emit('ver-detalle', orden.id)"
-      class="w-full flex items-center justify-end gap-1 px-4 py-2 border-t border-gray-100 text-xs text-blue-600 hover:bg-blue-50 transition-colors"
-    >
-      Ver orden
-      <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5" />
-    </button>
+    <!-- Orden de entrega (vista previa + PDF) y ver la orden -->
+    <div class="flex border-t border-gray-100">
+      <button
+        @click.stop="emit('orden-entrega', orden)"
+        class="flex-1 flex items-center justify-center gap-1 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors border-r border-gray-100"
+      >
+        <DocumentTextIcon class="w-3.5 h-3.5" />
+        Orden de entrega
+      </button>
+      <button
+        @click.stop="emit('ver-detalle', orden.id)"
+        class="flex-1 flex items-center justify-center gap-1 px-4 py-2 text-xs text-blue-600 hover:bg-blue-50 transition-colors"
+      >
+        Ver orden
+        <ArrowTopRightOnSquareIcon class="w-3.5 h-3.5" />
+      </button>
+    </div>
   </div>
 </template>
