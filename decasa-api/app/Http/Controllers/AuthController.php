@@ -10,6 +10,12 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    /** Claves malas seguidas que aguanta un correo antes de frenarlo (H19). */
+    private const FALLOS_POR_CUENTA = 10;
+
+    /** Cuánto dura el freno, en segundos (15 minutos). */
+    private const BLOQUEO_SEGUNDOS = 900;
+
     /**
      * Quién puede entrar, se entre como se entre.
      *
@@ -36,13 +42,30 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
+        // Freno por CUENTA, además del de la ruta por IP (10 por minuto): con
+        // varias IPs se podían probar claves de una misma persona sin parar.
+        // 10 fallos seguidos para un correo lo frenan 15 minutos; entrar bien
+        // borra la cuenta. Revisión de seguridad, H19.
+        $clave = 'login-cuenta:' . sha1(mb_strtolower(trim($request->email)));
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($clave, self::FALLOS_POR_CUENTA)) {
+            $minutos = (int) ceil(\Illuminate\Support\Facades\RateLimiter::availableIn($clave) / 60);
+
+            return response()->json([
+                'message' => "Demasiados intentos fallidos con este correo. Espera {$minutos} min o pídele al administrador que te cambie la clave.",
+            ], 429);
+        }
+
         $usuario = $this->usuarioQuePuedeEntrar($request->email);
 
         if (! $usuario || ! Hash::check($request->password, $usuario->password)) {
+            \Illuminate\Support\Facades\RateLimiter::hit($clave, self::BLOQUEO_SEGUNDOS);
+
             throw ValidationException::withMessages([
                 'email' => ['Las credenciales no son correctas.'],
             ]);
         }
+
+        \Illuminate\Support\Facades\RateLimiter::clear($clave);
 
         return response()->json($this->sesionIniciada($usuario));
     }

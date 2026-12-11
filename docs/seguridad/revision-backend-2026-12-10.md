@@ -408,7 +408,18 @@ preexistentes de `MEMORY.md` (ninguno nuevo). `npx vite build` sin errores.
 | H17 | Arreglado | `despacho/por-orden` con la misma puerta que `entregasDe`; `POST /consultas-costo` exige `laPuedeEditar` sobre la orden. | `VerOrdenesCompartidasTest` |
 
 Suite completa: 756 pruebas, los mismos 10 fallos preexistentes. `npx vite build` sin errores.
-Quedan: H6, H7 (decisión del dueño), H13, H14, H15 y H19 (revisar en producción), H16 (decisión), H18.
+
+**Tercer grupo (2026-12-11, sin subir):**
+
+| Hallazgo | Estado | Qué se hizo | Prueba |
+|---|---|---|---|
+| H6 | Arreglado | `ConvierteImagenesPdf`: host exacto o subdominio de `cloudinary.com` / `amazonaws.com`, solo http(s) (http se pide por https), sin seguir redirecciones, tope de 10 MB y la respuesta tiene que ser imagen (con su tipo real en el data URI). No se valida `foto_url` al guardar: eso va con H7. | `TercerGrupoSeguridadTest` |
+| H18 | Arreglado en el código | `ExportarCostos` ya no imprime host, puerto ni usuario de Aiven. El host sigue en el historial de git: el arreglo de fondo es cerrar la allowlist de Aiven (en el plan de la mudanza). | — |
+| H19 (login) | Arreglado | `AuthController::login`: 10 claves malas seguidas para un correo lo frenan 15 min (429), venga de la IP que venga; entrar bien lo limpia. Ojo: alguien que conozca el correo puede frenarle la entrada a esa persona 15 min (el supervisor le puede cambiar la clave, o entra con Google). | `TercerGrupoSeguridadTest` |
+
+Suite completa: 759 pruebas, los mismos 10 fallos preexistentes.
+Quedan: H7 y H16 (decisión del dueño), H15 y `FRONTEND_URL` de H19 (revisar en producción),
+H13 (dependencias) y H14 (Fase 1b del cotizador).
 
 ## 6. Orden sugerido para arreglar
 

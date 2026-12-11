@@ -72,7 +72,9 @@ class ExportarCostos extends Command
         $this->newLine();
         $this->line('<comment>Para importar en Aiven, ejecuta este comando (en la carpeta del proyecto):</comment>');
         $this->line('');
-        $this->line('  mysql -h decasa-bdedatos76-7dd3.k.aivencloud.com -P 16847 -u avnadmin -p \\');
+        // Host, puerto y usuario se sacan del panel de Aiven: no van escritos
+        // en el código (con la allowlist abierta solo faltaba la clave). H18.
+        $this->line('  mysql -h <host-de-aiven> -P <puerto> -u <usuario> -p \\');
         $this->line('        --ssl-mode=REQUIRED defaultdb < ' . $archivo);
         $this->line('');
         $this->line('(te pedirá la contraseña de Aiven)');

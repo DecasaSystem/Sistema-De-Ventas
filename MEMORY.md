@@ -107,6 +107,8 @@ escribiendo precios (Fase 1b).
   informe, §5). Exportar clientes queda solo para el supervisor. Pendientes: H7 y H16 esperan
   decisión del dueño; H15 y H19 se revisan en el panel de producción; H6, H13, H14 y H18 son
   técnicos.
+  Luego, también sin subir: H6 (fotos de PDF solo de Cloudinary/S3), H18 (sin datos de Aiven
+  en el código) y freno de login por cuenta (10 fallos = 15 min, H19). Quedan H13 y H14.
 - Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
   `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
   usuario si siguen vivas antes de basarse en ellas.
