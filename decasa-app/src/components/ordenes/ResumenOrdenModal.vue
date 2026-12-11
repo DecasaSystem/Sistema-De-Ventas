@@ -168,7 +168,7 @@ const fecha = (iso) => iso
               <div class="flex items-start gap-2.5">
                 <CalendarIcon class="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
                 <p><span class="text-gray-500">Entrega prometida:</span>
-                  <span :class="resumen.fechaEntrega ? 'font-medium text-gray-900' : 'text-amber-700'"> {{ fecha(resumen.fechaEntrega) ?? 'sin fecha' }}</span></p>
+                  <span :class="resumen.fechaEntrega ? 'font-medium text-gray-900' : (resumen.separado ? 'text-violet-700' : 'text-amber-700')"> {{ fecha(resumen.fechaEntrega) ?? (resumen.separado ? 'separado, sin fecha todavía (el cliente avisa)' : 'sin fecha') }}</span></p>
               </div>
               <div v-if="resumen.seLlevaTodo || resumen.seLlevaAlgo" class="flex items-start gap-2.5">
                 <TruckIcon class="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />

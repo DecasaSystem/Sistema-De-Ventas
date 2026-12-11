@@ -759,6 +759,11 @@ onUnmounted(() => {
                   class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"
                 >⚠ Atrasado</span>
                 <span
+                  v-if="o.es_separado && !['entregado', 'cancelado'].includes(o.estado)"
+                  class="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"
+                  title="Pagó pero todavía no dice para cuándo"
+                >Separado</span>
+                <span
                   v-if="o.tipo === 'restauracion'"
                   class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700"
                 >Restauración</span>

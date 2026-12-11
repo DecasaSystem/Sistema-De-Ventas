@@ -1111,6 +1111,12 @@ onUnmounted(() => {
           <!-- Fechas + días restantes -->
           <div class="flex justify-between items-center text-xs pt-1 border-t border-gray-100">
             <span class="text-gray-400">Compromiso: <span class="font-medium text-gray-600">{{ formatFecha(p.fecha_compromiso) }}</span></span>
+            <!-- Separado (2026-12-11): pagó sin fecha; el cliente avisa cuándo empezar. -->
+            <span
+              v-if="!p.fecha_compromiso && p.orden_item?.orden?.es_separado"
+              class="inline-block px-2 py-0.5 rounded-full font-semibold bg-violet-100 text-violet-700"
+              title="El cliente pagó y todavía no dice para cuándo: avisa cuándo empezar"
+            >Separado: esperar fecha</span>
             <span
               v-if="p.estado !== 'entregado' && diasInfo(p)"
               :class="['inline-block px-2 py-0.5 rounded-full font-semibold', diasInfo(p).cls]"

@@ -1870,6 +1870,26 @@ async function guardarFechas() {
   }
 }
 
+// Separado (usuario, 2026-12-11): el cliente pagó y todavía no dice para
+// cuándo. Quita las fechas y la orden deja de salir atrasada.
+async function marcarSeparado() {
+  const ok = await confirmar(
+    '¿Dejarla como separado? Se le quitan las fechas de entrega y no sale atrasada hasta que se le ponga una.',
+    { boton: 'Dejar como separado', tono: 'normal' },
+  )
+  if (!ok) return
+  guardandoFechas.value = true
+  try {
+    const { data } = await asignarFechasEntrega(orden.value.id, [], { separado: true })
+    toast.success(data.message)
+    await cargarOrden()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo dejar como separado.')
+  } finally {
+    guardandoFechas.value = false
+  }
+}
+
 // ── Facturación por pago ──────────────────────────────────────────────────────
 const facturacionLoading = ref({}) // { [pagoId]: true/false }
 
@@ -2315,6 +2335,11 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         v-if="orden?.atrasado"
         class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"
       >⚠ Atrasado</span>
+      <span
+        v-if="orden?.es_separado && !['entregado', 'cancelado'].includes(orden.estado)"
+        class="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"
+        title="Pagó pero todavía no dice para cuándo"
+      >Separado</span>
       <span
         v-if="restauracionCompartidaCon(orden)"
         class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700"
@@ -3586,7 +3611,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
            por una. -->
       <div v-if="auth.puedeAsignarFechas && orden.estado !== 'pendiente_cotizacion'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">
-          {{ todasFechasAsignadas ? 'Fechas de entrega' : 'Falta la fecha de entrega' }}
+          {{ todasFechasAsignadas ? 'Fechas de entrega' : (orden.es_separado ? 'Separado: sin fecha todavía' : 'Falta la fecha de entrega') }}
         </p>
 
         <!-- De dónde salió la fecha que está puesta -->
@@ -3605,6 +3630,16 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           >
             Volver a la fecha prometida
           </button>
+        </div>
+
+        <!-- Separado (usuario, 2026-12-11): pagó pero todavía no dice para
+             cuándo. No sale atrasada; cuando el cliente avise, se le pone la
+             fecha aquí y deja de ser separado. -->
+        <div v-else-if="orden.es_separado" class="bg-violet-50 border border-violet-200 rounded-lg p-3">
+          <p class="text-xs text-violet-900">
+            <span class="font-semibold">Es un separado:</span> el cliente pagó pero todavía no dice para cuándo lo quiere.
+            No sale atrasada. Cuando avise, ponle la fecha aquí abajo y deja de ser separado.
+          </p>
         </div>
 
         <!-- Sin fecha del vendedor no hay de dónde sacarla: hay que ponerla. -->
@@ -3632,6 +3667,16 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
         >
           {{ guardandoFechas ? 'Guardando...' : (todasFechasAsignadas ? 'Guardar cambios' : 'Guardar fechas') }}
+        </button>
+        <!-- El cliente todavía no sabe para cuándo: quitarle la fecha sin que salga atrasada. -->
+        <button
+          v-if="!orden.es_separado && !['entregado', 'cancelado', 'borrador', 'cotizacion'].includes(orden.estado)"
+          type="button"
+          @click="marcarSeparado"
+          :disabled="guardandoFechas"
+          class="w-full text-xs font-semibold py-2 rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 disabled:opacity-50 transition-colors"
+        >
+          Es un separado: dejarla sin fecha todavía
         </button>
       </div>
 
@@ -3834,7 +3879,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         >
           <CalendarIcon class="w-4 h-4 mt-0.5 text-amber-500 flex-shrink-0" />
           <p class="text-xs text-amber-700 leading-snug">
-            Esta orden quedó sin fecha de entrega — se creó sin fecha prometida al cliente.
+            {{ orden.es_separado ? 'Esta orden es un separado: todavía no tiene fecha de entrega.' : 'Esta orden quedó sin fecha de entrega — se creó sin fecha prometida al cliente.' }}
             Puedes enviar la cotización igual; el PDF mostrará las fechas pendientes.
           </p>
         </div>

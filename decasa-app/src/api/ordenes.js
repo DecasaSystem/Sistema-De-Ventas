@@ -51,8 +51,8 @@ export const reenviarCotizacion = (id, email = null, documentos = null) =>
     ...(email ? { email } : {}),
     ...(documentos ? { documentos } : {}),
   })
-export const asignarFechasEntrega = (id, items) =>
-  api.patch(`/ordenes/${id}/fechas-entrega`, { items })
+export const asignarFechasEntrega = (id, items, extra = {}) =>
+  api.patch(`/ordenes/${id}/fechas-entrega`, { items, ...extra })
 export const editarOrden = (id, data) => api.patch(`/ordenes/${id}`, data)
 export const confirmarCotizacion = (id, data) => api.post(`/ordenes/${id}/confirmar-cotizacion`, data)
 export const completarBorrador = (id, data) => api.post(`/ordenes/${id}/completar-borrador`, data)

@@ -444,6 +444,8 @@ class OrdenController extends Controller
             // "2026"— pasa como fecha valida y queda guardado, y luego
             // encabeza cualquier lista ordenada por entrega.
             'fecha_sugerida_vendedor'       => 'nullable|date|after:2020-01-01|before:2100-01-01',
+            // Separado: pagó pero todavía no dice para cuándo (usuario, 2026-12-11).
+            'es_separado'                   => 'nullable|boolean',
             'notas'                              => 'nullable|string|max:1000',
             'factura_foto_url'                   => 'nullable|string|max:500',
             // Varias fotos del comprobante; factura_foto_url se llena con la primera.
@@ -631,6 +633,19 @@ class OrdenController extends Controller
                 if (! empty($i['id']) && ! in_array((int) $i['id'], $idsBorrador, true)) {
                     return response()->json(['message' => 'Uno de los productos no es de este borrador.'], 422);
                 }
+            }
+        }
+
+        // Separado (usuario, 2026-12-11): el cliente pagó, pero todavía no dice
+        // para cuándo lo quiere. La orden queda sin fecha (ni la de la orden ni
+        // la de cada producto), así no sale atrasada; un supervisor se la pone
+        // en el detalle cuando el cliente avise. Lo que sale con el cliente de
+        // una no es un separado.
+        $esSeparado = $request->boolean('es_separado') && ! $request->boolean('entrega_inmediata');
+        if ($esSeparado) {
+            $data['fecha_sugerida_vendedor'] = null;
+            foreach ($data['items'] as $n => $i) {
+                $data['items'][$n]['fecha_entrega_prometida'] = null;
             }
         }
 
@@ -959,7 +974,7 @@ class OrdenController extends Controller
         }
 
         try {
-        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio) {
+        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio, $esSeparado) {
 
             $borrador = null;
             if ($borradorId) {
@@ -1060,6 +1075,7 @@ class OrdenController extends Controller
                 // Lo que el vendedor le prometió al cliente pasa a ser la fecha
                 // de entrega de una vez (ver abajo, al crear los ítems).
                 'fecha_sugerida_vendedor' => $data['fecha_sugerida_vendedor'] ?? null,
+                ...(\App\Support\Esquema::columna('ordenes', 'es_separado') ? ['es_separado' => $esSeparado] : []),
                 'es_compartida'     => $data['es_compartida'] ?? false,
                 'covendedor_id'     => ($data['es_compartida'] ?? false) ? ($data['covendedor_id'] ?? null) : null,
                 'factura_foto_url'  => $fotosFactura[0] ?? null,
@@ -1411,8 +1427,18 @@ class OrdenController extends Controller
                 // solo vuelve a ser un encargo cuando la orden quedó sin fecha.
                 if ($sup->notif_asignar_fecha && ! $tieneItemsCotizacionPendiente) {
                     $sinFecha = $fechaEntregaInicial === null;
+                    // Un separado no tiene fecha a propósito: el aviso dice que
+                    // espera al cliente y no es urgente.
+                    $separado = $sinFecha && $esSeparado;
 
-                    NotificacionService::crear(
+                    if ($separado) NotificacionService::crear(
+                        'asignar_fecha',
+                        'Orden separada: sin fecha todavía',
+                        "Orden {$orden->referencia} de {$ordenCargada->cliente->nombre} es un separado: el cliente avisa cuándo la quiere. Ponle la fecha cuando avise.",
+                        ['orden_id' => $orden->id],
+                        $sup->id,
+                    );
+                    else NotificacionService::crear(
                         'asignar_fecha',
                         $sinFecha ? 'Falta la fecha de entrega' : 'Revisar fecha de entrega',
                         $sinFecha
@@ -4688,13 +4714,36 @@ class OrdenController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
+        // Separado (usuario, 2026-12-11): el cliente pagó pero todavía no dice
+        // para cuándo. Con `separado` la orden queda sin fechas (no sale
+        // atrasada); ponerle fechas la saca de separado.
         $data = $request->validate([
-            'items'         => 'required|array|min:1',
+            'separado'      => 'nullable|boolean',
+            'items'         => 'required_unless:separado,true,1|array',
             'items.*.id'    => 'required|integer|exists:orden_items,id',
             'items.*.fecha' => 'required|date|after:2020-01-01|before:2100-01-01',
         ]);
 
         $orden = Orden::with(['items', 'cliente:id,nombre', 'vendedor:id,nombre,independiente'])->findOrFail($id);
+
+        if ($request->boolean('separado')) {
+            if (in_array($orden->estado, ['entregado', 'cancelado'], true)) {
+                return response()->json(['message' => 'Esta orden ya está cerrada.'], 422);
+            }
+            DB::transaction(function () use ($orden) {
+                $orden->items()->update(['fecha_entrega_prom' => null]);
+                foreach ($orden->items as $item) {
+                    \App\Models\Produccion::moverFechaCompromiso($item->id, null);
+                }
+                $orden->forceFill(['es_separado' => true, 'fecha_sugerida_vendedor' => null])->save();
+            });
+
+            return response()->json(['message' => 'La orden quedó como separado, sin fecha de entrega.']);
+        }
+
+        if (empty($data['items'])) {
+            return response()->json(['message' => 'Debes ingresar al menos una fecha.'], 422);
+        }
 
         // Verificar que todos los items pertenecen a esta orden
         $itemIdsOrden = $orden->items->pluck('id')->all();
@@ -4715,6 +4764,10 @@ class OrdenController extends Controller
                 if ($item) {
                     \App\Models\Produccion::moverFechaCompromiso($item->id, $itemData['fecha']);
                 }
+            }
+            // Ya tiene fecha: deja de ser separado.
+            if ($orden->es_separado) {
+                $orden->forceFill(['es_separado' => false])->save();
             }
         });
 

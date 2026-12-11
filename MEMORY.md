@@ -1421,6 +1421,17 @@ escribiendo precios (Fase 1b).
   tiene `acceso_entregas` no la puede entregar él (igual que hoy); al supervisor le sigue llegando "Asignar
   fecha de entrega". Elena sigue diciendo "Lista para entregar", no "lista para recoger": el usuario
   decidió dejarlo así (2026-11-28). Tests al final de `EntregaPorProductoTest`.
+- **Orden "separado", sin fecha de entrega todavía** (usuario, 2026-12-11, **sin subir**, trae **migración**
+  `2026_12_11_000001_separado_en_ordenes`, solo agrega `ordenes.es_separado`). El cliente paga al hacer la
+  orden pero no dice para cuándo; después avisa cuándo empezar a fabricar. En Nueva orden el interruptor
+  "Es un separado" esconde la fecha prometida (no aplica si se lo lleva todo ya); el servidor deja la orden y
+  sus productos sin fecha. Sin fecha nunca sale atrasada (y `estaAtrasada()` además mira la marca); al
+  supervisor le llega "Orden separada: sin fecha todavía" sin urgencia en vez de "Falta la fecha". En el
+  detalle, "Fechas de entrega" dice que es un separado; poner fechas lo quita y el botón "Es un separado:
+  dejarla sin fecha todavía" (`PATCH /ordenes/{id}/fechas-entrega` con `separado: true`) le quita las fechas
+  (también al taller). Chip "Separado" en la lista y el detalle, y "Separado: esperar fecha" en la pieza de
+  Producción. Por defecto mío (**falta confirmar**): el taller sí recibe la pieza (pendiente, sin fecha),
+  solo con el aviso; Editar orden no cambia la marca.
 - **Visitas asignadas en Citas** (usuario, 2026-11-30, **subido a `main`** ese día, commit 41cb6b9d, rama
   `claude/strange-wright-3123ba`, trae **migración** `2026_11_30_000001_crear_visitas`, solo crea tabla).
   Pedido: los vendedores le asignan a quien va a las casas a cotizar restauraciones "visitar a tal

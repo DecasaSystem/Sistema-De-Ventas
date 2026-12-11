@@ -1996,6 +1996,7 @@ let claveEnvio = globalThis.crypto?.randomUUID?.()
 const modoGuardarBorrador  = ref(false)
 const entregaInmediata     = ref(false)  // venta directa: el cliente se lleva los productos ya
 const recogeEnTienda       = ref(false)  // lo recoge en la tienda más tarde: no va en el camión
+const esSeparado           = ref(false)  // separado: pagó sin fecha de entrega todavía
 const enviarPdfAlGuardarBorrador = ref(false) // true solo si se usó "Guardar borrador y enviar PDF"
 const cooldown             = ref(0)   // segundos restantes antes de poder reintentar
 let   cooldownTimer        = null
@@ -2098,7 +2099,7 @@ function resumenParaCliente() {
     total,
     anticipo,
     saldo:              Math.max(0, total - anticipo),
-    fecha_entrega:      fechaSugeridaVendedor.value || null,
+    fecha_entrega:      separadoActivo.value ? null : (fechaSugeridaVendedor.value || null),
     tienda:             tiendas.value.find(t => t.id == tiendaId.value)?.nombre ?? null,
     envio: {
       departamento: departamentoEnvio.value || null,
@@ -2825,6 +2826,8 @@ const seLlevaTodo = computed(() =>
   items.value.length > 0 && items.value.every(i => sePuedeLlevar(i) && i._llevar_ahora)
 )
 const seLlevaAlgo = computed(() => items.value.some(i => sePuedeLlevar(i) && i._llevar_ahora))
+// Separado solo cuando algo queda por entregar: lo que se lleva todo hoy no lo es.
+const separadoActivo = computed(() => esSeparado.value && !seLlevaTodo.value)
 
 // El interruptor de arriba marca (o desmarca) todo lo que se pueda llevar.
 function marcarTodoParaLlevar(si) {
@@ -3114,7 +3117,8 @@ const resumenOrden = computed(() => {
     abonos,
     anticipo,
     saldo:       Math.max(0, valorTotal.value - anticipo),
-    fechaEntrega: fechaSugeridaVendedor.value || null,
+    fechaEntrega: separadoActivo.value ? null : (fechaSugeridaVendedor.value || null),
+    separado:    separadoActivo.value,
     envio:       [direccionEnvio.value, ciudadEnvio.value, departamentoEnvio.value].map(s => (s ?? '').trim()).filter(Boolean).join(', ') || null,
     notas:       notas.value.trim() || null,
     fotosFactura: facturaFotos.value.length,
@@ -3393,7 +3397,8 @@ function armarPayload() {
       // Siempre, también en 0: al seguir un borrador que lo tenía, quitarlo es mandarlo en 0.
       costo_envio:          costoEnvio.value,
       notas:                notas.value || undefined,
-      fecha_sugerida_vendedor: fechaSugeridaVendedor.value || undefined,
+      fecha_sugerida_vendedor: separadoActivo.value ? undefined : (fechaSugeridaVendedor.value || undefined),
+      es_separado:          separadoActivo.value || undefined,
       es_compartida:        esCompartida.value || undefined,
       tienda_abonada_id:    (tiendaAbonadaId.value && !esCompartida.value) ? tiendaAbonadaId.value : undefined,
       covendedor_id:        (esCompartida.value && covendedorId.value) ? covendedorId.value : undefined,
@@ -3682,7 +3687,7 @@ const camposBorrador = {
   descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput, costoEnvioInput,
   anticipo_pct, anticipo_monto, anticipo_metodo, anticipo_referencia,
   pagoSplit, anticipo_monto1_input, anticipo_metodo2, anticipo_referencia2,
-  notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata, recogeEnTienda,
+  notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata, recogeEnTienda, esSeparado,
   departamentoEnvio, ciudadEnvio, direccionEnvio,
   facturaFotos, firmaBlob, firmaUrl, anexoFotoFile, anexoFotoUrl, anexo,
   declaracionFotoFile, declaracionFotoUrl,
@@ -4019,6 +4024,7 @@ async function cargarBorradorServidor() {
     covendedorId.value          = o.covendedor_id ?? null
     tiendaAbonadaId.value       = o.tienda_abonada_id ?? null
     recogeEnTienda.value        = !!o.recoge_en_tienda
+    esSeparado.value            = !!o.es_separado
 
     departamentoEnvio.value = o.departamento_envio ?? ''
     ciudadEnvio.value       = o.ciudad_envio ?? ''
@@ -6785,20 +6791,45 @@ onBeforeUnmount(() => {
       <!-- La fecha que se acuerda acá ES la fecha de entrega: entra sola en la
            orden y en el taller. Antes era solo una referencia y alguien tenía
            que ir orden por orden poniendo la de verdad. -->
-      <div>
-        <label class="label">¿Para qué fecha se la prometiste al cliente?</label>
-        <input
-          v-model="fechaSugeridaVendedor"
-          type="date"
-          :min="hoy"
-          :class="['input', !fechaSugeridaVendedor ? 'border-amber-300 bg-amber-50' : '']"
-        />
-        <p v-if="fechaSugeridaVendedor" class="text-xs text-gray-500 mt-1">
-          Esta queda como la fecha de entrega de la orden. Producción trabaja con ella.
-        </p>
-        <p v-else class="text-xs text-amber-700 mt-1">
-          Sin esto la orden queda sin fecha de entrega y alguien tiene que ponérsela después.
-        </p>
+      <div class="space-y-2">
+        <!-- Separado (usuario, 2026-12-11): el cliente paga pero todavía no dice
+             para cuándo; él avisa cuándo empezar a fabricar. La orden queda sin
+             fecha y no sale atrasada; un supervisor se la pone en el detalle. -->
+        <div v-if="!seLlevaTodo" class="rounded-xl border p-3"
+          :class="esSeparado ? 'border-violet-300 bg-violet-50' : 'border-gray-200 bg-white'">
+          <label class="flex items-center gap-2.5 cursor-pointer select-none">
+            <div class="cursor-pointer"
+              @click="esSeparado = !esSeparado"
+              :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0', esSeparado ? 'bg-violet-600' : 'bg-gray-300']"
+            >
+              <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform', esSeparado ? 'translate-x-5' : 'translate-x-0.5']" />
+            </div>
+            <span class="text-sm font-medium text-gray-700">Es un separado: sin fecha de entrega todavía</span>
+          </label>
+          <p v-if="esSeparado" class="text-xs text-violet-700 mt-1.5 ml-[52px]">
+            La orden queda sin fecha y <strong>no sale atrasada</strong>. Cuando el cliente diga para cuándo lo quiere,
+            un supervisor le pone la fecha en el detalle de la orden.
+          </p>
+          <p v-else class="text-xs text-gray-400 mt-1.5 ml-[52px]">
+            Para cuando el cliente paga pero todavía no dice cuándo se lo entregan.
+          </p>
+        </div>
+
+        <div v-if="!esSeparado || seLlevaTodo">
+          <label class="label">¿Para qué fecha se la prometiste al cliente?</label>
+          <input
+            v-model="fechaSugeridaVendedor"
+            type="date"
+            :min="hoy"
+            :class="['input', !fechaSugeridaVendedor ? 'border-amber-300 bg-amber-50' : '']"
+          />
+          <p v-if="fechaSugeridaVendedor" class="text-xs text-gray-500 mt-1">
+            Esta queda como la fecha de entrega de la orden. Producción trabaja con ella.
+          </p>
+          <p v-else class="text-xs text-amber-700 mt-1">
+            Sin esto la orden queda sin fecha de entrega y alguien tiene que ponérsela después.
+          </p>
+        </div>
       </div>
 
       <!-- Notas -->

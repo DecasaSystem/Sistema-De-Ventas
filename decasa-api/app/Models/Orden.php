@@ -71,6 +71,7 @@ class Orden extends Model
         'canal',
         'entrega_inmediata',
         'recoge_en_tienda',
+        'es_separado',
         'tipo',
         'estado',
         'confirmada_en',
@@ -213,6 +214,7 @@ class Orden extends Model
             'fuera_del_pool_at' => 'datetime',
             'entrega_inmediata' => 'boolean',
             'recoge_en_tienda' => 'boolean',
+            'es_separado'      => 'boolean',
             'listo_entrega_at' => 'datetime',
             'factura_fotos'    => 'array',
             'anticipo_borrador' => 'array',
@@ -457,12 +459,17 @@ class Orden extends Model
     public function estaAtrasada(?\Carbon\CarbonInterface $hoy = null): bool
     {
         if (in_array($this->estado, self::ESTADOS_SIN_ATRASO, true)) return false;
+        // Separado: el cliente todavía no dice para cuándo (usuario, 2026-12-11).
+        if ($this->es_separado) return false;
         $hoy ??= \App\Services\RangoFechas::hoy();
 
         return $this->items->contains(fn (OrdenItem $i) => $i->estaAtrasado($hoy));
     }
 
-    /** La misma regla que estaAtrasada(), en la consulta (filtro "Atrasadas"). */
+    /**
+     * La misma regla que estaAtrasada(), en la consulta (filtro "Atrasadas").
+     * Un separado no necesita filtro aparte: sus productos no tienen fecha.
+     */
     public function scopeAtrasadas($query)
     {
         return $query->whereNotIn('estado', self::ESTADOS_SIN_ATRASO)

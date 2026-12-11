@@ -40,6 +40,16 @@ class ProduccionController extends Controller
         . 'cliente_id,vendedor_id,tienda_id';
 
     /**
+     * La cabecera más "separado" (pagó sin fecha todavía, 2026-12-11) cuando la
+     * columna existe: el taller ve que esa pieza espera a que el cliente avise.
+     */
+    private static function cabeceraOrden(): string
+    {
+        return self::CABECERA_ORDEN
+            . (\App\Support\Esquema::columna('ordenes', 'es_separado') ? ',es_separado' : '');
+    }
+
+    /**
      * GET /api/produccion
      * Supervisor: todos. Vendedor: solo los suyos. Ebanista/tapicero/despachador: no accede aquí.
      */
@@ -57,7 +67,7 @@ class ProduccionController extends Controller
 
         $query = Produccion::with([
             'ordenItem.producto:id,nombre,categoria,foto_url',
-            'ordenItem.orden:' . self::CABECERA_ORDEN,
+            'ordenItem.orden:' . self::cabeceraOrden(),
             'ordenItem.orden.cliente:id,nombre,telefono',
             'ordenItem.orden.vendedor:id,nombre',
             'ordenItem.orden.tienda:id,nombre',
@@ -156,7 +166,7 @@ class ProduccionController extends Controller
 
         $pasos = ProduccionPaso::with([
             'produccion.ordenItem.producto:id,nombre,categoria,foto_url',
-            'produccion.ordenItem.orden:' . self::CABECERA_ORDEN,
+            'produccion.ordenItem.orden:' . self::cabeceraOrden(),
             'produccion.ordenItem.orden.cliente:id,nombre,telefono',
             'produccion.ordenItem.orden.vendedor:id,nombre',
             'produccion.ordenItem.orden.tienda:id,nombre',
@@ -200,7 +210,7 @@ class ProduccionController extends Controller
 
         $pasos = ProduccionPaso::with([
             'produccion.ordenItem.producto:id,nombre,categoria,foto_url',
-            'produccion.ordenItem.orden:' . self::CABECERA_ORDEN,
+            'produccion.ordenItem.orden:' . self::cabeceraOrden(),
             'produccion.ordenItem.orden.cliente:id,nombre,telefono',
             'produccion.ordenItem.orden.vendedor:id,nombre',
             'produccion.ordenItem.orden.tienda:id,nombre',
