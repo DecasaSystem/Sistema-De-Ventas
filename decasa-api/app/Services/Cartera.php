@@ -51,7 +51,10 @@ class Cartera
                 {$pagado}  AS total_pagado
             ");
 
-        if ($usuario->rol === 'vendedor') {
+        // Todo el que no es supervisor ve la cartera como un vendedor: lo suyo y
+        // lo de su tienda (antes solo el rol 'vendedor'; los demás roles veían
+        // la de toda la empresa). Revisión de seguridad, H11.
+        if ($usuario->rol !== 'supervisor') {
             $q->where(function ($w) use ($usuario) {
                 $w->where('o.vendedor_id', $usuario->id)
                   ->orWhere('o.covendedor_id', $usuario->id);

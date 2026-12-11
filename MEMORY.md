@@ -103,6 +103,10 @@ escribiendo precios (Fase 1b).
   LEEN la orden desde sus pantallas. Regla para código nuevo: para "ve todo" usar
   `Usuario::veTodasLasOrdenes()`, nunca `rol === 'vendedor'` (falla abierta para los demás
   roles; los roles de Gestión tienen claves propias).
+  **2026-12-11, sin subir:** segundo grupo arreglado (H8, H9, H10, H11, H12, H17; detalle en el
+  informe, §5). Exportar clientes queda solo para el supervisor. Pendientes: H7 y H16 esperan
+  decisión del dueño; H15 y H19 se revisan en el panel de producción; H6, H13, H14 y H18 son
+  técnicos.
 - Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
   `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
   usuario si siguen vivas antes de basarse en ellas.

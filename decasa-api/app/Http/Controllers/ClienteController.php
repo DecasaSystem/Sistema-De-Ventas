@@ -97,14 +97,24 @@ class ClienteController extends Controller
      * GET /api/clientes/{id}
      * Retorna el cliente con sus estadísticas.
      */
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
         $cliente = Cliente::findOrFail($id);
+
+        // Los clientes son compartidos (cualquiera los busca para atenderlos),
+        // pero sus órdenes no: las cuentas salen solo de las que esta persona
+        // puede ver (Orden::visiblesPara, regla 5 de AGENT.md). Antes sumaban
+        // también las de otras tiendas. Revisión de seguridad, H9.
+        $usuario  = $request->user();
+        $visibles = $usuario->veTodasLasOrdenes()
+            ? null
+            : Orden::visiblesPara($usuario)->where('cliente_id', $id)->select('id');
 
         // Estadísticas en una sola query
         $stats = DB::table('ordenes as o')
             ->leftJoin('pagos as p', 'p.orden_id', '=', 'o.id')
             ->where('o.cliente_id', $id)
+            ->when($visibles, fn ($q) => $q->whereIn('o.id', $visibles))
             ->selectRaw('
                 COUNT(DISTINCT o.id)                          AS total_ordenes,
                 MAX(o.created_at)                             AS ultima_compra,
@@ -115,6 +125,7 @@ class ClienteController extends Controller
         // Canal más usado
         $canalFrec = DB::table('ordenes')
             ->where('cliente_id', $id)
+            ->when($visibles, fn ($q) => $q->whereIn('id', $visibles))
             ->whereNotNull('canal')
             ->select('canal', DB::raw('COUNT(*) as total'))
             ->groupBy('canal')
@@ -368,6 +379,9 @@ class ClienteController extends Controller
         ])
             ->withSum('pagos', 'monto')
             ->where('cliente_id', $id)
+            // Solo las que esta persona puede abrir; GET /ordenes/{id} le
+            // negaba las mismas que aquí le salían con montos y saldo (H9).
+            ->visiblesPara($request->user())
             ->orderByDesc('created_at')
             ->paginate(15);
 

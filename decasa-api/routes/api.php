@@ -323,7 +323,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // Clientes
     Route::get('/clientes',               [ClienteController::class, 'index']);
     Route::post('/clientes',              [ClienteController::class, 'store']);
-    Route::get('/clientes/exportar',      [ClienteController::class, 'exportar']);
+    // Buscar clientes para atenderlos es de todos; sacar la base completa
+    // (cédulas, teléfonos, direcciones, lo comprado) en un Excel, no. H10.
+    Route::get('/clientes/exportar',      [ClienteController::class, 'exportar'])->middleware('role:supervisor');
     Route::get('/clientes/verificar-duplicado', [ClienteController::class, 'verificarDuplicado']);
     Route::get('/clientes/{id}',          [ClienteController::class, 'show']);
     Route::put('/clientes/{id}',          [ClienteController::class, 'update']);
@@ -361,7 +363,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // La hoja de entrega para imprimir: lo que va, el total y lo que se cobra.
     Route::get('/ordenes/{id}/orden-entrega',           [DespachoController::class, 'ordenEntrega'])->whereNumber('id');
     Route::post('/ordenes/{id}/reenviar-cotizacion',    [OrdenController::class, 'reenviarCotizacion']);
-    Route::patch('/ordenes/{id}/fechas-entrega',        [OrdenController::class, 'asignarFechas']);
+    Route::patch('/ordenes/{id}/fechas-entrega',        [OrdenController::class, 'asignarFechas'])
+        // Solo el supervisor corrige fechas (la pantalla solo se la muestra a él). H8.
+        ->middleware('role:supervisor');
 
     // Numeración: convertir a serie (FV2/R) y corregir consecutivos. Solo
     // supervisor — el permiso se valida dentro del controlador.
@@ -754,14 +758,16 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/{id}/deshacer-pago',       [ComisionController::class, 'deshacerPago'])->middleware('role:supervisor')->whereNumber('id');
     });
 
-    // Redes (módulo WhatsApp centralizado)
-    Route::get('/redes/conversaciones',                       [RedesController::class, 'index']);
-    Route::post('/redes/conversaciones/{id}/tomar',           [RedesController::class, 'tomar']);
-    Route::post('/redes/conversaciones/{id}/terminar',        [RedesController::class, 'terminar']);
+    // Redes (módulo WhatsApp centralizado). La bandeja trae teléfonos, nombres
+    // y el chat con el bot, y "tomar" silencia al bot para ese cliente: va con
+    // el permiso de Redes, como la pantalla y el canal en tiempo real. H12.
+    Route::get('/redes/conversaciones',                       [RedesController::class, 'index'])->middleware('permiso:acceso_redes,supervisor');
+    Route::post('/redes/conversaciones/{id}/tomar',           [RedesController::class, 'tomar'])->middleware('permiso:acceso_redes,supervisor');
+    Route::post('/redes/conversaciones/{id}/terminar',        [RedesController::class, 'terminar'])->middleware('permiso:acceso_redes,supervisor');
     Route::delete('/redes/conversaciones/terminadas',         [RedesController::class, 'limpiarTerminadas'])->middleware('role:supervisor');
     // Métricas no es un módulo aparte: va junto con Redes.
     Route::get('/redes/metricas',                             [RedesController::class, 'metricas'])->middleware('permiso:acceso_redes');
-    Route::get('/redes/catalogos',                            [RedesController::class, 'catalogos']);
+    Route::get('/redes/catalogos',                            [RedesController::class, 'catalogos']); // enlaces públicos de catálogos: sin permiso
 
     // Citas
     Route::get('/citas',          [CitaController::class, 'index']);

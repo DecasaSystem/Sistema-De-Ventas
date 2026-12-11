@@ -578,4 +578,69 @@ class VerOrdenesCompartidasTest extends TestCase
         $this->assertFalse(\App\Services\CambiosDePlata::requiereAprobacion($jefa, $orden));
         $this->assertFalse(\App\Services\CambiosDePlata::edicionVencida($jefa, $orden));
     }
+    // ── Segundo grupo de la revisión de seguridad (H8–H12, H17) ──────────────
+
+    public function test_solo_el_supervisor_corrige_fechas_de_entrega(): void
+    {
+        $marta = $this->vendedor('Marta', 1);
+        $orden = Orden::create([
+            'cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id,
+            'estado' => 'en_produccion', 'valor_total' => 500000,
+        ]);
+
+        foreach ([$marta, $this->conRol('Conductor', 'conductor', 1)] as $u) {
+            $this->actingAs($u)
+                ->patchJson("/api/ordenes/{$orden->id}/fechas-entrega", ['items' => [['id' => 1, 'fecha' => '2027-01-10']]])
+                ->assertStatus(403);
+        }
+    }
+
+    public function test_las_ordenes_de_un_cliente_salen_solo_las_que_uno_puede_ver(): void
+    {
+        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
+        $marta = $this->vendedor('Marta', 1);
+        $otra  = $this->vendedor('Otra', 3);
+        $suya  = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $marta->id, 'estado' => 'en_produccion', 'valor_total' => 500000]);
+        $ajena = Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => $otra->id,  'estado' => 'en_produccion', 'valor_total' => 800000]);
+
+        $ids = collect($this->actingAs($marta)->getJson('/api/clientes/1/ordenes')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertContains($suya->id, $ids);
+        $this->assertNotContains($ajena->id, $ids);
+
+        // Y el resumen del cliente cuenta solo esa.
+        $this->assertSame(1, $this->actingAs($marta)->getJson('/api/clientes/1')->assertOk()->json('total_ordenes'));
+    }
+
+    public function test_sacar_la_base_de_clientes_es_solo_del_supervisor(): void
+    {
+        $this->actingAs($this->vendedor('Marta', 1))->getJson('/api/clientes/exportar')->assertStatus(403);
+        $this->actingAs($this->conRol('Conductor', 'conductor', 1))->getJson('/api/clientes/exportar')->assertStatus(403);
+    }
+
+    public function test_el_ranking_de_vendedores_no_se_exporta_sin_ser_supervisor(): void
+    {
+        $this->actingAs($this->vendedor('Marta', 1))
+            ->getJson('/api/reportes/exportar?tipo=vendedores')
+            ->assertStatus(403);
+    }
+
+    public function test_la_bandeja_de_redes_pide_el_permiso_de_redes(): void
+    {
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('acceso_redes')->default(false));
+        $conductor = $this->conRol('Conductor', 'conductor', 1);
+
+        $this->actingAs($conductor)->getJson('/api/redes/conversaciones')->assertStatus(403);
+        $this->actingAs($conductor)->postJson('/api/redes/conversaciones/1/tomar')->assertStatus(403);
+    }
+
+    public function test_el_despacho_de_una_orden_ajena_no_se_ve(): void
+    {
+        $this->conTaller();
+        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Decasa Unicentro']);
+        $orden = Orden::create(['cliente_id' => 1, 'tienda_id' => 3, 'vendedor_id' => 99, 'estado' => 'listo_entrega', 'valor_total' => 800000]);
+
+        $this->actingAs($this->vendedor('Marta', 1))
+            ->getJson("/api/despacho/por-orden/{$orden->id}")
+            ->assertStatus(403);
+    }
 }

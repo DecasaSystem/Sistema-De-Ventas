@@ -396,6 +396,20 @@ de la mudanza).
 Suite completa después de los cinco arreglos: 750 pruebas, 10 fallos, todos en las 6 clases
 preexistentes de `MEMORY.md` (ninguno nuevo). `npx vite build` sin errores.
 
+**Segundo grupo (2026-12-11, sin subir):**
+
+| Hallazgo | Estado | Qué se hizo | Prueba |
+|---|---|---|---|
+| H8 | Arreglado | `PATCH /ordenes/{id}/fechas-entrega` con `role:supervisor` (la pantalla ya solo se la mostraba a él). | `VerOrdenesCompartidasTest` |
+| H9 | Arreglado | `ClienteController::ordenes` con `visiblesPara()`; el resumen de `show()` cuenta solo las órdenes que se pueden ver. | `VerOrdenesCompartidasTest` |
+| H10 | Arreglado (back + front) | `GET /clientes/exportar` con `role:supervisor`; el botón de Clientes solo le sale al supervisor. | `VerOrdenesCompartidasTest` |
+| H11 | Arreglado | `reportes/exportar?tipo=vendedores` solo supervisor; `stats/tendencia` ignora `vendedor_id` si no es supervisor. Mismo patrón de H2 en `StatsController` (panel, productos, categorías…), `ReporteController` y `Services/Cartera`: `rol !== 'supervisor'` en vez de `rol === 'vendedor'` (al vendedor no le cambia nada). | `VerOrdenesCompartidasTest` |
+| H12 | Arreglado | Bandeja de Redes (`index`, `tomar`, `terminar`) con `permiso:acceso_redes,supervisor`. `/redes/catalogos` queda abierto: solo da los enlaces públicos. | `VerOrdenesCompartidasTest`, `RedesWebhookAgentesTest` (ajustada: quien toma la tarjeta tiene el permiso) |
+| H17 | Arreglado | `despacho/por-orden` con la misma puerta que `entregasDe`; `POST /consultas-costo` exige `laPuedeEditar` sobre la orden. | `VerOrdenesCompartidasTest` |
+
+Suite completa: 756 pruebas, los mismos 10 fallos preexistentes. `npx vite build` sin errores.
+Quedan: H6, H7 (decisión del dueño), H13, H14, H15 y H19 (revisar en producción), H16 (decisión), H18.
+
 ## 6. Orden sugerido para arreglar
 
 1. H5 (revocar tokens al desactivar) y H15 (verificar cuentas del seeder): cambios pequeños.

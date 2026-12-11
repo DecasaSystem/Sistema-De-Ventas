@@ -7,6 +7,7 @@ use App\Models\ConsultaCosto;
 use App\Models\ConsultaCostoDesglose;
 use App\Models\ConsultaCostoItem;
 use App\Models\ConsultaCostoMensaje;
+use App\Models\Orden;
 use App\Models\OrdenItem;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
@@ -128,6 +129,13 @@ class ConsultaCostoController extends Controller
             'asignado_a_id'     => 'required|integer|exists:usuarios,id',
             'notas_adicionales' => 'nullable|string|max:1000',
         ]);
+
+        // Solo se consulta el costo de una orden que uno puede editar (la suya,
+        // la de su tienda o el supervisor). Antes se podía abrir una consulta
+        // sobre cualquier orden y mandarle el aviso al taller. H17.
+        if (! Orden::findOrFail($data['orden_id'])->laPuedeEditar($usuario)) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
 
         // Verificar que el receptor es supervisor o ebanista activo
         $receptor = Usuario::findOrFail($data['asignado_a_id']);

@@ -153,8 +153,15 @@ class ReporteController extends Controller
             'tipo' => 'required|in:ventas,vendedores,productos-top,pendientes,retrasos',
         ]);
 
-        // Vendedores solo exportan sus propios datos
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        // El ranking de vendedores (lo cobrado por cada uno) es del supervisor,
+        // igual que /reportes/vendedores. H11.
+        if ($data['tipo'] === 'vendedores' && $user->rol !== 'supervisor') {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
+        // Todo el que no es supervisor exporta solo lo suyo (antes solo el rol
+        // 'vendedor'; un conductor o un rol de Gestión sacaba toda la empresa). H11.
+        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
 
         [$rows, $headings, $filename, $title, $totals, $meta] = match ($data['tipo']) {
             'ventas'        => $this->rowsVentas($request, $vendedorId),
@@ -512,7 +519,7 @@ class ReporteController extends Controller
     private function buildRetrasos(Request $request): array
     {
         $user = $request->user();
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $vendedorId = $user->rol !== 'supervisor' ? $user->id : null;
 
         return DB::table('ordenes as o')
             ->join('clientes as c',         'c.id',            '=', 'o.cliente_id')
@@ -720,7 +727,7 @@ class ReporteController extends Controller
         // Al vendedor se le dice de dónde es la lista: la de su tienda, no la
         // de todas, aunque no haya elegido ninguna.
         $usuario = $r->user();
-        $meta = $usuario->rol === 'vendedor'
+        $meta = $usuario->rol !== 'supervisor'
             ? ($usuario->independiente || ! $usuario->tienda_default_id
                 ? 'Mis ventas'
                 : 'Tienda: ' . (DB::table('tiendas')->where('id', $usuario->tienda_default_id)->value('nombre') ?? ''))

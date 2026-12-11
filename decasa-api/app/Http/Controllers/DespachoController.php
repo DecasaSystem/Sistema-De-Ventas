@@ -675,8 +675,16 @@ class DespachoController extends Controller
      * Devuelve los datos del despacho_item y despacho para una orden entregada.
      * Accesible por supervisor, vendedor y conductor.
      */
-    public function porOrden(int $ordenId)
+    public function porOrden(Request $request, int $ordenId)
     {
+        // La misma puerta que entregasDe: antes cualquiera con sesión veía el
+        // despacho de cualquier orden (conductor, quién entregó, notas). H17.
+        $usuario = $request->user();
+        $orden   = Orden::findOrFail($ordenId);
+        if (! $orden->laPuedeVer($usuario) && ! $usuario->acceso_despacho && ! $usuario->facturacion) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
         $item = DespachoItem::with([
             'despacho.conductor:id,nombre',
             'despacho.entregadoPor:id,nombre',

@@ -237,7 +237,9 @@ onUnmounted(() => {
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Clientes</h2>
+      <!-- Exportar la base completa es solo del supervisor (el servidor también lo exige). -->
       <button
+        v-if="auth.isSupervisor"
         @click="exportar"
         :disabled="exportando || loading"
         class="text-sm text-green-600 font-medium px-3 py-1.5 rounded-lg border border-green-200 hover:bg-green-50 transition-colors flex items-center gap-1 disabled:opacity-50"
