@@ -14,7 +14,9 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
 import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
 
-const props = defineProps({ show: Boolean })
+// inicial (opcional): abrir ya con el producto y el prefabricado escogidos,
+// desde "A producción" de Prefabricados: { productos: [{id,nombre,categoria}], prefabricadoId, cantidad }
+const props = defineProps({ show: Boolean, inicial: { type: Object, default: null } })
 const emit  = defineEmits(['close', 'creada'])
 
 const toast = useToast()
@@ -160,7 +162,18 @@ async function buscarCatalogo() {
   finally { buscando.value = false }
 }
 
+// Una fila armada solo con id y nombre no trae si lleva tela o tallas: se
+// busca la de la Reserva, la misma que da el buscador.
+async function completarFila(fila) {
+  if (fila.producto?.es_tapizado !== undefined) return fila
+  try {
+    const { data } = await getReservaInventario(fila.producto?.nombre ?? '', 1, '')
+    return (data.data ?? []).find(r => r.producto_id === fila.producto_id) ?? fila
+  } catch { return fila }
+}
+
 async function elegirProducto(fila) {
+  fila = await completarFila(fila)
   productoSel.value = fila
   resultados.value = []
   busqueda.value = fila.producto?.nombre ?? ''
@@ -311,7 +324,17 @@ function cerrar() {
   setTimeout(resetear, 200)
 }
 
-watch(() => props.show, (v) => { if (v) resetear() })
+watch(() => props.show, (v) => {
+  if (!v) return
+  resetear()
+  const ini = props.inicial
+  if (!ini?.productos?.length) return
+  cantidad.value = ini.cantidad || 1
+  const filas = ini.productos.map(p => ({ producto_id: p.id, producto: { id: p.id, nombre: p.nombre, categoria: p.categoria } }))
+  // Un solo producto: queda escogido. Varios: se ofrecen para escoger.
+  if (filas.length === 1) elegirProducto(filas[0])
+  else resultados.value = filas
+})
 </script>
 
 <template>
@@ -506,6 +529,7 @@ watch(() => props.show, (v) => { if (v) resetear() })
           v-if="modo === 'catalogo' && productoSel"
           v-model="prefab"
           :producto-id="productoSel.producto_id"
+          :preferido="inicial?.prefabricadoId ?? null"
           :cantidad-max="Number(cantidad) || 1"
           @elegido="e => pasosSel = quitarPasos(pasosSel, e.sugeridos)"
           @quitado="e => pasosSel = devolverPasos(pasosSel, e.sugeridos)"

@@ -534,7 +534,13 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   arrancar: si no alcanza, 422 y no se crea ni arranca nada. Una pieza usa un solo
   prefabricado. **Si la pieza se cancela o se borra, vuelve** (movimiento `devuelto`,
   `MovimientoPrefabricado::devolverDe`, llamado desde el modelo y desde cada cancelación por
-  consulta directa: Devoluciones, cancelar lo que falta, `CancelacionDeOrden`). Tests en
+  consulta directa: Devoluciones, cancelar lo que falta, `CancelacionDeOrden`). **Se escogen del
+  inventario** (usuario, 2026-12-11: "es mejor elegir y recargar stock como en Reserva"): el botón
+  es "Agregar stock": se busca el producto, y las unidades se suman al prefabricado que ya tiene ese
+  producto (o a uno nuevo con su nombre, etapa y medida; si coincide en etapa y medida con uno que ya
+  existe, se suma a ese). Lo que no está en el inventario se crea a mano. Cada tarjeta con producto
+  tiene "A producción" (supervisor o quien maneja Producción): abre Producir con el producto y ese
+  prefabricado ya escogidos. Tests en
   `PrefabricadosTest` y al final de `ProducirParaReservaTest`.
 
 ### 6.7 Telas y módulos clonados

@@ -825,6 +825,11 @@ escribiendo precios (Fase 1b).
   los cambia ("puede que ya esté lijado"). Por defecto mío (**falta confirmar**): una pieza usa un solo
   prefabricado; si se cancela o se borra, el prefabricado vuelve entero (si se dañó, se saca con una salida);
   no se ofrece en restauraciones ni en piezas ya empezadas; los de otra medida salen con aviso, no se esconden.
+  **Subida a `main`** (3a97c4bd). Mismo día (usuario: "son productos que ya están en el inventario… es mejor
+  elegir y recargar stock"): "Agregar stock" escoge el producto del inventario y suma unidades; a mano solo
+  lo que no está en el inventario; "A producción" en cada tarjeta abre Producir con todo escogido (sin migración,
+  solo front). Por defecto mío (**falta confirmar**): "A producción" lo ven el supervisor y quien maneja
+  Producción (no quien solo tiene Reserva), y arranca con 1 unidad.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

@@ -25,6 +25,8 @@ import { cloudinaryOpt } from '@/utils/cloudinary'
 import { comprimirAlTomar } from '@/utils/comprimirImagen'
 import { useToast } from '@/composables/useToast'
 import { confirmar } from '@/composables/useConfirmar'
+import { useAuthStore } from '@/stores/auth'
+import ProducirModal from '@/components/produccion/ProducirModal.vue'
 
 const toast = useToast()
 
@@ -71,6 +73,128 @@ onMounted(cargar)
 
 const nombreEtapa = (clave) => etapas.value.find(e => e.clave === clave)?.nombre || clave
 const fotoDe = (p) => p.foto_url || p.productos?.find(x => x.foto_url)?.foto_url || null
+
+// ── Agregar stock escogiendo del inventario ─────────────────────────────
+// Usuario, 2026-12-11: "son productos que ya están en el inventario… es mejor
+// escoger y recargar stock como en Reserva que crearlos todos de nuevo". Se
+// escoge el producto y se le suman unidades al prefabricado que ya tiene (o se
+// crea uno con ese producto, su nombre y su foto). Lo que no está en el
+// inventario se crea a mano con el formulario de siempre.
+const agAbierto   = ref(false)
+const agBusca     = ref('')
+const agResult    = ref([])
+const agBuscando  = ref(false)
+const agProducto  = ref(null)     // { id, nombre, foto_url, categoria }
+const agExistentes = ref([])      // prefabricados activos de ese producto
+const agCargando  = ref(false)
+const agDestino   = ref(null)     // id del prefabricado al que se suma, o 'nuevo'
+const agEtapa     = ref('')
+const agMedida    = ref('')
+const agMedidas   = ref([])       // medidas del producto (sugerencias)
+const agCant      = ref(1)
+const agGuardando = ref(false)
+const agError     = ref('')
+
+function abrirAgregar() {
+  agBusca.value = ''
+  agResult.value = []
+  agProducto.value = null
+  agExistentes.value = []
+  agDestino.value = null
+  agError.value = ''
+  agAbierto.value = true
+}
+
+let agEspera = null
+watch(agBusca, (t) => {
+  clearTimeout(agEspera)
+  if (t.trim().length < 2) { agResult.value = []; return }
+  agEspera = setTimeout(async () => {
+    agBuscando.value = true
+    try {
+      const { data } = await buscarProductos(t.trim())
+      agResult.value = (Array.isArray(data) ? data : data.data || []).slice(0, 12)
+    } catch { agResult.value = [] } finally { agBuscando.value = false }
+  }, 300)
+})
+
+async function agEscoger(p) {
+  agProducto.value = { id: p.id, nombre: p.nombre, foto_url: p.foto_url, categoria: p.categoria }
+  agEtapa.value = ''
+  agMedida.value = ''
+  agCant.value = 1
+  agError.value = ''
+  agCargando.value = true
+  agMedidas.value = []
+  try {
+    const [{ data }, medidas] = await Promise.all([
+      getPrefabricados({ producto_id: p.id }),
+      api.get(`/productos/${p.id}/variante-configs`, { silencioso: true }).then(r => r.data).catch(() => []),
+    ])
+    agExistentes.value = data.data ?? []
+    if (!etapas.value.length) etapas.value = data.etapas ?? []
+    agMedidas.value = [...new Set((medidas ?? []).flatMap(g => (g.items ?? []).map(i => i.opcion_nombre)).filter(Boolean))]
+    // Si ya tiene uno solo, se le suma a ese; con varios, la persona escoge.
+    agDestino.value = agExistentes.value.length === 1 ? agExistentes.value[0].id : (agExistentes.value.length ? null : 'nuevo')
+  } catch (e) {
+    agError.value = primerError(e) || 'No se pudo cargar.'
+  } finally {
+    agCargando.value = false
+  }
+}
+
+const normalizarMedida = (m) => String(m ?? '').trim().toLowerCase().replace(',', '.').replace(/\s+|m(ts?)?\.?$/g, '')
+
+async function guardarAgregar() {
+  const c = Number(agCant.value)
+  if (!Number.isInteger(c) || c < 1) { agError.value = 'Escribe cuántas llegaron.'; return }
+  if (!agDestino.value) { agError.value = 'Escoge a cuál se le suman.'; return }
+  agGuardando.value = true
+  agError.value = ''
+  try {
+    let destino = agDestino.value
+    // "Otro" con la misma etapa y medida que uno que ya existe: se suma a ese,
+    // no se crea un repetido.
+    if (destino === 'nuevo') {
+      const igual = agExistentes.value.find(x => (x.etapa || '') === agEtapa.value && normalizarMedida(x.medida) === normalizarMedida(agMedida.value))
+      if (igual) destino = igual.id
+    }
+    if (destino === 'nuevo') {
+      await crearPrefabricado({
+        nombre: agProducto.value.nombre,
+        etapa: agEtapa.value || null,
+        medida: agMedida.value.trim() || null,
+        producto_ids: [agProducto.value.id],
+        cantidad_inicial: c,
+      })
+    } else {
+      await moverPrefabricado(destino, { tipo: 'entrada', cantidad: c, motivo: null })
+    }
+    toast.success(`Se agregaron ${c} a Prefabricados.`)
+    agAbierto.value = false
+    cargar()
+  } catch (e) {
+    agError.value = primerError(e) || 'No se pudo guardar.'
+  } finally {
+    agGuardando.value = false
+  }
+}
+
+function crearAMano() {
+  agAbierto.value = false
+  abrirNuevo()
+}
+
+// ── Mandar a producción ─────────────────────────────────────────────────
+// Abre "Producir" con el producto y este prefabricado ya escogidos.
+const auth = useAuthStore()
+const puedeMandar = computed(() => auth.isSupervisor || auth.gestionaProduccion)
+const producirAbierto = ref(false)
+const producirInicial = ref(null)
+function mandarAProduccion(p) {
+  producirInicial.value = { productos: p.productos, prefabricadoId: p.id, cantidad: 1 }
+  producirAbierto.value = true
+}
 
 // ── Crear / editar ──────────────────────────────────────────────────────
 const formAbierto = ref(false)
@@ -302,9 +426,9 @@ function primerError(e) {
         class="rounded-full bg-amber-100 text-amber-700 text-xs font-semibold px-3 py-1">
         {{ resumen.bajo_minimo }} con pocas
       </button>
-      <button type="button" @click="abrirNuevo"
+      <button type="button" @click="abrirAgregar"
         class="flex items-center gap-1 bg-blue-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-blue-700">
-        <PlusIcon class="w-4 h-4" /> Nuevo
+        <PlusIcon class="w-4 h-4" /> Agregar stock
       </button>
     </div>
 
@@ -342,7 +466,7 @@ function primerError(e) {
     <EmptyState v-else-if="!lista.length"
       :message="archivados ? 'No hay prefabricados archivados.'
         : (busqueda || etapa || existencia) ? 'Ningún prefabricado coincide con el filtro.'
-        : 'Todavía no hay prefabricados. Crea el primero con “Nuevo”: por ejemplo, Esqueleto silla Bali.'" />
+        : 'Todavía no hay prefabricados. Usa “Agregar stock”, escoge el producto del inventario y cuántos hay.'" />
     <ul v-else class="space-y-2" :class="{ 'opacity-60': cargando }">
       <li v-for="p in lista" :key="p.id" class="bg-white rounded-xl shadow-sm p-3">
         <div class="flex gap-3">
@@ -380,6 +504,10 @@ function primerError(e) {
             class="rounded-lg bg-gray-100 text-gray-700 px-2.5 py-1.5 text-xs font-semibold">
             Contar
           </button>
+          <button v-if="puedeMandar && p.productos.length" type="button" @click="mandarAProduccion(p)" :disabled="p.cantidad === 0"
+            class="rounded-lg bg-purple-600 text-white px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40">
+            A producción
+          </button>
           <div class="flex-1" />
           <button type="button" @click="abrirHistorial(p)" class="rounded-lg text-gray-500 px-2 py-1.5" aria-label="Historial">
             <ClockIcon class="w-4 h-4" />
@@ -400,6 +528,137 @@ function primerError(e) {
         {{ archivados ? 'Volver a los activos' : 'Ver archivados' }}
       </button>
     </div>
+
+    <!-- Hoja: agregar stock (del inventario) -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="agAbierto" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="agAbierto = false">
+          <div class="absolute inset-0 bg-black/40" @click="agAbierto = false" />
+          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100">
+              <h3 class="text-base font-bold text-gray-800">Agregar stock</h3>
+              <button type="button" @click="agAbierto = false" class="text-gray-400" aria-label="Cerrar"><XMarkIcon class="w-6 h-6" /></button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <!-- 1. Escoger el producto -->
+              <template v-if="!agProducto">
+                <div class="relative">
+                  <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                  <input v-model="agBusca" placeholder="Buscar producto del inventario..." autofocus
+                    class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                </div>
+                <div v-if="agBuscando" class="flex justify-center py-2"><IconoS class="w-5 h-5 text-gray-400" /></div>
+                <p v-else-if="agBusca.trim().length < 2" class="text-xs text-gray-500">
+                  Escribe el nombre del producto (Silla Bali, Cama Milán…). Lo que tienes se guarda como prefabricado de ese producto.
+                </p>
+                <p v-else-if="!agResult.length" class="text-xs text-gray-500">No aparece en el inventario.</p>
+                <ul v-if="agResult.length" class="divide-y divide-gray-100 rounded-xl border border-gray-200">
+                  <li v-for="r in agResult" :key="r.id">
+                    <button type="button" @click="agEscoger(r)" class="w-full min-w-0 flex items-center gap-3 px-3 py-2 text-left hover:bg-gray-50">
+                      <img v-if="r.foto_url" :src="cloudinaryOpt(r.foto_url, 96)" data-sin-visor alt="" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                      <span v-else class="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0"><PhotoIcon class="w-5 h-5 text-gray-300" /></span>
+                      <span class="min-w-0">
+                        <span class="block text-sm font-semibold text-gray-800 line-clamp-2">{{ r.nombre }}</span>
+                        <span v-if="r.categoria" class="block text-xs text-gray-500">{{ r.categoria }}</span>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+                <button type="button" @click="crearAMano" class="text-xs font-semibold text-purple-700 underline">
+                  No está en el inventario: crearlo a mano
+                </button>
+              </template>
+
+              <!-- 2. A cuál se le suma y cuántas -->
+              <template v-else>
+                <div class="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2">
+                  <img v-if="agProducto.foto_url" :src="cloudinaryOpt(agProducto.foto_url, 96)" data-sin-visor alt="" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                  <span v-else class="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0"><PhotoIcon class="w-5 h-5 text-gray-300" /></span>
+                  <p class="flex-1 min-w-0 text-sm font-semibold text-gray-800 line-clamp-2">{{ agProducto.nombre }}</p>
+                  <button type="button" @click="agProducto = null" class="text-xs text-purple-700 underline">Cambiar</button>
+                </div>
+
+                <div v-if="agCargando" class="flex justify-center py-4"><IconoS class="w-6 h-6 text-purple-500" /></div>
+                <template v-else>
+                  <fieldset v-if="agExistentes.length" class="min-w-0 space-y-2">
+                    <legend class="text-sm font-medium text-gray-700 mb-1">¿A cuál se le suman?</legend>
+                    <button v-for="x in agExistentes" :key="x.id" type="button" @click="agDestino = x.id"
+                      :class="['w-full min-w-0 flex items-center gap-3 rounded-xl border-2 px-3 py-2 text-left',
+                        agDestino === x.id ? 'border-purple-500 bg-purple-50' : 'border-gray-200 bg-white']">
+                      <span class="flex-1 min-w-0">
+                        <span class="block text-sm font-semibold text-gray-800 line-clamp-2">{{ x.nombre }}</span>
+                        <span class="mt-0.5 flex flex-wrap gap-1">
+                          <span v-if="x.etapa" class="rounded-full bg-purple-100 text-purple-700 text-xs font-semibold px-2 py-0.5">Hasta {{ nombreEtapa(x.etapa) }}</span>
+                          <span v-if="x.medida" class="rounded-full bg-gray-100 text-gray-600 text-xs font-semibold px-2 py-0.5">{{ x.medida }}</span>
+                        </span>
+                      </span>
+                      <span class="text-sm font-bold text-gray-800 flex-shrink-0">{{ x.cantidad }}</span>
+                    </button>
+                    <button type="button" @click="agDestino = 'nuevo'"
+                      :class="['w-full rounded-xl border-2 border-dashed px-3 py-2 text-left text-sm font-semibold',
+                        agDestino === 'nuevo' ? 'border-purple-500 bg-purple-50 text-purple-700' : 'border-gray-300 text-gray-600']">
+                      Otro (de otra etapa o medida)
+                    </button>
+                  </fieldset>
+
+                  <template v-if="agDestino === 'nuevo'">
+                    <div>
+                      <p class="text-sm font-medium text-gray-700 mb-1">Hasta qué paso del taller llega</p>
+                      <div class="flex flex-wrap gap-1.5">
+                        <button type="button" @click="agEtapa = ''"
+                          :class="['px-3 py-1 rounded-full text-xs font-semibold border', agEtapa === '' ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300']">
+                          Sin decir
+                        </button>
+                        <button v-for="e in etapas" :key="e.clave" type="button" @click="agEtapa = e.clave"
+                          :class="['px-3 py-1 rounded-full text-xs font-semibold border', agEtapa === e.clave ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300']">
+                          {{ e.nombre }}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <p class="text-sm font-medium text-gray-700 mb-1">Medida (opcional)</p>
+                      <div v-if="agMedidas.length" class="flex flex-wrap gap-1.5 mb-2">
+                        <button v-for="m in agMedidas" :key="m" type="button" @click="agMedida = agMedida === m ? '' : m"
+                          :class="['px-3 py-1 rounded-full text-xs font-semibold border', agMedida === m ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-300']">
+                          {{ m }}
+                        </button>
+                      </div>
+                      <input v-model="agMedida" type="text" maxlength="50" placeholder="Ej: 1.40"
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                    </div>
+                  </template>
+
+                  <div v-if="agDestino">
+                    <label class="block text-sm font-medium text-gray-700 mb-1" for="ag-cant">Cuántas llegaron</label>
+                    <input id="ag-cant" v-model.number="agCant" type="number" min="1" inputmode="numeric"
+                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                  </div>
+                </template>
+              </template>
+              <p v-if="agError" class="text-xs text-red-600">{{ agError }}</p>
+            </div>
+
+            <div v-if="agProducto" class="flex gap-3 px-5 py-4 border-t border-gray-100">
+              <button type="button" @click="agAbierto = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+              <button type="button" @click="guardarAgregar" :disabled="agGuardando || agCargando || !agDestino"
+                class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">
+                <IconoS v-if="agGuardando" class="w-4 h-4" />
+                {{ agGuardando ? 'Guardando…' : 'Agregar' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Mandar a producción: "Producir" con el producto y el prefabricado ya puestos -->
+    <ProducirModal
+      :show="producirAbierto"
+      :inicial="producirInicial"
+      @close="producirAbierto = false"
+      @creada="cargar"
+    />
 
     <!-- Hoja: crear / editar -->
     <Teleport to="body">

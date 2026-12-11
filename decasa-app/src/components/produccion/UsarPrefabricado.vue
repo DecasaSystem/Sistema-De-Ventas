@@ -22,6 +22,8 @@ const props = defineProps({
   medida:      { type: String, default: null },
   cantidadMax: { type: Number, default: 1 },
   modelValue:  { type: Object, default: null },
+  // El que se escoge solo al cargar (viene de "A producción" de ese prefabricado).
+  preferido:   { type: Number, default: null },
 })
 const emit = defineEmits(['update:modelValue', 'elegido', 'quitado'])
 
@@ -38,6 +40,8 @@ async function cargar() {
     const { data } = await getPrefabricadosParaProducto(props.productoId, props.medida)
     lista.value  = data.data ?? []
     etapas.value = data.etapas ?? []
+    const pref = lista.value.find(p => p.id === props.preferido)
+    if (pref) escoger(pref)
   } catch {
     lista.value = []
   } finally {
@@ -49,9 +53,15 @@ watch(() => [props.productoId, props.medida], cargar, { immediate: true })
 const elegido = computed(() => lista.value.find(p => p.id === props.modelValue?.id) ?? null)
 const tope    = computed(() => Math.max(1, Math.min(props.cantidadMax || 1, elegido.value?.cantidad ?? 1)))
 
-// Si cambia la cantidad de la pieza, lo usado no pasa del nuevo tope.
-watch(tope, (t) => {
-  if (props.modelValue && props.modelValue.cantidad > t) emit('update:modelValue', { ...props.modelValue, cantidad: t })
+// Si cambia la cantidad de la pieza, lo usado la sigue (si iba igual) y nunca
+// pasa del nuevo tope.
+watch(() => props.cantidadMax, (nueva, vieja) => {
+  const mv = props.modelValue
+  if (!mv || !elegido.value) return
+  const hay = elegido.value.cantidad
+  const t = Math.max(1, Math.min(nueva || 1, hay))
+  const ibaIgual = mv.cantidad === Math.max(1, Math.min(vieja || 1, hay))
+  if (mv.cantidad > t || (ibaIgual && mv.cantidad !== t)) emit('update:modelValue', { ...mv, cantidad: t })
 })
 
 function escoger(p) {
