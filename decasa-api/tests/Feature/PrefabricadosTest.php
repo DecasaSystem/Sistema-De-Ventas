@@ -197,4 +197,50 @@ class PrefabricadosTest extends TestCase
         $this->assertSame(['Asiento Milán'], array_column(
             $this->actingAs($u)->getJson('/api/prefabricados?search=milán')->json('data'), 'nombre'));
     }
+
+    // ── Por producto: la pantalla es la lista de productos, como la Reserva ──
+
+    public function test_lista_todos_los_productos_y_el_stock_se_carga_en_cada_uno_por_medida(): void
+    {
+        $u = $this->usuario(['acceso_reserva' => true]);
+
+        // Al principio salen todos, en 0.
+        $lista = $this->actingAs($u)->getJson('/api/prefabricados/productos')->assertOk()->json('lista.data');
+        $this->assertSame([0, 0], array_column($lista, 'prefabricados'));
+
+        // Entrada sin medida y con medida: se crean sus filas solas.
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 4, 'etapa' => 'esqueleteria'])->assertOk();
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 2, 'medida' => '1.40'])->assertOk();
+        // "1,40 m" es la misma medida: se suma a esa fila.
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 1, 'medida' => '1,40 m'])->assertOk();
+        $this->assertSame(2, DB::table('prefabricados')->count());
+
+        $res  = $this->actingAs($u)->getJson('/api/prefabricados/productos')->json();
+        $bali = $res['lista']['data'][0];
+        $this->assertSame('Silla Bali', $bali['nombre']); // primero el que tiene
+        $this->assertSame(7, $bali['prefabricados']);
+        $this->assertEqualsCanonicalizing([[null, 4, 'esqueleteria'], ['1.40', 3, null]],
+            array_map(fn ($f) => [$f['medida'], $f['cantidad'], $f['etapa']], $bali['filas']));
+        $this->assertSame(['productos' => 1, 'unidades' => 7], $res['resumen']);
+
+        // Filtro: solo los que tienen / los que no.
+        $this->assertSame(['Silla Milán'], array_column(
+            $this->actingAs($u)->getJson('/api/prefabricados/productos?existencia=sin')->json('lista.data'), 'nombre'));
+
+        // Salida pide motivo y no deja en negativo; el conteo anota la diferencia.
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'salida', 'cantidad' => 1])->assertStatus(422);
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'salida', 'cantidad' => 9, 'motivo' => 'x'])->assertStatus(422);
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'ajuste', 'cantidad' => 6, 'motivo' => 'sábado'])->assertOk();
+        $this->assertSame(6, (int) DB::table('prefabricados')->whereNull('medida')->value('cantidad'));
+        // Salida de una medida que no tiene: 422, no crea nada.
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/2/stock', ['tipo' => 'salida', 'cantidad' => 1, 'motivo' => 'x'])->assertStatus(422);
+        $this->assertSame(2, DB::table('prefabricados')->count());
+
+        $hist = $this->actingAs($u)->getJson('/api/prefabricados/productos/1/movimientos')->assertOk()->json();
+        $this->assertCount(4, $hist);
+        $this->assertStringStartsWith('Conteo: había 4, hay 6', $hist[0]['motivo']);
+
+        // Quien no ve Reserva ni Producción, nada.
+        $this->actingAs($this->usuario())->getJson('/api/prefabricados/productos')->assertForbidden();
+    }
 }

@@ -270,6 +270,155 @@ class PrefabricadoController extends Controller
         return response()->json($movs);
     }
 
+    // ── Por producto (usuario, 2026-12-11) ────────────────────────────────
+    //
+    // "Quiero en ese apartado un INVENTARIO de cosas que están prefabricadas:
+    // usa los mismos productos de inventario y de reserva, solo es agregarle
+    // el stock y poder pasarlo a producción." La pantalla lista TODOS los
+    // productos, como la Reserva, y cada tarjeta lleva su stock prefabricado.
+    // Por dentro cada producto guarda su stock en filas de `prefabricados`
+    // (una por medida, la medida es opcional), que crea el sistema solo.
+
+    /**
+     * GET /prefabricados/productos?search=&categoria=&existencia=con|sin&page=
+     * Productos activos con cuántos prefabricados tienen; primero los que tienen.
+     */
+    public function productos(Request $request)
+    {
+        $this->autorizar($request);
+
+        $total = DB::table('prefabricado_producto as pp')
+            ->join('prefabricados as pf', 'pf.id', '=', 'pp.prefabricado_id')
+            ->where('pf.activo', true)
+            ->groupBy('pp.producto_id')
+            ->select('pp.producto_id', DB::raw('SUM(pf.cantidad) as total'));
+
+        $conFoto = \App\Support\Esquema::columna('productos', 'foto_url');
+        $q = DB::table('productos')
+            ->leftJoinSub($total, 't', 't.producto_id', '=', 'productos.id')
+            ->where('productos.activo', true)
+            ->select('productos.id', 'productos.nombre', 'productos.categoria',
+                DB::raw($conFoto ? 'productos.foto_url' : 'NULL as foto_url'),
+                DB::raw('COALESCE(t.total, 0) as prefabricados'));
+
+        if ($s = trim((string) $request->query('search'))) {
+            $q->where(fn ($w) => $w->where('productos.nombre', 'like', "%{$s}%")->orWhere('productos.categoria', 'like', "%{$s}%"));
+        }
+        if ($c = $request->query('categoria')) $q->where('productos.categoria', $c);
+        $ex = $request->query('existencia');
+        if ($ex === 'con') $q->whereRaw('COALESCE(t.total, 0) > 0');
+        if ($ex === 'sin') $q->whereRaw('COALESCE(t.total, 0) = 0');
+
+        $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')
+            ->paginate(20, ['*'], 'page', (int) $request->query('page', 1));
+
+        // Las filas (una por medida) de los productos de esta página.
+        $ids   = $pag->getCollection()->pluck('id');
+        $filas = Prefabricado::where('activo', true)
+            ->whereHas('productos', fn ($p) => $p->whereIn('productos.id', $ids))
+            ->with('productos:id')
+            ->orderBy('medida')
+            ->get();
+
+        $pag->getCollection()->transform(function ($r) use ($filas) {
+            $r->prefabricados = (int) $r->prefabricados;
+            $r->filas = $filas->filter(fn ($f) => $f->productos->contains('id', $r->id))
+                ->map(fn ($f) => ['id' => $f->id, 'medida' => $f->medida, 'etapa' => $f->etapa, 'cantidad' => (int) $f->cantidad])
+                ->values();
+            return $r;
+        });
+
+        $resumen = [
+            'productos' => (int) DB::query()->fromSub($total, 'x')->where('total', '>', 0)->count(),
+            'unidades'  => (int) Prefabricado::where('activo', true)->sum('cantidad'),
+        ];
+
+        return response()->json(['lista' => $pag, 'resumen' => $resumen, 'etapas' => $this->etapas()]);
+    }
+
+    /**
+     * POST /prefabricados/productos/{productoId}/stock
+     * { tipo: entrada|salida|ajuste, cantidad, medida?, etapa?, motivo? }
+     *
+     * Mueve el stock prefabricado de ese producto en esa medida. Si todavía no
+     * tiene fila para esa medida, se crea (con el nombre del producto).
+     */
+    public function stockProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        $producto = DB::table('productos')->where('id', $productoId)->first(['id', 'nombre']);
+        abort_unless($producto, 404);
+
+        $d = $request->validate([
+            'tipo'     => 'required|in:entrada,salida,ajuste',
+            'cantidad' => 'required|integer|min:0|max:100000',
+            'medida'   => 'nullable|string|max:50',
+            'etapa'    => 'nullable|string|max:40',
+            'motivo'   => 'nullable|string|max:200',
+        ]);
+        if (! empty($d['etapa']) && ! TipoProceso::where('clave', $d['etapa'])->exists()) {
+            abort(422, 'Ese paso del taller no existe.');
+        }
+        if ($d['tipo'] !== 'ajuste' && (int) $d['cantidad'] === 0) abort(422, 'Escribe una cantidad.');
+        if ($d['tipo'] !== 'entrada' && empty(trim((string) ($d['motivo'] ?? '')))) abort(422, 'Escribe el motivo.');
+
+        $medida = $this->normalizarMedida($d['medida'] ?? null);
+        $fila = Prefabricado::where('activo', true)
+            ->whereHas('productos', fn ($p) => $p->where('productos.id', $productoId))
+            ->get()
+            ->first(fn ($f) => $this->normalizarMedida($f->medida) === $medida);
+
+        if (! $fila) {
+            if ($d['tipo'] === 'salida') abort(422, 'Ese producto no tiene prefabricados en esa medida.');
+            $fila = Prefabricado::create([
+                'nombre'     => $producto->nombre,
+                'medida'     => trim((string) ($d['medida'] ?? '')) ?: null,
+                'etapa'      => $d['etapa'] ?? null,
+                'cantidad'   => 0,
+                'activo'     => true,
+                'creado_por' => $request->user()->id,
+            ]);
+            $fila->productos()->sync([$productoId]);
+        } elseif (array_key_exists('etapa', $d) && $d['etapa'] !== null && $d['etapa'] !== $fila->etapa) {
+            $fila->update(['etapa' => $d['etapa']]);
+        }
+
+        $motivo = trim((string) ($d['motivo'] ?? '')) ?: null;
+        $cant   = (int) $d['cantidad'];
+        if ($d['tipo'] === 'ajuste') {
+            $delta = $cant - (int) $fila->cantidad;
+            if ($delta === 0) return response()->json(['id' => $fila->id, 'cantidad' => (int) $fila->cantidad]);
+            $motivo = "Conteo: había {$fila->cantidad}, hay {$cant}" . ($motivo ? " · {$motivo}" : '');
+        } else {
+            $delta = $d['tipo'] === 'entrada' ? $cant : -$cant;
+        }
+
+        $fila = MovimientoPrefabricado::mover($fila->id, $d['tipo'], $delta, $motivo, $request->user()->id);
+
+        return response()->json(['id' => $fila->id, 'cantidad' => (int) $fila->cantidad]);
+    }
+
+    /** GET /prefabricados/productos/{productoId}/movimientos — historial de todas sus medidas. */
+    public function movimientosProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        $ids = DB::table('prefabricado_producto')->where('producto_id', $productoId)->pluck('prefabricado_id');
+
+        return response()->json(PrefabricadoMovimiento::whereIn('prefabricado_id', $ids)
+            ->with(['usuario:id,nombre', 'prefabricado:id,medida'])
+            ->orderByDesc('id')->limit(200)->get()
+            ->map(fn ($m) => [
+                'id'       => $m->id,
+                'tipo'     => $m->tipo,
+                'cantidad' => $m->cantidad,
+                'saldo'    => $m->saldo,
+                'medida'   => $m->prefabricado?->medida,
+                'motivo'   => $m->motivo,
+                'usuario'  => $m->usuario?->nombre,
+                'fecha'    => $m->created_at?->toIso8601String(),
+            ]));
+    }
+
     // ──────────────────────────────────────────────────────────────────────
 
     private function validar(Request $request, bool $creando): array

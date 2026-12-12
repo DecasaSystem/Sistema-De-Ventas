@@ -20,3 +20,11 @@ function limpiar(obj) {
 // que ya traen (salta_sugeridos) para marcarlos y que la persona los cambie.
 export const getPrefabricadosParaProducto = (productoId, medida = null) =>
   api.get('/prefabricados/para-producto', { params: limpiar({ producto_id: productoId, medida }), silencioso: true })
+
+// Por producto (usuario, 2026-12-11): la pantalla es la lista de productos del
+// inventario, como la Reserva, y cada uno tiene su stock prefabricado.
+export const getPrefabricadosPorProducto = (filtros = {}, opciones = {}) =>
+  api.get('/prefabricados/productos', { params: limpiar(filtros), ...opciones })
+// data: { tipo: entrada|salida|ajuste, cantidad, medida?, etapa?, motivo? }
+export const moverStockPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/stock`, data)
+export const getMovimientosPrefabricadoProducto = (productoId) => api.get(`/prefabricados/productos/${productoId}/movimientos`)

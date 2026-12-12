@@ -830,6 +830,12 @@ escribiendo precios (Fase 1b).
   lo que no está en el inventario; "A producción" en cada tarjeta abre Producir con todo escogido (sin migración,
   solo front). Por defecto mío (**falta confirmar**): "A producción" lo ven el supervisor y quien maneja
   Producción (no quien solo tiene Reserva), y arranca con 1 unidad.
+  **Tercera vuelta (mismo día, el usuario: "no me entendiste nada")**: la pestaña es un INVENTARIO con los
+  mismos productos de Inventario/Reserva; salen todos y el stock prefabricado se pone en la tarjeta de cada uno
+  (Agregar / Quitar / Contar, por medida opcional y "hasta qué paso llega" opcional), y de ahí "Mandar a
+  producción". Ya no se crean prefabricados sueltos en pantalla (las filas por medida las crea el sistema).
+  Sin migración. **Trampa:** no volver a pensarlo como piezas con nombre propio: es el stock prefabricado de
+  cada producto.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

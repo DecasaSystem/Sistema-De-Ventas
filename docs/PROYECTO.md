@@ -534,7 +534,12 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   arrancar: si no alcanza, 422 y no se crea ni arranca nada. Una pieza usa un solo
   prefabricado. **Si la pieza se cancela o se borra, vuelve** (movimiento `devuelto`,
   `MovimientoPrefabricado::devolverDe`, llamado desde el modelo y desde cada cancelación por
-  consulta directa: Devoluciones, cancelar lo que falta, `CancelacionDeOrden`). **Se escogen del
+  consulta directa: Devoluciones, cancelar lo que falta, `CancelacionDeOrden`). **La pantalla es la lista de productos** (usuario, 2026-12-11, tercera vuelta: "usa los mismos productos de
+  inventario y de reserva, solo es agregarle el stock… como en reserva aparecen todos"): salen todos los
+  productos activos (`GET /prefabricados/productos`, primero los que tienen), cada tarjeta con su stock
+  prefabricado por medida, Agregar / Quitar / Contar (`POST /prefabricados/productos/{id}/stock`: la fila de
+  esa medida se crea sola), Historial y "Mandar a producción". Lo de abajo ("Agregar stock" con buscador)
+  quedó reemplazado. Antes: **Se escogen del
   inventario** (usuario, 2026-12-11: "es mejor elegir y recargar stock como en Reserva"): el botón
   es "Agregar stock": se busca el producto, y las unidades se suman al prefabricado que ya tiene ese
   producto (o a uno nuevo con su nombre, etapa y medida; si coincide en etapa y medida con uno que ya
