@@ -35,6 +35,11 @@ class AjustesSistemaController extends Controller
             // Los trabajos que se escogen al agregar una restauración.
             'trabajos_restauracion'          => 'sometimes|array|max:40',
             'trabajos_restauracion.*'        => 'nullable|string|max:60',
+            // Las listas de fabricación de Nueva orden (material, patas…): todas
+            // las cambiadas juntas, clave plantilla:campo.
+            'opciones_fabricacion'           => 'sometimes|array|max:80',
+            'opciones_fabricacion.*'         => 'array|max:40',
+            'opciones_fabricacion.*.*'       => 'nullable|string|max:60',
             // El horario de atención que dicen Herramientas y los agentes de chat
             // (SedesYHorario valida la forma: cierre después de abrir, etc.).
             'horario_atencion'               => 'sometimes|array',
@@ -46,6 +51,9 @@ class AjustesSistemaController extends Controller
 
         if (array_key_exists('avisar_entrega_dias_antes', $data)) {
             AjustesSistema::definirDiasAvisoEntrega($data['avisar_entrega_dias_antes'] ?? []);
+        }
+        if (array_key_exists('opciones_fabricacion', $data)) {
+            AjustesSistema::definirOpcionesFabricacion($data['opciones_fabricacion'] ?? []);
         }
         if (array_key_exists('trabajos_restauracion', $data)) {
             AjustesSistema::definirTrabajosRestauracion($data['trabajos_restauracion'] ?? []);

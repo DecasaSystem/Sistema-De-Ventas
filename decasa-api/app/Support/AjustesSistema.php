@@ -75,6 +75,17 @@ class AjustesSistema
         'Cambio de espuma', 'Cambio de resortes', 'Limpieza',
     ];
 
+    /**
+     * Lo que se escoge en las listas de fabricación de Nueva orden (material,
+     * patas, estructura, tamaño…) para lo personalizado y los diseños nuevos
+     * (usuario, 2026-12-12: "un select predeterminado de maderas que ni
+     * siquiera manejamos"). JSON { "mesas:material": ["Cedro", …], … }: la
+     * clave es plantilla:campo de `constants/specsConfig.js` (la pantalla sabe
+     * cuáles hay y trae las listas de fábrica). Solo se guardan las que se
+     * cambiaron; sin la clave, la de fábrica. No toca plata.
+     */
+    public const OPCIONES_FABRICACION = 'opciones_fabricacion';
+
     /** Los días que se pueden escoger en la pantalla. */
     public const DIAS_AVISO_POSIBLES = [1, 2, 3];
 
@@ -131,7 +142,7 @@ class AjustesSistema
     private static function clavesJuntas(): array
     {
         return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION,
-                SedesYHorario::CLAVE_HORARIO];
+                SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION];
     }
 
     /** @return string[] en el orden en que se guardaron */
@@ -169,6 +180,45 @@ class AjustesSistema
         return array_values($out);
     }
 
+    /** @return array<string, string[]> solo las listas cambiadas (vacío = todas de fábrica) */
+    public static function opcionesFabricacion(): array
+    {
+        if (! Esquema::tabla('configuracion')) return [];
+
+        $valor = Configuracion::valor(self::OPCIONES_FABRICACION, self::clavesJuntas());
+        $mapa  = $valor === null ? null : json_decode($valor, true);
+
+        return is_array($mapa) ? self::limpiarOpciones($mapa) : [];
+    }
+
+    /** Reemplaza todas las listas cambiadas. Una lista vacía vuelve a la de fábrica. */
+    public static function definirOpcionesFabricacion(array $mapa): array
+    {
+        $limpio = self::limpiarOpciones($mapa);
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => self::OPCIONES_FABRICACION],
+            ['valor' => json_encode((object) $limpio, JSON_UNESCAPED_UNICODE)],
+        );
+        Configuracion::olvidar();
+
+        return $limpio;
+    }
+
+    /** Claves plantilla:campo; cada lista sin vacíos ni repetidos, como los trabajos. */
+    private static function limpiarOpciones(array $mapa): array
+    {
+        $out = [];
+        foreach ($mapa as $clave => $lista) {
+            if (! is_string($clave) || ! preg_match('/^[\p{Ll}_]{1,40}:[\p{Ll}_]{1,40}$/u', $clave)) continue;
+            if (! is_array($lista)) continue;
+            $lista = array_slice(self::limpiarTrabajos($lista), 0, 40);
+            if ($lista) $out[$clave] = $lista;
+        }
+        ksort($out);
+
+        return $out;
+    }
+
     public static function definir(string $clave, bool $activo): void
     {
         DB::table('configuracion')->updateOrInsert(
@@ -188,6 +238,8 @@ class AjustesSistema
             'avisar_entrega_dias_antes'      => self::diasAvisoEntrega(),
             'tela_por_definir'               => self::pideTela(),
             'trabajos_restauracion'          => self::trabajosRestauracion(),
+            // Solo las listas de fabricación cambiadas; la pantalla trae las de fábrica.
+            'opciones_fabricacion'           => (object) self::opcionesFabricacion(),
             // null si nadie lo ha puesto (los agentes usan su negocio.json).
             'horario_atencion'               => SedesYHorario::horario(),
         ];

@@ -181,7 +181,7 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 | `src/components/` | Por dominio: `ordenes/`, `despacho/`, `produccion/`, `inventario/`, `costos/`, `comisiones/`, `reportes/`, `gestion/`, `encargos/`, `anexo/`, `common/` (BadgeEstado, InputPesos, MoneyDisplay, ComboInput, IconoPicker…) + `AgentChat`, `BocetoCanvas`, `FirmaCanvas`, `DireccionColombia` |
 | `src/utils/` | `pesos`, `descuentos`, `juegos` (venta por juego/pieza), `colaPeticiones`, `comprimirImagen`, `cloudinary`, `exportarExcel`, `excelComisiones`, `excelListas`, `excelComoVa`, `whatsapp`, `navegacion` |
 | `src/utils/registroErrores.js` | Registro de errores (2026-11-30): errores de JS/Vue, pantallas que no cargan y peticiones fallidas (red, timeout, 5xx, 401/403/429; no 422/404/409) con versión, si está instalada, red y tiempo abierta. Cola en localStorage, se manda en tanda a `POST /api/errores-front` (pública, `ErrorFrontController`), que solo escribe al log: en Render, buscar `[front]` |
-| `src/constants/` | `iconos.js`, `specsConfig.js` (especificaciones por categoría de mueble) |
+| `src/constants/` | `iconos.js`, `specsConfig.js` (especificaciones por categoría de mueble; las listas de sus selects se cambian en Gestión → Ajustes → Listas de fabricación, `configuracion.opciones_fabricacion`) |
 | `src/data/` | `colombia.js` (departamentos/ciudades), `telasCatalogo.js` |
 | `src/assets/main.css` | Tailwind + overrides de modo oscuro |
 
@@ -1563,6 +1563,13 @@ veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no c
   `SedesYHorario::normalizarHorario` valida: las tres llaves de días, `cierra > abre`,
   última cita entre la apertura y el cierre; la usan también `TiendaController` (horario
   propio). `utils/horario.js` repite la regla en la pantalla.
+- **Listas de fabricación** (usuario, 2026-12-12: "un select de maderas que ni siquiera manejamos"): Gestión →
+  Ajustes, una pastilla por mueble y cada lista (material, patas, estructura, tamaño…) con sus opciones. Son los
+  selects de `specsConfig.js` que salen en Nueva orden, Editar orden y Producir para lo personalizado y lo nuevo.
+  Se guarda solo lo cambiado en `configuracion.opciones_fabricacion` (JSON, clave `plantilla:campo`,
+  `AjustesSistema::opcionesFabricacion`); sin la clave, la lista de fábrica. `SPECS_TEMPLATES` es reactivo y
+  `utils/ajustesSistema.js` le aplica lo de Gestión al cargar. Lo guardado en órdenes viejas no cambia (Editar
+  orden muestra el valor viejo aunque ya no esté en la lista). Sin migración.
 - **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas" y "1 solo
   apartado, no 2"): en la misma tarjeta del horario (`HorarioAtencionPanel`), pastillas General + una por tienda.
   Una tienda escoge "Igual al general" o "Su propio horario" (`PATCH /tiendas/{id}` con solo `horario`; null = el

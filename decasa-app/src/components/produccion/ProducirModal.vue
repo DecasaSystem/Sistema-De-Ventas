@@ -10,6 +10,7 @@ import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
+import { useAjustesSistema } from '@/utils/ajustesSistema'
 import InputPesos from '@/components/common/InputPesos.vue'
 import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
 import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
@@ -20,6 +21,8 @@ const props = defineProps({ show: Boolean, inicial: { type: Object, default: nul
 const emit  = defineEmits(['close', 'creada'])
 
 const toast = useToast()
+// Las listas de material, patas… salen de Gestión → Ajustes.
+useAjustesSistema()
 const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso } = useTiposProceso()
 cargarTipos()
 

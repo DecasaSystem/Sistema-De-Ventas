@@ -7,7 +7,7 @@ import { getReservaInfo } from '@/api/reserva'
 import { useToast } from '@/composables/useToast'
 import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
-import { SPECS_TEMPLATES, resolverCategoria, camposParaModo } from '@/constants/specsConfig'
+import { SPECS_TEMPLATES, resolverCategoria, camposParaModo, opcionesConActual } from '@/constants/specsConfig'
 import { piezasDeOpcion, precioPieza, enJuegos } from '@/utils/juegos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, textoHasta } from '@/utils/promociones'
@@ -2455,7 +2455,7 @@ function solicitudEnviada() {
                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
                           <option value="">— seleccionar —</option>
-                          <option v-for="opt in campo.options" :key="opt" :value="opt">{{ opt }}</option>
+                          <option v-for="opt in opcionesConActual(campo.options, item.specs[campo.key])" :key="opt" :value="opt">{{ opt }}</option>
                         </select>
 
                         <!-- Text / Number -->
@@ -2886,7 +2886,7 @@ function solicitudEnviada() {
                       <select v-else-if="campo.type === 'select'" v-model="nuevoItem.specs[campo.key]"
                         class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <option value="">— seleccionar —</option>
-                        <option v-for="opt in campo.options" :key="opt" :value="opt">{{ opt }}</option>
+                        <option v-for="opt in opcionesConActual(campo.options, nuevoItem.specs[campo.key])" :key="opt" :value="opt">{{ opt }}</option>
                       </select>
                       <input v-else v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
                         :placeholder="campo.placeholder" :min="campo.type === 'number' ? 1 : undefined"

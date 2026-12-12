@@ -1,3 +1,5 @@
+import { reactive } from 'vue'
+
 // Normaliza categoría a una clave de template. Acepta uno o varios textos
 // (ej. nombre + categoría) y los combina, quitando tildes, para reconocer mejor.
 // Ej: resolverCategoria('Silla de comedor tapizada', 'comedor') → 'sillas_comedor'
@@ -72,7 +74,9 @@ const NUM = (placeholder, unit = 'cm') => ({ type: 'number', placeholder, unit }
 const TXT = (placeholder) => ({ type: 'text', placeholder })
 const N   = true   // alias: solo_nuevo
 
-export const SPECS_TEMPLATES = {
+// Reactivo: las listas de los selects se cambian en Gestión → Ajustes (ver
+// aplicarOpcionesFabricacion abajo) y las pantallas abiertas se repintan solas.
+export const SPECS_TEMPLATES = reactive({
   sofas: {
     titulo: 'Sofá',
     campos: [
@@ -247,4 +251,34 @@ export const SPECS_TEMPLATES = {
       { key: 'alto_cm',        label: 'Alto',                ...NUM('80') },
     ],
   },
+})
+
+// ─── Listas que se cambian en Gestión → Ajustes ───────────────────────────────
+// (usuario, 2026-12-12: "un select predeterminado de maderas que ni siquiera
+// manejamos; desde Gestión se pone lo que se puede elegir"). Gestión guarda
+// solo las cambiadas, con la clave "plantilla:campo"; las demás siguen con lo
+// de fábrica de arriba. Lo guardado en órdenes viejas no cambia: es texto.
+
+/** Las listas como vienen de fábrica (copia, antes de aplicar lo de Gestión). */
+export const LISTAS_FABRICACION = Object.entries(SPECS_TEMPLATES).flatMap(([plantilla, t]) =>
+  t.campos
+    .filter(c => c.type === 'select')
+    .map(c => ({
+      clave:     `${plantilla}:${c.key}`,
+      plantilla, mueble: t.titulo, campo: c.label,
+      fabrica:   [...c.options],
+    })))
+
+/** Pone en cada select la lista de Gestión, o la de fábrica si no la cambiaron. */
+export function aplicarOpcionesFabricacion(mapa) {
+  const m = mapa && typeof mapa === 'object' ? mapa : {}
+  for (const l of LISTAS_FABRICACION) {
+    const campo = SPECS_TEMPLATES[l.plantilla].campos.find(c => `${l.plantilla}:${c.key}` === l.clave)
+    const propia = Array.isArray(m[l.clave]) && m[l.clave].length ? m[l.clave] : null
+    campo.options = propia ? [...propia] : [...l.fabrica]
+  }
 }
+
+/** Las opciones de un select más lo que ya tiene escogido (una orden vieja con algo que ya no se ofrece). */
+export const opcionesConActual = (opciones, actual) =>
+  actual && !(opciones ?? []).includes(actual) ? [...(opciones ?? []), actual] : (opciones ?? [])

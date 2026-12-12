@@ -3,12 +3,17 @@
  * para las pantallas que solo los consultan (Nueva orden, Detalle de la orden).
  * El servidor los vuelve a revisar siempre: esto solo decide qué se muestra.
  */
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { getAjustesSistema } from '@/api/ajustes'
+import { aplicarOpcionesFabricacion } from '@/constants/specsConfig'
 
 // Lo de fábrica mientras se cargan (igual que AjustesSistema::DEFINICION).
 const ajustes = ref({ tela_por_definir: true })
 let cargados = null
+
+// Las listas de fabricación (material, patas…) que se escogen en Gestión: se
+// ponen en los selects apenas llegan o cuando Gestión las cambia.
+watch(() => ajustes.value.opciones_fabricacion, aplicarOpcionesFabricacion)
 
 export function useAjustesSistema() {
   if (!cargados) {

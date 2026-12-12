@@ -1788,6 +1788,13 @@ Decisiones del dueño del 2026-10-08:
   la columna `tiendas.horario` (2026-12-10) pero solo se editaba escondida en Tiendas. Al pasar a "Su propio
   horario" arranca con el general. Lo leen Herramientas y, cuando se conecten, los agentes.
 
+- **Listas de fabricación en Gestión** (usuario, 2026-12-12, **sin subir**, sin migración). Lo que se escoge en los
+  selects de lo personalizado/diseño nuevo (material, patas, estructura…, de `specsConfig.js`) se cambia en Gestión →
+  Ajustes → Listas de fabricación (`ListasFabricacionPanel.vue`, `configuracion.opciones_fabricacion`). Por defecto
+  mío (**falta confirmar**): solo los selects (los campos de texto siguen libres); cada lista deja al menos una opción;
+  en Nueva orden y Producir el campo sigue dejando escribir otra cosa (ComboInput), en Editar orden es un select.
+  **Un select nuevo en `specsConfig.js` sale solo en Gestión** (`LISTAS_FABRICACION` se arma de los templates).
+
 ## 6. Trampas conocidas
 
 - **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la

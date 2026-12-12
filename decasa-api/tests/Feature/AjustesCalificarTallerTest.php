@@ -254,4 +254,40 @@ class AjustesCalificarTallerTest extends TestCase
         $this->assertSame([$monica->id], DB::table('paso_trabajadores')->where('paso_id', $paso->id)->pluck('usuario_id')->map(fn ($v) => (int) $v)->all());
         $this->assertSame(['Monica'], $paso->fresh()->trabajadores);
     }
+
+    /**
+     * Las listas de fabricación de Nueva orden (material, patas…) se cambian en
+     * Gestión → Ajustes (usuario, 2026-12-12: "un select de maderas que ni
+     * siquiera manejamos"). Solo se guardan las cambiadas; vacía = la de fábrica.
+     */
+    public function test_las_listas_de_fabricacion_las_cambia_un_supervisor(): void
+    {
+        $monica = $this->usuario('Monica');
+        $jefe   = $this->usuario('Jefe', 'supervisor');
+
+        $this->actingAs($monica)->getJson('/api/ajustes-sistema')->assertOk()
+            ->assertJsonPath('opciones_fabricacion', []);
+
+        $this->actingAs($monica)->patchJson('/api/ajustes-sistema', ['opciones_fabricacion' => ['mesas:material' => ['Cedro']]])
+            ->assertForbidden();
+
+        $this->actingAs($jefe)->patchJson('/api/ajustes-sistema', [
+            'opciones_fabricacion' => [
+                'mesas:material'             => [' Cedro ', 'Pino', 'cedro', '', 'Melamina'],
+                'sillas_barra:con_reposapiés' => ['Sí', 'No'],
+                'comedores:forma'            => [],              // vacía: vuelve a la de fábrica
+                'Mala clave'                 => ['x'],           // no es plantilla:campo
+            ],
+        ])->assertOk();
+
+        $this->actingAs($monica)->getJson('/api/ajustes-sistema')->assertOk()
+            ->assertJsonPath('opciones_fabricacion', [
+                'mesas:material'              => ['Cedro', 'Pino', 'Melamina'],
+                'sillas_barra:con_reposapiés' => ['Sí', 'No'],
+            ]);
+
+        // Mandar el mapa vacío deja todas como venían de fábrica.
+        $this->actingAs($jefe)->patchJson('/api/ajustes-sistema', ['opciones_fabricacion' => []])->assertOk();
+        $this->assertSame([], AjustesSistema::opcionesFabricacion());
+    }
 }
