@@ -252,7 +252,10 @@ onMounted(cargar)
               </p>
             </div>
 
+            <!-- Gestión no se apaga: es de donde se encienden los demás. -->
+            <span v-if="m.clave === 'gestion'" class="shrink-0 text-xs font-semibold text-gray-400 px-1" title="Gestión no se puede apagar">Siempre</span>
             <button
+              v-else
               type="button"
               @click="m.visible = !m.visible"
               :class="['shrink-0 w-9 h-9 rounded-lg flex items-center justify-center transition-colors',

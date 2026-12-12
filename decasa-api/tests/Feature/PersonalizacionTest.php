@@ -508,4 +508,51 @@ class PersonalizacionTest extends TestCase
         $res = $this->actingAs($this->vendedor())->getJson('/api/redes/catalogos')->assertOk();
         $this->assertNull($res->json('colchones'));
     }
+
+    /** Gestión es de donde se encienden los demás: aunque la manden apagada, sigue prendida. */
+    public function test_gestion_no_se_puede_apagar(): void
+    {
+        Modulo::create(['clave' => 'gestion', 'nombre' => 'Gestión', 'icono' => 'Cog6ToothIcon', 'orden' => 90]);
+
+        $this->actingAs($this->jefe())->patchJson('/api/modulos', [
+            'modulos' => [['clave' => 'gestion', 'nombre' => 'Administración', 'icono' => 'Cog6ToothIcon', 'visible' => false]],
+        ])->assertOk();
+
+        $g = Modulo::where('clave', 'gestion')->first();
+        $this->assertTrue($g->visible);
+        $this->assertSame('Administración', $g->nombre);   // el nombre sí se cambia
+    }
+
+    /**
+     * Lo que se hizo después de llenar la tabla (2026-09-12) no salía en
+     * Gestión → Módulos. La migración agrega Carga de trabajo, pasa la fila de
+     * la Facturación vieja a la electrónica y "Comisiones" a "Bonificaciones",
+     * sin pisar lo que la empresa ya cambió.
+     */
+    public function test_la_migracion_agrega_los_modulos_que_faltaban_sin_pisar_lo_personalizado(): void
+    {
+        Modulo::create(['clave' => 'facturacion', 'nombre' => 'Facturación', 'icono' => 'DocumentCurrencyDollarIcon', 'orden' => 30]);
+        Modulo::create(['clave' => 'comisiones', 'nombre' => 'Comisiones', 'icono' => 'ReceiptPercentIcon', 'orden' => 40]);
+        Modulo::create(['clave' => 'gestion', 'nombre' => 'Gestión', 'icono' => 'Cog6ToothIcon', 'visible' => false, 'orden' => 90]);
+
+        $migracion = require database_path('migrations/2026_12_12_000002_modulos_que_faltaban_en_gestion.php');
+        $migracion->up();
+        $migracion->up();   // correrla dos veces no repite nada
+
+        $carga = Modulo::where('clave', 'carga-trabajo')->get();
+        $this->assertCount(1, $carga);
+        $this->assertSame('Carga de trabajo', $carga[0]->nombre);
+        $this->assertSame(20, (int) $carga[0]->orden);           // junto a Producción
+        $f = Modulo::where('clave', 'facturacion')->first();
+        $this->assertSame(['Fact. electrónica', 'DocumentCheckIcon'], [$f->nombre, $f->icono]);
+        $this->assertSame('Bonificaciones', Modulo::where('clave', 'comisiones')->value('nombre'));
+        $this->assertTrue(Modulo::where('clave', 'gestion')->first()->visible);
+
+        // Lo que la empresa ya personalizó no se toca.
+        Modulo::where('clave', 'comisiones')->update(['nombre' => 'Premios']);
+        Modulo::where('clave', 'facturacion')->update(['nombre' => 'Facturas DIAN']);
+        $migracion->up();
+        $this->assertSame('Premios', Modulo::where('clave', 'comisiones')->value('nombre'));
+        $this->assertSame('Facturas DIAN', Modulo::where('clave', 'facturacion')->value('nombre'));
+    }
 }

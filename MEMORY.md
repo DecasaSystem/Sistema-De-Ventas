@@ -1784,6 +1784,15 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la
+  tabla `modulos`, llenada una vez el 2026-09-12; lo que se hizo después no salía (Carga de trabajo, Fact. electrónica)
+  y la fila "facturacion" era de la Facturación vieja (quitada el 2026-11-14). Arreglado con la **migración**
+  `2026_12_12_000002_modulos_que_faltaban_en_gestion` (agrega `carga-trabajo`, la fila `facturacion` pasa a la
+  electrónica, "Comisiones" → "Bonificaciones" solo si seguía con el nombre de fábrica) y `modulo:` en el Inicio
+  (`DashboardView` CATALOGO) y el menú (`App.vue`). Gestión no se apaga ("Siempre"; el servidor la deja prendida).
+  **Para un módulo nuevo:** una migración que inserte su fila en `modulos` + `modulo: 'clave'` en el Inicio y en
+  `NAV_EXTRAS`; si su icono no está en `constants/iconos.js`, agregarlo.
+
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones
   `{ id, nombre, detalle?, foto?, chip?, chipTono?, buscar? }`; el buscador sale con más de 5; sin tildes; Enter

@@ -401,7 +401,7 @@ const navSugerida = computed(() => {
       items.push({ name: 'comisiones', modulo: 'comisiones', label: 'Bonificaciones', icon: ReceiptPercentIcon })
     }
     // El supervisor la ve siempre: es quien la prende y la configura en Ajustes.
-    items.push({ name: 'facturacion-electronica', label: 'Fact. electrónica', icon: DocumentCheckIcon })
+    items.push({ name: 'facturacion-electronica', modulo: 'facturacion', label: 'Fact. electrónica', icon: DocumentCheckIcon })
     // Telas y Métricas se movieron a módulos del home (Dashboard) para aligerar el nav.
     return modulos.soloVisibles(items)
   }
@@ -424,7 +424,7 @@ const navSugerida = computed(() => {
       { name: 'dashboard',    modulo: 'dashboard',    label: 'Inicio',       icon: HomeIcon },
       // La "Facturación" vieja (lista de órdenes con saldo) se quitó el 2026-11-14:
       // la reemplaza Facturación electrónica. El aviso de abonos va ahí.
-      { name: 'facturacion-electronica', label: 'Fact. electrónica', icon: DocumentCheckIcon, badge: abonosNoLeidos.value },
+      { name: 'facturacion-electronica', modulo: 'facturacion', label: 'Fact. electrónica', icon: DocumentCheckIcon, badge: abonosNoLeidos.value },
       { name: 'ordenes',      modulo: 'ordenes',      label: 'Órdenes',      icon: ClipboardDocumentListIcon },
       { name: 'clientes',     modulo: 'clientes',     label: 'Clientes',     icon: UserGroupIcon },
       { name: 'cotizaciones', modulo: 'cotizaciones', label: 'Cotizaciones', icon: DocumentTextIcon },
@@ -473,7 +473,7 @@ const NAV_EXTRAS = [
   { name: 'reserva',      modulo: 'reserva',      label: 'Reserva',          icon: BuildingOffice2Icon },
   { name: 'surtir',       modulo: 'surtir',       label: 'Surtir',           icon: ArrowPathIcon },
   { name: 'produccion',   modulo: 'produccion',   label: 'Producción',       icon: WrenchScrewdriverIcon },
-  { name: 'carga-trabajo',                        label: 'Carga de trabajo', icon: QueueListIcon },
+  { name: 'carga-trabajo', modulo: 'carga-trabajo', label: 'Carga de trabajo', icon: QueueListIcon },
   { name: 'despacho',     modulo: 'despacho',     label: 'Despacho',         icon: TruckIcon },
   { name: 'cotizaciones', modulo: 'cotizaciones', label: 'Cotizaciones',     icon: DocumentTextIcon },
   { name: 'consultas',    modulo: 'consultas',    label: 'Consultar costo',  icon: CurrencyDollarIcon },
@@ -492,7 +492,7 @@ const NAV_EXTRAS = [
   { name: 'proveedores',  modulo: 'proveedores',  label: 'Proveedores',      icon: BuildingStorefrontIcon },
   { name: 'compras',      modulo: 'compras',      label: 'Compras',          icon: ShoppingCartIcon },
   { name: 'encargos',     modulo: 'encargos',     label: 'Encargos',         icon: BriefcaseIcon },
-  { name: 'facturacion-electronica',              label: 'Fact. electrónica', icon: DocumentCheckIcon },
+  { name: 'facturacion-electronica', modulo: 'facturacion', label: 'Fact. electrónica', icon: DocumentCheckIcon },
   { name: 'gestion',                              label: 'Gestión',          icon: Cog6ToothIcon },
 ]
 

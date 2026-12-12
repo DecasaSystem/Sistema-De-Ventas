@@ -30,6 +30,7 @@ import {
   MapPinIcon, GlobeAmericasIcon, FlagIcon, BriefcaseIcon, KeyIcon, ShieldCheckIcon,
   TagIcon, TicketIcon, GiftIcon, StarIcon, HeartIcon, BookOpenIcon, PhotoIcon, CameraIcon,
   MagnifyingGlassIcon, AdjustmentsHorizontalIcon, Squares2X2Icon, ListBulletIcon, TableCellsIcon,
+  QueueListIcon, DocumentCheckIcon,
 } from '@heroicons/vue/24/outline'
 
 /** Nombre → dibujo. Es lo que usa la pantalla para pintar. */
@@ -50,6 +51,7 @@ export const ICONOS = {
   MapPinIcon, GlobeAmericasIcon, FlagIcon, BriefcaseIcon, KeyIcon, ShieldCheckIcon,
   TagIcon, TicketIcon, GiftIcon, StarIcon, HeartIcon, BookOpenIcon, PhotoIcon, CameraIcon,
   MagnifyingGlassIcon, AdjustmentsHorizontalIcon, Squares2X2Icon, ListBulletIcon, TableCellsIcon,
+  QueueListIcon, DocumentCheckIcon,
 }
 
 /** Cómo se ofrecen al elegir: por lo que sirven, no por orden alfabético. */
@@ -57,7 +59,7 @@ export const GRUPOS_ICONOS = [
   {
     nombre: 'Ventas y clientes',
     iconos: ['PlusIcon', 'ClipboardDocumentListIcon', 'ClipboardDocumentCheckIcon', 'DocumentTextIcon',
-      'DocumentCurrencyDollarIcon', 'DocumentDuplicateIcon', 'UserGroupIcon', 'UsersIcon',
+      'DocumentCurrencyDollarIcon', 'DocumentCheckIcon', 'DocumentDuplicateIcon', 'UserGroupIcon', 'UsersIcon',
       'UserPlusIcon', 'IdentificationIcon', 'TagIcon', 'TicketIcon', 'GiftIcon'],
   },
   {
@@ -70,7 +72,7 @@ export const GRUPOS_ICONOS = [
     nombre: 'Taller y producción',
     iconos: ['WrenchScrewdriverIcon', 'WrenchIcon', 'CogIcon', 'Cog6ToothIcon', 'BeakerIcon',
       'FireIcon', 'BoltIcon', 'ScissorsIcon', 'SwatchIcon', 'PaintBrushIcon',
-      'SparklesIcon', 'PuzzlePieceIcon'],
+      'SparklesIcon', 'PuzzlePieceIcon', 'QueueListIcon'],
   },
   {
     nombre: 'Tecnología',

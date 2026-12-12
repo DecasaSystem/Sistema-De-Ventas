@@ -65,7 +65,8 @@ class PersonalizacionController extends Controller
                 $modulo = Modulo::where('clave', $m['clave'])->first();
                 $modulo->nombre  = trim($m['nombre']);
                 $modulo->icono   = $m['icono'];
-                $modulo->visible = $m['visible'] ?? true;
+                // Gestión no se apaga: es de donde se encienden los demás.
+                $modulo->visible = $modulo->clave === 'gestion' ? true : ($m['visible'] ?? true);
                 $modulo->orden   = $m['orden']   ?? 0;
                 if ($modulo->esCopia() && array_key_exists('config', $m)) {
                     $modulo->config = self::limpiarConfig($m['config'] ?? []);

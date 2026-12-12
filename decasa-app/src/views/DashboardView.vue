@@ -119,13 +119,13 @@ const CATALOGO = () => [
   { modulo: 'traslado',     label: 'Traslado',     icon: ArrowPathIcon,             to: { name: 'surtir', query: { tab: 'traslado' } }, ve: () => sup() && auth.puedeTrasladar },
   { modulo: 'costos',       label: 'Costos',       icon: CalculatorIcon,            to: { name: 'costos' },       ve: () => sup() && auth.puedeCostos },
   { modulo: 'produccion',   label: 'Producción',   icon: WrenchScrewdriverIcon,     to: { name: 'produccion' },   ve: () => auth.puedeProduccion },
-  // Sin clave de módulo a propósito: si apagaran Producción, el supervisor
-  // igual necesita la cuenta.
-  { label: 'Carga de trabajo',                     icon: QueueListIcon,             to: { name: 'carga-trabajo' }, ve: () => sup() || auth.puedeProduccion },
+  // Su propia clave (no la de Producción): si apagaran Producción, el
+  // supervisor igual necesita la cuenta. Se apaga y renombra en Gestión → Módulos.
+  { modulo: 'carga-trabajo', label: 'Carga de trabajo',                     icon: QueueListIcon,             to: { name: 'carga-trabajo' }, ve: () => sup() || auth.puedeProduccion },
   { modulo: 'cotizaciones', label: 'Cotizaciones', icon: DocumentTextIcon,          to: { name: 'cotizaciones' }, ve: () => auth.puedeCotizaciones },
   // Facturación electrónica: justo después de Cotizaciones, con el aviso de
   // abonos que tenía la "Facturación" vieja (quitada el 2026-11-14).
-  { label: 'Fact. electrónica',                    icon: DocumentCheckIcon,         to: { name: 'facturacion-electronica' }, ve: () => auth.puedeFacturarElectronica, badge: auth.isFacturador ? abonosNoLeidos.value : 0 },
+  { modulo: 'facturacion', label: 'Fact. electrónica',                    icon: DocumentCheckIcon,         to: { name: 'facturacion-electronica' }, ve: () => auth.puedeFacturarElectronica, badge: auth.isFacturador ? abonosNoLeidos.value : 0 },
   // Pide quien tiene el módulo; responde quien tiene Costos.
   { modulo: 'consultas',    label: 'Consultar costo', icon: CurrencyDollarIcon,     to: { name: 'consultas' },    ve: () => auth.puedeConsultarCosto || auth.puedeCostos, badge: consultas.pendientesCount },
   { modulo: 'mis-stats',    label: 'Estadísticas', icon: PresentationChartLineIcon, to: { name: 'mis-stats-conductor' }, ve: () => auth.usuario?.rol === 'conductor' },
