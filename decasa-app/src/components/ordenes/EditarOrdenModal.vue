@@ -7,7 +7,8 @@ import { getReservaInfo } from '@/api/reserva'
 import { useToast } from '@/composables/useToast'
 import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
-import { SPECS_TEMPLATES, resolverCategoria, camposParaModo, opcionesConActual } from '@/constants/specsConfig'
+import { SPECS_TEMPLATES, resolverCategoria, camposParaModo } from '@/constants/specsConfig'
+import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import { piezasDeOpcion, precioPieza, enJuegos } from '@/utils/juegos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, textoHasta } from '@/utils/promociones'
@@ -2433,10 +2434,8 @@ function solicitudEnviada() {
 
                   <div class="grid grid-cols-2 gap-3">
                     <template v-for="campo in getTemplate(item).campos" :key="campo.key">
-                      <div :class="campo.type === 'text' || campo.useVariantes ? 'col-span-2' : ''">
-                        <label class="block text-xs font-medium text-gray-600 mb-1">
-                          {{ campo.label }}{{ campo.unit ? ' (' + campo.unit + ')' : '' }}
-                        </label>
+                      <div :class="campo.type === 'text' || campo.type === 'select' || campo.useVariantes ? 'col-span-2' : ''">
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">{{ campo.label }}</label>
 
                         <!-- Tela: mismo selector que en nueva orden y al completar -->
                         <TelaPicker
@@ -2448,25 +2447,26 @@ function solicitudEnviada() {
                           :cantidad="item.cantidad"
                         />
 
-                        <!-- Select normal -->
-                        <select
+                        <!-- Opciones de Gestión, o "Otro…" y escribir la que sea -->
+                        <CampoOpciones
                           v-else-if="campo.type === 'select'"
                           v-model="item.specs[campo.key]"
-                          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        >
-                          <option value="">— seleccionar —</option>
-                          <option v-for="opt in opcionesConActual(campo.options, item.specs[campo.key])" :key="opt" :value="opt">{{ opt }}</option>
-                        </select>
-
-                        <!-- Text / Number -->
-                        <input
-                          v-else
-                          v-model="item.specs[campo.key]"
-                          :type="campo.type"
-                          :placeholder="campo.placeholder"
-                          :min="campo.type === 'number' ? 1 : undefined"
-                          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          :options="campo.options ?? []"
+                          :etiqueta="campo.label"
                         />
+
+                        <!-- Text / Number (la unidad va dentro de la casilla) -->
+                        <div v-else class="relative">
+                          <input
+                            v-model="item.specs[campo.key]"
+                            :type="campo.type"
+                            :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+                            :placeholder="campo.placeholder"
+                            :min="campo.type === 'number' ? 1 : undefined"
+                            :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']"
+                          />
+                          <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
+                        </div>
                       </div>
                     </template>
                   </div>
@@ -2872,10 +2872,8 @@ function solicitudEnviada() {
                 <div v-if="nuevoLlevaSpecs" class="space-y-2 bg-white rounded-lg border border-gray-200 p-2.5">
                   <p class="text-xs font-semibold text-gray-500 uppercase">Especificaciones — {{ nuevoTemplate.titulo }}</p>
                   <div class="grid grid-cols-2 gap-2">
-                    <div v-for="campo in nuevoCamposSpecs" :key="campo.key" :class="campo.type === 'text' || campo.useVariantes ? 'col-span-2' : ''">
-                      <label class="block text-xs text-gray-500 mb-0.5">
-                        {{ campo.label }}{{ campo.unit ? ' (' + campo.unit + ')' : '' }}
-                      </label>
+                    <div v-for="campo in nuevoCamposSpecs" :key="campo.key" :class="campo.type === 'text' || campo.type === 'select' || campo.useVariantes ? 'col-span-2' : ''">
+                      <label class="block text-xs font-semibold text-gray-600 mb-1">{{ campo.label }}</label>
                       <TelaPicker
                         v-if="campo.useVariantes"
                         :seleccion="getTelaSelection(nuevoItem, campo.key)"
@@ -2883,14 +2881,15 @@ function solicitudEnviada() {
                         :producto-id="campo.key === 'tela' && !nuevoItem.es_custom ? nuevoItem.producto_id : null"
                         :cantidad="nuevoItem.cantidad"
                       />
-                      <select v-else-if="campo.type === 'select'" v-model="nuevoItem.specs[campo.key]"
-                        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <option value="">— seleccionar —</option>
-                        <option v-for="opt in opcionesConActual(campo.options, nuevoItem.specs[campo.key])" :key="opt" :value="opt">{{ opt }}</option>
-                      </select>
-                      <input v-else v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
-                        :placeholder="campo.placeholder" :min="campo.type === 'number' ? 1 : undefined"
-                        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      <CampoOpciones v-else-if="campo.type === 'select'" v-model="nuevoItem.specs[campo.key]"
+                        :options="campo.options ?? []" :etiqueta="campo.label" />
+                      <div v-else class="relative">
+                        <input v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
+                          :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+                          :placeholder="campo.placeholder" :min="campo.type === 'number' ? 1 : undefined"
+                          :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']" />
+                        <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
+                      </div>
                     </div>
                   </div>
                   <div>

@@ -10,6 +10,7 @@ import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
+import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 import InputPesos from '@/components/common/InputPesos.vue'
 import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
@@ -512,14 +513,19 @@ watch(() => props.show, (v) => {
         <!-- Especificaciones -->
         <div class="space-y-2 border-t border-gray-100 pt-3">
           <p class="text-sm font-semibold text-gray-800">Especificaciones <span class="text-gray-400 font-normal">— {{ template.titulo }}</span></p>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-x-2 gap-y-3">
             <template v-for="campo in template.campos" :key="campo.key">
-              <div :class="campo.type === 'text' ? 'col-span-2' : ''">
-                <label class="text-xs text-gray-500">{{ campo.label }}{{ campo.unit ? ' (' + campo.unit + ')' : '' }}</label>
-                <ComboInput v-if="campo.type === 'select'" :model-value="specs[campo.key] ?? ''" :options="campo.options ?? []"
-                  :placeholder="campo.placeholder || 'Elige o escribe...'" @update:model-value="v => specs[campo.key] = v" />
-                <input v-else v-model="specs[campo.key]" :type="campo.type" :placeholder="campo.placeholder"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <div :class="campo.type === 'text' || campo.type === 'select' ? 'col-span-2' : ''">
+                <label class="block text-xs font-semibold text-gray-600 mb-1">{{ campo.label }}</label>
+                <!-- Opciones de Gestión, o "Otro…" y escribir la que sea -->
+                <CampoOpciones v-if="campo.type === 'select'" :model-value="specs[campo.key] ?? ''" :options="campo.options ?? []"
+                  :etiqueta="campo.label" @update:model-value="v => specs[campo.key] = v" />
+                <div v-else class="relative">
+                  <input v-model="specs[campo.key]" :type="campo.type" :placeholder="campo.placeholder"
+                    :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+                    :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']" />
+                  <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
+                </div>
               </div>
             </template>
           </div>

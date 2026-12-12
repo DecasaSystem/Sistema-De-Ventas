@@ -1574,6 +1574,9 @@ veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no c
   metal con cubierta de madera, base madera con cubierta de piedra…; `material_base` / `material_cubierta`). Las
   órdenes viejas con `material` lo siguen mostrando (detalle, firma, PDF y ahora también Producción); una lista de
   Gestión guardada como `…:material` vale para las dos (campo `antes` en specsConfig) hasta que se cambie una.
+  En la pantalla esas listas son pastillas + **"Otro…"** para escribir la que sea (`components/common/CampoOpciones.vue`,
+  usuario 2026-12-12: "te obliga a seleccionar"), en Nueva orden, Editar orden y Producir; las medidas llevan la unidad
+  dentro de la casilla. Un valor guardado que no está en la lista abre solo en "Otro…".
 - **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas" y "1 solo
   apartado, no 2"): en la misma tarjeta del horario (`HorarioAtencionPanel`), pastillas General + una por tienda.
   Una tienda escoge "Igual al general" o "Su propio horario" (`PATCH /tiendas/{id}` con solo `horario`; null = el

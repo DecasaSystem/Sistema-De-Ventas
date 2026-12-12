@@ -46,7 +46,7 @@ import { describirTrabajo, trabajosParaFormulario } from '@/utils/trabajosRestau
 import BocetoCanvas from '@/components/BocetoCanvas.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
 import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
-import ComboInput from '@/components/common/ComboInput.vue'
+import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
@@ -5789,12 +5789,10 @@ onBeforeUnmount(() => {
               <p class="text-xs font-semibold text-purple-700">
                 Especificaciones — {{ getTemplate(item).titulo }}
               </p>
-              <div class="grid grid-cols-2 gap-2">
+              <div class="grid grid-cols-2 gap-x-2 gap-y-3">
                 <template v-for="campo in getTemplate(item).campos" :key="campo.key">
-                  <div :class="campo.type === 'text' || campo.useVariantes ? 'col-span-2' : ''">
-                    <label class="text-xs text-gray-500">
-                      {{ campo.label }}{{ campo.unit ? ' (' + campo.unit + ')' : '' }}
-                    </label>
+                  <div :class="campo.type === 'text' || campo.type === 'select' || campo.useVariantes ? 'col-span-2' : ''">
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">{{ campo.label }}</label>
                     <!-- Tela: mismo selector en toda la app -->
                     <TelaPicker
                       v-if="campo.useVariantes"
@@ -5804,23 +5802,27 @@ onBeforeUnmount(() => {
                       :config-id="item._config_id"
                       :cantidad="item.cantidad"
                     />
-                    <!-- Select con opción de valor libre (elige o escribe el tuyo) -->
-                    <ComboInput
+                    <!-- Las opciones de Gestión → Ajustes → Listas de fabricación, o
+                         "Otro…" y escribir la que sea (usuario, 2026-12-12). -->
+                    <CampoOpciones
                       v-else-if="campo.type === 'select'"
                       :model-value="item.specs[campo.key] ?? ''"
                       :options="campo.options ?? []"
-                      :placeholder="campo.placeholder || 'Elige o escribe...'"
+                      :etiqueta="campo.label"
                       @update:model-value="v => item.specs[campo.key] = v"
                     />
-                    <!-- Text / Number -->
-                    <input
-                      v-else
-                      v-model="item.specs[campo.key]"
-                      :type="campo.type"
-                      :placeholder="campo.placeholder"
-                      :min="campo.type === 'number' ? 1 : undefined"
-                      class="input text-sm"
-                    />
+                    <!-- Text / Number (la unidad va dentro de la casilla) -->
+                    <div v-else class="relative">
+                      <input
+                        v-model="item.specs[campo.key]"
+                        :type="campo.type"
+                        :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+                        :placeholder="campo.placeholder"
+                        :min="campo.type === 'number' ? 1 : undefined"
+                        :class="['input text-sm', campo.unit ? 'pr-10' : '']"
+                      />
+                      <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
+                    </div>
                   </div>
                 </template>
               </div>

@@ -294,6 +294,3 @@ export function listaDe(mapa, l) {
   return null
 }
 
-/** Las opciones de un select más lo que ya tiene escogido (una orden vieja con algo que ya no se ofrece). */
-export const opcionesConActual = (opciones, actual) =>
-  actual && !(opciones ?? []).includes(actual) ? [...(opciones ?? []), actual] : (opciones ?? [])

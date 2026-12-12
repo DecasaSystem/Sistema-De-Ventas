@@ -1791,12 +1791,13 @@ Decisiones del dueño del 2026-10-08:
 - **Listas de fabricación en Gestión** (usuario, 2026-12-12, **sin subir**, sin migración). Lo que se escoge en los
   selects de lo personalizado/diseño nuevo (material, patas, estructura…, de `specsConfig.js`) se cambia en Gestión →
   Ajustes → Listas de fabricación (`ListasFabricacionPanel.vue`, `configuracion.opciones_fabricacion`). Por defecto
-  mío (**falta confirmar**): solo los selects (los campos de texto siguen libres); cada lista deja al menos una opción;
-  en Nueva orden y Producir el campo sigue dejando escribir otra cosa (ComboInput), en Editar orden es un select.
+  mío (**falta confirmar**): solo los selects (los campos de texto siguen libres); cada lista deja al menos una opción.
   **Un select nuevo en `specsConfig.js` sale solo en Gestión** (`LISTAS_FABRICACION` se arma de los templates).
   Mismo día: en comedor y mesa el material es **base + cubierta** (pueden ser distintos). Para partir otro campo así,
   ponerle `antes: 'clave_vieja'` a los nuevos (Gestión hereda la lista vieja) y la etiqueta en los mapas de
   OrdenDetalle, resumenParaFirma, ProduccionView y los PDF.
+  Mismo día (usuario: "que se pueda poner otro"): esas listas son pastillas + "Otro…" (`CampoOpciones.vue`) en vez del
+  select/ComboInput; para una lista corta de especificaciones, usar ese componente.
 
 ## 6. Trampas conocidas
 
