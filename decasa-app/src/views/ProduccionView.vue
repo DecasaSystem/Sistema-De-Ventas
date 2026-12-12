@@ -212,6 +212,17 @@ const estadosOpts = [
   { value: 'cancelado',            label: 'Cancelado' },
 ]
 
+// Lo guardado con un nombre que la plantilla ya no tiene (una orden vieja con
+// "Material" antes de partirlo en base y cubierta, 2026-12-12) también se ve.
+const ETIQUETAS_VIEJAS = { material: 'Material', material_base: 'Base', material_cubierta: 'Cubierta', color_material: 'Color/acabado' }
+function specsFueraDelTemplate(specs, template) {
+  const delTemplate = new Set(template.campos.map(c => c.key))
+  return Object.entries(specs)
+    .filter(([k, v]) => !delTemplate.has(k) && k !== 'notas' && !k.startsWith('_') && !['retapizar', 'trabajo'].includes(k)
+      && ((typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && Number.isFinite(v))))
+    .map(([k, v]) => `${ETIQUETAS_VIEJAS[k] ?? k.replace(/_/g, ' ')}: ${v}`)
+}
+
 /** Las specs de un ítem de orden o, si es para la Reserva, las de la producción. */
 function specsResumen(item) {
   const specs = item?.specs_personalizacion
@@ -226,6 +237,7 @@ function specsResumen(item) {
     // (a veces se digita en metros aunque el campo se llame "_cm").
     partes.push(`${campo.label}: ${val}`)
   }
+  partes.push(...specsFueraDelTemplate(specs, template))
   if (specs.notas) partes.push(`Notas: ${specs.notas}`)
   return partes.join(' · ')
 }
@@ -241,6 +253,7 @@ function specsResumenReserva(p) {
     if (val === null || val === undefined || val === '') continue
     partes.push(`${campo.label}: ${val}`)
   }
+  partes.push(...specsFueraDelTemplate(specs, template))
   if (specs.notas) partes.push(`Notas: ${specs.notas}`)
   return partes.join(' · ')
 }

@@ -17,7 +17,7 @@ import { useToast } from '@/composables/useToast'
 import { confirmar } from '@/composables/useConfirmar'
 import { guardarAjustesSistema } from '@/api/ajustes'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
-import { LISTAS_FABRICACION } from '@/constants/specsConfig'
+import { LISTAS_FABRICACION, listaDe } from '@/constants/specsConfig'
 import { ListBulletIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({ mapa: { type: Object, default: () => ({}) } })
@@ -38,8 +38,8 @@ const muebles = computed(() => {
 const escogido = ref(muebles.value[0]?.plantilla ?? null)
 const mueble   = computed(() => muebles.value.find(m => m.plantilla === escogido.value) ?? null)
 
-const cambiada = (l) => Array.isArray(props.mapa?.[l.clave]) && props.mapa[l.clave].length > 0
-const opciones = (l) => cambiada(l) ? props.mapa[l.clave] : l.fabrica
+const cambiada = (l) => !!listaDe(props.mapa, l)
+const opciones = (l) => listaDe(props.mapa, l) ?? l.fabrica
 const cuantasCambiadas = (m) => m.listas.filter(cambiada).length
 
 const nuevas    = ref({})        // clave → lo que se está escribiendo
@@ -51,6 +51,13 @@ async function guardar(clave, lista, aviso) {
   const mapa = { ...(props.mapa ?? {}) }
   if (lista) mapa[clave] = lista
   else delete mapa[clave]
+  // Un campo que se partió (material → base y cubierta): la lista vieja ya se
+  // copió a las dos nuevas; se quita cuando ninguna la sigue usando.
+  for (const l of LISTAS_FABRICACION) {
+    if (l.antes && l.antes in mapa && !(l.clave in mapa)) mapa[l.clave] = mapa[l.antes]
+  }
+  for (const l of LISTAS_FABRICACION) if (l.antes) delete mapa[l.antes]
+  if (!lista) delete mapa[clave]
   try {
     const { data } = await guardarAjustesSistema({ opciones_fabricacion: mapa })
     // Las pantallas abiertas en esta sesión (Nueva orden…) lo ven de una vez.

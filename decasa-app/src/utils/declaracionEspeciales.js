@@ -61,7 +61,9 @@ export function fichaDesdeSpecs(ficha, specs, nombre) {
   const poner = (k, v) => { if (!lleno(f[k]) && lleno(v)) f[k] = String(v) }
   poner('tipo_mueble', nombre)
   poner('tela', s.tela || s.tela_cabecero)
-  poner('madera', /madera/i.test(String(s.material ?? '')) ? s.material : '')
+  // Base y cubierta van aparte en mesas y comedores: la que sea de madera.
+  const deMadera = [s.material, s.material_base, s.material_cubierta].filter(v => /madera/i.test(String(v ?? '')))
+  poner('madera', [...new Set(deMadera)].join(' / '))
   poner('pintura', s.color_material || s.acabado)
   poner('ancho', cm(s.ancho_cm))
   poner('largo', cm(s.largo_cm || s.largo_total_cm))

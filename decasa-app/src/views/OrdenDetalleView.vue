@@ -1495,7 +1495,7 @@ function onOrdenEditada(ordenActualizada) {
 const ETIQUETAS_SPEC = {
   marca: 'Marca', tela: 'Tela', color: 'Color', medidas: 'Medidas',
   acabado: 'Acabado', descripcion: 'Descripción', notas: 'Notas',
-  material: 'Material', color_material: 'Color/acabado',
+  material: 'Material', material_base: 'Base', material_cubierta: 'Cubierta', color_material: 'Color/acabado',
   largo_cm: 'Largo', ancho_cm: 'Ancho', alto_cm: 'Alto',
   variante_marca: 'Marca', variante_color: 'Color', tela_original: 'Tela actual',
   trabajo: 'Trabajo en fábrica',

@@ -1794,6 +1794,9 @@ Decisiones del dueño del 2026-10-08:
   mío (**falta confirmar**): solo los selects (los campos de texto siguen libres); cada lista deja al menos una opción;
   en Nueva orden y Producir el campo sigue dejando escribir otra cosa (ComboInput), en Editar orden es un select.
   **Un select nuevo en `specsConfig.js` sale solo en Gestión** (`LISTAS_FABRICACION` se arma de los templates).
+  Mismo día: en comedor y mesa el material es **base + cubierta** (pueden ser distintos). Para partir otro campo así,
+  ponerle `antes: 'clave_vieja'` a los nuevos (Gestión hereda la lista vieja) y la etiqueta en los mapas de
+  OrdenDetalle, resumenParaFirma, ProduccionView y los PDF.
 
 ## 6. Trampas conocidas
 

@@ -136,7 +136,11 @@ export const SPECS_TEMPLATES = reactive({
     titulo: 'Comedor (solo mesa)',
     campos: [
       { key: 'num_puestos',    label: 'Puestos',       ...SEL(['4', '6', '8', '10', '12']),                    solo_nuevo: N },
-      { key: 'material',       label: 'Material mesa', ...SEL(['Madera sólida', 'Melanina', 'Vidrio', 'Mármol']), solo_nuevo: N },
+      // Base y cubierta van aparte (usuario, 2026-12-12): base metal con cubierta de
+      // madera, base madera con cubierta de piedra, o las dos de madera. Antes era un
+      // solo "Material mesa" (key material): las órdenes viejas lo siguen mostrando.
+      { key: 'material_base',     label: 'Material base',     ...SEL(['Madera', 'Metal', 'Piedra']),                       antes: 'material', solo_nuevo: N },
+      { key: 'material_cubierta', label: 'Material cubierta', ...SEL(['Madera', 'Melanina', 'Vidrio', 'Mármol', 'Piedra']), antes: 'material', solo_nuevo: N },
       { key: 'forma',          label: 'Forma',         ...SEL(['Rectangular', 'Redonda', 'Cuadrada']),          solo_nuevo: N },
       { key: 'largo_cm',       label: 'Largo',         ...NUM('180'),                                          solo_nuevo: N },
       { key: 'ancho_cm',       label: 'Ancho',         ...NUM('90'),                                           solo_nuevo: N },
@@ -194,7 +198,8 @@ export const SPECS_TEMPLATES = reactive({
     campos: [
       { key: 'tipo',           label: 'Tipo',            ...SEL(['Centro', 'Auxiliar', 'Consola', 'TV', 'Noche']),       solo_nuevo: N },
       { key: 'forma',          label: 'Forma',           ...SEL(['Redonda', 'Rectangular', 'Cuadrada', 'Irregular']),    solo_nuevo: N },
-      { key: 'material',       label: 'Material',        ...SEL(['Madera sólida', 'Melanina', 'Vidrio', 'Mármol', 'Metal']) },
+      { key: 'material_base',     label: 'Material base',     ...SEL(['Madera', 'Metal', 'Piedra']),                       antes: 'material' },
+      { key: 'material_cubierta', label: 'Material cubierta', ...SEL(['Madera', 'Melanina', 'Vidrio', 'Mármol', 'Piedra']), antes: 'material' },
       { key: 'color_material', label: 'Color / acabado', ...TXT('ej: nogal, blanco mate') },
       { key: 'largo_cm',       label: 'Largo / diámetro', ...NUM('100'),                                                 solo_nuevo: N },
       { key: 'ancho_cm',       label: 'Ancho',           ...NUM('60'),                                                   solo_nuevo: N },
@@ -265,6 +270,8 @@ export const LISTAS_FABRICACION = Object.entries(SPECS_TEMPLATES).flatMap(([plan
     .filter(c => c.type === 'select')
     .map(c => ({
       clave:     `${plantilla}:${c.key}`,
+      // La lista que tenía antes en Gestión, si el campo se partió (material → base y cubierta).
+      antes:     c.antes ? `${plantilla}:${c.antes}` : null,
       plantilla, mueble: t.titulo, campo: c.label,
       fabrica:   [...c.options],
     })))
@@ -274,9 +281,17 @@ export function aplicarOpcionesFabricacion(mapa) {
   const m = mapa && typeof mapa === 'object' ? mapa : {}
   for (const l of LISTAS_FABRICACION) {
     const campo = SPECS_TEMPLATES[l.plantilla].campos.find(c => `${l.plantilla}:${c.key}` === l.clave)
-    const propia = Array.isArray(m[l.clave]) && m[l.clave].length ? m[l.clave] : null
+    const propia = listaDe(m, l)
     campo.options = propia ? [...propia] : [...l.fabrica]
   }
+}
+
+/** La lista de Gestión para esa lista (o la que tenía antes de partirse), o null si no la cambiaron. */
+export function listaDe(mapa, l) {
+  for (const k of [l.clave, l.antes]) {
+    if (k && Array.isArray(mapa?.[k]) && mapa[k].length) return mapa[k]
+  }
+  return null
 }
 
 /** Las opciones de un select más lo que ya tiene escogido (una orden vieja con algo que ya no se ofrece). */

@@ -1570,6 +1570,10 @@ veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no c
   `AjustesSistema::opcionesFabricacion`); sin la clave, la lista de fábrica. `SPECS_TEMPLATES` es reactivo y
   `utils/ajustesSistema.js` le aplica lo de Gestión al cargar. Lo guardado en órdenes viejas no cambia (Editar
   orden muestra el valor viejo aunque ya no esté en la lista). Sin migración.
+  En **comedor y mesa** el material va en dos: **Material base** y **Material cubierta** (usuario, 2026-12-12: base
+  metal con cubierta de madera, base madera con cubierta de piedra…; `material_base` / `material_cubierta`). Las
+  órdenes viejas con `material` lo siguen mostrando (detalle, firma, PDF y ahora también Producción); una lista de
+  Gestión guardada como `…:material` vale para las dos (campo `antes` en specsConfig) hasta que se cambie una.
 - **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas" y "1 solo
   apartado, no 2"): en la misma tarjeta del horario (`HorarioAtencionPanel`), pastillas General + una por tienda.
   Una tienda escoge "Igual al general" o "Su propio horario" (`PATCH /tiendas/{id}` con solo `horario`; null = el
