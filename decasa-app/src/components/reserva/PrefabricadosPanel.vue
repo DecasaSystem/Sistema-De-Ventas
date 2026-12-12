@@ -17,7 +17,7 @@ import IconoS from '@/components/common/IconoS.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import api from '@/api'
-import { getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto } from '@/api/prefabricados'
+import { getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados } from '@/api/prefabricados'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -168,6 +168,7 @@ const ETIQUETA_MOV = {
   ajuste:     { label: 'Conteo',       cls: 'bg-amber-100 text-amber-700' },
   produccion: { label: 'A producción', cls: 'bg-purple-100 text-purple-700' },
   devuelto:   { label: 'Volvió',       cls: 'bg-blue-100 text-blue-700' },
+  terminado:  { label: 'A Terminados', cls: 'bg-green-100 text-green-700' },
 }
 const fechaCorta = (iso) => iso
   ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })
@@ -185,6 +186,48 @@ async function abrirHistorial(p) {
     toast.error(primerError(e) || 'No se pudo cargar el historial.')
   } finally {
     histCargando.value = false
+  }
+}
+
+// ── Pasar directo a Terminados ──────────────────────────────────────────
+// Atajo (usuario, 2026-12-12): si se les pasó mandarlo a producción y ya está
+// terminado, sale de aquí y entra al stock de Terminados de la Reserva. Mueve
+// inventario vendible: supervisor o quien maneja la Reserva.
+const puedeTerminar = computed(() => auth.isSupervisor || auth.puedeReserva)
+const termAbierto   = ref(false)
+const termProd      = ref(null)
+const termFilaId    = ref(null)
+const termCant      = ref(1)
+const termNota      = ref('')
+const termGuardando = ref(false)
+const termError     = ref('')
+const termFila = computed(() => termProd.value?.filas.find(f => f.id === termFilaId.value) ?? null)
+
+function abrirTerminar(p) {
+  termProd.value   = p
+  termFilaId.value = filasConStock(p)[0]?.id ?? null
+  termCant.value   = 1
+  termNota.value   = ''
+  termError.value  = ''
+  termAbierto.value = true
+}
+
+async function guardarTerminar() {
+  const c = Number(termCant.value)
+  if (!termFila.value) { termError.value = 'Escoge la medida.'; return }
+  if (!Number.isInteger(c) || c < 1) { termError.value = 'Escribe una cantidad válida.'; return }
+  if (c > termFila.value.cantidad) { termError.value = `Solo hay ${termFila.value.cantidad}.`; return }
+  termGuardando.value = true
+  termError.value = ''
+  try {
+    await pasarATerminados(termProd.value.id, { cantidad: c, medida: termFila.value.medida || null, motivo: termNota.value.trim() || null })
+    toast.success(`${c} pasaron a Terminados de la Reserva.`)
+    termAbierto.value = false
+    cargar()
+  } catch (e) {
+    termError.value = primerError(e) || 'No se pudo pasar.'
+  } finally {
+    termGuardando.value = false
   }
 }
 
@@ -297,10 +340,16 @@ function mandarAProduccion(p) {
             Contar
           </button>
         </div>
-        <button v-if="puedeMandar && p.prefabricados > 0" type="button" @click="mandarAProduccion(p)"
-          class="w-full bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700">
-          Mandar a producción
-        </button>
+        <div v-if="p.prefabricados > 0 && (puedeMandar || puedeTerminar)" class="flex gap-2">
+          <button v-if="puedeMandar" type="button" @click="mandarAProduccion(p)"
+            class="flex-1 bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700">
+            Mandar a producción
+          </button>
+          <button v-if="puedeTerminar" type="button" @click="abrirTerminar(p)"
+            class="flex-1 bg-white border border-green-600 text-green-700 rounded-lg py-2 text-sm font-semibold hover:bg-green-50">
+            Pasar a terminados
+          </button>
+        </div>
       </li>
     </ul>
 
@@ -384,6 +433,60 @@ function mandarAProduccion(p) {
                 class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">
                 <IconoS v-if="movGuardando" class="w-4 h-4" />
                 {{ movGuardando ? 'Guardando…' : 'Guardar' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Hoja: pasar a terminados -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="termAbierto" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="termAbierto = false">
+          <div class="absolute inset-0 bg-black/40" @click="termAbierto = false" />
+          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="text-base font-bold text-gray-800">Pasar a terminados</h3>
+                <p class="text-xs text-gray-500 mt-0.5 line-clamp-2">{{ termProd?.nombre }}</p>
+              </div>
+              <button type="button" @click="termAbierto = false" class="text-gray-400" aria-label="Cerrar"><XMarkIcon class="w-6 h-6" /></button>
+            </div>
+            <p class="text-xs text-gray-500">
+              Para cuando ya está terminado y no se mandó a producción: sale de Prefabricados y entra al stock de
+              Terminados de la Reserva, listo para vender. La tela o medida se reparte allá, como cualquier entrada.
+            </p>
+
+            <fieldset v-if="filasConStock(termProd).length > 1" class="min-w-0">
+              <legend class="text-sm font-medium text-gray-700 mb-1">Medida</legend>
+              <div class="flex flex-wrap gap-1.5">
+                <button v-for="f in filasConStock(termProd)" :key="f.id" type="button" @click="termFilaId = f.id"
+                  :class="['px-3 py-1 rounded-full text-xs font-semibold border', termFilaId === f.id ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-300']">
+                  {{ f.medida || 'Sin medida' }} · {{ f.cantidad }}
+                </button>
+              </div>
+            </fieldset>
+
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="term-cant">Cuántas</label>
+              <input id="term-cant" v-model.number="termCant" type="number" min="1" :max="termFila?.cantidad" inputmode="numeric"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <p class="text-xs mt-1 text-gray-500">Hay {{ termFila?.cantidad ?? 0 }}{{ termFila?.medida ? ' de ' + termFila.medida : '' }} en Prefabricados</p>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="term-nota">Nota (opcional)</label>
+              <input id="term-nota" v-model="termNota" type="text" maxlength="200" placeholder="Ej: Se tapizaron sin pasar por producción"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+            </div>
+
+            <p v-if="termError" class="text-xs text-red-600">{{ termError }}</p>
+            <div class="flex gap-3">
+              <button type="button" @click="termAbierto = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+              <button type="button" @click="guardarTerminar" :disabled="termGuardando"
+                class="flex-1 bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2">
+                <IconoS v-if="termGuardando" class="w-4 h-4" />
+                {{ termGuardando ? 'Pasando…' : 'Pasar' }}
               </button>
             </div>
           </div>

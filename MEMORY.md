@@ -836,6 +836,10 @@ escribiendo precios (Fase 1b).
   producción". Ya no se crean prefabricados sueltos en pantalla (las filas por medida las crea el sistema).
   Sin migración. **Trampa:** no volver a pensarlo como piezas con nombre propio: es el stock prefabricado de
   cada producto.
+  **"Pasar a terminados"** (usuario, 2026-12-12, sin migración): atajo en la tarjeta por si se les pasó
+  mandarlo a producción; sale de Prefabricados y entra a Terminados de la Reserva. Por defecto mío (**falta
+  confirmar**): lo hace supervisor o quien tiene Reserva (no quien solo tiene Producción); entra al stock del
+  producto sin repartir por medida/tela (se reparte en la Reserva).
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

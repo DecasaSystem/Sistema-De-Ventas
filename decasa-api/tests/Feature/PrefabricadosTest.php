@@ -243,4 +243,41 @@ class PrefabricadosTest extends TestCase
         // Quien no ve Reserva ni Producción, nada.
         $this->actingAs($this->usuario())->getJson('/api/prefabricados/productos')->assertForbidden();
     }
+
+    public function test_pasar_a_terminados_saca_de_prefabricados_y_suma_a_la_reserva(): void
+    {
+        Schema::create('tiendas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->boolean('es_fabrica')->default(false); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0); $t->integer('stock_minimo')->default(0);
+        });
+        Schema::create('inventario_movimientos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->string('tipo'); $t->integer('cantidad'); $t->string('motivo')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        $fabrica = DB::table('tiendas')->insertGetId(['nombre' => 'Fábrica', 'es_fabrica' => true]);
+
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $this->actingAs($reserva)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 5, 'medida' => '1.40'])->assertOk();
+
+        // Quien solo tiene Producción la ve, pero no mueve la Reserva.
+        $taller = $this->usuario(['acceso_produccion' => true, 'gestiona_produccion' => true]);
+        $this->actingAs($taller)->postJson('/api/prefabricados/productos/1/terminar', ['cantidad' => 1, 'medida' => '1.40'])->assertForbidden();
+
+        // Más de las que hay, o una medida que no tiene: 422 y nada cambia.
+        $this->actingAs($reserva)->postJson('/api/prefabricados/productos/1/terminar', ['cantidad' => 9, 'medida' => '1.40'])->assertStatus(422);
+        $this->actingAs($reserva)->postJson('/api/prefabricados/productos/1/terminar', ['cantidad' => 1])->assertStatus(422);
+        $this->assertSame(0, DB::table('inventario')->count());
+
+        $this->actingAs($reserva)->postJson('/api/prefabricados/productos/1/terminar', ['cantidad' => 2, 'medida' => '1,40'])->assertOk();
+
+        $this->assertSame(3, (int) DB::table('prefabricados')->value('cantidad'));
+        $this->assertSame(2, (int) DB::table('inventario')->where(['producto_id' => 1, 'tienda_id' => $fabrica])->value('cantidad_disponible'));
+        $mov = DB::table('inventario_movimientos')->first();
+        $this->assertSame('entrada', $mov->tipo);
+        $this->assertSame('Terminado desde Prefabricados (1.40)', $mov->motivo);
+        $this->assertSame('terminado', DB::table('prefabricado_movimientos')->orderByDesc('id')->value('tipo'));
+    }
 }

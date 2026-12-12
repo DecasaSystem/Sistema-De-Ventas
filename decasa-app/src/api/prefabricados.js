@@ -28,3 +28,5 @@ export const getPrefabricadosPorProducto = (filtros = {}, opciones = {}) =>
 // data: { tipo: entrada|salida|ajuste, cantidad, medida?, etapa?, motivo? }
 export const moverStockPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/stock`, data)
 export const getMovimientosPrefabricadoProducto = (productoId) => api.get(`/prefabricados/productos/${productoId}/movimientos`)
+// Atajo: pasar directo a Terminados de la Reserva. data: { cantidad, medida?, motivo? }
+export const pasarATerminados = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/terminar`, data)

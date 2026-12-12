@@ -398,6 +398,74 @@ class PrefabricadoController extends Controller
         return response()->json(['id' => $fila->id, 'cantidad' => (int) $fila->cantidad]);
     }
 
+    /**
+     * POST /prefabricados/productos/{productoId}/terminar { cantidad, medida?, motivo? }
+     *
+     * Atajo (usuario, 2026-12-12): "por si se les pasa pasarlo a producción,
+     * que se pueda pasar directamente a terminado y quede ahí en reserva de
+     * terminados". Saca las unidades del prefabricado de esa medida y las suma
+     * al stock de la Reserva de Fábrica (Terminados), con su movimiento de
+     * inventario. Entra al stock del producto sin repartir por medida/tela:
+     * eso se hace en la Reserva, como cualquier entrada sin variante.
+     *
+     * Mueve inventario vendible: solo supervisor o quien maneja la Reserva.
+     */
+    public function terminarProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        $u = $request->user();
+        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+            abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
+        }
+        $producto = DB::table('productos')->where('id', $productoId)->first(['id', 'nombre']);
+        abort_unless($producto, 404);
+
+        $d = $request->validate([
+            'cantidad' => 'required|integer|min:1|max:100000',
+            'medida'   => 'nullable|string|max:50',
+            'motivo'   => 'nullable|string|max:200',
+        ]);
+        $medida = $this->normalizarMedida($d['medida'] ?? null);
+        $fila = Prefabricado::where('activo', true)
+            ->whereHas('productos', fn ($p) => $p->where('productos.id', $productoId))
+            ->get()
+            ->first(fn ($f) => $this->normalizarMedida($f->medida) === $medida);
+        if (! $fila) abort(422, 'Ese producto no tiene prefabricados en esa medida.');
+
+        $fabrica = \App\Models\Tienda::where('es_fabrica', true)->first();
+        if (! $fabrica) abort(422, 'No hay una tienda marcada como fábrica.');
+
+        $cant  = (int) $d['cantidad'];
+        $nota  = trim((string) ($d['motivo'] ?? ''));
+        $medTx = $fila->medida ? " ({$fila->medida})" : '';
+
+        DB::transaction(function () use ($fila, $cant, $nota, $medTx, $fabrica, $productoId, $u) {
+            MovimientoPrefabricado::mover($fila->id, 'terminado', -$cant,
+                'Pasó a Terminados (Reserva)' . ($nota ? " · {$nota}" : ''), $u->id);
+
+            $inv = \App\Models\Inventario::firstOrCreate(
+                ['producto_id' => $productoId, 'tienda_id' => $fabrica->id],
+                ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]
+            );
+            $inv->increment('cantidad_disponible', $cant);
+
+            \App\Models\InventarioMovimiento::create([
+                'producto_id' => $productoId,
+                'tienda_id'   => $fabrica->id,
+                'usuario_id'  => $u->id,
+                'tipo'        => 'entrada',
+                'cantidad'    => $cant,
+                'motivo'      => "Terminado desde Prefabricados{$medTx}" . ($nota ? " · {$nota}" : ''),
+            ]);
+        });
+
+        try {
+            event(new \App\Events\InventarioActualizado($fabrica->id, $productoId, 'entrada'));
+        } catch (\Throwable) {}
+
+        return response()->json(['ok' => true]);
+    }
+
     /** GET /prefabricados/productos/{productoId}/movimientos — historial de todas sus medidas. */
     public function movimientosProducto(Request $request, int $productoId)
     {

@@ -538,7 +538,10 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   inventario y de reserva, solo es agregarle el stock… como en reserva aparecen todos"): salen todos los
   productos activos (`GET /prefabricados/productos`, primero los que tienen), cada tarjeta con su stock
   prefabricado por medida, Agregar / Quitar / Contar (`POST /prefabricados/productos/{id}/stock`: la fila de
-  esa medida se crea sola), Historial y "Mandar a producción". Lo de abajo ("Agregar stock" con buscador)
+  esa medida se crea sola), Historial, "Mandar a producción" y **"Pasar a terminados"** (2026-12-12,
+  atajo por si no se mandó a producción: `POST /prefabricados/productos/{id}/terminar` saca de la medida y
+  suma al stock del producto en la fábrica con su movimiento de inventario; la tela/medida se reparte en la
+  Reserva; solo supervisor o `acceso_reserva`). Lo de abajo ("Agregar stock" con buscador)
   quedó reemplazado. Antes: **Se escogen del
   inventario** (usuario, 2026-12-11: "es mejor elegir y recargar stock como en Reserva"): el botón
   es "Agregar stock": se busca el producto, y las unidades se suman al prefabricado que ya tiene ese

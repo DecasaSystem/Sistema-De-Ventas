@@ -423,6 +423,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/prefabricados/para-producto',            [\App\Http\Controllers\PrefabricadoController::class, 'paraProducto']);
     Route::get('/prefabricados/productos',                [\App\Http\Controllers\PrefabricadoController::class, 'productos']);
     Route::post('/prefabricados/productos/{productoId}/stock', [\App\Http\Controllers\PrefabricadoController::class, 'stockProducto'])->whereNumber('productoId');
+    Route::post('/prefabricados/productos/{productoId}/terminar', [\App\Http\Controllers\PrefabricadoController::class, 'terminarProducto'])->whereNumber('productoId');
     Route::get('/prefabricados/productos/{productoId}/movimientos', [\App\Http\Controllers\PrefabricadoController::class, 'movimientosProducto'])->whereNumber('productoId');
     Route::post('/prefabricados',                         [\App\Http\Controllers\PrefabricadoController::class, 'store']);
     Route::patch('/prefabricados/{id}',                   [\App\Http\Controllers\PrefabricadoController::class, 'update'])->whereNumber('id');

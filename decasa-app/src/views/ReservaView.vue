@@ -702,7 +702,9 @@ function cambiarVista(v) {
 }
 
 async function cargarTerminados() {
-  if (terminadosCargados || !veTerminados.value) return
+  if (!veTerminados.value) return
+  // Al volver desde Prefabricados se recarga: "Pasar a terminados" pudo sumar stock.
+  if (terminadosCargados) return cargarInventario(true)
   terminadosCargados = true
   try { const { data } = await getReservaInfo(); fabricaId.value = data.id } catch {}
   cargarCategorias()
