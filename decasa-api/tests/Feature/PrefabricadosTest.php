@@ -280,4 +280,109 @@ class PrefabricadosTest extends TestCase
         $this->assertSame('Terminado desde Prefabricados (1.40)', $mov->motivo);
         $this->assertSame('terminado', DB::table('prefabricado_movimientos')->orderByDesc('id')->value('tipo'));
     }
+
+    public function test_un_prefabricado_que_no_esta_en_el_inventario_crea_su_producto_por_completar_al_terminarse(): void
+    {
+        Schema::table('productos', function (Blueprint $t) {
+            $t->decimal('precio_base', 12, 2)->default(0); $t->boolean('es_tapizado')->default(false);
+            $t->boolean('tiene_tallas')->default(false); $t->boolean('personalizable')->default(false);
+            $t->text('descripcion')->nullable(); $t->string('medidas')->nullable(); $t->string('material')->nullable();
+            $t->boolean('por_completar')->default(false); $t->timestamps();
+        });
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('edita_catalogo')->default(false));
+        Schema::create('tiendas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->boolean('es_fabrica')->default(false); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0); $t->integer('stock_minimo')->default(0);
+        });
+        Schema::create('inventario_movimientos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->string('tipo'); $t->integer('cantidad'); $t->string('motivo')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        $fabrica = DB::table('tiendas')->insertGetId(['nombre' => 'Fábrica', 'es_fabrica' => true]);
+        $tienda  = DB::table('tiendas')->insertGetId(['nombre' => 'El Edén']);
+
+        // Un modelo viejo que no está en el catálogo: se crea aquí, sin producto.
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->crear($reserva, ['nombre' => 'Silla Toscana vieja', 'producto_ids' => [], 'medida' => '45x50', 'cantidad_inicial' => 4])
+            ->assertCreated()->json('id');
+
+        $lista = $this->actingAs($reserva)->getJson('/api/prefabricados/productos')->assertOk();
+        $this->assertSame('Silla Toscana vieja', $lista->json('sueltos.0.nombre'));
+        $this->assertSame(4, $lista->json('sueltos.0.cantidad'));
+        $antes = DB::table('productos')->count();
+
+        // Pasa a Terminados: el sistema crea el producto apagado y por completar.
+        $this->actingAs($reserva)->postJson("/api/prefabricados/{$id}/terminar", ['cantidad' => 9])->assertStatus(422);
+        $this->assertSame($antes, DB::table('productos')->count());
+        $prodId = $this->actingAs($reserva)->postJson("/api/prefabricados/{$id}/terminar", ['cantidad' => 3])
+            ->assertOk()->assertJsonPath('por_completar', true)->json('producto_id');
+
+        $prod = DB::table('productos')->find($prodId);
+        $this->assertSame('Silla Toscana vieja', $prod->nombre);
+        $this->assertSame('45x50', $prod->medidas);
+        $this->assertSame(0, (int) $prod->activo);            // Elena y el catálogo no lo ven
+        $this->assertSame(1, (int) $prod->por_completar);
+        $this->assertSame(3, (int) DB::table('inventario')->where(['producto_id' => $prodId, 'tienda_id' => $fabrica])->value('cantidad_disponible'));
+        $this->assertSame(1, (int) DB::table('prefabricados')->where('id', $id)->value('cantidad'));
+
+        // Ya tiene producto: deja de ser suelto y sale como tarjeta del producto.
+        $lista = $this->actingAs($reserva)->getJson('/api/prefabricados/productos?search=Toscana')->assertOk();
+        $this->assertSame([], $lista->json('sueltos'));
+        $this->assertTrue($lista->json('lista.data.0.por_completar'));
+        $this->assertSame(1, $lista->json('lista.data.0.prefabricados'));
+
+        // Y en Terminados de la Reserva, marcado por completar.
+        $inv = $this->actingAs($reserva)->getJson('/api/reserva/inventario?search=Toscana')->assertOk();
+        $this->assertTrue($inv->json('data.0.producto.por_completar'));
+        $this->assertSame(3, (int) $inv->json('data.0.cantidad_disponible'));
+
+        // Pasar otra vez no crea otro producto.
+        $this->actingAs($reserva)->postJson("/api/prefabricados/{$id}/terminar", ['cantidad' => 1])->assertOk()->assertJsonPath('producto_id', $prodId);
+        $this->assertSame($antes + 1, DB::table('productos')->count());
+
+        // Completar: lo de Inventario. Quien no edita el catálogo, no; sin precio, no.
+        $datos = ['nombre' => 'Silla Toscana', 'categoria' => 'sillas', 'precio_base' => 850000, 'material' => 'Roble', 'tiendas' => [$tienda]];
+        $this->actingAs($reserva)->postJson("/api/prefabricados/productos/{$prodId}/completar", $datos)->assertForbidden();
+        $sup = $this->usuario(['rol' => 'supervisor']);
+        $this->actingAs($sup)->postJson("/api/prefabricados/productos/{$prodId}/completar", ['precio_base' => 0] + $datos)->assertStatus(422);
+        $this->actingAs($sup)->postJson("/api/prefabricados/productos/{$prodId}/completar", $datos)->assertOk();
+
+        $prod = DB::table('productos')->find($prodId);
+        $this->assertSame([1, 0, 'Silla Toscana', 'Roble'], [(int) $prod->activo, (int) $prod->por_completar, $prod->nombre, $prod->material]);
+        $this->assertTrue(DB::table('inventario')->where(['producto_id' => $prodId, 'tienda_id' => $tienda])->exists());
+        // Una vez completo, se cambia en Inventario.
+        $this->actingAs($sup)->postJson("/api/prefabricados/productos/{$prodId}/completar", $datos)->assertStatus(422);
+    }
+
+    public function test_mandar_a_produccion_un_suelto_le_crea_el_producto_para_el_taller(): void
+    {
+        Schema::table('productos', function (Blueprint $t) {
+            $t->decimal('precio_base', 12, 2)->default(0); $t->text('descripcion')->nullable(); $t->string('medidas')->nullable();
+            $t->boolean('por_completar')->default(false); $t->timestamps();
+        });
+        Schema::create('tiendas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->boolean('es_fabrica')->default(false); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0); $t->integer('stock_minimo')->default(0);
+        });
+        DB::table('tiendas')->insert(['nombre' => 'Fábrica', 'es_fabrica' => true]);
+
+        $taller = $this->usuario(['acceso_produccion' => true, 'gestiona_produccion' => true]);
+        $id = $this->crear($taller, ['nombre' => 'Butaco Kioto', 'producto_ids' => [], 'cantidad_inicial' => 2])->json('id');
+
+        $r = $this->actingAs($taller)->postJson("/api/prefabricados/{$id}/producto")->assertOk();
+        $prodId = $r->json('producto.id');
+        $this->assertSame('Butaco Kioto', $r->json('producto.nombre'));
+        // El prefabricado ya sale al arrancar la pieza de ese producto.
+        $this->actingAs($taller)->getJson("/api/prefabricados/para-producto?producto_id={$prodId}")
+            ->assertOk()->assertJsonPath('data.0.id', $id);
+        // Pedirlo otra vez devuelve el mismo.
+        $this->actingAs($taller)->postJson("/api/prefabricados/{$id}/producto")->assertJsonPath('producto.id', $prodId);
+        $this->assertSame(1, DB::table('productos')->where('nombre', 'Butaco Kioto')->count());
+    }
 }

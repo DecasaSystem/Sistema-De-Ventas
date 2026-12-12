@@ -40,8 +40,13 @@ class ReservaController extends Controller
                 $join->on('inventario.producto_id', '=', 'productos.id')
                      ->where('inventario.tienda_id', '=', $fabrica->id);
             })
-            ->where('productos.activo', true)
+            // Los que salieron de Prefabricados sin estar en el inventario quedan
+            // apagados hasta que les pongan precio, pero sus unidades están aquí.
+            ->where(fn ($w) => \App\Support\Esquema::columna('productos', 'por_completar')
+                ? $w->where('productos.activo', true)->orWhere('productos.por_completar', true)
+                : $w->where('productos.activo', true))
             ->select(
+                DB::raw(\App\Support\Esquema::columna('productos', 'por_completar') ? 'productos.por_completar as prod_por_completar' : '0 as prod_por_completar'),
                 'productos.id as producto_id',
                 'productos.nombre as prod_nombre',
                 'productos.categoria as prod_categoria',
@@ -89,6 +94,7 @@ class ReservaController extends Controller
                 'precio_base' => (float) $row->prod_precio_base,
                 'es_tapizado'  => (bool) $row->prod_es_tapizado,
                 'tiene_tallas' => (bool) $row->prod_tiene_tallas,
+                'por_completar' => (bool) $row->prod_por_completar,
             ];
             return $row;
         });

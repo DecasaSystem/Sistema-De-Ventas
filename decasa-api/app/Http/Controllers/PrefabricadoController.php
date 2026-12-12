@@ -294,11 +294,17 @@ class PrefabricadoController extends Controller
             ->select('pp.producto_id', DB::raw('SUM(pf.cantidad) as total'));
 
         $conFoto = \App\Support\Esquema::columna('productos', 'foto_url');
+        $conPend = \App\Support\Esquema::columna('productos', 'por_completar');
         $q = DB::table('productos')
             ->leftJoinSub($total, 't', 't.producto_id', '=', 'productos.id')
-            ->where('productos.activo', true)
+            // Los que creó el sistema desde un prefabricado siguen saliendo
+            // aunque estén apagados (les falta el precio).
+            ->where(fn ($w) => $conPend
+                ? $w->where('productos.activo', true)->orWhere('productos.por_completar', true)
+                : $w->where('productos.activo', true))
             ->select('productos.id', 'productos.nombre', 'productos.categoria',
                 DB::raw($conFoto ? 'productos.foto_url' : 'NULL as foto_url'),
+                DB::raw($conPend ? 'productos.por_completar' : '0 as por_completar'),
                 DB::raw('COALESCE(t.total, 0) as prefabricados'));
 
         if ($s = trim((string) $request->query('search'))) {
@@ -322,6 +328,7 @@ class PrefabricadoController extends Controller
 
         $pag->getCollection()->transform(function ($r) use ($filas) {
             $r->prefabricados = (int) $r->prefabricados;
+            $r->por_completar = (bool) $r->por_completar;
             $r->filas = $filas->filter(fn ($f) => $f->productos->contains('id', $r->id))
                 ->map(fn ($f) => ['id' => $f->id, 'medida' => $f->medida, 'etapa' => $f->etapa, 'cantidad' => (int) $f->cantidad])
                 ->values();
@@ -333,7 +340,23 @@ class PrefabricadoController extends Controller
             'unidades'  => (int) Prefabricado::where('activo', true)->sum('cantidad'),
         ];
 
-        return response()->json(['lista' => $pag, 'resumen' => $resumen, 'etapas' => $this->etapas()]);
+        // Sueltos: prefabricados que no están en el inventario (un modelo viejo
+        // que no está en el catálogo). Van arriba, en la primera página.
+        $sueltos = [];
+        if ((int) $request->query('page', 1) === 1 && ! $c) {
+            $sq = Prefabricado::where('activo', true)->whereDoesntHave('productos');
+            if ($s) $sq->where('nombre', 'like', "%{$s}%");
+            if ($ex === 'con') $sq->where('cantidad', '>', 0);
+            if ($ex === 'sin') $sq->where('cantidad', '<=', 0);
+            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->limit(100)->get()
+                ->map(fn ($p) => [
+                    'id' => $p->id, 'nombre' => $p->nombre, 'foto_url' => $p->foto_url, 'medida' => $p->medida,
+                    'etapa' => $p->etapa, 'notas' => $p->notas, 'cantidad' => (int) $p->cantidad,
+                ])->values();
+        }
+        $resumen['unidades'] = (int) Prefabricado::where('activo', true)->sum('cantidad');
+
+        return response()->json(['lista' => $pag, 'sueltos' => $sueltos, 'resumen' => $resumen, 'etapas' => $this->etapas()]);
     }
 
     /**
@@ -432,11 +455,20 @@ class PrefabricadoController extends Controller
             ->first(fn ($f) => $this->normalizarMedida($f->medida) === $medida);
         if (! $fila) abort(422, 'Ese producto no tiene prefabricados en esa medida.');
 
+        $this->terminarFila($fila, $productoId, (int) $d['cantidad'], trim((string) ($d['motivo'] ?? '')), $u);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Saca $cant de la fila de prefabricados y las suma al stock de la
+     * fábrica (Terminados de la Reserva), con su movimiento de inventario.
+     */
+    private function terminarFila(Prefabricado $fila, int $productoId, int $cant, string $nota, $u): void
+    {
         $fabrica = \App\Models\Tienda::where('es_fabrica', true)->first();
         if (! $fabrica) abort(422, 'No hay una tienda marcada como fábrica.');
 
-        $cant  = (int) $d['cantidad'];
-        $nota  = trim((string) ($d['motivo'] ?? ''));
         $medTx = $fila->medida ? " ({$fila->medida})" : '';
 
         DB::transaction(function () use ($fila, $cant, $nota, $medTx, $fabrica, $productoId, $u) {
@@ -462,8 +494,145 @@ class PrefabricadoController extends Controller
         try {
             event(new \App\Events\InventarioActualizado($fabrica->id, $productoId, 'entrada'));
         } catch (\Throwable) {}
+    }
 
-        return response()->json(['ok' => true]);
+    // ── Sueltos: lo que no está en el inventario (usuario, 2026-12-12) ────
+    //
+    // "Puede ser que tengan un modelo de silla guardado prefabricado desde
+    // hace mucho tiempo y no esté en el catálogo." Se crea aquí (store, sin
+    // productos). Cuando pasa a Terminados —directo o porque se mandó a
+    // producción y salió del taller a la Reserva— el sistema crea el producto
+    // con ese nombre y su foto, APAGADO y "por completar" (Elena y el catálogo
+    // solo leen activos: no lo ofrecen a $0). Alguien le pone precio,
+    // categoría, material… en "Completar producto" y ahí se prende.
+
+    /** El producto del prefabricado suelto; si no tiene, se crea pendiente. */
+    private function productoPendiente(Prefabricado $pre, $u): \App\Models\Producto
+    {
+        $ya = $pre->productos()->first();
+        if ($ya) return \App\Models\Producto::findOrFail($ya->id);
+
+        return DB::transaction(function () use ($pre, $u) {
+            $prod = \App\Models\Producto::create(array_filter([
+                'nombre'        => $pre->nombre,
+                'precio_base'   => 0,
+                'foto_url'      => $pre->foto_url,
+                'medidas'       => $pre->medida,
+                'descripcion'   => $pre->notas,
+                'activo'        => false,
+                'por_completar' => \App\Support\Esquema::columna('productos', 'por_completar') ? true : null,
+            ], fn ($v) => $v !== null));
+
+            $fab = \App\Models\Tienda::where('es_fabrica', true)->first();
+            if ($fab) {
+                \App\Models\Inventario::firstOrCreate(
+                    ['producto_id' => $prod->id, 'tienda_id' => $fab->id],
+                    ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]
+                );
+            }
+            $pre->productos()->sync([$prod->id]);
+
+            // Que alguien le ponga el precio: aviso a los supervisores.
+            try {
+                \App\Services\NotificacionService::crear(
+                    'producto_por_completar',
+                    'Producto nuevo por completar',
+                    "\"{$prod->nombre}\" salió de Prefabricados y le falta precio y datos para venderlo. Complétalo en la Reserva.",
+                    ['producto_id' => $prod->id],
+                    null,
+                );
+            } catch (\Throwable) {}
+
+            return $prod;
+        });
+    }
+
+    /** POST /prefabricados/{id}/producto — para mandarlo a producción: el producto (pendiente si no tenía). */
+    public function asegurarProducto(Request $request, int $id)
+    {
+        $this->autorizar($request);
+        $pre = Prefabricado::where('activo', true)->findOrFail($id);
+        $prod = $this->productoPendiente($pre, $request->user());
+
+        return response()->json(['producto' => [
+            'id' => $prod->id, 'nombre' => $prod->nombre, 'categoria' => $prod->categoria,
+        ], 'prefabricado_id' => $pre->id]);
+    }
+
+    /** POST /prefabricados/{id}/terminar { cantidad, motivo? } — un suelto pasa a Terminados. */
+    public function terminarSuelto(Request $request, int $id)
+    {
+        $this->autorizar($request);
+        $u = $request->user();
+        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+            abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
+        }
+        $d = $request->validate([
+            'cantidad' => 'required|integer|min:1|max:100000',
+            'motivo'   => 'nullable|string|max:200',
+        ]);
+        $pre = Prefabricado::where('activo', true)->findOrFail($id);
+        if ((int) $d['cantidad'] > (int) $pre->cantidad) abort(422, "Solo hay {$pre->cantidad} de \"{$pre->nombre}\".");
+
+        $prod = $this->productoPendiente($pre, $u);
+        $this->terminarFila($pre, $prod->id, (int) $d['cantidad'], trim((string) ($d['motivo'] ?? '')), $u);
+
+        return response()->json(['ok' => true, 'producto_id' => $prod->id, 'por_completar' => (bool) $prod->por_completar]);
+    }
+
+    /**
+     * POST /prefabricados/productos/{productoId}/completar
+     * Lo mismo que pide Inventario al crear un producto. Lo prende (Elena y
+     * el catálogo ya lo ven) y lo deja en las tiendas escogidas. Toca precio
+     * y nombre: supervisor o quien edita el catálogo.
+     */
+    public function completarProducto(Request $request, int $productoId)
+    {
+        $u = $request->user();
+        if ($u->rol !== 'supervisor' && ! $u->edita_catalogo) {
+            abort(403, 'Completar el producto lo hace un supervisor o quien edita el catálogo.');
+        }
+        $prod = \App\Models\Producto::findOrFail($productoId);
+        if (! $prod->por_completar) abort(422, 'Este producto ya está completo: cámbialo en Inventario.');
+
+        $d = $request->validate([
+            'nombre'         => 'required|string|max:150',
+            'categoria'      => 'nullable|string|max:80',
+            // Nunca $0: al completarlo se prende y Elena lo ofrece.
+            'precio_base'    => 'required|numeric|min:1',
+            'personalizable' => 'nullable|boolean',
+            'es_tapizado'    => 'nullable|boolean',
+            'descripcion'    => 'nullable|string',
+            'foto_url'       => 'nullable|string|max:255',
+            'medidas'        => 'nullable|string|max:200',
+            'material'       => 'nullable|string|max:200',
+            'tiendas'        => 'required|array|min:1',
+            'tiendas.*'      => 'integer|exists:tiendas,id',
+        ]);
+
+        DB::transaction(function () use ($prod, $d) {
+            $prod->update([
+                'nombre'         => $d['nombre'],
+                'categoria'      => $d['categoria'] ?? null,
+                'precio_base'    => $d['precio_base'],
+                'personalizable' => (bool) ($d['personalizable'] ?? false),
+                'es_tapizado'    => (bool) ($d['es_tapizado'] ?? false),
+                'descripcion'    => $d['descripcion'] ?? null,
+                'foto_url'       => $d['foto_url'] ?? $prod->foto_url,
+                'medidas'        => $d['medidas'] ?? null,
+                'material'       => $d['material'] ?? null,
+                'activo'         => true,
+                'por_completar'  => false,
+            ]);
+            foreach ($d['tiendas'] as $tid) {
+                \App\Models\Inventario::firstOrCreate(
+                    ['producto_id' => $prod->id, 'tienda_id' => $tid],
+                    ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 1]
+                );
+            }
+        });
+
+        return response()->json($prod->fresh());
     }
 
     /** GET /prefabricados/productos/{productoId}/movimientos — historial de todas sus medidas. */

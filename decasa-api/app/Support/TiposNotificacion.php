@@ -68,7 +68,7 @@ class TiposNotificacion
         'produccion' => [
             'nombre'      => 'Avance de producción',
             'descripcion' => 'Lo que entra al taller, cada paso terminado o asignado, y cuando una orden queda lista para entregar.',
-            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion'],
+            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion', 'producto_por_completar'],
         ],
         'atrasados' => [
             'nombre'      => 'Productos atrasados',

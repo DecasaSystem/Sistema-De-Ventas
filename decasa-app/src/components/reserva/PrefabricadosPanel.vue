@@ -10,14 +10,24 @@
  * (por medida, opcional), Agregar / Quitar / Contar, Historial y "A
  * producción". Desde Producción también se sacan al arrancar una pieza
  * (UsarPrefabricado). No se venden ni se ven como plata.
+ *
+ * Los que no están en el inventario (un modelo viejo que no está en el
+ * catálogo) se crean aquí con "Nuevo" y salen arriba. Al pasar a Terminados o
+ * a producción, el sistema les crea el producto apagado y "por completar";
+ * con "Completar producto" se le pone precio y lo demás y queda a la venta.
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { MagnifyingGlassIcon, PlusIcon, XMarkIcon, PhotoIcon, ArchiveBoxIcon, CubeTransparentIcon } from '@heroicons/vue/24/outline'
 import IconoS from '@/components/common/IconoS.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
+import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
 import api from '@/api'
-import { getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados } from '@/api/prefabricados'
+import {
+  getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados,
+  crearPrefabricado, moverPrefabricado, getMovimientosPrefabricado, asegurarProductoPrefabricado, terminarPrefabricadoSuelto,
+} from '@/api/prefabricados'
+import { comprimirImagen } from '@/utils/comprimirImagen'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -28,6 +38,7 @@ const primerError = (e) => e.response?.data?.message || Object.values(e.response
 
 // ── Lista ───────────────────────────────────────────────────────────────
 const lista      = ref([])
+const sueltos    = ref([])        // los que no están en el inventario
 const resumen    = ref({ productos: 0, unidades: 0 })
 const etapas     = ref([])
 const categorias = ref([])
@@ -56,6 +67,7 @@ async function cargar(mas = false) {
     })
     if (mio !== pedido) return // respuesta vieja: se bota
     lista.value   = mas ? [...lista.value, ...data.lista.data] : data.lista.data
+    if (!mas) sueltos.value = data.sueltos ?? []
     hayMas.value  = data.lista.current_page < data.lista.last_page
     resumen.value = data.resumen
     etapas.value  = data.etapas
@@ -81,6 +93,7 @@ const filasConStock = (p) => p.filas.filter(f => f.cantidad > 0)
 // ── Agregar / quitar / contar ───────────────────────────────────────────
 const movAbierto   = ref(false)
 const movProd      = ref(null)
+const movSuelto    = ref(null)      // si es uno que no está en el inventario
 const movTipo      = ref('entrada')
 const movMedida    = ref('')        // '' = sin medida
 const movEtapa     = ref('')
@@ -97,14 +110,28 @@ const TIPOS_MOV = [
 ]
 
 const normal = (m) => String(m ?? '').trim().toLowerCase().replace(',', '.').replace(/\s+|m(ts?)?\.?$/g, '')
-const filaActual = computed(() => movProd.value?.filas.find(f => normal(f.medida) === normal(movMedida.value)) ?? null)
+const filaActual = computed(() => movSuelto.value
+  ?? movProd.value?.filas.find(f => normal(f.medida) === normal(movMedida.value)) ?? null)
 const hayAhora   = computed(() => filaActual.value?.cantidad ?? 0)
 const quedan     = computed(() => {
   const c = Number(movCant.value) || 0
   return movTipo.value === 'entrada' ? hayAhora.value + c : movTipo.value === 'salida' ? hayAhora.value - c : c
 })
 
+function abrirMovSuelto(x, tipo) {
+  movSuelto.value = x
+  movProd.value   = { nombre: x.nombre, filas: [] }
+  movTipo.value   = tipo
+  movMedida.value = ''
+  movCant.value   = tipo === 'ajuste' ? x.cantidad : 1
+  movMotivo.value = ''
+  movError.value  = ''
+  movMedidas.value = []
+  movAbierto.value = true
+}
+
 async function abrirMov(p, tipo) {
+  movSuelto.value = null
   movProd.value  = p
   movTipo.value  = tipo
   // Con una sola medida con stock (o ninguna), esa queda escogida.
@@ -142,10 +169,14 @@ async function guardarMov() {
   movGuardando.value = true
   movError.value = ''
   try {
-    await moverStockPrefabricado(movProd.value.id, {
-      tipo: movTipo.value, cantidad: c, medida: movMedida.value || null,
-      etapa: movEtapa.value || null, motivo: movMotivo.value.trim() || null,
-    })
+    if (movSuelto.value) {
+      await moverPrefabricado(movSuelto.value.id, { tipo: movTipo.value, cantidad: c, motivo: movMotivo.value.trim() || null })
+    } else {
+      await moverStockPrefabricado(movProd.value.id, {
+        tipo: movTipo.value, cantidad: c, medida: movMedida.value || null,
+        etapa: movEtapa.value || null, motivo: movMotivo.value.trim() || null,
+      })
+    }
     toast.success('Listo.')
     movAbierto.value = false
     cargar()
@@ -174,13 +205,13 @@ const fechaCorta = (iso) => iso
   ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })
   : ''
 
-async function abrirHistorial(p) {
+async function abrirHistorial(p, suelto = false) {
   histProd.value = p
   histMovs.value = []
   histAbierto.value = true
   histCargando.value = true
   try {
-    const { data } = await getMovimientosPrefabricadoProducto(p.id)
+    const { data } = suelto ? await getMovimientosPrefabricado(p.id) : await getMovimientosPrefabricadoProducto(p.id)
     histMovs.value = data
   } catch (e) {
     toast.error(primerError(e) || 'No se pudo cargar el historial.')
@@ -201,9 +232,16 @@ const termCant      = ref(1)
 const termNota      = ref('')
 const termGuardando = ref(false)
 const termError     = ref('')
+const termSuelto    = ref(false)
 const termFila = computed(() => termProd.value?.filas.find(f => f.id === termFilaId.value) ?? null)
 
+function abrirTerminarSuelto(x) {
+  abrirTerminar({ id: x.id, nombre: x.nombre, filas: [{ id: x.id, medida: x.medida, cantidad: x.cantidad }] })
+  termSuelto.value = true
+}
+
 function abrirTerminar(p) {
+  termSuelto.value = false
   termProd.value   = p
   termFilaId.value = filasConStock(p)[0]?.id ?? null
   termCant.value   = 1
@@ -220,8 +258,13 @@ async function guardarTerminar() {
   termGuardando.value = true
   termError.value = ''
   try {
-    await pasarATerminados(termProd.value.id, { cantidad: c, medida: termFila.value.medida || null, motivo: termNota.value.trim() || null })
-    toast.success(`${c} pasaron a Terminados de la Reserva.`)
+    if (termSuelto.value) {
+      await terminarPrefabricadoSuelto(termProd.value.id, { cantidad: c, motivo: termNota.value.trim() || null })
+      toast.success(`${c} pasaron a Terminados. Falta completar el producto (precio y datos) para venderlo.`)
+    } else {
+      await pasarATerminados(termProd.value.id, { cantidad: c, medida: termFila.value.medida || null, motivo: termNota.value.trim() || null })
+      toast.success(`${c} pasaron a Terminados de la Reserva.`)
+    }
     termAbierto.value = false
     cargar()
   } catch (e) {
@@ -246,6 +289,77 @@ function mandarAProduccion(p) {
   }
   producirAbierto.value = true
 }
+
+// Uno que no está en el inventario: el taller necesita un producto, así que
+// se le crea (apagado, por completar) y se abre Producir con él.
+const preparando = ref(null)
+async function mandarSueltoAProduccion(x) {
+  preparando.value = x.id
+  try {
+    const { data } = await asegurarProductoPrefabricado(x.id)
+    mandarAProduccion({ ...data.producto, filas: [{ id: x.id, cantidad: x.cantidad }] })
+    cargar()
+  } catch (e) {
+    toast.error(primerError(e) || 'No se pudo preparar.')
+  } finally {
+    preparando.value = null
+  }
+}
+
+// ── Nuevo (no está en el inventario) ────────────────────────────────────
+const nuevoAbierto   = ref(false)
+const nuevo          = ref({})
+const nuevoFoto      = ref(null)
+const nuevoVista     = ref('')
+const nuevoGuardando = ref(false)
+const nuevoError     = ref('')
+function abrirNuevo() {
+  nuevo.value = { nombre: busqueda.value.trim(), medida: '', etapa: '', cantidad: 1, notas: '' }
+  nuevoFoto.value = null
+  nuevoVista.value = ''
+  nuevoError.value = ''
+  nuevoAbierto.value = true
+}
+function escogerFotoNuevo(e) {
+  const f = e.target.files?.[0]
+  e.target.value = ''
+  if (!f) return
+  nuevoFoto.value = f
+  nuevoVista.value = URL.createObjectURL(f)
+}
+async function guardarNuevo() {
+  nuevoError.value = ''
+  if (!nuevo.value.nombre.trim()) { nuevoError.value = 'Escribe el nombre.'; return }
+  const c = Number(nuevo.value.cantidad)
+  if (!Number.isInteger(c) || c < 0) { nuevoError.value = 'Escribe una cantidad válida.'; return }
+  nuevoGuardando.value = true
+  try {
+    let foto_url = null
+    if (nuevoFoto.value) {
+      const fd = new FormData()
+      fd.append('foto', await comprimirImagen(nuevoFoto.value), 'prefabricado.jpg')
+      const { data } = await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      foto_url = data.url
+    }
+    await crearPrefabricado({
+      nombre: nuevo.value.nombre.trim(), medida: nuevo.value.medida.trim() || null, etapa: nuevo.value.etapa || null,
+      notas: nuevo.value.notas.trim() || null, foto_url, producto_ids: [], cantidad_inicial: c,
+    })
+    toast.success('Prefabricado creado.')
+    nuevoAbierto.value = false
+    cargar()
+  } catch (e) {
+    nuevoError.value = primerError(e) || 'No se pudo crear.'
+  } finally {
+    nuevoGuardando.value = false
+  }
+}
+
+// ── Completar producto (lo creó el sistema y le falta precio) ───────────
+const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo)
+const completarAbierto = ref(false)
+const completarProd    = ref(null)
+function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = true }
 </script>
 
 <template>
@@ -261,7 +375,12 @@ function mandarAProduccion(p) {
         <p class="text-2xl font-bold text-gray-800 leading-none">{{ resumen.unidades }}</p>
         <p class="text-xs text-gray-500 mt-1">prefabricados en {{ resumen.productos }} producto{{ resumen.productos === 1 ? '' : 's' }}</p>
       </div>
+      <button type="button" @click="abrirNuevo"
+        class="flex-shrink-0 flex items-center gap-1 bg-purple-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-purple-700">
+        <PlusIcon class="w-4 h-4" /> Nuevo
+      </button>
     </div>
+    <p class="text-xs text-gray-400 -mt-1 px-1">"Nuevo" es para lo que no está en el inventario (un modelo viejo que no está en el catálogo). Lo que sí está se carga en su tarjeta.</p>
 
     <!-- Buscador -->
     <div class="relative">
@@ -293,6 +412,64 @@ function mandarAProduccion(p) {
       </button>
     </div>
 
+    <!-- No están en el inventario -->
+    <section v-if="sueltos.length" class="space-y-2">
+      <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">No están en el inventario</h3>
+      <ul class="space-y-2">
+        <li v-for="x in sueltos" :key="'s' + x.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border-l-4 border-purple-300">
+          <div class="flex items-start gap-3">
+            <div class="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center">
+              <img v-if="x.foto_url" :src="cloudinaryOpt(x.foto_url, 160)" :alt="x.nombre" class="w-full h-full object-cover" />
+              <PhotoIcon v-else class="w-6 h-6 text-gray-300" />
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="font-medium text-sm text-gray-800 line-clamp-2">{{ x.nombre }}</p>
+              <p class="text-xs text-gray-400">Sin producto en el inventario</p>
+            </div>
+            <button type="button" @click="abrirHistorial(x, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1 flex-shrink-0">
+              <ArchiveBoxIcon class="w-4 h-4" /> Historial
+            </button>
+          </div>
+          <div class="flex items-center gap-3 rounded-lg bg-gray-50 px-3 py-2">
+            <div class="text-center flex-shrink-0">
+              <p :class="['text-lg font-bold leading-none', x.cantidad > 0 ? 'text-purple-700' : 'text-gray-300']">{{ x.cantidad }}</p>
+              <p class="text-xs text-gray-400 mt-0.5">Prefabricados</p>
+            </div>
+            <div class="flex flex-wrap gap-1 min-w-0">
+              <span v-if="x.medida" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">{{ x.medida }}</span>
+              <span v-if="x.etapa" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">hasta {{ nombreEtapa(x.etapa) }}</span>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" @click="abrirMovSuelto(x, 'entrada')"
+              class="flex-1 flex items-center justify-center gap-1.5 bg-green-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-green-700">
+              <PlusIcon class="w-4 h-4" /> Agregar
+            </button>
+            <button type="button" @click="abrirMovSuelto(x, 'salida')" :disabled="!x.cantidad"
+              class="flex-1 flex items-center justify-center gap-1.5 bg-red-50 text-red-600 rounded-lg py-2 text-sm font-semibold hover:bg-red-100 disabled:opacity-40">
+              <XMarkIcon class="w-4 h-4" /> Quitar
+            </button>
+            <button type="button" @click="abrirMovSuelto(x, 'ajuste')"
+              class="flex-shrink-0 bg-gray-100 text-gray-700 rounded-lg px-3 py-2 text-sm font-semibold">
+              Contar
+            </button>
+          </div>
+          <div v-if="x.cantidad > 0 && (puedeMandar || puedeTerminar)" class="flex gap-2">
+            <button v-if="puedeMandar" type="button" @click="mandarSueltoAProduccion(x)" :disabled="preparando === x.id"
+              class="flex-1 bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2">
+              <IconoS v-if="preparando === x.id" class="w-4 h-4" /> Mandar a producción
+            </button>
+            <button v-if="puedeTerminar" type="button" @click="abrirTerminarSuelto(x)"
+              class="flex-1 bg-white border border-green-600 text-green-700 rounded-lg py-2 text-sm font-semibold hover:bg-green-50">
+              Pasar a terminados
+            </button>
+          </div>
+          <p v-if="x.cantidad > 0" class="text-xs text-gray-400">Al pasar a terminados o a producción se crea su producto con este nombre; después se completa con precio y datos.</p>
+        </li>
+      </ul>
+      <h3 v-if="lista.length" class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1 pt-2">Productos del inventario</h3>
+    </section>
+
     <!-- Lista -->
     <div v-if="cargando && !lista.length" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-purple-500" /></div>
     <EmptyState v-else-if="!lista.length"
@@ -307,6 +484,7 @@ function mandarAProduccion(p) {
           <div class="flex-1 min-w-0">
             <p class="font-medium text-sm text-gray-800 truncate">{{ p.nombre }}</p>
             <p class="text-xs text-gray-400">{{ p.categoria }}</p>
+            <span v-if="p.por_completar" class="inline-block mt-1 rounded-full bg-amber-100 text-amber-700 text-xs font-semibold px-2 py-0.5">Por completar · no se vende aún</span>
           </div>
           <button type="button" @click="abrirHistorial(p)" class="text-gray-500 text-xs font-medium flex items-center gap-1 flex-shrink-0">
             <ArchiveBoxIcon class="w-4 h-4" /> Historial
@@ -340,6 +518,10 @@ function mandarAProduccion(p) {
             Contar
           </button>
         </div>
+        <button v-if="p.por_completar && puedeCompletar" type="button" @click="abrirCompletar(p)"
+          class="w-full bg-amber-500 text-white rounded-lg py-2 text-sm font-semibold hover:bg-amber-600">
+          Completar producto (precio y datos)
+        </button>
         <div v-if="p.prefabricados > 0 && (puedeMandar || puedeTerminar)" class="flex gap-2">
           <button v-if="puedeMandar" type="button" @click="mandarAProduccion(p)"
             class="flex-1 bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700">
@@ -383,7 +565,7 @@ function mandarAProduccion(p) {
             <p class="text-xs text-gray-500">{{ TIPOS_MOV.find(t => t.valor === movTipo)?.ayuda }}</p>
 
             <!-- Medida (opcional) -->
-            <div>
+            <div v-if="!movSuelto">
               <p class="text-sm font-medium text-gray-700 mb-1">Medida <span class="font-normal text-gray-400">(opcional)</span></p>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" @click="escogerMedida('')"
@@ -398,7 +580,7 @@ function mandarAProduccion(p) {
             </div>
 
             <!-- Hasta qué paso llega (al agregar o contar) -->
-            <div v-if="movTipo !== 'salida' && etapas.length">
+            <div v-if="!movSuelto && movTipo !== 'salida' && etapas.length">
               <p class="text-sm font-medium text-gray-700 mb-1">Hasta qué paso del taller llega <span class="font-normal text-gray-400">(opcional)</span></p>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" @click="movEtapa = ''"
@@ -531,6 +713,83 @@ function mandarAProduccion(p) {
         </div>
       </Transition>
     </Teleport>
+
+    <!-- Hoja: nuevo (no está en el inventario) -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="nuevoAbierto" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="nuevoAbierto = false">
+          <div class="absolute inset-0 bg-black/40" @click="nuevoAbierto = false" />
+          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="text-base font-bold text-gray-800">Nuevo prefabricado</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Para lo que no está en el inventario. No hace falta crearlo en Inventario: cuando se termine, el sistema crea el producto con este nombre.</p>
+              </div>
+              <button type="button" @click="nuevoAbierto = false" class="text-gray-400" aria-label="Cerrar"><XMarkIcon class="w-6 h-6" /></button>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <div class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center flex-shrink-0">
+                <img v-if="nuevoVista" :src="nuevoVista" alt="" class="w-full h-full object-cover" data-sin-visor />
+                <PhotoIcon v-else class="w-6 h-6 text-gray-300" />
+              </div>
+              <label class="text-sm font-semibold text-purple-600 cursor-pointer">
+                {{ nuevoVista ? 'Cambiar foto' : 'Agregar foto (opcional)' }}
+                <input type="file" accept="image/*" class="hidden" @change="escogerFotoNuevo" />
+              </label>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-nombre">Nombre</label>
+              <input id="nv-nombre" v-model="nuevo.nombre" type="text" maxlength="150" placeholder="Ej: Silla Toscana"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="min-w-0">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-med">Medida <span class="font-normal text-gray-400">(opc.)</span></label>
+                <input id="nv-med" v-model="nuevo.medida" type="text" maxlength="50" placeholder="Ej: 1.40"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              </div>
+              <div class="min-w-0">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-cant">Cuántas hay</label>
+                <input id="nv-cant" v-model.number="nuevo.cantidad" type="number" min="0" inputmode="numeric"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              </div>
+            </div>
+            <div v-if="etapas.length">
+              <p class="text-sm font-medium text-gray-700 mb-1">Hasta qué paso del taller llega <span class="font-normal text-gray-400">(opcional)</span></p>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" @click="nuevo.etapa = ''"
+                  :class="['px-3 py-1 rounded-full text-xs font-semibold border', nuevo.etapa === '' ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300']">
+                  Sin decir
+                </button>
+                <button v-for="e in etapas" :key="e.clave" type="button" @click="nuevo.etapa = e.clave"
+                  :class="['px-3 py-1 rounded-full text-xs font-semibold border', nuevo.etapa === e.clave ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300']">
+                  {{ e.nombre }}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-notas">Notas <span class="font-normal text-gray-400">(opcional)</span></label>
+              <input id="nv-notas" v-model="nuevo.notas" type="text" maxlength="1000" placeholder="Ej: Modelo de 2019, patas torneadas"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            </div>
+
+            <p v-if="nuevoError" class="text-xs text-red-600">{{ nuevoError }}</p>
+            <div class="flex gap-3">
+              <button type="button" @click="nuevoAbierto = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+              <button type="button" @click="guardarNuevo" :disabled="nuevoGuardando"
+                class="flex-1 bg-purple-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2">
+                <IconoS v-if="nuevoGuardando" class="w-4 h-4" />
+                {{ nuevoGuardando ? 'Creando…' : 'Crear' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <CompletarProductoHoja :show="completarAbierto" :producto="completarProd" @close="completarAbierto = false" @completado="cargar()" />
 
     <!-- Mandar a producción: "Producir" con el producto y el prefabricado ya puestos -->
     <ProducirModal :show="producirAbierto" :inicial="producirInicial" @close="producirAbierto = false" @creada="cargar()" />

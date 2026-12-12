@@ -30,3 +30,11 @@ export const moverStockPrefabricado = (productoId, data) => api.post(`/prefabric
 export const getMovimientosPrefabricadoProducto = (productoId) => api.get(`/prefabricados/productos/${productoId}/movimientos`)
 // Atajo: pasar directo a Terminados de la Reserva. data: { cantidad, medida?, motivo? }
 export const pasarATerminados = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/terminar`, data)
+
+// Los que no están en el inventario (usuario, 2026-12-12). Se crean con
+// crearPrefabricado sin producto_ids; al pasar a Terminados o a producción el
+// sistema les crea el producto apagado y "por completar".
+export const asegurarProductoPrefabricado = (id) => api.post(`/prefabricados/${id}/producto`)
+export const terminarPrefabricadoSuelto   = (id, data) => api.post(`/prefabricados/${id}/terminar`, data)
+// Lo de "Agregar producto" de Inventario; lo prende y lo deja en las tiendas.
+export const completarProductoPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/completar`, data)

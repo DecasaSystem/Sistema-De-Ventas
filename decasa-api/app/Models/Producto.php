@@ -27,6 +27,9 @@ class Producto extends Model
         'medidas',
         'material',
         'activo',
+        // Lo creó el sistema desde un prefabricado y falta ponerle precio y datos
+        // (apagado hasta entonces). Ver PrefabricadoController::productoPendiente.
+        'por_completar',
     ];
 
     /**
@@ -57,6 +60,7 @@ class Producto extends Model
             'personalizable' => 'boolean',
             'es_tapizado'    => 'boolean',
             'tiene_tallas'   => 'boolean',
+            'por_completar'  => 'boolean',
             'piezas_por_juego' => 'integer',
             'precio_pieza'   => 'decimal:2',
             'activo'         => 'boolean',

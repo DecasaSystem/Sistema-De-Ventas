@@ -840,6 +840,15 @@ escribiendo precios (Fase 1b).
   mandarlo a producción; sale de Prefabricados y entra a Terminados de la Reserva. Por defecto mío (**falta
   confirmar**): lo hace supervisor o quien tiene Reserva (no quien solo tiene Producción); entra al stock del
   producto sin repartir por medida/tela (se reparte en la Reserva).
+  **Los que no están en el inventario** (usuario, 2026-12-12, trae **migración** `2026_12_12_000001_productos_por_completar`,
+  solo agrega `productos.por_completar`): "Nuevo" en Prefabricados crea uno suelto (sin producto; un modelo viejo
+  que no está en el catálogo). Al pasar a Terminados o al mandarlo a producción el sistema crea el producto con
+  ese nombre, foto, medida y notas, **apagado** (`activo = 0`: Elena y el catálogo solo leen activos, no lo
+  ofrecen a $0) y `por_completar = 1`; sale en Terminados de la Reserva y en Prefabricados con "Completar
+  producto" (lo de Agregar producto de Inventario + tiendas; precio ≥ $1), que lo prende. Aviso
+  `producto_por_completar` a los supervisores (grupo Producción). Por defecto mío (**falta confirmar**): completa
+  el supervisor o quien tiene `edita_catalogo`; el resumen de la Reserva (unidades/plata) no cuenta los por
+  completar hasta que se completan; Inventario no los muestra mientras estén apagados.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

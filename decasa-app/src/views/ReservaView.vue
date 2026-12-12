@@ -20,6 +20,7 @@ import api from '@/api'
 import { pesos } from '@/utils/pesos'
 import InputPesos from '@/components/common/InputPesos.vue'
 import PrefabricadosPanel from '@/components/reserva/PrefabricadosPanel.vue'
+import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const toast      = useToast()
@@ -714,6 +715,13 @@ async function cargarTerminados() {
 onMounted(() => {
   if (vista.value === 'terminados') cargarTerminados()
 })
+
+// Productos que salieron de Prefabricados sin estar en el inventario: están
+// apagados hasta que les pongan precio y datos (usuario, 2026-12-12).
+const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo)
+const completarAbierto = ref(false)
+const completarProd    = ref(null)
+function abrirCompletar(item) { completarProd.value = item.producto; completarAbierto.value = true }
 </script>
 
 <template>
@@ -945,6 +953,7 @@ onMounted(() => {
             <div class="flex-1 min-w-0">
               <p class="font-medium text-sm text-gray-800 truncate">{{ item.producto?.nombre }}</p>
               <p class="text-xs text-gray-400">{{ item.producto?.categoria }}</p>
+              <span v-if="item.producto?.por_completar" class="inline-block mt-1 rounded-full bg-amber-100 text-amber-700 text-xs font-semibold px-2 py-0.5">Por completar · no se vende aún</span>
             </div>
 
             <div class="flex items-center gap-2 flex-shrink-0">
@@ -953,6 +962,12 @@ onMounted(() => {
               </button>
             </div>
           </div>
+
+          <button v-if="item.producto?.por_completar && puedeCompletar" type="button" @click="abrirCompletar(item)"
+            class="w-full bg-amber-500 text-white rounded-lg py-2 text-sm font-semibold hover:bg-amber-600">
+            Completar producto (precio y datos)
+          </button>
+          <p v-else-if="item.producto?.por_completar" class="text-xs text-amber-700">Salió de Prefabricados: un supervisor tiene que ponerle precio y datos para venderlo.</p>
 
           <!-- Stock -->
           <div class="grid grid-cols-3 gap-2 text-center">
@@ -1090,6 +1105,7 @@ onMounted(() => {
     </template>
 
     <PrefabricadosPanel v-else />
+    <CompletarProductoHoja :show="completarAbierto" :producto="completarProd" @close="completarAbierto = false" @completado="cargarInventario(true)" />
 
 
     <!-- Modal Agregar stock -->

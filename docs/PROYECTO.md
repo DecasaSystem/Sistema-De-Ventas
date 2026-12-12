@@ -541,7 +541,13 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   esa medida se crea sola), Historial, "Mandar a producción" y **"Pasar a terminados"** (2026-12-12,
   atajo por si no se mandó a producción: `POST /prefabricados/productos/{id}/terminar` saca de la medida y
   suma al stock del producto en la fábrica con su movimiento de inventario; la tela/medida se reparte en la
-  Reserva; solo supervisor o `acceso_reserva`). Lo de abajo ("Agregar stock" con buscador)
+  Reserva; solo supervisor o `acceso_reserva`).
+  **Lo que no está en el inventario** (2026-12-12): "Nuevo" crea un prefabricado suelto (`POST /prefabricados` sin
+  `producto_ids`), que sale arriba (`sueltos` en `GET /prefabricados/productos`) con Agregar/Quitar/Contar,
+  Historial, "Mandar a producción" (`POST /prefabricados/{id}/producto`) y "Pasar a terminados"
+  (`POST /prefabricados/{id}/terminar`). Las dos crean el producto con ese nombre, apagado y
+  `productos.por_completar` (`PrefabricadoController::productoPendiente`); queda en Terminados de la Reserva y
+  se completa con `POST /prefabricados/productos/{id}/completar` (`CompletarProductoHoja.vue`), que lo prende. Lo de abajo ("Agregar stock" con buscador)
   quedó reemplazado. Antes: **Se escogen del
   inventario** (usuario, 2026-12-11: "es mejor elegir y recargar stock como en Reserva"): el botón
   es "Agregar stock": se busca el producto, y las unidades se suman al prefabricado que ya tiene ese
