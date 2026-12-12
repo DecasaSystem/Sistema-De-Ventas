@@ -48,3 +48,13 @@ export function horaLegible(hhmm) {
   const [h, m] = hhmm.split(':').map(Number)
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`
 }
+
+const CORTO = { lunes_a_viernes: 'L–V', sabado: 'Sáb', domingo: 'Dom' }
+
+/** Una línea para mostrar: "L–V 8:00 am–5:00 pm · Sáb 8:00 am–12:00 pm · Dom cerrado". */
+export function resumenHorario(h) {
+  if (!h) return ''
+  return GRUPOS_HORARIO
+    .map(g => `${CORTO[g]} ${h[g] ? `${horaLegible(h[g].abre)}–${horaLegible(h[g].cierra)}` : 'cerrado'}`)
+    .join(' · ')
+}

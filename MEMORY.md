@@ -1782,6 +1782,11 @@ Decisiones del dueño del 2026-10-08:
 - Lección de la auditoría: antes de tocar un bot, contrastar **cada dato que le dice al
   cliente** con su dueño en el sistema (catálogos, sedes, categorías, precios, juegos).
 
+- **Horario de cada tienda en Ajustes** (usuario, 2026-12-12, **sin subir**, sin migración, solo front). Debajo del
+  horario general, cada tienda dice si usa el general o el suyo y se cambia ahí (`HorarioPorTienda.vue`). Ya existía
+  la columna `tiendas.horario` (2026-12-10) pero solo se editaba escondida en Tiendas. Al pasar a "Su propio
+  horario" arranca con el general. Lo leen Herramientas y, cuando se conecten, los agentes.
+
 ## 6. Trampas conocidas
 
 - **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la

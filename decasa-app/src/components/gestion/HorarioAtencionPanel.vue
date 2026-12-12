@@ -134,8 +134,8 @@ const campo  = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus
         </h3>
         <p class="text-xs text-gray-400 mt-0.5">
           El que copia el asesor en Herramientas y el que usan los agentes de chat para saber si hay
-          alguien atendiendo y qué horas ofrecer para una cita. Una sede que abre distinto lleva su
-          propio horario en Tiendas.
+          alguien atendiendo y qué horas ofrecer para una cita. Una tienda que abre distinto lleva su
+          propio horario (abajo, en "Horario de cada tienda").
         </p>
       </div>
 
