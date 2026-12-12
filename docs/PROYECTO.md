@@ -1563,10 +1563,10 @@ veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no c
   `SedesYHorario::normalizarHorario` valida: las tres llaves de días, `cierra > abre`,
   última cita entre la apertura y el cierre; la usan también `TiendaController` (horario
   propio). `utils/horario.js` repite la regla en la pantalla.
-- **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas"):
-  debajo del general en Gestión → Ajustes (`HorarioPorTienda`) se ven todas las tiendas abiertas con el
-  horario que usan ("General" o "Propio") y se cambia cada una (`PATCH /tiendas/{id}` con solo `horario`;
-  null = vuelve al general). Es la misma columna `tiendas.horario` que ya se editaba en Tiendas; sin migración.
+- **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas" y "1 solo
+  apartado, no 2"): en la misma tarjeta del horario (`HorarioAtencionPanel`), pastillas General + una por tienda.
+  Una tienda escoge "Igual al general" o "Su propio horario" (`PATCH /tiendas/{id}` con solo `horario`; null = el
+  general). Es la columna `tiendas.horario` que ya se editaba en Tiendas; sin migración.
 - **Días especiales**: tabla `dias_especiales` (`DiaEspecialController`, `/dias-especiales`,
   solo supervisor). Uno por fecha y sede, o uno por fecha para todas (null).
 - **Herramientas**: `GET /herramientas` (sin `todas`) le suma al asesor una tarjeta por sede

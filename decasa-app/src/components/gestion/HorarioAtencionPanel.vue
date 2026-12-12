@@ -13,10 +13,10 @@ import { confirmar } from '@/composables/useConfirmar'
 import {
   guardarAjustesSistema, getDiasEspeciales, crearDiaEspecial, actualizarDiaEspecial, eliminarDiaEspecial,
 } from '@/api/ajustes'
-import { getTiendas } from '@/api/tiendas'
+import { getTiendas, actualizarTienda } from '@/api/tiendas'
 import EditorHorario from './EditorHorario.vue'
 import IconoS from '@/components/common/IconoS.vue'
-import { copiaHorario, horarioParaGuardar, horarioValido, horaLegible } from '@/utils/horario'
+import { copiaHorario, horarioParaGuardar, horarioValido, horaLegible, resumenHorario } from '@/utils/horario'
 import { hoyBogota } from '@/utils/fechas'
 import { ClockIcon, CalendarDaysIcon, TrashIcon } from '@heroicons/vue/24/outline'
 
@@ -24,24 +24,66 @@ const props = defineProps({ horario: { type: Object, default: null } })
 const emit  = defineEmits(['guardado'])
 const toast = useToast()
 
-// ── Horario general ──────────────────────────────────────────────────────
+// ── Horario: el general y el de cada tienda, en un solo lugar ───────────
+// (usuario, 2026-12-12: "en vez de 2 apartados para lo mismo, 1 solo"). Cada
+// tienda usa el general o el suyo (`tiendas.horario`, null = el general).
+const general   = ref(props.horario)          // el general como está guardado
+const tiendas   = ref([])                     // todas menos la de independientes
+const seleccion = ref('general')              // 'general' o el id de una tienda
+const propio    = ref(false)                  // la tienda escogida tiene horario propio
 const editable  = ref(copiaHorario(props.horario))
-const original  = ref(JSON.stringify(horarioParaGuardar(editable.value)))
 const guardando = ref(false)
-const cambio    = computed(() => JSON.stringify(horarioParaGuardar(editable.value)) !== original.value)
+
+const tienda = computed(() => tiendas.value.find(t => t.id === seleccion.value) ?? null)
+
+/** Lo que hay guardado para lo escogido, en la forma de comparar. */
+function guardadoDe(sel) {
+  if (sel === 'general') return JSON.stringify(horarioParaGuardar(copiaHorario(general.value)))
+  const t = tiendas.value.find(x => x.id === sel)
+  return t?.horario ? JSON.stringify(horarioParaGuardar(copiaHorario(t.horario))) : null
+}
+const actual = () => seleccion.value !== 'general' && !propio.value ? null : JSON.stringify(horarioParaGuardar(editable.value))
+const cambio = computed(() => actual() !== guardadoDe(seleccion.value))
+
+function cargarSeleccion(sel) {
+  seleccion.value = sel
+  if (sel === 'general') {
+    propio.value   = true
+    editable.value = copiaHorario(general.value)
+    return
+  }
+  const t = tiendas.value.find(x => x.id === sel)
+  propio.value   = !!t?.horario
+  // Al pasar a horario propio se arranca del general: casi siempre cambia poco.
+  editable.value = copiaHorario(t?.horario ?? general.value)
+}
+
+async function escoger(sel) {
+  if (sel === seleccion.value) return
+  if (cambio.value && !await confirmar('¿Dejar los cambios sin guardar? Lo que cambiaste en este horario se pierde.', { boton: 'Dejarlos', tono: 'aviso' })) return
+  cargarSeleccion(sel)
+}
 
 async function guardarHorario() {
-  if (!horarioValido(editable.value)) {
+  if ((seleccion.value === 'general' || propio.value) && !horarioValido(editable.value)) {
     toast.error('Revisa las horas marcadas en rojo.')
     return
   }
   guardando.value = true
   try {
-    const { data } = await guardarAjustesSistema({ horario_atencion: horarioParaGuardar(editable.value) })
-    editable.value = copiaHorario(data.horario_atencion)
-    original.value = JSON.stringify(horarioParaGuardar(editable.value))
-    emit('guardado', data)
-    toast.success('Horario guardado.')
+    if (seleccion.value === 'general') {
+      const { data } = await guardarAjustesSistema({ horario_atencion: horarioParaGuardar(editable.value) })
+      general.value = data.horario_atencion
+      emit('guardado', data)
+      toast.success('Horario general guardado.')
+    } else {
+      const t = tienda.value
+      const horario = propio.value ? horarioParaGuardar(editable.value) : null
+      const { data } = await actualizarTienda(t.id, { horario })
+      t.horario = data?.horario !== undefined ? data.horario : horario
+      toast.success(t.horario ? `${nombreSede(t)} quedó con su propio horario.` : `${nombreSede(t)} usa el horario general.`)
+    }
+    cargarSeleccion(seleccion.value)
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo guardar el horario.')
   } finally {
@@ -63,8 +105,9 @@ async function cargarDias() {
   cargando.value = true
   try {
     const [d, t] = await Promise.all([getDiasEspeciales(), getTiendas()])
-    dias.value  = d.data
-    sedes.value = t.data.filter(x => x.visible_publico && !x.es_independientes)
+    dias.value    = d.data
+    tiendas.value = t.data.filter(x => !x.es_independientes)
+    sedes.value   = tiendas.value.filter(x => x.visible_publico)
   } catch {
     toast.error('No se pudieron cargar los días especiales.')
   } finally {
@@ -134,18 +177,46 @@ const campo  = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus
         </h3>
         <p class="text-xs text-gray-400 mt-0.5">
           El que copia el asesor en Herramientas y el que usan los agentes de chat para saber si hay
-          alguien atendiendo y qué horas ofrecer para una cita. Una tienda que abre distinto lleva su
-          propio horario (abajo, en "Horario de cada tienda").
+          alguien atendiendo y qué horas ofrecer para una cita. Si una tienda abre distinto, escógela
+          y ponle su propio horario.
         </p>
       </div>
 
-      <EditorHorario v-model="editable" />
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          type="button" @click="escoger('general')"
+          :class="['px-3 py-1.5 rounded-full text-xs font-semibold', seleccion === 'general' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']"
+        >General</button>
+        <button
+          v-for="t in tiendas" :key="t.id" type="button" @click="escoger(t.id)"
+          :class="['px-3 py-1.5 rounded-full text-xs font-semibold max-w-full truncate', seleccion === t.id ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']"
+        >{{ t.nombre }}<span v-if="t.horario" class="ml-1 opacity-75">· propio</span></button>
+      </div>
+
+      <template v-if="tienda">
+        <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+          <button type="button" @click="propio = false"
+            :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold', !propio ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+            Igual al general
+          </button>
+          <button type="button" @click="propio = true"
+            :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold', propio ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+            Su propio horario
+          </button>
+        </div>
+        <p v-if="!propio" class="text-xs text-gray-500">
+          {{ resumenHorario(general) || 'Todavía no hay horario general: ponlo en "General".' }}
+        </p>
+        <p v-if="!tienda.visible_publico" class="text-xs text-gray-400">Esta tienda no se le dice al cliente.</p>
+      </template>
+
+      <EditorHorario v-if="!tienda || propio" v-model="editable" />
 
       <div class="flex justify-end">
         <button
           type="button" :disabled="!cambio || guardando" @click="guardarHorario"
           class="px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
-        >{{ guardando ? 'Guardando…' : 'Guardar horario' }}</button>
+        >{{ guardando ? 'Guardando…' : (tienda ? `Guardar horario de ${tienda.nombre}` : 'Guardar horario general') }}</button>
       </div>
     </div>
 
