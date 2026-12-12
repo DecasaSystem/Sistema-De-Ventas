@@ -696,6 +696,14 @@ const veTerminados = computed(() => auth.isSupervisor || auth.puedeReserva)
 const vista = ref(!veTerminados.value || route.query.vista === 'prefabricados' ? 'prefabricados' : 'terminados')
 let terminadosCargados = false
 
+// Se llega desde Producción ("Prefabricados"), el Inicio o el menú. Cambiar de
+// pestaña no deja historial (replace), así que Atrás vuelve a donde estaba; si
+// se abrió directo (enlace o recarga sin página antes), va al Inicio.
+function volver() {
+  if (window.history.state?.back) router.back()
+  else router.push('/')
+}
+
 function cambiarVista(v) {
   vista.value = v
   router.replace({ query: { ...route.query, vista: v === 'prefabricados' ? 'prefabricados' : undefined } })
@@ -727,7 +735,8 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
 <template>
   <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
     <!-- Header -->
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-3">
+      <button type="button" @click="volver" class="text-blue-600 text-sm font-medium flex-shrink-0">← Atrás</button>
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Reserva de Fábrica<span v-if="soloLectura && vista === 'terminados'" class="ml-2 text-xs font-normal text-gray-400">(solo lectura)</span>
       </h2>
