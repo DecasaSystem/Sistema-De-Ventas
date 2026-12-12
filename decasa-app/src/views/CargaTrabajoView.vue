@@ -30,6 +30,13 @@ import {
 
 const auth   = useAuthStore()
 const router = useRouter()
+
+// Se llega desde Producción, el Inicio, el menú o el asistente: Atrás vuelve
+// ahí. Abierta directo (enlace o recarga sin página antes), va al Inicio.
+function volver() {
+  if (window.history.state?.back) router.back()
+  else router.push('/')
+}
 const toast  = useToast()
 const { clasesDeColor } = useTiposProceso()
 
@@ -259,6 +266,7 @@ onMounted(async () => {
 <template>
   <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
     <!-- Encabezado -->
+    <button type="button" @click="volver" class="text-blue-600 text-sm font-medium -mb-2">← Atrás</button>
     <div class="flex items-center gap-2">
       <div class="flex-1 min-w-0">
         <h2 class="text-lg font-bold text-gray-800">Carga de trabajo</h2>
