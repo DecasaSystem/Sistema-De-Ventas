@@ -1263,6 +1263,14 @@ escribiendo precios (Fase 1b).
   Inventario). Por defecto mío (**falta confirmar**): solo las de tipos con `afecta_precio` son
   requeridas (en espera / "faltan N"); las demás son opcionales. Finanzas, Márgenes (receta general
   sin margen) y el cotizador no cambiaron. Test al final de `CostosConectadoConInventarioTest`.
+- **Cambiar o quitar un producto desde su tarjeta** (usuario, 2026-12-14, **subido a `main`** ese día, sin migración, solo front).
+  Botones "Cambiar" y "Quitar" en cada producto del detalle de la orden: un atajo de Editar orden (`EditarOrdenModal`
+  con el prop `atajo = { itemId, accion }`) que muestra solo ese producto y, al cambiarlo, "Producto que va en su
+  lugar". Al vendedor no se le aplica: va por `revisar` → `SolicitarCambioModal` (supervisor que escoja, motivo,
+  soporte) y se aplica al aprobarlo; el supervisor lo guarda directo. El servidor no cambió. Por defecto mío (**falta
+  confirmar**): mismas condiciones que el botón Editar (no en orden que ya salió ni pasados los 5/8 días de garantía;
+  ahí sigue "Pedir cambio de dinero"), solo lo que no se ha entregado, y "Quitar" no sale si es el único producto
+  (para eso está cancelar). Visto con servidor falso (390 px, claro y oscuro).
 - **Materiales repetidos juntados** (usuario, 2026-12-14, **subido a `main`** ese día, trae **migración** de datos
   `2026_12_14_000002_juntar_materiales_repetidos`; hecho en el worktree
   `duplicate-materials-analysis-87dfb0`, en HEAD separado sobre `origin/main`). El 2026-12-01 se sacó de producción la

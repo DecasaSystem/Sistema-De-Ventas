@@ -52,6 +52,7 @@ import ChatOrden from '@/components/ordenes/ChatOrden.vue'
 // Se usaba sin importar: mientras cargaba la orden no se veía nada
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import { SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
+import { ArrowsRightLeftIcon, TrashIcon as TrashIconOutline } from '@heroicons/vue/24/outline'
 import { DocumentIcon, DocumentTextIcon, EnvelopeIcon, ChatBubbleLeftEllipsisIcon, ArrowDownTrayIcon, CalendarIcon, BuildingOffice2Icon, TruckIcon, PencilSquareIcon, ClockIcon, CheckBadgeIcon, LockClosedIcon, WrenchScrewdriverIcon, CheckCircleIcon, UserGroupIcon, CurrencyDollarIcon, BanknotesIcon, ExclamationTriangleIcon, SwatchIcon, ArrowUturnLeftIcon } from '@heroicons/vue/24/outline'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
@@ -531,6 +532,24 @@ const PREFERENCIAS_DANO = [
 const puedeReportarDano = computed(() =>
   orden.value && !['entregado', 'cancelado', 'borrador', 'cotizacion', 'pendiente_cotizacion', 'devuelto'].includes(orden.value.estado)
 )
+
+// ── Cambiar o quitar un producto desde su tarjeta (usuario, 2026-12-14) ─────
+// Atajo de Editar orden: abre la misma pantalla con solo ese producto. Al
+// vendedor no se le aplica: va como solicitud al supervisor que escoja, con
+// motivo y soporte, igual que desde Editar. Las mismas condiciones que el
+// botón Editar: no en una orden que ya salió ni pasados los días de garantía,
+// y solo lo que todavía no se ha entregado.
+const atajoProducto = ref(null)   // { itemId, accion }
+const itemsVivos = computed(() => (orden.value?.items ?? []).filter(i => !i.devuelto_en))
+function puedeCambiarItem(item) {
+  const o = orden.value
+  if (!o || !puedeEditar.value || soloPapeles.value || o.edicion_vencida) return false
+  return !item.devuelto_en && !(Number(item.cantidad_entregada) > 0)
+}
+// Quitar el único producto dejaría la orden vacía: para eso está cancelarla.
+function puedeQuitarItem(item) {
+  return puedeCambiarItem(item) && itemsVivos.value.length > 1
+}
 
 function puedeDanarse(item) {
   return puedeReportarDano.value && !item.devuelto_en
@@ -2977,6 +2996,27 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               >{{ entregaDeItem(item).texto }}</span>
               <!-- Es una acción (reportar), no un estado: si dijera "dañado" a
                    secas parecería que el mueble ya está roto. -->
+              <!-- Atajo: cambiar o quitar este producto sin abrir toda la
+                   edición. Al vendedor se le pide aprobación. -->
+              <div v-if="puedeCambiarItem(item)" class="flex flex-wrap gap-1.5 mt-1.5">
+                <button
+                  type="button"
+                  @click="atajoProducto = { itemId: item.id, accion: 'cambiar' }"
+                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5 hover:bg-blue-100 transition-colors"
+                >
+                  <ArrowsRightLeftIcon class="w-3 h-3" />
+                  Cambiar
+                </button>
+                <button
+                  v-if="puedeQuitarItem(item)"
+                  type="button"
+                  @click="atajoProducto = { itemId: item.id, accion: 'quitar' }"
+                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5 hover:bg-red-100 transition-colors"
+                >
+                  <TrashIconOutline class="w-3 h-3" />
+                  Quitar
+                </button>
+              </div>
               <button
                 v-if="puedeDanarse(item)"
                 @click="abrirDano(item)"
@@ -4604,6 +4644,16 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :orden="orden"
       :solo-papeles="soloPapeles"
       @close="showEditarModal = false"
+      @guardado="onOrdenEditada"
+    />
+
+    <!-- Atajo desde un producto: cambiarlo o quitarlo -->
+    <EditarOrdenModal
+      v-if="orden"
+      :show="!!atajoProducto"
+      :orden="orden"
+      :atajo="atajoProducto"
+      @close="atajoProducto = null"
       @guardado="onOrdenEditada"
     />
 

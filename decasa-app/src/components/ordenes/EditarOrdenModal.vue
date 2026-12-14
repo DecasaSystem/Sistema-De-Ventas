@@ -45,6 +45,14 @@ const props = defineProps({
    * campos que no se van a poder guardar.
    */
   soloPapeles: { type: Boolean, default: false },
+  /**
+   * Atajo desde el producto en el detalle de la orden (usuario, 2026-12-14):
+   * { itemId, accion: 'quitar' | 'cambiar' }. Muestra solo ese producto y, al
+   * cambiarlo, el formulario de "Agregar producto" para el reemplazo. Lo demás
+   * de la orden no se toca. El vendedor no lo guarda: va como solicitud al
+   * supervisor que escoja, igual que desde Editar orden.
+   */
+  atajo: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'guardado'])
 const toast = useToast()
@@ -1284,6 +1292,26 @@ watch(() => props.show, (v) => {
   query.value = {}
   resultados.value = {}
   buscando.value = {}
+
+  // Atajo: el producto ya va marcado para salir; si se cambia, el reemplazo
+  // arranca con la misma cantidad.
+  if (props.atajo && !props.soloPapeles) {
+    const item = items.value.find(i => i.id === props.atajo.itemId)
+    if (item) {
+      marcarEliminar(item)
+      if (props.atajo.accion === 'cambiar') nuevoItem.value.cantidad = item.cantidad
+    }
+  }
+})
+
+const itemsVisibles = computed(() => props.atajo
+  ? items.value.filter(i => i.id === props.atajo.itemId)
+  : items.value)
+const atajoBloqueado = computed(() => !!props.atajo && !itemsEliminar.value.includes(props.atajo.itemId))
+const tituloModal = computed(() => {
+  if (props.atajo?.accion === 'quitar')  return 'Quitar producto'
+  if (props.atajo?.accion === 'cambiar') return 'Cambiar producto'
+  return `Editar orden ${props.orden.referencia ?? `#${props.orden.numero_orden ?? props.orden.id}`}`
 })
 
 // ── Inventario de telas (compartido con nueva orden y completar borrador) ────
@@ -1459,6 +1487,17 @@ async function guardar() {
   // orden, el guardado fallaba con "debe conservar al menos un ítem" sin que
   // se entendiera que el reemplazo nunca se había sumado.
   if (hayNuevoSinAgregar() && !agregarNuevo()) return
+
+  if (props.atajo) {
+    if (atajoBloqueado.value) {
+      toast.error('Este producto ya no se puede quitar de la orden.')
+      return
+    }
+    if (props.atajo.accion === 'cambiar' && itemsNuevos.value.length === 0) {
+      toast.error('Escoge abajo el producto que va en su lugar.')
+      return
+    }
+  }
 
   if (itemsNuevos.value.some(i => (!i.producto_id && !i.nombre_custom) || i.precio_unitario === '' || i.precio_unitario == null)) {
     toast.error('Completa todos los campos de los ítems nuevos antes de guardar.')
@@ -1714,7 +1753,8 @@ async function guardar() {
       const { data: rev } = await revisarCambiosDePlata(props.orden.id, pedido)
       if (rev.cambios?.length) {
         // Lo que no es dinero se guarda ya; lo de dinero va a la solicitud.
-        await editarOrden(props.orden.id, sinDinero(payload))
+        // En el atajo no hay nada más que guardar: solo el producto.
+        if (!props.atajo) await editarOrden(props.orden.id, sinDinero(payload))
         solicitud.value = { cambios: rev.cambios, pedido }
         return
       }
@@ -1768,8 +1808,10 @@ function solicitudEnviada() {
           <!-- Header -->
           <div class="sticky top-0 bg-white z-10 flex items-center justify-between px-5 py-4 border-b border-gray-100">
             <div>
-              <h3 class="font-bold text-gray-900">Editar orden {{ orden.referencia ?? `#${orden.numero_orden ?? orden.id}` }}</h3>
-              <p class="text-xs text-gray-500 mt-0.5">Los cambios quedan registrados con tu nombre</p>
+              <h3 class="font-bold text-gray-900">{{ tituloModal }}</h3>
+              <p class="text-xs text-gray-500 mt-0.5">
+                {{ atajo ? `Orden ${orden.referencia ?? `#${orden.numero_orden ?? orden.id}`} · queda registrado con tu nombre` : 'Los cambios quedan registrados con tu nombre' }}
+              </p>
             </div>
             <button @click="emit('close')" class="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
               <XMarkIcon class="w-5 h-5 text-gray-500" />
@@ -1781,9 +1823,16 @@ function solicitudEnviada() {
             <div v-if="necesitaAprobacion && !soloPapeles" class="flex items-start gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2.5">
               <ExclamationTriangleIcon class="w-4 h-4 text-sky-600 flex-shrink-0 mt-0.5" />
               <p class="text-xs text-sky-900 leading-snug">
-                <span class="font-semibold">Los cambios de dinero necesitan aprobación.</span>
-                Precios, cantidades, productos, descuentos y abonos se envían a un supervisor con el
-                motivo y una foto de soporte. Lo demás se guarda de una.
+                <template v-if="atajo">
+                  <span class="font-semibold">Esto lo aprueba un supervisor.</span>
+                  Al continuar escoges a quién se lo mandas, con el motivo y una foto de soporte.
+                  Hasta que lo apruebe, la orden sigue como está.
+                </template>
+                <template v-else>
+                  <span class="font-semibold">Los cambios de dinero necesitan aprobación.</span>
+                  Precios, cantidades, productos, descuentos y abonos se envían a un supervisor con el
+                  motivo y una foto de soporte. Lo demás se guarda de una.
+                </template>
               </p>
             </div>
 
@@ -1808,8 +1857,22 @@ function solicitudEnviada() {
               </div>
             </div>
 
+            <!-- Atajo: qué se va a hacer con el producto -->
+            <div v-if="atajo && atajoBloqueado" class="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+              <ExclamationTriangleIcon class="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+              <p class="text-xs text-red-800 leading-snug">
+                El taller ya empezó este producto, así que no se puede quitar de la orden.
+                Si fue un error, primero hay que cancelarlo en Producción.
+              </p>
+            </div>
+            <p v-else-if="atajo" class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 leading-snug">
+              {{ atajo.accion === 'quitar'
+                ? 'Este producto sale de la orden y deja de cobrarse. Si era de inventario, se suelta lo apartado.'
+                : 'Este producto sale de la orden y entra el que escojas abajo, con su precio. El total se recalcula.' }}
+            </p>
+
             <!-- Orden -->
-            <div class="space-y-3">
+            <div v-if="!atajo" class="space-y-3">
               <p class="text-xs font-semibold text-gray-500 uppercase">Información general</p>
               <div>
                 <label class="block text-xs font-medium text-gray-600 mb-1">Canal de venta</label>
@@ -1975,7 +2038,7 @@ function solicitudEnviada() {
             </div>
 
             <!-- Anticipo: corregir el que hay, o registrar el que falta -->
-            <div v-if="(pagoAnticipo && !soloPapeles) || puedeRegistrarAnticipo" class="space-y-3 border border-amber-200 bg-amber-50 rounded-xl p-4">
+            <div v-if="!atajo && ((pagoAnticipo && !soloPapeles) || puedeRegistrarAnticipo)" class="space-y-3 border border-amber-200 bg-amber-50 rounded-xl p-4">
               <p class="text-xs font-semibold text-amber-700 uppercase">
                 Anticipo<span v-if="!pagoAnticipo" class="font-normal normal-case text-amber-600"> — sin registrar</span>
               </p>
@@ -2023,7 +2086,7 @@ function solicitudEnviada() {
 
             <!-- FV2 sin restar el IVA (solo super admin). También con la
                  orden entregada: el olvido se nota al liquidar el mes. -->
-            <div v-if="puedeTocarIva" class="space-y-2 border border-amber-200 bg-amber-50 rounded-xl p-4">
+            <div v-if="!atajo && puedeTocarIva" class="space-y-2 border border-amber-200 bg-amber-50 rounded-xl p-4">
               <p class="text-xs font-semibold text-amber-800 uppercase">FV2 · IVA en la bonificación</p>
               <label class="flex items-start gap-2 cursor-pointer">
                 <input type="checkbox" v-model="fv2SinIva" class="mt-0.5 w-4 h-4 accent-amber-600" />
@@ -2041,7 +2104,7 @@ function solicitudEnviada() {
                  entregada: el error de a quién le toca la bonificación se nota
                  casi siempre al liquidar el mes. Ahí la tienda no se cambia,
                  porque de ella salió lo apartado en bodega. -->
-            <div v-if="esSupervisor" class="space-y-3 border border-blue-200 bg-blue-50 rounded-xl p-4">
+            <div v-if="!atajo && esSupervisor" class="space-y-3 border border-blue-200 bg-blue-50 rounded-xl p-4">
               <p class="text-xs font-semibold text-blue-700 uppercase">Reasignar</p>
               <p class="text-[11px] text-blue-700">
                 {{ soloPapeles
@@ -2108,7 +2171,7 @@ function solicitudEnviada() {
 
             <!-- Compartir la venta con un almacén: el propio vendedor
                  independiente, si se le olvidó al crear la orden -->
-            <div v-if="puedeEditarAbonoTienda" class="space-y-2 border border-emerald-200 bg-emerald-50 rounded-xl p-4">
+            <div v-if="!atajo && puedeEditarAbonoTienda" class="space-y-2 border border-emerald-200 bg-emerald-50 rounded-xl p-4">
               <p class="text-xs font-semibold text-emerald-700 uppercase">Venta compartida con un almacén</p>
               <p class="text-[11px] text-emerald-700">
                 Si un almacén te pasó el contacto, la mitad de la venta se le abona a esa tienda para su meta.
@@ -2129,7 +2192,7 @@ function solicitudEnviada() {
 
             <!-- Ítems -->
             <div
-              v-for="item in items"
+              v-for="item in itemsVisibles"
               :key="item.id"
               :class="['border rounded-xl p-4 space-y-3 transition-all', itemsEliminar.includes(item.id) ? 'border-red-300 bg-red-50 opacity-60' : 'border-gray-200']"
             >
@@ -2141,7 +2204,7 @@ function solicitudEnviada() {
                 </p>
                 <!-- Botón quitar ítem -->
                 <button
-                  v-if="!itemsEliminar.includes(item.id) && !soloPapeles"
+                  v-if="!itemsEliminar.includes(item.id) && !soloPapeles && !atajo"
                   type="button"
                   @click="marcarEliminar(item)"
                   class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors flex-shrink-0"
@@ -2150,7 +2213,7 @@ function solicitudEnviada() {
                   <TrashIcon class="w-4 h-4" />
                 </button>
                 <button
-                  v-else
+                  v-else-if="!atajo"
                   type="button"
                   @click="desmarcarEliminar(item.id)"
                   class="text-xs text-red-600 font-semibold hover:underline flex-shrink-0"
@@ -2160,7 +2223,7 @@ function solicitudEnviada() {
               </div>
               <!-- Aviso si marcado para eliminar -->
               <p v-if="itemsEliminar.includes(item.id)" class="text-xs text-red-600 font-medium">
-                Este ítem se eliminará al guardar
+                {{ atajo?.accion === 'cambiar' ? 'Sale de la orden: lo reemplaza el que escojas abajo' : 'Este ítem se eliminará al guardar' }}
               </p>
 
               <!-- Campos de edición (ocultos si marcado para eliminar) -->
@@ -2553,9 +2616,9 @@ function solicitudEnviada() {
             </div>
 
             <!-- Agregar ítem nuevo -->
-            <div v-if="!soloPapeles" class="border-2 border-dashed border-blue-200 rounded-xl p-4 space-y-3 bg-blue-50/40">
+            <div v-if="!soloPapeles && (!atajo || (atajo.accion === 'cambiar' && !atajoBloqueado))" class="border-2 border-dashed border-blue-200 rounded-xl p-4 space-y-3 bg-blue-50/40">
               <p class="text-xs font-semibold text-blue-700 uppercase flex items-center gap-1.5">
-                <PlusIcon class="w-3.5 h-3.5" /> Agregar producto a la orden
+                <PlusIcon class="w-3.5 h-3.5" /> {{ atajo ? 'Producto que va en su lugar' : 'Agregar producto a la orden' }}
               </p>
 
               <!-- Tienda de la que se busca/saca el stock -->
@@ -3074,7 +3137,7 @@ function solicitudEnviada() {
           <!-- Footer -->
           <div class="sticky bottom-0 bg-white border-t border-gray-100 px-5 py-4 space-y-3">
             <!-- Descuento al total -->
-            <div class="flex items-center gap-2 text-sm">
+            <div v-if="!atajo" class="flex items-center gap-2 text-sm">
               <span class="text-gray-500 flex-shrink-0">Descuento al total</span>
               <div class="flex items-center gap-1 ml-auto">
                 <button
@@ -3118,7 +3181,7 @@ function solicitudEnviada() {
             </div>
 
             <!-- Descuento por efectivo/transferencia -->
-            <div v-if="!condicionadoRevertido" class="flex items-center gap-2 text-sm">
+            <div v-if="!atajo && !condicionadoRevertido" class="flex items-center gap-2 text-sm">
               <span class="text-gray-500 flex-shrink-0">Desc. efectivo/transferencia</span>
               <div class="flex items-center gap-1 ml-auto">
                 <button
@@ -3150,12 +3213,12 @@ function solicitudEnviada() {
                 <span class="text-xs text-gray-400">{{ descCondModoEdit === 'pct' ? '%' : '$' }}</span>
               </div>
             </div>
-            <p v-else class="text-xs text-gray-400">
+            <p v-else-if="!atajo" class="text-xs text-gray-400">
               El descuento por efectivo/transferencia ya se perdió (se pagó con tarjeta).
             </p>
 
             <!-- Flete (costo de envío): se cobra entero, sin descuentos -->
-            <div v-if="puedeTocarPrecio" class="flex items-center gap-2 text-sm">
+            <div v-if="!atajo && puedeTocarPrecio" class="flex items-center gap-2 text-sm">
               <span class="text-gray-500 flex-shrink-0">Flete (costo de envío)</span>
               <div class="flex items-center gap-1 ml-auto">
                 <span class="text-xs text-gray-400">+$</span>
@@ -3218,10 +3281,14 @@ function solicitudEnviada() {
               </button>
               <button
                 @click="guardar"
-                :disabled="guardando"
-                class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                :disabled="guardando || atajoBloqueado"
+                :class="['flex-1 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50 transition-colors',
+                         atajo?.accion === 'quitar' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700']"
               >
-                {{ guardando ? 'Guardando...' : 'Guardar cambios' }}
+                {{ guardando ? 'Guardando...'
+                  : !atajo ? 'Guardar cambios'
+                  : necesitaAprobacion ? 'Continuar'
+                  : atajo.accion === 'quitar' ? 'Quitar de la orden' : 'Cambiar producto' }}
               </button>
             </div>
           </div>
@@ -3235,7 +3302,7 @@ function solicitudEnviada() {
       :orden-id="orden.id"
       :cambios="solicitud?.cambios ?? []"
       :pedido="solicitud?.pedido ?? {}"
-      :se-guardo-lo-demas="true"
+      :se-guardo-lo-demas="!atajo"
       @close="solicitud = null"
       @enviada="solicitudEnviada"
     />
