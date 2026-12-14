@@ -1263,6 +1263,19 @@ escribiendo precios (Fase 1b).
   Inventario). Por defecto mío (**falta confirmar**): solo las de tipos con `afecta_precio` son
   requeridas (en espera / "faltan N"); las demás son opcionales. Finanzas, Márgenes (receta general
   sin margen) y el cotizador no cambiaron. Test al final de `CostosConectadoConInventarioTest`.
+- **Materiales repetidos juntados** (usuario, 2026-12-14, **subido a `main`** ese día, trae **migración** de datos
+  `2026_12_14_000002_juntar_materiales_repetidos`; hecho en el worktree
+  `duplicate-materials-analysis-87dfb0`, en HEAD separado sobre `origin/main`). El 2026-12-01 se sacó de producción la
+  lista de posibles repetidos (`Downloads/Materiales posiblemente repetidos 2026-12-01.xlsx`) y el usuario
+  la marcó (`…(Posibles repetidos) (1).csv`). La migración corrige 8 precios/nombres y pasa 95 repetidos al
+  que se queda como "Eliminar con reemplazo" (recetas al nuevo con su precio, recalculadas, el repetido
+  archivado + `equivalente_a_id`). Probada en una copia de producción: 185 materiales quedan, 218 recetas
+  cambian de costo (198 suben). Decisiones del usuario: gris = penta (se deja la penta); FLOR MORADO (#1),
+  MADERA FLOR MORADO y FLOR MORADO MADERA son uno ($4.000 la pulgada), salvo el renglón de la receta #1538
+  a $390.000, que es la lámina de 12 mm (lo decidí yo); los "revisar" sin marcar van al más usado (15 mm
+  pasa a 12 mm); LA FAYYETE se queda a $73.000. No se juntan: chapilla natural/pino natural, TELA PP/cambre,
+  rieles de 35 ($9.000/$32.000), tablas de pino 0,12/TPINO/nacional/IMPOR (pendiente), patas cónicas/
+  talladas, dilatadores. Resultado: `Downloads/Materiales repetidos - lo que cambia 2026-12-14.xlsx`.
 - **Colores en materiales** (2026-11-10, **subido a `main`** ese día, trae **migración**
   `2026_11_11_000001_color_en_materiales`, solo agrega `materiales.color`). Pedido del usuario:
   marcar materiales con un color que signifique algo ("falta actualizar el precio") y que se vea
