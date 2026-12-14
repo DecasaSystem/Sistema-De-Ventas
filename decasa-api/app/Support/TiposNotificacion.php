@@ -163,6 +163,32 @@ class TiposNotificacion
 
     private static ?array $grupoDeTipo = null;
 
+    /**
+     * De qué módulo de Gestión → Módulos es cada grupo de avisos. Con el módulo
+     * apagado, esos avisos no salen. Los grupos que no están aquí (ventas,
+     * pagos, órdenes, producción…) son del corazón del programa y salen siempre.
+     */
+    public const MODULO_DEL_GRUPO = [
+        'redes'            => 'redes',
+        'visitas'          => 'citas',
+        'cotizaciones'     => 'cotizaciones',
+        'consultas_precio' => 'consultas',
+        'encargos'         => 'encargos',
+        'telas'            => 'telas',
+        'comisiones'       => 'comisiones',
+        'finanzas'         => 'finanzas',
+    ];
+
+    /** El módulo del que es este tipo de aviso, o null si sale siempre. */
+    public static function moduloDe(string $tipo): ?string
+    {
+        // Recordatorio de cita de Redes: es de Citas, no de Redes.
+        if ($tipo === 'cita_recordatorio') return 'citas';
+        $grupo = self::grupoDe($tipo);
+
+        return $grupo ? (self::MODULO_DEL_GRUPO[$grupo] ?? null) : null;
+    }
+
     /** El grupo al que pertenece un tipo, o null si no está en ninguno (llega siempre). */
     public static function grupoDe(string $tipo): ?string
     {

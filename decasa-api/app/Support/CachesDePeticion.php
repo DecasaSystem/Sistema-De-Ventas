@@ -54,6 +54,8 @@ class CachesDePeticion
         \App\Support\Esquema::olvidar();
         \App\Support\RangoDeUsuarios::olvidar();
         \App\Support\Configuracion::olvidar();
+        \App\Models\Modulo::olvidar();
+        \App\Support\CalendarioNegocio::olvidar();
         \App\Support\PlantillasDocumento::olvidarCache();
         \App\Support\TiposNotificacion::olvidarCache();
         // Si una transacción se deshizo, su foto quedó esperando para siempre.

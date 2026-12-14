@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { camiones as getCamiones } from '@/api/despacho'
 import { TruckIcon, UserIcon, BanknotesIcon } from '@heroicons/vue/24/outline'
@@ -104,6 +105,7 @@ function labelFecha(f) {
           class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <p v-if="fecha" class="text-xs text-gray-400 mt-1 capitalize">{{ labelFecha(fecha) }}</p>
+        <AvisoDiaCerrado :fecha="fecha" que="La salida" @usar="f => fecha = f" />
       </div>
 
       <!-- Camiones -->

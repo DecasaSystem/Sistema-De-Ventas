@@ -18,6 +18,7 @@ import EditorHorario from './EditorHorario.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { copiaHorario, horarioParaGuardar, horarioValido, horaLegible, resumenHorario } from '@/utils/horario'
 import { hoyBogota } from '@/utils/fechas'
+import { olvidarCalendario } from '@/utils/calendario'
 import { ClockIcon, CalendarDaysIcon, TrashIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({ horario: { type: Object, default: null } })
@@ -81,6 +82,7 @@ async function guardarHorario() {
       const horario = propio.value ? horarioParaGuardar(editable.value) : null
       const { data } = await actualizarTienda(t.id, { horario })
       t.horario = data?.horario !== undefined ? data.horario : horario
+      olvidarCalendario()
       toast.success(t.horario ? `${nombreSede(t)} quedó con su propio horario.` : `${nombreSede(t)} usa el horario general.`)
     }
     cargarSeleccion(seleccion.value)

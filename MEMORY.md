@@ -1799,6 +1799,24 @@ Decisiones del dueño del 2026-10-08:
   Mismo día (usuario: "que se pueda poner otro"): esas listas son pastillas + "Otro…" (`CampoOpciones.vue`) en vez del
   select/ComboInput; para una lista corta de especificaciones, usar ese componente.
 
+- **Gestión ayuda a los otros módulos: 5 mejoras** (usuario, 2026-12-14: "hazlo en el orden que me dijiste", **sin
+  subir**, sin migración). Detalle en `docs/PROYECTO.md` §6.19.
+  1. **Calendario del negocio** (`CalendarioNegocio`): fecha prometida, citas, visitas y rutas avisan si caen en un
+     día que no se abre; citas/visitas/rutas piden "Programar igual"; los avisos de la mañana no salen ese día.
+  2. **Pasos y días por mueble** (`PlantillasTaller`): Producción los trae marcados y Nueva orden dice para cuándo
+     alcanza el taller.
+  3. **Cerrar una tienda** con asistente: pasa a su gente (traslado en Bonificaciones) y manda a Traslado el stock.
+  4. **Módulo apagado de verdad**: ni pantalla, ni avisos, ni tareas.
+  5. **"De Costos"** en las listas de material.
+
+  Por defecto mío (**falta confirmar**):
+  - la fecha prometida de la orden solo avisa, no frena;
+  - la espera del taller se mide con 4 semanas;
+  - al cerrar una tienda, el stock no se mueve solo;
+  - Bonificaciones sigue calculando con el módulo apagado.
+
+  Trampa: en un `<input type="number" v-model>` Vue guarda un número, y `.trim()` revienta. Usar `String(v ?? '')`.
+
 ## 6. Trampas conocidas
 
 - **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la

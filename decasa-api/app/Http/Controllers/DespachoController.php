@@ -200,6 +200,8 @@ class DespachoController extends Controller
             'fecha_despacho' => 'required|date',
         ]);
 
+        // Un día que no se trabaja se pregunta antes (CalendarioNegocio).
+        \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha_despacho'] ?? null, null, 'fecha_despacho', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO), 'La ruta');
         $despacho = Despacho::whereIn('estado', ['asignado', 'borrador'])->findOrFail($id);
         $despacho->update(['fecha_despacho' => $data['fecha_despacho']]);
 
@@ -262,6 +264,8 @@ class DespachoController extends Controller
             'instrucciones'  => 'nullable|string|max:2000',
         ]);
 
+        \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha_despacho'] ?? null, null, 'fecha_despacho', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO), 'La ruta');
+
         $despacho = Despacho::create([
             'supervisor_id'  => $request->user()->id,
             'estado'         => 'borrador',
@@ -286,6 +290,9 @@ class DespachoController extends Controller
         ]);
 
         $ruta = Despacho::where('estado', 'borrador')->findOrFail($id);
+        if (isset($data['fecha_despacho']) && substr($data['fecha_despacho'], 0, 10) !== $ruta->fecha_despacho?->toDateString()) {
+            \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha_despacho'] ?? null, null, 'fecha_despacho', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO), 'La ruta');
+        }
         $ruta->update($data);
 
         return response()->json($ruta);
@@ -559,6 +566,8 @@ class DespachoController extends Controller
             'instrucciones'      => 'nullable|string|max:2000',
             'notas'              => 'nullable|string|max:1000',
         ]);
+
+        \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha_despacho'] ?? null, null, 'fecha_despacho', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO), 'La ruta');
 
         $camion = Camion::findOrFail($data['camion_id']);
 

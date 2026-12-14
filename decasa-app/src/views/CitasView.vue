@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
@@ -801,6 +802,7 @@ onMounted(async () => {
               :min="fechaMinima"
               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-400"
             />
+            <AvisoDiaCerrado :fecha="form.fecha" :tienda-id="auth.usuario?.tienda_default_id" que="La cita" @usar="f => form.fecha = f" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-gray-600 mb-1">Hora *</label>

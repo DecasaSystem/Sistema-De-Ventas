@@ -61,8 +61,39 @@ api.interceptors.response.use(
       // 'perfilAlt' se mantiene para restaurar el doble perfil en el próximo login
       window.location.href = '/login'
     }
+    // Un día que el negocio no abre (CalendarioNegocio en el servidor: domingo,
+    // festivo, día especial): se pregunta aquí, una sola vez para toda la app
+    // (citas, visitas, rutas), y si dice que sí se vuelve a mandar igual.
+    if (err.response?.status === 422 && err.response.data?.errors?.dia_cerrado && !err.config?._diaCerradoPreguntado) {
+      return preguntarDiaCerrado(err)
+    }
     return Promise.reject(err)
   }
 )
+
+async function preguntarDiaCerrado(err) {
+  const errores = err.response.data.errors
+  const mensaje = Object.entries(errores).find(([k]) => k !== 'dia_cerrado')?.[1]?.[0]
+    ?? err.response.data.message
+  const { confirmar } = await import('@/composables/useConfirmar')
+  const ok = await confirmar(`${mensaje}\n\n¿Programarlo igual para ese día?`, {
+    titulo: 'Ese día no se abre',
+    boton: 'Programar igual',
+    cancelar: 'Cambiar la fecha',
+    tono: 'aviso',
+  })
+  if (!ok) {
+    err.diaCerradoCancelado = true
+    return Promise.reject(err)
+  }
+  const config = { ...err.config, _diaCerradoPreguntado: true }
+  if (config.data instanceof FormData) {
+    config.data.append('aunque_este_cerrado', '1')
+  } else {
+    const cuerpo = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : (config.data ?? {})
+    config.data = { ...cuerpo, aunque_este_cerrado: true }
+  }
+  return api.request(config)
+}
 
 export default api

@@ -142,7 +142,7 @@ class AjustesSistema
     private static function clavesJuntas(): array
     {
         return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION,
-                SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION];
+                SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION, PlantillasTaller::CLAVE];
     }
 
     /** @return string[] en el orden en que se guardaron */
@@ -240,6 +240,8 @@ class AjustesSistema
             'trabajos_restauracion'          => self::trabajosRestauracion(),
             // Solo las listas de fabricación cambiadas; la pantalla trae las de fábrica.
             'opciones_fabricacion'           => (object) self::opcionesFabricacion(),
+            // Pasos y días del taller por tipo de mueble (PlantillasTaller).
+            'plantillas_taller'              => (object) PlantillasTaller::todas(),
             // null si nadie lo ha puesto (los agentes usan su negocio.json).
             'horario_atencion'               => SedesYHorario::horario(),
         ];

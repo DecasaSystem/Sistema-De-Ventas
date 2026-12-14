@@ -47,6 +47,8 @@ import BocetoCanvas from '@/components/BocetoCanvas.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
 import AvisosCotizacion from '@/components/cotizaciones/AvisosCotizacion.vue'
 import CampoOpciones from '@/components/common/CampoOpciones.vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
+import FechaSugeridaTaller from '@/components/common/FechaSugeridaTaller.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
@@ -1868,6 +1870,13 @@ function telaResumidaCampo(item, key) {
 
 
 // ── Cotizador de precio con IA ────────────────────────────────────────────────
+// Los tipos de mueble de lo que va al taller (para fabricar, personalizado,
+// diseño nuevo): con ellos se sugiere la fecha prometida (FechaSugeridaTaller).
+// Restauraciones, retapizados y muebles únicos no: llevan otro trabajo.
+const tiposParaElTaller = computed(() => items.value
+  .filter(i => i.es_personalizado && !i._es_restauracion && !i._producto_unico && !i._retapizar)
+  .map(i => resolverCategoria(i.nombre ?? i.nombre_custom, i.categoria ?? i.categoria_custom) ?? 'generico'))
+
 function getTemplate(item) {
   // Acepta un string (categoría) o el ítem completo; combina nombre + categoría
   // para reconocer mejor (ej. "Silla de comedor" no se confunde con mesa).
@@ -6825,6 +6834,8 @@ onBeforeUnmount(() => {
             :min="hoy"
             :class="['input', !fechaSugeridaVendedor ? 'border-amber-300 bg-amber-50' : '']"
           />
+          <AvisoDiaCerrado :fecha="fechaSugeridaVendedor" que="La entrega" @usar="f => fechaSugeridaVendedor = f" />
+          <FechaSugeridaTaller :tipos="tiposParaElTaller" :fecha="fechaSugeridaVendedor" @usar="f => fechaSugeridaVendedor = f" />
           <p v-if="fechaSugeridaVendedor" class="text-xs text-gray-500 mt-1">
             Esta queda como la fecha de entrega de la orden. Producción trabaja con ella.
           </p>

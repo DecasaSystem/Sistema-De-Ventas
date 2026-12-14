@@ -2,6 +2,7 @@
 // Hoja para asignar (o corregir / reasignar) una visita o tarea.
 // La fecha y la hora son opcionales: muchas visitas son "cuando pueda".
 import { ref, computed, watch, onMounted } from 'vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { XMarkIcon } from '@heroicons/vue/24/outline'
 import { useToast } from '@/composables/useToast'
 import { hoyBogota } from '@/utils/fechas'
@@ -137,6 +138,7 @@ const campo = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-w
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Fecha <span class="font-normal text-gray-400">(opcional)</span></label>
               <input v-model="form.fecha" type="date" :min="editando ? undefined : fechaMinima" :class="campo" />
+              <AvisoDiaCerrado :fecha="form.fecha" que="La visita" @usar="f => form.fecha = f" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Hora <span class="font-normal text-gray-400">(opcional)</span></label>

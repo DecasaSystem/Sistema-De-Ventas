@@ -46,6 +46,45 @@ class Modulo extends Model
         ];
     }
 
+    /** Lo recordado por petición: [clave => visible]. */
+    private static ?array $encendidos = null;
+
+    public static function olvidar(): void
+    {
+        self::$encendidos = null;
+    }
+
+    /**
+     * ¿La empresa apagó este módulo en Gestión → Módulos?
+     *
+     * Usuario, 2026-12-14: apagar un módulo solo escondía el botón; sus avisos
+     * y sus tareas diarias seguían saliendo (una empresa sin Citas recibía
+     * recordatorios de citas). Ahora apagado = no se ve, no avisa y no corre
+     * sus tareas. Un módulo que no está en la tabla (o la tabla no existe,
+     * como en las pruebas) cuenta como encendido: nunca se apaga nada por no
+     * encontrarlo.
+     */
+    public static function estaApagado(string $clave): bool
+    {
+        if (self::$encendidos === null) {
+            try {
+                self::$encendidos = \App\Support\Esquema::tabla('modulos')
+                    ? self::query()->pluck('visible', 'clave')->map(fn ($v) => (bool) $v)->all()
+                    : [];
+            } catch (\Throwable) {
+                self::$encendidos = [];
+            }
+        }
+
+        return (self::$encendidos[$clave] ?? true) === false;
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => self::olvidar());
+        static::deleted(fn () => self::olvidar());
+    }
+
     public function items()
     {
         return $this->hasMany(ModuloItem::class, 'modulo_id');

@@ -155,7 +155,31 @@ router.beforeEach((to) => {
   if (to.meta.requiresAuth && !auth.isAuthenticated) return { name: 'login' }
   if (to.meta.guest && auth.isAuthenticated) return { name: 'dashboard' }
   if (!puedeAbrir(to, auth)) return { name: 'dashboard' }
+  // Módulo apagado en Gestión → Módulos: tampoco se abre con un enlace o un
+  // aviso viejo (usuario, 2026-12-14: "que se apague de verdad").
+  const modulo = moduloDeLaRuta(to)
+  if (modulo && !useModulosStore().visible(modulo)) return { name: 'dashboard' }
 })
+
+/**
+ * De qué módulo de Gestión es esta pantalla, o null si no se apaga nunca.
+ * Casi todas se llaman igual que su módulo; las de adentro (detalle, ayuda)
+ * van con el de su lista. Inicio, Gestión, Perfil y el detalle de una orden no
+ * se apagan: son de donde se enciende lo demás o lo que siempre se necesita.
+ */
+const MODULO_DE_PANTALLA = {
+  'comisiones-ayuda': 'comisiones', 'comisiones-reglas': 'comisiones',
+  'cotizacion-detalle': 'cotizaciones', 'consulta-detalle': 'consultas',
+  'encargo-trabajador': 'encargos', 'cliente-detalle': 'clientes',
+  'facturacion-electronica': 'facturacion', 'factura-orden': 'facturacion',
+  'carga-trabajo-ayuda': 'carga-trabajo',
+}
+const NUNCA_SE_APAGAN = new Set(['dashboard', 'gestion', 'perfil', 'login', 'orden-detalle'])
+export function moduloDeLaRuta(to) {
+  const nombre = typeof to.name === 'string' ? to.name : null
+  if (!nombre || NUNCA_SE_APAGAN.has(nombre) || !to.meta?.requiresAuth) return null
+  return MODULO_DE_PANTALLA[nombre] ?? nombre
+}
 
 /**
  * Si esta persona puede abrir la pantalla, según los permisos de la ruta.

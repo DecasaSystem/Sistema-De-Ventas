@@ -79,6 +79,9 @@ class VisitaController extends Controller
         $yo   = $request->user();
         $data = $this->validar($request, true);
 
+        // Un día que no se trabaja (domingo, festivo, día especial): se pregunta antes.
+        \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha'] ?? null, null, 'fecha', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO));
+
         $asignado = $this->asignable($data['asignado_a_id']);
         $ordenId  = $this->ordenDe($data['orden'] ?? null);
 
@@ -120,6 +123,10 @@ class VisitaController extends Controller
         }
 
         $data = $this->validar($request, false);
+
+        if (! empty($data['fecha']) && substr($data['fecha'], 0, 10) !== $visita->fecha?->toDateString()) {
+            \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha'], null, 'fecha', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO));
+        }
 
         $antes = $visita->asignado_a_id;
         if (array_key_exists('asignado_a_id', $data)) {

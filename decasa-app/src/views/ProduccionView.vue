@@ -34,6 +34,8 @@ import DevolucionesPendientes from '@/components/produccion/DevolucionesPendient
 import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
+import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
+import { useAjustesSistema } from '@/utils/ajustesSistema'
 import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
 import { confirmar } from '@/composables/useConfirmar'
 
@@ -168,6 +170,9 @@ const PROCESOS_DISPONIBLES = computed(() =>
 const showProcesos = ref(false)
 const showProducir = ref(false)
 const pasosSeleccionados = ref([]) // [{tipo_proceso, orden}] en orden de selección
+// Si los pasos marcados salieron de la plantilla del taller, de qué mueble.
+const pasosDePlantillaDe = ref(null)
+const ajustesSistema = useAjustesSistema()
 const prefabElegido = ref(null) // prefabricado que se usa al arrancar (fase 2)
 // Solo al arrancar una pieza que no ha empezado, de catálogo y que no es una
 // restauración (el mueble del cliente no sale de un esqueleto).
@@ -512,12 +517,27 @@ function openModal(p) {
   quePasaAlCancelar.value = ''
   pasosSeleccionados.value = []
   prefabElegido.value = null
+  pasosDePlantillaDe.value = null
   // Si ya tiene pasos, pre-cargarlos
   if (p.pasos && p.pasos.length > 0) {
     pasosSeleccionados.value = p.pasos
       .filter(x => x.estado !== 'completado')
       .map(x => ({ tipo_proceso: x.tipo_proceso, orden: x.orden }))
       .sort((a, b) => a.orden - b.orden)
+  } else if (!p.orden_item?.es_restauracion) {
+    // Sin pasos todavía: los de la plantilla de su tipo de mueble (Gestión →
+    // Ajustes → Taller). Se pueden cambiar antes de guardar.
+    const item = p.orden_item
+    const tipo = tipoDeMueble(
+      item?.producto?.categoria || item?.categoria_custom || p.producto?.categoria,
+      item?.producto?.nombre || item?.nombre_custom || p.producto?.nombre,
+    )
+    const deP = pasosDePlantilla(ajustesSistema.value.plantillas_taller, tipo, tiposProceso.value,
+      p.destino === 'reserva' ? ['despacho'] : [])
+    if (deP) {
+      pasosSeleccionados.value = deP.pasos
+      pasosDePlantillaDe.value = deP.titulo
+    }
   }
   mostrarModal.value = true
 }
@@ -1317,6 +1337,9 @@ onUnmounted(() => {
               <p class="text-sm font-semibold text-gray-800 mb-1">
                 Selecciona los pasos de producción
                 <span class="text-red-500">*</span>
+              </p>
+              <p v-if="pasosDePlantillaDe" class="text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2 mb-2">
+                Vienen marcados los pasos de {{ pasosDePlantillaDe }} (Gestión → Ajustes → Taller). Cámbialos si esta pieza lleva otros.
               </p>
               <p class="text-xs text-gray-400 mb-3">
                 Toca los procesos en el orden en que se deben realizar. El número indica la secuencia.

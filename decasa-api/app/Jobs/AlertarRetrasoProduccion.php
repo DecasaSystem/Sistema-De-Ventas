@@ -145,8 +145,12 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
         // Ajustes; de fábrica, solo el día antes. Sin días escogidos no se
         // consulta nada (el "Entrega hoy" de abajo sigue igual).
         $diasAviso = AjustesSistema::diasAvisoEntrega();
-        $porVencer = empty($diasAviso) ? collect() : Produccion::where('estado', 'en_proceso')
-            ->whereRaw('DATEDIFF(fecha_compromiso, CURDATE()) IN (' . implode(',', $diasAviso) . ')')
+        // Los días se cuentan ABIERTOS (CalendarioNegocio, usuario 2026-12-14): los
+        // domingos y festivos no se mandan avisos, así que el sábado avisa también
+        // lo que se entrega el lunes ("1 día antes" = el último día abierto antes).
+        $distancias = self::distanciasDeAviso($diasAviso);
+        $porVencer = empty($distancias) ? collect() : Produccion::where('estado', 'en_proceso')
+            ->whereRaw('DATEDIFF(fecha_compromiso, CURDATE()) IN (' . implode(',', $distancias) . ')')
             ->with([
                 'ordenItem.producto:id,nombre',
                 'ordenItem.orden.cliente:id,nombre,telefono',
@@ -323,5 +327,30 @@ class AlertarRetrasoProduccion implements ShouldQueue, ShouldBeUnique
     public function uniqueId(): string
     {
         return 'alertar-retraso-produccion';
+    }
+
+    /**
+     * A cuántos días de calendario están las entregas que hoy se avisan: las que
+     * quedan a N días ABIERTOS (N de Gestión → Ajustes). Ej.: con 1 y hoy sábado,
+     * el domingo (cerrado) y el lunes: entre hoy y el lunes no hay ningún día
+     * abierto en que avisar. Sin días cerrados en medio, da lo mismo de antes.
+     *
+     * @param  int[]  $diasAviso
+     * @return int[]
+     */
+    public static function distanciasDeAviso(array $diasAviso): array
+    {
+        if (empty($diasAviso)) return [];
+
+        $hoy = \App\Services\RangoFechas::hoy()->startOfDay();
+        $abiertosEnMedio = 0; // días abiertos entre hoy (sin contar) y el día k (sin contar)
+        $distancias = [];
+        for ($k = 1; $k <= max($diasAviso) + 15; $k++) {
+            if (in_array($abiertosEnMedio + 1, $diasAviso, true)) $distancias[] = $k;
+            if (\App\Support\CalendarioNegocio::estaAbierto($hoy->copy()->addDays($k))) $abiertosEnMedio++;
+            if ($abiertosEnMedio + 1 > max($diasAviso)) break;
+        }
+
+        return $distancias;
     }
 }

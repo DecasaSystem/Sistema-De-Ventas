@@ -11,14 +11,22 @@
  * solo las que se cambian (`opciones_fabricacion`, clave plantilla:campo). Cada
  * cambio se guarda de una vez, como los trabajos de restauración. Lo que ya
  * está escrito en órdenes viejas no cambia.
+ *
+ * "De Costos" (usuario, 2026-12-14): busca en los materiales de Costos y agrega
+ * el nombre tal cual, para que lo que se escoge en la orden se llame igual que
+ * el material con el que se arma la receta. Solo quien ve Costos (los
+ * materiales son precios de costo).
  */
 import { ref, computed } from 'vue'
+import { getMateriales } from '@/api/materiales'
+import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { confirmar } from '@/composables/useConfirmar'
 import { guardarAjustesSistema } from '@/api/ajustes'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 import { LISTAS_FABRICACION, listaDe } from '@/constants/specsConfig'
 import { ListBulletIcon } from '@heroicons/vue/24/outline'
+import IconoS from '@/components/common/IconoS.vue'
 
 const props = defineProps({ mapa: { type: Object, default: () => ({}) } })
 const emit  = defineEmits(['guardado'])
@@ -99,6 +107,53 @@ async function deFabrica(l) {
   guardar(l.clave, null, 'La lista volvió a la de fábrica.')
 }
 
+// ── De Costos ──
+const auth = useAuthStore()
+const buscandoEn = ref('')       // clave de la lista que está buscando en Costos
+const textoCostos = ref('')
+const encontrados = ref([])
+const buscandoCostos = ref(false)
+let espera = null, pedido = 0
+
+function abrirCostos(l) {
+  buscandoEn.value = buscandoEn.value === l.clave ? '' : l.clave
+  textoCostos.value = ''
+  encontrados.value = []
+}
+
+function buscarCostos() {
+  clearTimeout(espera)
+  const t = textoCostos.value.trim()
+  if (t.length < 2) { encontrados.value = []; return }
+  espera = setTimeout(async () => {
+    const yo = ++pedido
+    buscandoCostos.value = true
+    try {
+      const { data } = await getMateriales(t)
+      if (yo !== pedido) return
+      const vistos = new Set()
+      encontrados.value = data.map(m => (m.nombre ?? '').trim())
+        .filter(n => n && !vistos.has(n.toLowerCase()) && vistos.add(n.toLowerCase()))
+        .slice(0, 12)
+    } catch {
+      if (yo === pedido) encontrados.value = []
+    } finally {
+      if (yo === pedido) buscandoCostos.value = false
+    }
+  }, 300)
+}
+
+// Solo en las listas que son de un material (madera, base, cubierta, estructura);
+// en "Puestos" o "Brazos" no tiene sentido buscar en Costos.
+const esDeMaterial = (l) => /material/.test(l.clave.split(':')[1] ?? '')
+
+const yaEsta = (l, n) => opciones(l).some(o => o.toLowerCase() === n.toLowerCase())
+
+function agregarDeCostos(l, n) {
+  if (yaEsta(l, n)) return
+  guardar(l.clave, [...opciones(l), n.slice(0, 60)], `${n} agregado.`)
+}
+
 const campo = 'flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 </script>
 
@@ -153,7 +208,27 @@ const campo = 'flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-s
             type="submit" :disabled="!(nuevas[l.clave] ?? '').trim() || !!guardando"
             class="px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
           >Agregar</button>
+          <button
+            v-if="auth.puedeCostos && esDeMaterial(l)" type="button" @click="abrirCostos(l)"
+            :class="['px-3 py-2 rounded-lg text-xs font-semibold border', buscandoEn === l.clave ? 'border-blue-600 text-blue-600' : 'border-gray-300 text-gray-600']"
+          >De Costos</button>
         </form>
+
+        <div v-if="buscandoEn === l.clave" class="rounded-lg border border-gray-200 p-2.5 space-y-2">
+          <input
+            v-model="textoCostos" @input="buscarCostos" placeholder="Buscar un material de Costos…"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <IconoS v-if="buscandoCostos" class="w-4 h-4 text-blue-500" />
+          <p v-else-if="textoCostos.trim().length >= 2 && !encontrados.length" class="text-xs text-gray-400">Ningún material con ese nombre.</p>
+          <div v-else class="flex flex-wrap gap-1.5">
+            <button
+              v-for="n in encontrados" :key="n" type="button" :disabled="yaEsta(l, n) || !!guardando" @click="agregarDeCostos(l, n)"
+              :class="['px-2.5 py-1 rounded-full text-xs font-semibold', yaEsta(l, n) ? 'bg-gray-100 text-gray-400' : 'bg-blue-50 text-blue-700 hover:bg-blue-100']"
+            >{{ yaEsta(l, n) ? '✓ ' : '+ ' }}{{ n }}</button>
+          </div>
+          <p class="text-[11px] text-gray-400">Se agrega con el mismo nombre del material, así la orden y la receta hablan de lo mismo.</p>
+        </div>
       </div>
     </div>
   </div>

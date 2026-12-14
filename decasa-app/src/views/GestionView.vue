@@ -4,6 +4,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { getTiendasAdmin, crearTienda, actualizarTienda, eliminarTienda } from '@/api/tiendas'
+import CerrarTiendaModal from '@/components/gestion/CerrarTiendaModal.vue'
 import { getRoles, crearRol, actualizarRol, eliminarRol } from '@/api/roles'
 import { useAuthStore } from '@/stores/auth'
 import { MODULOS_DE_VENTA, modulosDelRol } from '@/utils/modulosDeVenta'
@@ -238,6 +239,9 @@ async function guardar() {
   }
 }
 
+// Asistente de cierre (CerrarTiendaModal).
+const cerrandoTienda = ref(null)
+
 async function eliminar(t) {
   if (!await confirmar(`¿Eliminar "${t.nombre}"? Si tiene datos asociados, se desactiva en vez de borrarse.`, { boton: 'Eliminar', tono: 'peligro' })) return
   try {
@@ -455,6 +459,10 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
               </p>
             </div>
             <div class="flex items-center gap-1 shrink-0">
+              <button
+                v-if="!t.es_fabrica && !t.es_independientes" @click="cerrandoTienda = t"
+                class="px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+              >Cerrar</button>
               <button @click="abrirEditar(t)" class="p-1.5 text-gray-300 hover:text-blue-600 transition-colors" aria-label="Editar">
                 <PencilSquareIcon class="w-4 h-4" />
               </button>
@@ -473,6 +481,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
           </div>
         </template>
       </div>
+
+      <!-- Cerrar una tienda: a dónde pasa su gente, el stock y las órdenes -->
+      <CerrarTiendaModal :tienda="cerrandoTienda" @close="cerrandoTienda = null" @cerrada="cerrandoTienda = null; cargarTiendas()" />
 
       <!-- Nueva / editar tienda -->
       <Teleport to="body">

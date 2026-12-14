@@ -952,6 +952,9 @@ onMounted(async () => {
   tiendas.value = data.filter(t => !t.es_fabrica)
   if (tEsVendedor.value && auth.usuario?.tienda_default_id) {
     await tSeleccionarOrigen(auth.usuario.tienda_default_id)
+  } else if (route.query.origen && tiendas.value.some(t => String(t.id) === String(route.query.origen))) {
+    // Desde "Cerrar tienda" de Gestión: el stock de esa tienda ya escogido.
+    await tSeleccionarOrigen(Number(route.query.origen))
   } else {
     cargarRecomendaciones()
   }

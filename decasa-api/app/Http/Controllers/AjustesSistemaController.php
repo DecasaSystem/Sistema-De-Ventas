@@ -40,6 +40,11 @@ class AjustesSistemaController extends Controller
             'opciones_fabricacion'           => 'sometimes|array|max:80',
             'opciones_fabricacion.*'         => 'array|max:40',
             'opciones_fabricacion.*.*'       => 'nullable|string|max:60',
+            // Pasos del taller y días de fabricación por tipo de mueble.
+            'plantillas_taller'              => 'sometimes|array|max:40',
+            'plantillas_taller.*.pasos'      => 'nullable|array|max:20',
+            'plantillas_taller.*.pasos.*'    => 'string|max:40',
+            'plantillas_taller.*.dias'       => 'nullable|integer|min:1|max:180',
             // El horario de atención que dicen Herramientas y los agentes de chat
             // (SedesYHorario valida la forma: cierre después de abrir, etc.).
             'horario_atencion'               => 'sometimes|array',
@@ -51,6 +56,9 @@ class AjustesSistemaController extends Controller
 
         if (array_key_exists('avisar_entrega_dias_antes', $data)) {
             AjustesSistema::definirDiasAvisoEntrega($data['avisar_entrega_dias_antes'] ?? []);
+        }
+        if (array_key_exists('plantillas_taller', $data)) {
+            \App\Support\PlantillasTaller::definir($data['plantillas_taller'] ?? []);
         }
         if (array_key_exists('opciones_fabricacion', $data)) {
             AjustesSistema::definirOpcionesFabricacion($data['opciones_fabricacion'] ?? []);

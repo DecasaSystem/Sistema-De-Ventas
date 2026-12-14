@@ -733,7 +733,7 @@ class EntregaPorProductoTest extends TestCase
         $jefa  = $this->despachadora();
 
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
 
         // El comedor no se puede subir: sigue en el taller.
@@ -873,7 +873,7 @@ class EntregaPorProductoTest extends TestCase
         $jefa  = $this->despachadora();
 
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->json();
         $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", [
             'orden_id' => $orden->id,
@@ -1212,7 +1212,7 @@ class EntregaPorProductoTest extends TestCase
         $otra = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
 
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
         $paradas = [];
         foreach ([$una, $otra] as $o) {
@@ -1252,7 +1252,7 @@ class EntregaPorProductoTest extends TestCase
         $otra  = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
 
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
         $paradas = [];
         foreach ([$orden, $otra] as $o) {
@@ -1293,7 +1293,7 @@ class EntregaPorProductoTest extends TestCase
         $otra  = $this->venderRelojYMueble($this->vendedora(), relojSeLoLleva: false);
 
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
         $paradas = [];
         foreach ([$orden, $otra] as $o) {
@@ -1313,7 +1313,7 @@ class EntregaPorProductoTest extends TestCase
         $orden->update(['estado' => 'listo_entrega']);
 
         $nueva = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Sur', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Sur', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
         $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$nueva['id']}/ordenes", [
             'orden_id' => $orden->id,
@@ -1455,7 +1455,7 @@ class EntregaPorProductoTest extends TestCase
     private function rutaConLaOrden(Usuario $jefa, Usuario $conductor, Orden $orden, array $extra = []): array
     {
         $ruta = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
-            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(),
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
         ])->assertStatus(201)->json();
 
         $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", ['orden_id' => $orden->id] + $extra)

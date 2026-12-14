@@ -9,6 +9,7 @@ import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
 import { SPECS_TEMPLATES, resolverCategoria, camposParaModo } from '@/constants/specsConfig'
 import CampoOpciones from '@/components/common/CampoOpciones.vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { piezasDeOpcion, precioPieza, enJuegos } from '@/utils/juegos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, textoHasta } from '@/utils/promociones'
@@ -1835,6 +1836,7 @@ function solicitudEnviada() {
                   :min="hoyMin"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <AvisoDiaCerrado :fecha="fechaSugeridaVendedor" que="La entrega" @usar="f => cambiarFechaPrometida({ target: { value: f } })" />
                 <p class="text-[11px] text-gray-500 mt-1">
                   Lo que se le dijo al cliente. Los ítems que tenían la fecha anterior pasan a esta; los que tienen otra fecha se quedan con la suya.
                 </p>
@@ -2205,6 +2207,7 @@ function solicitudEnviada() {
                     :min="hoyMin"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                  <AvisoDiaCerrado v-if="auth.usuario?.rol === 'supervisor'" :fecha="item.fecha_entrega_prom" que="La entrega" @usar="f => item.fecha_entrega_prom = f" />
                   <p v-else class="text-sm text-gray-800 py-2">
                     {{ item.fecha_entrega_prom || '—' }}
                   </p>
@@ -3044,6 +3047,7 @@ function solicitudEnviada() {
                   <label class="block text-xs text-gray-500 mb-1">Fecha de entrega prometida de este producto</label>
                   <input v-model="nuevoItem.fecha_entrega_prom" type="date" :min="hoyMin"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <AvisoDiaCerrado :fecha="nuevoItem.fecha_entrega_prom" que="La entrega" @usar="f => nuevoItem.fecha_entrega_prom = f" />
                 </div>
 
                 <!-- Lo que suma a la orden, para confirmarlo antes de agregar -->

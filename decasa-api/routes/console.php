@@ -12,28 +12,39 @@ use Illuminate\Support\Facades\Schedule;
 // Para activar: agregar al crontab del servidor →
 //   * * * * * cd /ruta/proyecto && php artisan schedule:run >> /dev/null 2>&1
 
+// Los avisos del día no salen los días que el negocio no abre (domingos,
+// festivos, días especiales de todas las sedes): CalendarioNegocio, usuario
+// 2026-12-14. Se ponen al día el siguiente día abierto (el de entregas próximas
+// cuenta días abiertos). Citas, encargos, el cierre del mes y Bonificaciones sí corren siempre.
+// Y la tarea de un módulo apagado en Gestión → Módulos no corre (Modulo::estaApagado).
 Schedule::job(new AlertarRetrasoProduccion())
     ->dailyAt('07:00')
     ->timezone('America/Bogota')
     ->name('alertar-retraso-produccion')
+    ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
     ->withoutOverlapping();
 
 Schedule::job(new AlertarRutasAtrasadas())
     ->dailyAt('07:30')
     ->timezone('America/Bogota')
     ->name('alertar-rutas-atrasadas')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('despacho'))
+    ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
     ->withoutOverlapping();
 
 Schedule::job(new RecordatoriosCitas())
     ->dailyAt('08:00')
     ->timezone('America/Bogota')
     ->name('recordatorios-citas')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('citas'))
     ->withoutOverlapping();
 
 Schedule::job(new AvisarCotizacionesPorVencer())
     ->dailyAt('08:30')
     ->timezone('America/Bogota')
     ->name('avisar-cotizaciones-por-vencer')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('cotizaciones'))
+    ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
     ->withoutOverlapping();
 
 // Encargos: a quién le toca revista. Diario, para que el aviso llegue el DÍA
@@ -44,6 +55,7 @@ Schedule::job(new \App\Jobs\ResumenFinancieroMensual())
     ->monthlyOn(1, '07:30')
     ->timezone('America/Bogota')
     ->name('resumen-financiero-mensual')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('finanzas'))
     ->withoutOverlapping();
 
 // Gastos fijos por vencer: a quien ve Finanzas, una vez al día con la lista.
@@ -51,12 +63,15 @@ Schedule::job(new \App\Jobs\AvisarGastosPorVencer())
     ->dailyAt('08:15')
     ->timezone('America/Bogota')
     ->name('avisar-gastos-por-vencer')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('finanzas'))
+    ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
     ->withoutOverlapping();
 
 Schedule::job(new AvisarRevisionesEncargos())
     ->dailyAt('08:45')
     ->timezone('America/Bogota')
     ->name('avisar-revisiones-encargos')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('encargos'))
     ->withoutOverlapping();
 
 // Comisiones: lo que hace el botón Recalcular, cada mañana. Así el día 20 las
@@ -171,6 +186,7 @@ Artisan::command('facturacion:avisar-sin-facturar', function () {
 Schedule::command('facturacion:avisar-sin-facturar')
     ->everyFifteenMinutes()
     ->name('facturacion-avisar-sin-facturar')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('facturacion'))
     ->withoutOverlapping(30)
     ->runInBackground();
 

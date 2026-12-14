@@ -38,6 +38,10 @@ class NotificacionService
         bool   $urgente = false,
         bool   $soloEnResumen = false,
     ): ?Notificacion {
+        // Módulo apagado en Gestión: sus avisos no salen (ver Modulo::estaApagado).
+        $modulo = TiposNotificacion::moduloDe($tipo);
+        if ($modulo && \App\Models\Modulo::estaApagado($modulo)) return null;
+
         if ($usuarioId === null) {
             $supervisores = Usuario::where('rol', 'supervisor')
                 ->where('activo', true)

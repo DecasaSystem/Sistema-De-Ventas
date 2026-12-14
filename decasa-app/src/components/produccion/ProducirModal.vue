@@ -12,6 +12,7 @@ import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
 import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
+import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
 import InputPesos from '@/components/common/InputPesos.vue'
 import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
 import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
@@ -22,8 +23,8 @@ const props = defineProps({ show: Boolean, inicial: { type: Object, default: nul
 const emit  = defineEmits(['close', 'creada'])
 
 const toast = useToast()
-// Las listas de material, patas… salen de Gestión → Ajustes.
-useAjustesSistema()
+// Las listas de material, patas… y los pasos de cada mueble salen de Gestión → Ajustes.
+const ajustesSistema = useAjustesSistema()
 const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso } = useTiposProceso()
 cargarTipos()
 
@@ -219,6 +220,24 @@ function togglePaso(tipo) {
   }
 }
 const ordenDe = (tipo) => pasosSel.value.find(p => p.tipo_proceso === tipo)?.orden ?? null
+
+// Los pasos de la plantilla del tipo de mueble (Gestión → Ajustes → Taller).
+// Se ponen solos mientras la persona no haya tocado los pasos; si escoge otro
+// producto, cambian a los de ese mueble.
+const pasosDePlantillaDe = ref(null)
+let ultimosDePlantilla = ''
+watch(
+  [() => tipoDeMueble(nombreProd.value, categoriaProd.value), () => ajustesSistema.value.plantillas_taller, () => tiposProceso.value.length],
+  ([tipo]) => {
+    const tocados = pasosSel.value.length && JSON.stringify(pasosSel.value) !== ultimosDePlantilla
+    if (tocados) return
+    const deP = pasosDePlantilla(ajustesSistema.value.plantillas_taller, tipo, tiposProceso.value, ['despacho'])
+    pasosSel.value = deP ? deP.pasos : []
+    pasosDePlantillaDe.value = deP?.titulo ?? null
+    ultimosDePlantilla = JSON.stringify(pasosSel.value)
+  },
+  { immediate: true },
+)
 const labelProceso = (t) => nombreProceso(String(t)) ?? t
 
 // ── Etiqueta legible de la variante elegida ──────────────────────────────────
@@ -547,6 +566,9 @@ watch(() => props.show, (v) => {
         <!-- Pasos -->
         <div class="space-y-2 border-t border-gray-100 pt-3">
           <p class="text-sm font-semibold text-gray-800">Pasos de producción <span class="text-gray-400 font-normal">(opcional)</span></p>
+          <p v-if="pasosDePlantillaDe && pasosSel.length" class="text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">
+            Vienen marcados los pasos de {{ pasosDePlantillaDe }} (Gestión → Ajustes → Taller). Cámbialos si hace falta.
+          </p>
           <p class="text-xs text-gray-400">
             Toca los procesos en el orden en que se hacen. Si no eliges ninguno, la pieza queda
             <strong>pendiente</strong> y le asignas los pasos después desde "Cambiar estado → En proceso".

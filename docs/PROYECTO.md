@@ -1577,6 +1577,43 @@ veces (tiendas, filas de Herramientas y `negocio.json` de los agentes) y ya no c
   En la pantalla esas listas son pastillas + **"Otro…"** para escribir la que sea (`components/common/CampoOpciones.vue`,
   usuario 2026-12-12: "te obliga a seleccionar"), en Nueva orden, Editar orden y Producir; las medidas llevan la unidad
   dentro de la casilla. Un valor guardado que no está en la lista abre solo en "Otro…".
+  **"De Costos"** (2026-12-14): en las listas de material (clave con `material`) quien tiene `acceso_costos` busca
+  en los materiales de Costos (`GET /materiales?search=`) y agrega el nombre tal cual (sin repetir), para que la
+  orden y la receta hablen del mismo material. No crea ningún enlace en la base: es el texto.
+- **Calendario del negocio** (usuario, 2026-12-14, sin migración): `Support/CalendarioNegocio` es la regla única de
+  qué día se abre. Orden: día especial de la tienda → día especial general → festivo (`FestivosColombia`, si el
+  horario dice `cerrado_en_festivos`) → horario de la tienda o el general; sin horario en ningún lado, se cierra
+  domingo y festivo. `GET /calendario?desde&hasta&tienda_id` (cualquiera con sesión) da los días cerrados; la app
+  los cachea (`utils/calendario.js`, se olvida al guardar horario o días especiales) y `AvisoDiaCerrado.vue`
+  avisa bajo la fecha prometida (Nueva orden, Editar orden, asignar fechas), citas, visitas y rutas de Despacho,
+  con "Usar el …" (siguiente día abierto). El servidor frena con 422 + `errors.dia_cerrado` (`frenarSiCerrado`,
+  `frenarHoraFuera` en citas) al crear cita/visita/ruta en día cerrado; `api/index.js` pregunta "Programar igual" y
+  reintenta con `aunque_este_cerrado`. Fecha prometida de la orden: solo aviso, no frena. Tareas: los avisos de
+  las 7–8:30 (atrasados/entregas, rutas, cotizaciones, gastos) no corren un día cerrado (`->when(abiertoHoy)`) y
+  "Entrega próxima" cuenta días abiertos (`AlertarRetrasoProduccion::distanciasDeAviso`: el sábado con [1] avisa
+  también lo del lunes). Tests en `CalendarioNegocioTest`.
+- **Taller: pasos y días por mueble** (usuario, 2026-12-14, sin migración): Gestión → Ajustes, una pastilla por tipo
+  de `SPECS_TEMPLATES`, los pasos en orden (de `tipos_proceso`) y los días de trabajo. `configuracion.plantillas_taller`
+  (`Support/PlantillasTaller`, `{tipo: {pasos, dias}}`; un paso que no existe se descarta). Producción (arrancar la
+  pieza) y Producir los traen marcados si la pieza no tiene pasos (no en restauraciones; sin despacho si va a la
+  Reserva); se pueden cambiar. Nueva orden muestra `FechaSugeridaTaller` bajo la fecha prometida para lo
+  personalizado: `GET /calendario/fecha-sugerida?tipos[]=` = días del mueble + espera del paso más cargado de su
+  receta (piezas en cola ÷ pasos terminados por día en las últimas 4 semanas), en días abiertos; el mueble que más
+  tarda manda. Ámbar si la prometida queda antes. Tests en `PlantillasTallerTest`.
+- **Módulo apagado de verdad** (usuario, 2026-12-14, sin migración): `modulos.visible = false` ya no solo esconde el
+  botón. La pantalla no abre ni por enlace (`moduloDeLaRuta` en el guard; Inicio, Gestión, Perfil y el detalle de
+  la orden nunca se apagan), sus avisos no salen (`TiposNotificacion::MODULO_DEL_GRUPO` + `moduloDe`, revisado en
+  `NotificacionService::crear`; ventas, pagos, órdenes y producción salen siempre) y sus tareas no corren
+  (`->skip(Modulo::estaApagado(...))` en citas, cotizaciones, encargos, finanzas, despacho y facturación). Un módulo
+  sin fila cuenta como encendido. Bonificaciones sigue calculando de noche aunque se apague (es plata). Tests en
+  `ModuloApagadoTest`.
+- **Cerrar una tienda** (usuario, 2026-12-14, sin migración): botón "Cerrar" en Gestión → Tiendas
+  (`CerrarTiendaModal`). `GET /tiendas/{id}/cierre` muestra gente, stock libre/apartado y órdenes abiertas;
+  `POST /tiendas/{id}/cerrar` (supervisor) pasa a cada persona a la tienda escogida por el mismo camino de
+  Trabajadores (`ComisionController::trasladarPorCambioDeSede`: traslado en Bonificaciones desde hoy, equipo del mes
+  siguiente) y deja la tienda inactiva con `cerrada_en`. El stock se manda antes con el Traslado de siempre (el
+  botón abre `/surtir?tab=traslado&origen=ID`); las órdenes abiertas siguen siendo de la tienda. No cierra la
+  fábrica ni la sede de independientes. Tests en `CerrarTiendaTest`.
 - **Horario de cada tienda** (usuario, 2026-12-12: "no todos los almacenes tienen las mismas horas" y "1 solo
   apartado, no 2"): en la misma tarjeta del horario (`HorarioAtencionPanel`), pastillas General + una por tienda.
   Una tienda escoge "Igual al general" o "Su propio horario" (`PATCH /tiendas/{id}` con solo `horario`; null = el

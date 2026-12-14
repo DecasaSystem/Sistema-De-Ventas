@@ -6,6 +6,7 @@ import { miniatura } from '@/utils/video'
 import { num } from '@/utils/reglasComision'
 const reglasCom = useReglasComision()
 import IconoS from '@/components/common/IconoS.vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
@@ -3660,6 +3661,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             type="date"
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
+          <AvisoDiaCerrado :fecha="fechasEdicion[item.id]" que="La entrega" @usar="f => fechasEdicion[item.id] = f" />
         </div>
         <button
           @click="guardarFechas"

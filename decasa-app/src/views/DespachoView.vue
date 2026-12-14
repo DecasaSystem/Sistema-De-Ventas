@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useVisorFoto } from '@/composables/useVisorFoto'
@@ -873,6 +874,7 @@ onBeforeUnmount(() => {
           type="date"
           class="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
         />
+        <AvisoDiaCerrado :fecha="formRuta.fecha_despacho" que="La ruta" @usar="f => formRuta.fecha_despacho = f" />
         <textarea
           v-model="formRuta.instrucciones"
           rows="2"
@@ -1691,6 +1693,7 @@ onBeforeUnmount(() => {
             type="date"
             class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
+          <AvisoDiaCerrado :fecha="reprogramando.nueva_fecha" que="La ruta" @usar="f => reprogramando.nueva_fecha = f" />
         </div>
         <div class="flex gap-2">
           <button @click="reprogramando = null" class="flex-1 border border-gray-200 text-gray-600 rounded-lg py-2.5 text-sm font-medium hover:bg-gray-50">

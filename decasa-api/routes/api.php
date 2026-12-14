@@ -168,6 +168,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/{id}',     [ModuloItemController::class, 'destroy'])->whereNumber('id');
     });
 
+    // Qué días se abre (horario + días especiales + festivos): lo leen Nueva orden,
+    // Citas, Visitas y Despacho para avisar antes de escoger un día cerrado.
+    Route::get('/calendario', [\App\Http\Controllers\CalendarioController::class, 'index']);
+    // Fecha prometida sugerida por lo que tarda el taller (PlantillasTaller).
+    Route::get('/calendario/fecha-sugerida', [\App\Http\Controllers\CalendarioController::class, 'fechaSugerida']);
+
     Route::middleware('role:supervisor')->group(function () {
         Route::patch('/modulos',            [PersonalizacionController::class, 'guardarModulos']);
         Route::post('/modulos',             [PersonalizacionController::class, 'crearModulo']);
@@ -207,6 +213,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/tiendas',         [TiendaController::class, 'store']);
         Route::patch('/tiendas/{id}',   [TiendaController::class, 'update'])->whereNumber('id');
         Route::delete('/tiendas/{id}',  [TiendaController::class, 'destroy'])->whereNumber('id');
+        // Asistente para cerrar una tienda: qué queda y a dónde pasa su gente.
+        Route::get('/tiendas/{id}/cierre',  [TiendaController::class, 'cierre'])->whereNumber('id');
+        Route::post('/tiendas/{id}/cerrar', [TiendaController::class, 'cerrar'])->whereNumber('id');
     });
 
     // Procesos del taller: los mantiene el supervisor desde Produccion.

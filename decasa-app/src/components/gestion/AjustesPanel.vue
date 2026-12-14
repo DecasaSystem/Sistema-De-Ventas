@@ -12,6 +12,7 @@ import { getAjustesSistema, guardarAjustesSistema } from '@/api/ajustes'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import HorarioAtencionPanel from './HorarioAtencionPanel.vue'
 import ListasFabricacionPanel from './ListasFabricacionPanel.vue'
+import PlantillasTallerPanel from './PlantillasTallerPanel.vue'
 import { WrenchScrewdriverIcon, DocumentCheckIcon, BellAlertIcon, SwatchIcon } from '@heroicons/vue/24/outline'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 
@@ -249,6 +250,7 @@ onMounted(cargar)
       <!-- Lo que se escoge en Nueva orden para lo personalizado y los diseños
            nuevos (usuario, 2026-12-12). -->
       <ListasFabricacionPanel :mapa="ajustes.opciones_fabricacion ?? {}" @guardado="ajustes = $event" />
+      <PlantillasTallerPanel :mapa="ajustes.plantillas_taller ?? {}" @guardado="ajustes = $event" />
 
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <div>
