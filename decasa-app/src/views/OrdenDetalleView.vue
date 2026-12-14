@@ -747,6 +747,14 @@ const montoNuevo      = ref(0)
 const medioNuevo      = ref('efectivo')
 const referenciaNueva = ref('')
 const guardandoMedio  = ref(false)
+// Los medios que se escogen al corregir (los mismos valores que guarda el servidor).
+const mediosPago = [
+  { valor: 'efectivo',      nombre: 'Efectivo' },
+  { valor: 'transferencia', nombre: 'Transferencia' },
+  { valor: 'tarjeta',       nombre: 'Tarjeta / datáfono' },
+  { valor: 'addi',          nombre: 'Addi' },
+  { valor: 'otro',          nombre: 'Otro' },
+]
 
 const puedeCorregirMonto = computed(() => ESTADOS_CORRIGE_MONTO.includes(orden.value?.estado))
 const correccionVaAAprobacion = computed(() =>
@@ -4430,80 +4438,135 @@ onMounted(() => { cargarTipos(); cargarOrden() })
     </Teleport>
 
     <!-- Modal: corregir un pago (monto y medio) -->
-    <Transition name="fade">
-      <div v-if="pagoCorrigiendo" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="pagoCorrigiendo = null">
-        <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3 max-h-[92dvh] overflow-y-auto">
-          <h3 class="text-lg font-bold text-gray-800">Corregir pago</h3>
-          <p class="text-sm text-gray-500">
-            {{ tipoPagoLabel[pagoCorrigiendo.tipo] ?? pagoCorrigiendo.tipo }} de
-            <strong><MoneyDisplay :amount="pagoCorrigiendo.monto" /></strong>
-            · {{ formatDateTime(pagoCorrigiendo.created_at) }}
-          </p>
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition-opacity duration-200" enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0"
+      >
+        <div v-if="pagoCorrigiendo" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="pagoCorrigiendo = null">
+          <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl max-h-[92dvh] flex flex-col">
+            <!-- Encabezado -->
+            <div class="flex items-center gap-3 px-5 py-4 border-b border-gray-100">
+              <div class="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shrink-0">
+                <BanknotesIcon class="w-5 h-5 text-blue-700" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="font-semibold text-gray-800 truncate">
+                  Corregir {{ (tipoPagoLabel[pagoCorrigiendo.tipo] ?? pagoCorrigiendo.tipo ?? 'pago').toLowerCase() }}
+                </p>
+                <p class="text-[11px] text-gray-400 truncate">{{ orden.referencia }} · {{ formatDateTime(pagoCorrigiendo.created_at) }}</p>
+              </div>
+              <button @click="pagoCorrigiendo = null" aria-label="Cerrar" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors shrink-0">
+                <XMarkIcon class="w-5 h-5" />
+              </button>
+            </div>
 
-          <div>
-            <label for="corregir-monto" class="text-xs text-gray-500">Monto</label>
-            <InputPesos id="corregir-monto" v-model="montoNuevo" :disabled="!puedeCorregirMonto" class="input disabled:bg-gray-50 disabled:text-gray-400" />
-            <p v-if="!puedeCorregirMonto" class="text-[11px] text-gray-400 mt-1">
-              La orden ya se entregó: el monto no se cambia, solo cómo se pagó.
-            </p>
-            <p v-else class="text-[11px] text-gray-400 mt-1">
-              Con los demás pagos, este puede ser hasta <MoneyDisplay :amount="maximoDelPago" />.
-            </p>
-          </div>
+            <div class="p-5 space-y-4 overflow-y-auto">
+              <!-- Cómo está hoy -->
+              <div class="flex items-center justify-between gap-3 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Registrado</p>
+                  <p class="text-sm text-gray-600 truncate">
+                    {{ mediosPago.find(m => m.valor === pagoCorrigiendo.metodo)?.nombre ?? pagoCorrigiendo.metodo ?? '—' }}
+                    <span v-if="pagoCorrigiendo.referencia" class="text-gray-400">· {{ pagoCorrigiendo.referencia }}</span>
+                  </p>
+                </div>
+                <p class="text-lg font-bold text-gray-800 shrink-0"><MoneyDisplay :amount="pagoCorrigiendo.monto" /></p>
+              </div>
 
-          <div>
-            <label class="text-xs text-gray-500">Se pagó con</label>
-            <select v-model="medioNuevo" class="input">
-              <option value="efectivo">Efectivo</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="tarjeta">Tarjeta / datáfono</option>
-              <option value="addi">Addi</option>
-              <option value="otro">Otro</option>
-            </select>
-            <p v-if="correccionPierdeDescuento" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-2">
-              Esta orden tiene <MoneyDisplay :amount="orden.descuento_condicionado" /> de descuento por pagar en
-              efectivo o transferencia. Con {{ medioNuevo === 'tarjeta' ? 'tarjeta' : medioNuevo === 'addi' ? 'Addi' : 'otro medio' }}
-              se pierde y el total sube a
-              <strong><MoneyDisplay :amount="Number(orden.valor_total) + Number(orden.descuento_condicionado)" /></strong>.
-            </p>
-            <p v-else-if="correccionRecuperaDescuento" class="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2 mt-2">
-              Esta orden perdió el descuento por pagar con tarjeta. Si en realidad se pagó en
-              {{ medioNuevo === 'efectivo' ? 'efectivo' : 'transferencia' }}, el descuento vuelve y el total baja
-              (si el cliente ya pagó el precio completo, se corrige solo el medio).
-            </p>
-          </div>
+              <!-- Monto -->
+              <div>
+                <label for="corregir-monto" class="block text-xs font-semibold text-gray-500 mb-1.5">Monto</label>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400 pointer-events-none">$</span>
+                  <InputPesos
+                    id="corregir-monto" v-model="montoNuevo" :disabled="!puedeCorregirMonto"
+                    class="w-full border border-gray-200 rounded-xl pl-7 pr-3 py-2.5 text-base font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-50 disabled:text-gray-400"
+                  />
+                </div>
+                <p v-if="!puedeCorregirMonto" class="flex items-start gap-1.5 text-[11px] text-gray-400 mt-1.5 leading-snug">
+                  <LockClosedIcon class="w-3.5 h-3.5 shrink-0 mt-px" />
+                  La orden ya se entregó: el monto no se cambia, solo cómo se pagó.
+                </p>
+                <p v-else class="text-[11px] text-gray-400 mt-1.5">
+                  Con los demás pagos, este puede ser hasta <span class="font-semibold text-gray-500"><MoneyDisplay :amount="maximoDelPago" /></span>.
+                </p>
+              </div>
 
-          <div v-if="medioNuevo !== 'efectivo'">
-            <label class="text-xs text-gray-500">Referencia (opcional)</label>
-            <input v-model="referenciaNueva" class="input" placeholder="Número de transacción" />
-          </div>
+              <!-- Medio -->
+              <div>
+                <p class="text-xs font-semibold text-gray-500 mb-1.5">Se pagó con</p>
+                <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Se pagó con">
+                  <button
+                    v-for="m in mediosPago" :key="m.valor" type="button"
+                    role="radio" :aria-checked="medioNuevo === m.valor"
+                    @click="medioNuevo = m.valor"
+                    :class="[
+                      'rounded-xl border px-3 py-2.5 text-sm font-semibold text-left transition-colors',
+                      m.valor === 'otro' ? 'col-span-2' : '',
+                      medioNuevo === m.valor
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50',
+                    ]"
+                  >
+                    {{ m.nombre }}
+                    <span v-if="m.valor === pagoCorrigiendo.metodo" class="ml-1 text-[10px] font-medium text-gray-400">(actual)</span>
+                  </button>
+                </div>
+                <p v-if="correccionPierdeDescuento" class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-2 leading-snug">
+                  Esta orden tiene <MoneyDisplay :amount="orden.descuento_condicionado" /> de descuento por pagar en
+                  efectivo o transferencia. Con {{ medioNuevo === 'tarjeta' ? 'tarjeta' : medioNuevo === 'addi' ? 'Addi' : 'otro medio' }}
+                  se pierde y el total sube a
+                  <strong><MoneyDisplay :amount="Number(orden.valor_total) + Number(orden.descuento_condicionado)" /></strong>.
+                </p>
+                <p v-else-if="correccionRecuperaDescuento" class="text-xs text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2 leading-snug">
+                  Esta orden perdió el descuento por pagar con tarjeta. Si en realidad se pagó en
+                  {{ medioNuevo === 'efectivo' ? 'efectivo' : 'transferencia' }}, el descuento vuelve y el total baja
+                  (si el cliente ya pagó el precio completo, se corrige solo el medio).
+                </p>
+              </div>
 
-          <p v-if="correccionVaAAprobacion" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Cambiar el monto o el medio lo aprueba un supervisor: al continuar te pedimos
-            el motivo y una foto de soporte. Hasta que lo apruebe, el pago sigue como está.
-          </p>
-          <p v-else class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Al guardar, la caja de la tienda, el saldo y la bonificación se ajustan solos.
-            No necesitas registrar ningún egreso.
-          </p>
+              <!-- Referencia -->
+              <div v-if="medioNuevo !== 'efectivo'">
+                <label for="corregir-referencia" class="block text-xs font-semibold text-gray-500 mb-1.5">
+                  Referencia <span class="font-normal text-gray-400">(opcional)</span>
+                </label>
+                <input
+                  id="corregir-referencia" v-model="referenciaNueva" placeholder="Número de transacción"
+                  class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+              </div>
 
-          <p class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
-            El cambio queda firmado con tu nombre y la hora, visible en la orden.
-            No se puede borrar.
-          </p>
+              <!-- Qué pasa al guardar -->
+              <div class="rounded-xl border border-gray-200 divide-y divide-gray-100 text-xs leading-snug">
+                <p v-if="correccionVaAAprobacion" class="flex items-start gap-2 px-3 py-2.5 text-amber-700">
+                  <ClockIcon class="w-4 h-4 shrink-0" />
+                  <span>Cambiar el monto o el medio lo aprueba un supervisor: al continuar te pedimos
+                  el motivo y una foto de soporte. Hasta que lo apruebe, el pago sigue como está.</span>
+                </p>
+                <p v-else class="flex items-start gap-2 px-3 py-2.5 text-gray-600">
+                  <CheckCircleIcon class="w-4 h-4 shrink-0 text-green-600" />
+                  <span>Al guardar, la caja de la tienda, el saldo y la bonificación se ajustan solos.
+                  No necesitas registrar ningún egreso.</span>
+                </p>
+                <p class="flex items-start gap-2 px-3 py-2.5 text-gray-500">
+                  <PencilSquareIcon class="w-4 h-4 shrink-0 text-gray-400" />
+                  <span>El cambio queda firmado con tu nombre y la hora, visible en la orden. No se puede borrar.</span>
+                </p>
+              </div>
+            </div>
 
-          <div class="flex gap-2">
-            <button @click="pagoCorrigiendo = null" class="btn-secondary flex-1">Cancelar</button>
-            <button
-              @click="guardarMedio"
-              :disabled="guardandoMedio"
-              class="btn-primary flex-1 disabled:opacity-50"
-            >{{ guardandoMedio ? 'Guardando...' : (correccionVaAAprobacion ? 'Continuar' : 'Guardar') }}</button>
+            <div class="flex gap-2.5 p-5 pt-3 border-t border-gray-100">
+              <button @click="pagoCorrigiendo = null" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cancelar</button>
+              <button
+                @click="guardarMedio" :disabled="guardandoMedio"
+                class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 transition-colors disabled:opacity-50"
+              >{{ guardandoMedio ? 'Guardando...' : (correccionVaAAprobacion ? 'Continuar' : 'Guardar') }}</button>
+            </div>
           </div>
         </div>
-      </div>
-    </Transition>
+      </Transition>
+    </Teleport>
 
     <!-- Modal de pago -->
     <!-- Entrega directa: la misma pantalla del conductor -->

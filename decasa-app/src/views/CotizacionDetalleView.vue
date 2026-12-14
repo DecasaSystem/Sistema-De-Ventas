@@ -14,7 +14,7 @@ import { getReceptores, crearConsulta, getConsultas } from '@/api/consultas'
 import {
   DocumentArrowDownIcon, PaperAirplaneIcon, CheckCircleIcon,
   XCircleIcon, TrashIcon, ClockIcon,
-  EnvelopeIcon, ChatBubbleLeftRightIcon, CurrencyDollarIcon,
+  EnvelopeIcon, ChatBubbleLeftRightIcon, CurrencyDollarIcon, XMarkIcon,
 } from '@heroicons/vue/24/outline'
 
 const route  = useRoute()
@@ -217,6 +217,7 @@ async function marcar(estado, motivo = null) {
 // ── Marcar perdida ────────────────────────────────────────────────────────────
 const showPerdida  = ref(false)
 const motivoPerdida = ref('')
+const motivosPerdida = ['Precio muy alto', 'Compró en otro lado', 'Ya no lo necesita', 'No volvió a responder']
 
 // ── Pasar a orden ────────────────────────────────────────────────────────────
 // Se hace en Nueva orden con la cotización cargada (usuario, 2026-12-03): así
@@ -567,26 +568,56 @@ onMounted(cargar)
 
     <!-- Modal marcar perdida -->
     <Transition name="fade">
-      <div v-if="showPerdida" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="showPerdida = false">
-        <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3">
-          <h3 class="text-lg font-bold text-gray-800">¿Por qué se perdió?</h3>
-          <p class="text-sm text-gray-500">
-            Opcional, pero sirve para saber qué mejorar en las próximas cotizaciones.
-          </p>
-          <textarea
-            v-model="motivoPerdida"
-            rows="3"
-            placeholder="Ej. precio muy alto, compró en otro lado, ya no lo necesita..."
-            class="input"
-          />
-          <div class="flex gap-2">
-            <button @click="showPerdida = false" class="btn-secondary flex-1">Cancelar</button>
+      <div v-if="showPerdida" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center" @click.self="showPerdida = false">
+        <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl max-h-[92dvh] flex flex-col">
+          <!-- Encabezado -->
+          <div class="flex items-center gap-3 px-5 py-4 border-b border-gray-100">
+            <div class="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+              <XCircleIcon class="w-5 h-5 text-gray-600" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="font-semibold text-gray-800 truncate">¿Por qué se perdió?</p>
+              <p class="text-[11px] text-gray-400 truncate">{{ cotizacion?.cotizacion_ref ?? 'Cotización' }}</p>
+            </div>
+            <button @click="showPerdida = false" aria-label="Cerrar" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors shrink-0">
+              <XMarkIcon class="w-5 h-5" />
+            </button>
+          </div>
+
+          <div class="p-5 space-y-3 overflow-y-auto">
+            <p class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 leading-snug">
+              Opcional, pero sirve para saber qué mejorar en las próximas cotizaciones.
+            </p>
+            <!-- Atajos: llenan el motivo, y se puede escribir encima -->
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="m in motivosPerdida" :key="m" type="button"
+                @click="motivoPerdida = m"
+                :class="[
+                  'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                  motivoPerdida === m ? 'border-gray-700 bg-gray-700 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50',
+                ]"
+              >{{ m }}</button>
+            </div>
+            <div>
+              <label for="motivo-perdida" class="block text-xs font-semibold text-gray-500 mb-1.5">Motivo</label>
+              <textarea
+                id="motivo-perdida"
+                v-model="motivoPerdida"
+                rows="3"
+                placeholder="Ej. precio muy alto, compró en otro lado, ya no lo necesita..."
+                class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-gray-500 focus:border-transparent"
+              />
+            </div>
+          </div>
+
+          <div class="flex gap-2.5 p-5 pt-3 border-t border-gray-100">
+            <button @click="showPerdida = false" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cancelar</button>
             <button
               @click="marcar('perdida', motivoPerdida.trim() || null)"
               :disabled="guardando"
-              class="flex-1 py-2 bg-gray-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
-            >Marcar perdida</button>
+              class="flex-1 bg-gray-700 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-800 transition-colors disabled:opacity-50"
+            >{{ guardando ? 'Guardando...' : 'Marcar perdida' }}</button>
           </div>
         </div>
       </div>

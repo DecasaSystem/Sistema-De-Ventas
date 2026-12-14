@@ -215,7 +215,8 @@ onBeforeUnmount(dejarDeEsperar)
           <button type="button" @click="copiar" class="text-xs font-semibold rounded-lg py-2 border border-gray-300 hover:bg-gray-50">Copiar enlace</button>
         </div>
         <div class="flex gap-2">
-          <input v-model="email" type="email" placeholder="Correo del cliente" class="input text-sm flex-1" />
+          <input v-model="email" type="email" placeholder="Correo del cliente"
+            class="flex-1 min-w-0 bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
           <button type="button" @click="porCorreo" :disabled="mandandoCorreo || !email.trim()"
             class="text-xs font-semibold rounded-lg px-3 border border-gray-300 hover:bg-gray-50 disabled:opacity-40">
             {{ mandandoCorreo ? '…' : 'Enviar' }}

@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { getCotizaciones } from '@/api/cotizaciones'
 import {
   DocumentTextIcon, PlusIcon, ClockIcon, CheckCircleIcon,
-  XCircleIcon, PaperAirplaneIcon,
+  XCircleIcon, PaperAirplaneIcon, MagnifyingGlassIcon,
 } from '@heroicons/vue/24/outline'
 import EmptyState from '@/components/common/EmptyState.vue'
 
@@ -104,11 +104,15 @@ onMounted(cargar)
     </button>
 
     <!-- Buscador -->
-    <input
-      v-model="search"
-      placeholder="Buscar por cliente o COT-..."
-      class="input"
-    />
+    <div class="relative">
+      <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <input
+        v-model="search"
+        type="search"
+        placeholder="Buscar por cliente o COT-..."
+        class="w-full bg-white border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+      />
+    </div>
 
     <!-- Tabs -->
     <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
