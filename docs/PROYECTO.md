@@ -556,6 +556,27 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   tiene "A producción" (supervisor o quien maneja Producción): abre Producir con el producto y ese
   prefabricado ya escogidos. Tests en
   `PrefabricadosTest` y al final de `ProducirParaReservaTest`.
+  **Automatizado (2026-12-14):**
+  - *Del taller sin escoger:* "A Prefabricados" al cerrar el último paso ya no pide la fila. Entra
+    a la del producto y su medida (`Produccion::medidaParaPrefabricado`, `Prefabricado::filaParaProducto`
+    la crea si no hay) y guarda como etapa el paso que se acaba de terminar. `prefabricado_id` sigue
+    aceptándose (app vieja).
+  - *Mínimo y Reponer:* pestaña "Mínimo" en la hoja de Agregar/Quitar/Contar
+    (`POST /prefabricados/productos/{id}/minimo`, por medida; 0 = sin mínimo). Al cruzar el mínimo
+    hacia abajo, `MovimientoPrefabricado::mover` manda `prefabricado_bajo_minimo` (grupo Producción) a
+    los supervisores y a quien tiene `gestiona_produccion`, una vez por cruce. La tarjeta muestra
+    "Faltan N" + **Reponer**, que abre Producir con la cantidad que falta, los pasos hasta la etapa
+    de la fila y `produccion.para_prefabricado_id` (migración `2026_12_14_000001`). Al terminar,
+    "A Prefabricados" viene escogido y entra a esa fila. Filtro "Bajo el mínimo"
+    (`existencia=bajo`), al que lleva el aviso.
+  - *Fecha sugerida:* `GET /calendario/fecha-sugerida?muebles[]=` con producto, medida y cantidad.
+    `PlantillasTaller::conPrefabricados` quita los pasos que el prefabricado ya trae y los días en
+    proporción, si hay suficientes unidades.
+  - *Qué fabricar y Carga de trabajo:* `QueFabricar` agrega `prefabricados` por producto (no
+    suman a "hay": todavía no se venden). Carga de trabajo trae `prefabricados` (unidades por paso
+    y cuántas filas están bajo el mínimo) y lo muestra en Resumen.
+  - *Sin movimiento en 90 días:* filtro `existencia=quieto` (`DIAS_QUIETO`). Cada medida dice
+    "💤 sin mover desde…".
 
 ### 6.7 Telas y módulos clonados
 - `CatalogoTelaController` (marca → tipo → color), `InventarioTelaController`

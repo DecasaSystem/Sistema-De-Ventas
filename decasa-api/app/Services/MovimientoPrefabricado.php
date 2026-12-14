@@ -32,8 +32,10 @@ class MovimientoPrefabricado
             throw new \InvalidArgumentException("Tipo de movimiento desconocido: {$tipo}");
         }
 
-        return DB::transaction(function () use ($prefabricadoId, $tipo, $delta, $motivo, $usuarioId, $produccionId) {
+        $antes = null;
+        $pre = DB::transaction(function () use ($prefabricadoId, $tipo, $delta, $motivo, $usuarioId, $produccionId, &$antes) {
             $pre = Prefabricado::whereKey($prefabricadoId)->lockForUpdate()->firstOrFail();
+            $antes = (int) $pre->cantidad;
 
             $nueva = $pre->cantidad + $delta;
             if ($nueva < 0) {
@@ -56,6 +58,35 @@ class MovimientoPrefabricado
 
             return $pre;
         });
+
+        // Bajó del mínimo con este movimiento: aviso a Producción (2026-12-14).
+        // Solo al cruzar la línea, no en cada salida mientras siga abajo.
+        $min = (int) $pre->stock_minimo;
+        if ($min > 0 && $antes >= $min && $pre->cantidad < $min) {
+            self::avisarBajoMinimo($pre);
+        }
+
+        return $pre;
+    }
+
+    /**
+     * "Quedan 3 esqueletos de la silla Bali 1.40 (mínimo 10)": a los
+     * supervisores y a quien maneja Producción. Desde la tarjeta se repone.
+     */
+    public static function avisarBajoMinimo(Prefabricado $pre): void
+    {
+        $medida = $pre->medida ? " {$pre->medida}" : '';
+        $texto  = "Quedan {$pre->cantidad} de \"{$pre->nombre}{$medida}\" (mínimo {$pre->stock_minimo}). Repónlos desde Reserva → Prefabricados.";
+        $datos  = ['prefabricado_id' => $pre->id];
+
+        try {
+            \App\Services\NotificacionService::crear('prefabricado_bajo_minimo', 'Prefabricados bajo el mínimo', $texto, $datos);
+            \App\Models\Usuario::where('activo', true)->where('rol', '!=', 'supervisor')
+                ->where('gestiona_produccion', true)->pluck('id')
+                ->each(fn ($id) => \App\Services\NotificacionService::crear('prefabricado_bajo_minimo', 'Prefabricados bajo el mínimo', $texto, $datos, (int) $id));
+        } catch (\Throwable $e) {
+            \Log::warning('[DECASA] Aviso de prefabricados bajo el mínimo', ['error' => $e->getMessage()]);
+        }
     }
 
     /**

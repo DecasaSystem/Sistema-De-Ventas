@@ -18,7 +18,6 @@ import { XMarkIcon, StarIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outl
 import { StarIcon as StarSolid } from '@heroicons/vue/24/solid'
 import { getTrabajadoresTaller } from '@/api/produccion'
 import { getAjustesSistema } from '@/api/ajustes'
-import { getPrefabricados } from '@/api/prefabricados'
 import { aHoras, enUnidad, unidadSugerida } from '@/utils/duracion'
 
 const props = defineProps({
@@ -40,39 +39,18 @@ const emit = defineEmits(['cerrar', 'guardar'])
 const destinoFinal = ref('')
 
 /**
- * "A Prefabricados" (2026-12-11): la pieza se hizo hasta un punto (el
- * esqueleto) y se guarda a medio hacer. Se escoge a cuál prefabricado entra;
- * primero los que sirven para el producto que se está fabricando.
+ * "A Prefabricados" (2026-12-11). Desde 2026-12-14 no se escoge a cuál: el
+ * servidor la pone en la fila de su producto y su medida (la crea si no hay)
+ * y anota hasta qué paso llegó (el que se está terminando).
  */
-const prefabricados     = ref([])
-const prefabricadoId    = ref(null)
-const cargandoPrefab    = ref(false)
-const buscaPrefab       = ref('')
-const prefabCargados    = ref(false)
-
-async function cargarPrefabricados() {
-  if (prefabCargados.value) return
-  cargandoPrefab.value = true
-  try {
-    const { data } = await getPrefabricados({}, { silencioso: true })
-    const productoId = props.paso?.produccion?.producto_id
-    const sirve = (p) => productoId && p.productos?.some(x => x.id === productoId)
-    prefabricados.value = [...(data?.data ?? [])].sort((a, b) => Number(sirve(b)) - Number(sirve(a)))
-    prefabCargados.value = true
-  } catch {
-    prefabricados.value = []
-  } finally {
-    cargandoPrefab.value = false
-  }
-}
+const nombreDeLaPieza = computed(() => {
+  const p = props.paso?.produccion
+  return p?.producto?.nombre ?? p?.orden_item?.producto?.nombre ?? 'la pieza'
+})
+const detalleDeLaPieza = computed(() => props.paso?.produccion?.variante_detalle || '')
 function elegirDestino(d) {
   destinoFinal.value = d
-  if (d === 'prefabricado') cargarPrefabricados()
 }
-const prefabFiltrados = computed(() => {
-  const t = buscaPrefab.value.trim().toLowerCase()
-  return t ? prefabricados.value.filter(p => p.nombre.toLowerCase().includes(t)) : prefabricados.value
-})
 
 const catalogo  = ref([])
 const cargando  = ref(false)
@@ -124,10 +102,8 @@ watch(() => props.abierto, async (abierto) => {
   if (!abierto) return
   busqueda.value = ''
   verTodos.value = false
-  destinoFinal.value = ''
-  prefabricadoId.value = null
-  buscaPrefab.value = ''
-  prefabCargados.value = false
+  // Se mandó a reponer Prefabricados: ya viene escogido (se puede cambiar).
+  destinoFinal.value = props.paso?.produccion?.para_prefabricado_id ? 'prefabricado' : ''
   elegidos.value = (props.paso?.participantes ?? []).map(p => {
     // Lo guardado son horas; si son días redondos se vuelve a mostrar en días.
     const unidad = p.horas != null ? unidadSugerida(p.horas) : 'hora'
@@ -185,7 +161,7 @@ function quitar(usuarioId) {
 }
 
 const faltaDestino = computed(() => esTerminar.value && props.pedirDestino
-  && (!destinoFinal.value || (destinoFinal.value === 'prefabricado' && !prefabricadoId.value)))
+  && !destinoFinal.value)
 
 /**
  * Al terminar, decir quién lo hizo es opcional por ahora (usuario, 2026-11-27):
@@ -208,7 +184,6 @@ function guardar() {
     comentario: califica.value ? (e.comentario || null) : null,
   })), {
     destino_final: props.pedirDestino ? destinoFinal.value : null,
-    prefabricado_id: props.pedirDestino && destinoFinal.value === 'prefabricado' ? prefabricadoId.value : null,
   })
 }
 
@@ -393,30 +368,10 @@ function estrellasDe(promedio) {
               </button>
             </div>
 
-            <fieldset v-if="destinoFinal === 'prefabricado'" class="min-w-0 space-y-2">
-              <legend class="text-sm font-semibold text-gray-800 mb-1">¿A cuál prefabricado entra? <span class="text-red-500">*</span></legend>
-              <div v-if="cargandoPrefab" class="flex justify-center py-3"><IconoS class="w-5 h-5 text-gray-400" /></div>
-              <p v-else-if="!prefabricados.length" class="text-xs text-amber-700">
-                No hay prefabricados creados. Créalo primero en Reserva → Prefabricados.
-              </p>
-              <template v-else>
-                <input v-if="prefabricados.length > 5" v-model="buscaPrefab" type="text" placeholder="Buscar…"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                <ul class="max-h-48 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
-                  <li v-for="p in prefabFiltrados" :key="p.id">
-                    <button type="button" @click="prefabricadoId = p.id"
-                      :class="['w-full text-left px-3 py-2 flex items-center gap-2', prefabricadoId === p.id ? 'bg-amber-50' : 'hover:bg-gray-50']">
-                      <span :class="['w-4 h-4 rounded-full border-2 flex-shrink-0', prefabricadoId === p.id ? 'border-amber-500 bg-amber-500' : 'border-gray-300']" />
-                      <span class="flex-1 min-w-0">
-                        <span class="block text-sm text-gray-800 line-clamp-2">{{ p.nombre }}<span v-if="p.medida" class="text-gray-500"> · {{ p.medida }}</span></span>
-                        <span v-if="p.productos?.length" class="block text-xs text-gray-400 truncate">Sirve para: {{ p.productos.map(x => x.nombre).join(', ') }}</span>
-                      </span>
-                      <span class="text-xs text-gray-500 flex-shrink-0">hay {{ p.cantidad }}</span>
-                    </button>
-                  </li>
-                </ul>
-              </template>
-            </fieldset>
+            <p v-if="destinoFinal === 'prefabricado'" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Entra a Prefabricados de <span class="font-semibold">{{ nombreDeLaPieza }}</span><template v-if="detalleDeLaPieza"> · {{ detalleDeLaPieza }}</template>,
+              guardado hasta <span class="font-semibold">{{ procesoLabel || 'este paso' }}</span>. Si no tenía fila en esa medida, se crea sola.
+            </p>
           </div>
         </div>
 

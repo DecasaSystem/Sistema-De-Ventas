@@ -1873,9 +1873,16 @@ function telaResumidaCampo(item, key) {
 // Los tipos de mueble de lo que va al taller (para fabricar, personalizado,
 // diseño nuevo): con ellos se sugiere la fecha prometida (FechaSugeridaTaller).
 // Restauraciones, retapizados y muebles únicos no: llevan otro trabajo.
-const tiposParaElTaller = computed(() => items.value
+// Con producto y medida (2026-12-14): si hay prefabricados de ese producto,
+// el servidor descuenta los pasos que ya traen.
+const mueblesParaElTaller = computed(() => items.value
   .filter(i => i.es_personalizado && !i._es_restauracion && !i._producto_unico && !i._retapizar)
-  .map(i => resolverCategoria(i.nombre ?? i.nombre_custom, i.categoria ?? i.categoria_custom) ?? 'generico'))
+  .map(i => ({
+    tipo: resolverCategoria(i.nombre ?? i.nombre_custom, i.categoria ?? i.categoria_custom) ?? 'generico',
+    producto_id: i.producto_id || null,
+    medida: i.variante_label || null,
+    cantidad: Number(i.cantidad) || 1,
+  })))
 
 function getTemplate(item) {
   // Acepta un string (categoría) o el ítem completo; combina nombre + categoría
@@ -6835,7 +6842,7 @@ onBeforeUnmount(() => {
             :class="['input', !fechaSugeridaVendedor ? 'border-amber-300 bg-amber-50' : '']"
           />
           <AvisoDiaCerrado :fecha="fechaSugeridaVendedor" que="La entrega" @usar="f => fechaSugeridaVendedor = f" />
-          <FechaSugeridaTaller :tipos="tiposParaElTaller" :fecha="fechaSugeridaVendedor" @usar="f => fechaSugeridaVendedor = f" />
+          <FechaSugeridaTaller :muebles="mueblesParaElTaller" :fecha="fechaSugeridaVendedor" @usar="f => fechaSugeridaVendedor = f" />
           <p v-if="fechaSugeridaVendedor" class="text-xs text-gray-500 mt-1">
             Esta queda como la fecha de entrega de la orden. Producción trabaja con ella.
           </p>

@@ -23,6 +23,9 @@ use Illuminate\Support\Facades\DB;
  */
 class PrefabricadoController extends Controller
 {
+    /** Sin movimiento en tantos días = quieto (filtro "Sin movimiento"). */
+    public const DIAS_QUIETO = 90;
+
     private function autorizar(Request $request): void
     {
         if (! $request->user()?->vePrefabricados()) {
@@ -128,10 +131,7 @@ class PrefabricadoController extends Controller
     /** "1,40 m" y "1.40" son la misma medida. */
     private function normalizarMedida(?string $m): ?string
     {
-        $m = mb_strtolower(trim((string) $m));
-        if ($m === '') return null;
-        $m = str_replace(',', '.', $m);
-        return preg_replace('/\s+|m(ts?)?\.?$/u', '', $m) ?: null;
+        return Prefabricado::normalizarMedida($m);
     }
 
     /** POST /prefabricados — crear la pieza (con cuántas hay hoy, opcional). */
@@ -314,6 +314,21 @@ class PrefabricadoController extends Controller
         $ex = $request->query('existencia');
         if ($ex === 'con') $q->whereRaw('COALESCE(t.total, 0) > 0');
         if ($ex === 'sin') $q->whereRaw('COALESCE(t.total, 0) = 0');
+        // Con alguna medida por debajo de su mínimo (2026-12-14).
+        if ($ex === 'bajo') $q->whereExists(fn ($w) => $w->from('prefabricado_producto as bp')
+            ->join('prefabricados as bf', 'bf.id', '=', 'bp.prefabricado_id')
+            ->whereColumn('bp.producto_id', 'productos.id')
+            ->where('bf.activo', true)->where('bf.stock_minimo', '>', 0)
+            ->whereColumn('bf.cantidad', '<', 'bf.stock_minimo'));
+        // Quietos (2026-12-14): con unidades y sin ningún movimiento en 90 días.
+        // Esqueletos olvidados que ocupan espacio: usarlos o sacarlos.
+        $corte = now()->subDays(self::DIAS_QUIETO);
+        $quieta = fn ($w, string $f) => $w->where("$f.activo", true)->where("$f.cantidad", '>', 0)
+            ->whereNotExists(fn ($m) => $m->from('prefabricado_movimientos as qm')
+                ->whereColumn('qm.prefabricado_id', "$f.id")->where('qm.created_at', '>=', $corte));
+        if ($ex === 'quieto') $q->whereExists(fn ($w) => $quieta($w->from('prefabricado_producto as qp')
+            ->join('prefabricados as qf', 'qf.id', '=', 'qp.prefabricado_id')
+            ->whereColumn('qp.producto_id', 'productos.id'), 'qf'));
 
         $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')
             ->paginate(20, ['*'], 'page', (int) $request->query('page', 1));
@@ -325,12 +340,18 @@ class PrefabricadoController extends Controller
             ->with('productos:id')
             ->orderBy('medida')
             ->get();
+        $ultimoMov = DB::table('prefabricado_movimientos')->whereIn('prefabricado_id', $filas->pluck('id'))
+            ->groupBy('prefabricado_id')->selectRaw('prefabricado_id, MAX(created_at) AS ultimo')
+            ->pluck('ultimo', 'prefabricado_id');
 
-        $pag->getCollection()->transform(function ($r) use ($filas) {
+        $pag->getCollection()->transform(function ($r) use ($filas, $ultimoMov, $corte) {
             $r->prefabricados = (int) $r->prefabricados;
             $r->por_completar = (bool) $r->por_completar;
             $r->filas = $filas->filter(fn ($f) => $f->productos->contains('id', $r->id))
-                ->map(fn ($f) => ['id' => $f->id, 'medida' => $f->medida, 'etapa' => $f->etapa, 'cantidad' => (int) $f->cantidad])
+                ->map(fn ($f) => ['id' => $f->id, 'medida' => $f->medida, 'etapa' => $f->etapa, 'cantidad' => (int) $f->cantidad,
+                    'stock_minimo' => (int) $f->stock_minimo, 'bajo_minimo' => $f->bajoMinimo(),
+                    'ultimo_movimiento' => $ultimoMov[$f->id] ?? null,
+                    'quieta' => $f->cantidad > 0 && (! isset($ultimoMov[$f->id]) || $ultimoMov[$f->id] < $corte->toDateTimeString())])
                 ->values();
             return $r;
         });
@@ -338,6 +359,8 @@ class PrefabricadoController extends Controller
         $resumen = [
             'productos' => (int) DB::query()->fromSub($total, 'x')->where('total', '>', 0)->count(),
             'unidades'  => (int) Prefabricado::where('activo', true)->sum('cantidad'),
+            'bajo_minimo' => Prefabricado::where('activo', true)->where('stock_minimo', '>', 0)
+                ->whereColumn('cantidad', '<', 'stock_minimo')->count(),
         ];
 
         // Sueltos: prefabricados que no están en el inventario (un modelo viejo
@@ -348,6 +371,8 @@ class PrefabricadoController extends Controller
             if ($s) $sq->where('nombre', 'like', "%{$s}%");
             if ($ex === 'con') $sq->where('cantidad', '>', 0);
             if ($ex === 'sin') $sq->where('cantidad', '<=', 0);
+            if ($ex === 'bajo') $sq->whereRaw('1 = 0');   // un suelto no lleva mínimo
+            if ($ex === 'quieto') $sq->where(fn ($w) => $quieta($w, 'prefabricados'));
             $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->limit(100)->get()
                 ->map(fn ($p) => [
                     'id' => $p->id, 'nombre' => $p->nombre, 'foto_url' => $p->foto_url, 'medida' => $p->medida,
@@ -419,6 +444,35 @@ class PrefabricadoController extends Controller
         $fila = MovimientoPrefabricado::mover($fila->id, $d['tipo'], $delta, $motivo, $request->user()->id);
 
         return response()->json(['id' => $fila->id, 'cantidad' => (int) $fila->cantidad]);
+    }
+
+    /**
+     * POST /prefabricados/productos/{productoId}/minimo { medida?, minimo }
+     *
+     * Cuántos deberían haber siempre de ese producto en esa medida (usuario,
+     * 2026-12-14: "siempre 10 esqueletos de la silla Bali"). Al bajar de ahí
+     * llega un aviso y la tarjeta ofrece Reponer. 0 = sin mínimo. Crea la fila
+     * si todavía no hay.
+     */
+    public function minimoProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        abort_unless(DB::table('productos')->where('id', $productoId)->exists(), 404);
+        $d = $request->validate([
+            'medida' => 'nullable|string|max:50',
+            'minimo' => 'required|integer|min:0|max:100000',
+        ]);
+
+        $fila = Prefabricado::filaDe($productoId, $d['medida'] ?? null);
+        if (! $fila && (int) $d['minimo'] === 0) return response()->json(['ok' => true]);
+        $fila ??= Prefabricado::filaParaProducto($productoId, $d['medida'] ?? null, $request->user()->id);
+
+        $estabaBien = ! $fila->bajoMinimo();
+        $fila->update(['stock_minimo' => (int) $d['minimo']]);
+        // Si con el mínimo nuevo ya quedó abajo, avisa de una vez.
+        if ($estabaBien && $fila->bajoMinimo()) MovimientoPrefabricado::avisarBajoMinimo($fila);
+
+        return response()->json(['id' => $fila->id, 'stock_minimo' => (int) $fila->stock_minimo, 'bajo_minimo' => $fila->bajoMinimo()]);
     }
 
     /**

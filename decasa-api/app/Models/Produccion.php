@@ -93,6 +93,8 @@ class Produccion extends Model
         'despachado_por',
         // La fabricación que terminó en Prefabricados (2026-12-11).
         'prefabricado_id',
+        // A qué fila de Prefabricados vuelve si se mandó a reponer (2026-12-14).
+        'para_prefabricado_id',
     ];
 
     protected function casts(): array
@@ -142,6 +144,19 @@ class Produccion extends Model
     public function comboConfig()
     {
         return $this->belongsTo(ProductoVarianteConfig::class, 'combo_config_id');
+    }
+
+    /**
+     * La medida de la pieza para su fila de Prefabricados: la opción del
+     * combo (la medida de una cama) o, si no, la medida de la variante. Sin
+     * nada, null (la fila sin medida).
+     */
+    public function medidaParaPrefabricado(): ?string
+    {
+        $cfg = $this->comboConfig;
+        if ($cfg && $cfg->opcion) return $cfg->opcion->nombre;
+
+        return $this->variante?->medida ?: null;
     }
 
     /** El prefabricado al que entró la pieza, si terminó en Prefabricados. */

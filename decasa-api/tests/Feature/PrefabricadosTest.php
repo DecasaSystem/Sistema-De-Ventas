@@ -221,7 +221,7 @@ class PrefabricadosTest extends TestCase
         $this->assertSame(7, $bali['prefabricados']);
         $this->assertEqualsCanonicalizing([[null, 4, 'esqueleteria'], ['1.40', 3, null]],
             array_map(fn ($f) => [$f['medida'], $f['cantidad'], $f['etapa']], $bali['filas']));
-        $this->assertSame(['productos' => 1, 'unidades' => 7], $res['resumen']);
+        $this->assertSame(['productos' => 1, 'unidades' => 7, 'bajo_minimo' => 0], $res['resumen']);
 
         // Filtro: solo los que tienen / los que no.
         $this->assertSame(['Silla Milán'], array_column(
@@ -384,5 +384,79 @@ class PrefabricadosTest extends TestCase
         // Pedirlo otra vez devuelve el mismo.
         $this->actingAs($taller)->postJson("/api/prefabricados/{$id}/producto")->assertJsonPath('producto.id', $prodId);
         $this->assertSame(1, DB::table('productos')->where('nombre', 'Butaco Kioto')->count());
+    }
+
+    // ── Mínimo y Reponer (2026-12-14) ───────────────────────────────────
+
+    private function tablaAvisos(): void
+    {
+        Schema::create('notificaciones', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id')->nullable(); $t->string('tipo'); $t->string('titulo');
+            $t->text('mensaje'); $t->boolean('leida')->default(false); $t->boolean('urgente')->default(false);
+            $t->json('datos')->nullable(); $t->timestamps();
+        });
+        \Illuminate\Support\Facades\Event::fake([\App\Events\NuevaNotificacion::class]);
+        \Illuminate\Support\Facades\Queue::fake();
+    }
+
+    public function test_el_minimo_se_pone_por_medida_y_avisa_solo_al_cruzarlo(): void
+    {
+        $this->tablaAvisos();
+        $sup    = $this->usuario(['rol' => 'supervisor']);
+        $taller = $this->usuario(['acceso_produccion' => true, 'gestiona_produccion' => true]);
+
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 12, 'medida' => '1,40'])->assertOk();
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/1/minimo', ['medida' => '1.40', 'minimo' => 10])
+            ->assertOk()->assertJsonPath('bajo_minimo', false);
+
+        // 12 → 9: cruza la línea y avisa a los supervisores y a Producción.
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'salida', 'cantidad' => 3, 'medida' => '1.40', 'motivo' => 'dañados'])->assertOk();
+        $avisos = DB::table('notificaciones')->where('tipo', 'prefabricado_bajo_minimo')->pluck('usuario_id')->all();
+        $this->assertEqualsCanonicalizing([$sup->id, $taller->id], $avisos);
+
+        // 9 → 8: sigue abajo, no avisa otra vez.
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'salida', 'cantidad' => 1, 'medida' => '1.40', 'motivo' => 'x'])->assertOk();
+        $this->assertSame(2, DB::table('notificaciones')->where('tipo', 'prefabricado_bajo_minimo')->count());
+
+        // La lista lo marca y el filtro "bajo" lo encuentra.
+        $this->actingAs($sup)->getJson('/api/prefabricados/productos?existencia=bajo')
+            ->assertOk()
+            ->assertJsonPath('lista.data.0.id', 1)
+            ->assertJsonPath('lista.data.0.filas.0.stock_minimo', 10)
+            ->assertJsonPath('lista.data.0.filas.0.bajo_minimo', true)
+            ->assertJsonPath('resumen.bajo_minimo', 1);
+    }
+
+    public function test_el_minimo_crea_la_fila_si_no_hay_y_avisa_si_ya_queda_abajo(): void
+    {
+        $this->tablaAvisos();
+        $sup = $this->usuario(['rol' => 'supervisor']);
+
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/2/minimo', ['minimo' => 4])
+            ->assertOk()->assertJsonPath('bajo_minimo', true);
+        $this->assertSame(1, Prefabricado::whereHas('productos', fn ($p) => $p->where('productos.id', 2))->count());
+        $this->assertSame(1, DB::table('notificaciones')->where('tipo', 'prefabricado_bajo_minimo')->count());
+
+        // 0 = sin mínimo.
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/2/minimo', ['minimo' => 0])->assertJsonPath('bajo_minimo', false);
+    }
+
+    public function test_sin_movimiento_en_90_dias_muestra_solo_lo_olvidado(): void
+    {
+        $sup = $this->usuario(['rol' => 'supervisor']);
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 3])->assertOk();
+        $this->actingAs($sup)->postJson('/api/prefabricados/productos/2/stock', ['tipo' => 'entrada', 'cantidad' => 2])->assertOk();
+
+        // Lo de la silla Bali se movió hace 4 meses.
+        $bali = Prefabricado::whereHas('productos', fn ($p) => $p->where('productos.id', 1))->value('id');
+        DB::table('prefabricado_movimientos')->where('prefabricado_id', $bali)->update(['created_at' => now()->subDays(120)]);
+
+        $r = $this->actingAs($sup)->getJson('/api/prefabricados/productos?existencia=quieto')->assertOk()->json('lista.data');
+        $this->assertSame([1], array_column($r, 'id'));
+        $this->assertTrue($r[0]['filas'][0]['quieta']);
+
+        $todos = $this->actingAs($sup)->getJson('/api/prefabricados/productos')->json('lista.data');
+        $milan = collect($todos)->firstWhere('id', 2);
+        $this->assertFalse($milan['filas'][0]['quieta']);
     }
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { XMarkIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { producir } from '@/api/produccion'
 import { getReservaInventario, getReservaInfo } from '@/api/reserva'
@@ -277,6 +277,7 @@ async function enviar() {
     specs: Object.keys(specsLimpias).length ? specsLimpias : null,
     variante_detalle: detalleVariante(),
     ...(modo.value === 'catalogo' ? datosPrefabricado(prefab.value, pasosSel.value) : {}),
+    ...(reponer.value ? { para_prefabricado_id: reponer.value.id } : {}),
   }
 
   if (modo.value === 'catalogo') {
@@ -339,7 +340,21 @@ function resetear() {
   specsNotas.value = ''
   pasosSel.value = []
   prefab.value = null
+  reponer.value = null
   error.value = ''
+}
+
+// "Reponer" desde Prefabricados (2026-12-14): la fila a la que vuelve la pieza
+// y los pasos solo hasta donde se guarda (ej. hasta Esqueletería).
+const reponer = ref(null)   // { id, medida, hastaEtapa }
+function pasosHasta(etapa) {
+  const base = pasosSel.value.length
+    ? pasosSel.value.map(p => p.tipo_proceso)
+    : [...tiposProceso.value].filter(t => t.clave !== 'despacho' && t.activo !== false)
+        .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0)).map(t => t.clave)
+  const i = base.indexOf(etapa)
+  const hasta = i >= 0 ? base.slice(0, i + 1) : (pasosSel.value.length ? base : [etapa])
+  return hasta.map((clave, idx) => ({ tipo_proceso: clave, orden: idx + 1 }))
 }
 
 function cerrar() {
@@ -355,8 +370,17 @@ watch(() => props.show, (v) => {
   cantidad.value = ini.cantidad || 1
   const filas = ini.productos.map(p => ({ producto_id: p.id, producto: { id: p.id, nombre: p.nombre, categoria: p.categoria } }))
   // Un solo producto: queda escogido. Varios: se ofrecen para escoger.
-  if (filas.length === 1) elegirProducto(filas[0])
-  else resultados.value = filas
+  if (filas.length === 1) {
+    const listo = elegirProducto(filas[0])
+    if (ini.paraPrefabricadoId) {
+      reponer.value = { id: ini.paraPrefabricadoId, medida: ini.medidaTexto ?? null, hastaEtapa: ini.hastaEtapa ?? null }
+      Promise.resolve(listo).then(async () => {
+        await cargarTipos()
+        await nextTick()
+        if (ini.hastaEtapa) pasosSel.value = pasosHasta(ini.hastaEtapa)
+      })
+    }
+  } else resultados.value = filas
 })
 </script>
 
@@ -554,7 +578,7 @@ watch(() => props.show, (v) => {
 
         <!-- ¿Usar un prefabricado? (esqueleto ya hecho) -->
         <UsarPrefabricado
-          v-if="modo === 'catalogo' && productoSel"
+          v-if="modo === 'catalogo' && productoSel && !reponer"
           v-model="prefab"
           :producto-id="productoSel.producto_id"
           :preferido="inicial?.prefabricadoId ?? null"
@@ -566,6 +590,10 @@ watch(() => props.show, (v) => {
         <!-- Pasos -->
         <div class="space-y-2 border-t border-gray-100 pt-3">
           <p class="text-sm font-semibold text-gray-800">Pasos de producción <span class="text-gray-400 font-normal">(opcional)</span></p>
+          <p v-if="reponer" class="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
+            Para reponer Prefabricados<template v-if="reponer.medida"> ({{ reponer.medida }})</template>: al terminar el último paso entra sola ahí.
+            <template v-if="reponer.hastaEtapa"> Los pasos van hasta {{ nombreProceso(reponer.hastaEtapa) }}.</template>
+          </p>
           <p v-if="pasosDePlantillaDe && pasosSel.length" class="text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">
             Vienen marcados los pasos de {{ pasosDePlantillaDe }} (Gestión → Ajustes → Taller). Cámbialos si hace falta.
           </p>

@@ -414,6 +414,67 @@ class ProducirParaReservaTest extends TestCase
         $this->assertSame('en_proceso', Produccion::find($prodId)->estado);
     }
 
+    /** 2026-12-14: sin escoger, entra a la fila de su producto (la crea) y anota el paso. */
+    public function test_sin_escoger_entra_sola_a_la_fila_de_su_producto_con_el_paso_al_que_llego(): void
+    {
+        $this->prepararPrefabricados();
+        $producto = Producto::create(['nombre' => 'Silla Bali', 'categoria' => 'sillas', 'precio_base' => 1]);
+
+        $hacer = function () use ($producto) {
+            $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+                'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 2,
+                'pasos' => [['tipo_proceso' => 'ebanisteria', 'orden' => 1]],
+            ])->json('id');
+            $paso = ProduccionPaso::where('produccion_id', $prodId)->first();
+            $this->actingAs($this->trabajador([1]))->patchJson("/api/produccion/pasos/{$paso->id}/completar", [
+                'trabajadores' => [], 'destino_final' => 'prefabricado',
+            ])->assertOk();
+            return $prodId;
+        };
+
+        $primera = $hacer();
+        $fila = DB::table('prefabricados')->where('nombre', 'Silla Bali')->first();
+        $this->assertNotNull($fila);
+        $this->assertSame(2, (int) $fila->cantidad);
+        $this->assertSame('ebanisteria', $fila->etapa);
+        $this->assertTrue(DB::table('prefabricado_producto')->where('prefabricado_id', $fila->id)->where('producto_id', $producto->id)->exists());
+        $this->assertSame($fila->id, Produccion::find($primera)->prefabricado_id);
+
+        // La segunda suma a la misma fila, no crea otra.
+        $hacer();
+        $this->assertSame(1, DB::table('prefabricados')->where('nombre', 'Silla Bali')->count());
+        $this->assertSame(4, (int) DB::table('prefabricados')->where('id', $fila->id)->value('cantidad'));
+    }
+
+    /** "Reponer" (2026-12-14): la fabricación vuelve a la fila de donde se pidió. */
+    public function test_reponer_vuelve_a_la_fila_que_se_pidio(): void
+    {
+        $preId = $this->prepararPrefabricados();
+        Schema::table('produccion', fn (Blueprint $t) => $t->unsignedBigInteger('para_prefabricado_id')->nullable());
+        $producto = Producto::create(['nombre' => 'Consola', 'categoria' => 'consolas', 'precio_base' => 1]);
+        // Otra fila del mismo producto en otra medida: no debe recibir nada.
+        $otra = DB::table('prefabricados')->insertGetId(['nombre' => 'Consola', 'medida' => '2.00', 'cantidad' => 0]);
+        DB::table('prefabricado_producto')->insert([
+            ['prefabricado_id' => $preId, 'producto_id' => $producto->id],
+            ['prefabricado_id' => $otra, 'producto_id' => $producto->id],
+        ]);
+
+        $prodId = $this->actingAs($this->jefe())->postJson('/api/produccion/producir', [
+            'modo' => 'catalogo', 'producto_id' => $producto->id, 'cantidad' => 3,
+            'pasos' => [['tipo_proceso' => 'ebanisteria', 'orden' => 1]],
+            'para_prefabricado_id' => $preId,
+        ])->json('id');
+        $this->assertSame($preId, (int) Produccion::find($prodId)->para_prefabricado_id);
+
+        $paso = ProduccionPaso::where('produccion_id', $prodId)->first();
+        $this->actingAs($this->trabajador([1]))->patchJson("/api/produccion/pasos/{$paso->id}/completar", [
+            'trabajadores' => [], 'destino_final' => 'prefabricado',
+        ])->assertOk();
+
+        $this->assertSame(5, (int) DB::table('prefabricados')->where('id', $preId)->value('cantidad'));
+        $this->assertSame(0, (int) DB::table('prefabricados')->where('id', $otra)->value('cantidad'));
+    }
+
     // ── Prefabricados, fase 2: usarlos al arrancar ───────────────────────
 
     public function test_mandar_a_produccion_un_prefabricado_lo_descuenta_y_anota_los_pasos_saltados(): void

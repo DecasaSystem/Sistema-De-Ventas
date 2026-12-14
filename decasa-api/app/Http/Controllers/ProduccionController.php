@@ -270,22 +270,43 @@ class ProduccionController extends Controller
         // la Reserva o sale por despacho. Sin decir nada, va a la Reserva, que
         // es lo que siempre hizo (y lo que manda una app sin actualizar).
         // Desde 2026-12-11 también puede entrar a Prefabricados (el esqueleto
-        // de una silla, un asiento sin tapizar…): se dice a cuál.
+        // de una silla, un asiento sin tapizar…). Desde 2026-12-14 no se escoge
+        // a cuál: entra sola a la fila de su producto y su medida (se crea si
+        // no existe) y queda anotado hasta qué paso llegó. Una app vieja que
+        // manda prefabricado_id sigue funcionando.
         $destino = $request->validate([
             'destino_final'   => 'nullable|in:reserva,despacho,prefabricado',
-            'prefabricado_id' => 'required_if:destino_final,prefabricado|nullable|integer',
+            'prefabricado_id' => 'nullable|integer',
         ]);
         $destinoFinal = $destino['destino_final'] ?? 'reserva';
         $prefabricado = null;
         if ($destinoFinal === 'prefabricado') {
             // Se revisa ANTES de cerrar el paso: con un prefabricado que no
             // existe o archivado, el paso tiene que quedar como estaba.
-            $prefabricado = Prefabricado::where('activo', true)->find($destino['prefabricado_id']);
-            if (! $prefabricado) {
-                return response()->json(['message' => 'Ese prefabricado no existe o está archivado. Escoge otro.'], 422);
-            }
             if (! $paso->produccion?->esReserva()) {
                 return response()->json(['message' => 'Solo una fabricación interna (sin orden) puede entrar a Prefabricados.'], 422);
+            }
+            if (! empty($destino['prefabricado_id'])) {
+                $prefabricado = Prefabricado::where('activo', true)->find($destino['prefabricado_id']);
+                if (! $prefabricado) {
+                    return response()->json(['message' => 'Ese prefabricado no existe o está archivado. Escoge otro.'], 422);
+                }
+            } else {
+                $prod = $paso->produccion;
+                // Se mandó a reponer una fila: vuelve a esa, si sigue activa.
+                $prefabricado = $prod->para_prefabricado_id
+                    ? Prefabricado::where('activo', true)->find($prod->para_prefabricado_id)
+                    : null;
+                if (! $prefabricado && ! $prod->producto_id) {
+                    return response()->json(['message' => 'Esta fabricación no tiene producto: no se sabe a qué prefabricado entra.'], 422);
+                }
+                $prefabricado ??= Prefabricado::filaParaProducto(
+                    (int) $prod->producto_id, $prod->medidaParaPrefabricado(), $request->user()?->id,
+                );
+                // Hasta qué paso llega lo guardado: el que se acaba de terminar.
+                if ($paso->tipo_proceso && $paso->tipo_proceso !== ProduccionPaso::DESPACHO) {
+                    $prefabricado->update(['etapa' => $paso->tipo_proceso]);
+                }
             }
         }
 
@@ -1293,6 +1314,8 @@ class ProduccionController extends Controller
             // "Mandar a producción" un prefabricado (2026-12-11): tapizar los
             // esqueletos que ya están hechos. Los pasos que traen no vienen.
             ...self::REGLAS_PREFABRICADO,
+            // "Reponer" (2026-12-14): la fila de Prefabricados a la que vuelve.
+            'para_prefabricado_id' => 'nullable|integer',
         ]);
 
         $conPasos = ! empty($data['pasos']);
@@ -1361,6 +1384,10 @@ class ProduccionController extends Controller
                 'fecha_compromiso' => $data['fecha_compromiso'] ?? null,
                 'estado'           => $conPasos ? 'en_proceso' : 'pendiente',
             ]);
+            if (! empty($data['para_prefabricado_id']) && \App\Support\Esquema::columna('produccion', 'para_prefabricado_id')
+                && Prefabricado::where('activo', true)->whereKey($data['para_prefabricado_id'])->exists()) {
+                $produccion->update(['para_prefabricado_id' => (int) $data['para_prefabricado_id']]);
+            }
 
             // 4b. El prefabricado que se usa (el esqueleto ya hecho). Dentro
             //     de la transacción: si no alcanza, no se crea nada.

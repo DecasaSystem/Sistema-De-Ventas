@@ -102,6 +102,32 @@ class PlantillasTallerTest extends TestCase
         $this->assertNull(PlantillasTaller::fechaSugerida(['camas'], []));
     }
 
+    /** 2026-12-14: "hay 4 esqueletos listos" → no se cuentan los pasos que ya traen. */
+    public function test_los_prefabricados_quitan_los_pasos_que_ya_estan_hechos(): void
+    {
+        Carbon::setTestNow('2026-12-11 15:00:00'); // viernes
+        PrefabricadosTest::crearTablasPrefabricados();
+        Schema::create('productos', fn (Blueprint $t) => $t->id());
+        DB::table('productos')->insert(['id' => 7]);
+        PlantillasTaller::definir(['sofas' => ['pasos' => ['esqueleto', 'tapizado', 'lijado', 'laca'], 'dias' => 8]]);
+        $fila = DB::table('prefabricados')->insertGetId(['nombre' => 'Sofá Roma', 'medida' => '2.00', 'etapa' => 'tapizado', 'cantidad' => 4]);
+        DB::table('prefabricado_producto')->insert(['prefabricado_id' => $fila, 'producto_id' => 7]);
+
+        // Sin prefabricados: 8 días.
+        $this->assertSame(8, PlantillasTaller::fechaSugerida(['sofas'], [])['dias_fabricacion']);
+
+        // Hay 4 hasta Tapizado: quedan 2 de 4 pasos → 4 días, sin la espera de Tapizado.
+        $m = PlantillasTaller::conPrefabricados([['tipo' => 'sofas', 'producto_id' => 7, 'medida' => '2,00', 'cantidad' => 2]]);
+        $s = PlantillasTaller::fechaSugerida($m, ['tapizado' => 5, 'laca' => 1]);
+        $this->assertSame(4, $s['dias_fabricacion']);
+        $this->assertSame('Laca', $s['paso_mas_cargado']);
+        $this->assertSame(['hay' => 4, 'hasta' => 'Tapizado', 'pasos_hechos' => 2, 'de' => 4], $s['con_prefabricado']);
+
+        // Piden más de los que hay: se cuenta todo.
+        $m = PlantillasTaller::conPrefabricados([['tipo' => 'sofas', 'producto_id' => 7, 'medida' => '2.00', 'cantidad' => 5]]);
+        $this->assertSame(8, PlantillasTaller::fechaSugerida($m, [])['dias_fabricacion']);
+    }
+
     public function test_la_espera_sale_del_ritmo_de_las_ultimas_semanas(): void
     {
         Carbon::setTestNow('2026-12-11 15:00:00');

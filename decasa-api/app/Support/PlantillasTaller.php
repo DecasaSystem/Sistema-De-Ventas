@@ -137,22 +137,41 @@ final class PlantillasTaller
     public static function fechaSugerida(array $tipos, ?array $espera = null): ?array
     {
         $plantillas = self::todas();
-        $tipos = array_values(array_unique(array_filter($tipos, fn ($t) => isset($plantillas[$t]['dias']))));
-        if (! $tipos) return null;
+        // Cada mueble: un tipo suelto ("sofas") o, desde 2026-12-14,
+        // ['tipo' => …, 'hechos' => [pasos], 'prefabricado' => [...]] cuando hay
+        // prefabricados de ese producto (ver conPrefabricados): los pasos que ya
+        // traen no se cuentan.
+        $items = [];
+        foreach ($tipos as $t) {
+            $it = is_array($t) ? $t : ['tipo' => $t];
+            if (isset($plantillas[$it['tipo'] ?? '']['dias'])) $items[] = $it;
+        }
+        if (! $items) return null;
 
         $espera ??= self::esperaPorPaso();
         $mejor = null;
-        foreach ($tipos as $tipo) {
+        foreach ($items as $it) {
+            $tipo = $it['tipo'];
             $p = $plantillas[$tipo];
+            $hechos = array_values(array_intersect($it['hechos'] ?? [], $p['pasos']));
+            $quedan = array_values(array_diff($p['pasos'], $hechos));
+            // Los días son del mueble entero: con pasos ya hechos se cuenta la
+            // parte que falta, en proporción a los pasos (ej. 2 de 4 → la mitad).
+            $dias = (int) $p['dias'];
+            if ($hechos && $p['pasos']) $dias = (int) ceil($dias * count($quedan) / count($p['pasos']));
+
             $cuello = null;
             $esperaMax = 0.0;
-            foreach ($p['pasos'] as $paso) {
+            foreach ($quedan as $paso) {
                 if (($espera[$paso] ?? 0) > $esperaMax) { $esperaMax = $espera[$paso]; $cuello = $paso; }
             }
-            $total = (int) $p['dias'] + (int) ceil($esperaMax);
+            $total = $dias + (int) ceil($esperaMax);
             if (! $mejor || $total > $mejor['_total']) {
-                $mejor = ['_total' => $total, 'tipo' => $tipo, 'dias_fabricacion' => (int) $p['dias'],
-                          'dias_espera' => (int) ceil($esperaMax), 'paso_mas_cargado' => $cuello];
+                $mejor = ['_total' => $total, 'tipo' => $tipo, 'dias_fabricacion' => $dias,
+                          'dias_espera' => (int) ceil($esperaMax), 'paso_mas_cargado' => $cuello,
+                          'con_prefabricado' => $hechos && ! empty($it['prefabricado'])
+                              ? $it['prefabricado'] + ['pasos_hechos' => count($hechos), 'de' => count($p['pasos'])]
+                              : null];
             }
         }
 
@@ -170,5 +189,43 @@ final class PlantillasTaller
         }
 
         return ['fecha' => $d->toDateString(), ...$mejor];
+    }
+
+    /**
+     * Los muebles de una orden con lo que ya hay hecho en Prefabricados
+     * (usuario, 2026-12-14: "hay 4 esqueletos listos: alcanza antes").
+     *
+     * @param  array<int, array{tipo: string, producto_id?: int, medida?: string, cantidad?: int}>  $muebles
+     */
+    public static function conPrefabricados(array $muebles): array
+    {
+        if (! Esquema::tabla('prefabricados')) return $muebles;
+        $plantillas = self::todas();
+        $orden = Esquema::tabla('tipos_proceso')
+            ? TipoProceso::orderBy('orden')->pluck('clave')->all() : [];
+
+        foreach ($muebles as &$m) {
+            if (empty($m['producto_id'])) continue;
+            $fila = \App\Models\Prefabricado::filaDe((int) $m['producto_id'], $m['medida'] ?? null)
+                ?? \App\Models\Prefabricado::filaDe((int) $m['producto_id'], null);
+            $cant = max(1, (int) ($m['cantidad'] ?? 1));
+            if (! $fila || ! $fila->etapa || $fila->cantidad < $cant) continue;
+
+            // Hechos: los pasos de la plantilla que van antes o en el paso
+            // al que llega el prefabricado (en el orden de Producción).
+            $hasta = array_search($fila->etapa, $orden, true);
+            if ($hasta === false) continue;
+            $pasos = $plantillas[$m['tipo']]['pasos'] ?? [];
+            $m['hechos'] = array_values(array_filter($pasos, function ($paso) use ($orden, $hasta) {
+                $i = array_search($paso, $orden, true);
+                return $i !== false && $i <= $hasta;
+            }));
+            $m['prefabricado'] = [
+                'hay'   => (int) $fila->cantidad,
+                'hasta' => TipoProceso::where('clave', $fila->etapa)->value('nombre') ?? $fila->etapa,
+            ];
+        }
+
+        return $muebles;
     }
 }

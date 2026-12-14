@@ -254,6 +254,23 @@ class CargaDeTrabajoTest extends TestCase
         $this->assertSame([2], array_column($r['produccion']['piezas'], 'id'));
     }
 
+    /** 2026-12-14: lo guardado a medio hacer en Prefabricados, por paso. */
+    public function test_cuenta_lo_adelantado_en_prefabricados(): void
+    {
+        \Tests\Feature\PrefabricadosTest::crearTablasPrefabricados();
+        DB::table('prefabricados')->insert([
+            ['nombre' => 'Silla Bali', 'etapa' => 'esqueleteria', 'cantidad' => 4, 'stock_minimo' => 10],
+            ['nombre' => 'Silla Milán', 'etapa' => 'esqueleteria', 'cantidad' => 2, 'stock_minimo' => 0],
+            ['nombre' => 'Mesa', 'etapa' => null, 'cantidad' => 0, 'stock_minimo' => 0],
+        ]);
+
+        $r = $this->actingAs($this->supervisor())->getJson('/api/carga-trabajo')->assertOk()->json('prefabricados');
+        $this->assertSame(6, $r['unidades']);
+        $this->assertSame(1, $r['bajo_minimo']);
+        $this->assertCount(1, $r['por_paso']);
+        $this->assertSame(6, $r['por_paso'][0]['unidades']);
+    }
+
     public function test_un_vendedor_sin_acceso_a_produccion_no_lo_ve(): void
     {
         $v = Usuario::create(['nombre' => 'Vende', 'email' => 'v@d.com', 'password' => 'x', 'rol' => 'vendedor',

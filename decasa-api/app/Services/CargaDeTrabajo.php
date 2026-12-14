@@ -74,6 +74,32 @@ class CargaDeTrabajo
             'generado_at'=> now()->toIso8601String(),
             'ordenes'    => $this->resumenOrdenes($ordenes),
             'produccion' => $this->resumenProduccion($piezas),
+            'prefabricados' => $this->resumenPrefabricados(),
+        ];
+    }
+
+    /**
+     * Lo que está guardado a medio hacer en Prefabricados (2026-12-14): es
+     * trabajo ya adelantado. Por paso al que llega y cuántas filas están bajo
+     * su mínimo. Null si la tabla no existe.
+     */
+    private function resumenPrefabricados(): ?array
+    {
+        if (! Schema::hasTable('prefabricados')) return null;
+        $filas = \Illuminate\Support\Facades\DB::table('prefabricados')->where('activo', true)
+            ->get(['etapa', 'cantidad', 'stock_minimo']);
+        $nombres = Schema::hasTable('tipos_proceso')
+            ? \App\Models\TipoProceso::pluck('nombre', 'clave') : collect();
+
+        return [
+            'unidades'    => (int) $filas->sum('cantidad'),
+            'bajo_minimo' => $filas->filter(fn ($f) => $f->stock_minimo > 0 && $f->cantidad < $f->stock_minimo)->count(),
+            'por_paso'    => $filas->where('cantidad', '>', 0)->groupBy(fn ($f) => $f->etapa ?? '')
+                ->map(fn ($g, $etapa) => [
+                    'clave'    => $etapa ?: null,
+                    'nombre'   => $etapa ? ($nombres[$etapa] ?? $etapa) : 'Sin decir',
+                    'unidades' => (int) $g->sum('cantidad'),
+                ])->sortByDesc('unidades')->values()->all(),
         ];
     }
 

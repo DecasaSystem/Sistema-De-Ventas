@@ -27,6 +27,8 @@ export const getPrefabricadosPorProducto = (filtros = {}, opciones = {}) =>
   api.get('/prefabricados/productos', { params: limpiar(filtros), ...opciones })
 // data: { tipo: entrada|salida|ajuste, cantidad, medida?, etapa?, motivo? }
 export const moverStockPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/stock`, data)
+// Cuántos deberían haber siempre en esa medida (0 = sin mínimo).
+export const minimoPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/minimo`, data)
 export const getMovimientosPrefabricadoProducto = (productoId) => api.get(`/prefabricados/productos/${productoId}/movimientos`)
 // Atajo: pasar directo a Terminados de la Reserva. data: { cantidad, medida?, motivo? }
 export const pasarATerminados = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/terminar`, data)

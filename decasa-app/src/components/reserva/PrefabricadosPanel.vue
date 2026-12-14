@@ -17,6 +17,7 @@
  * con "Completar producto" se le pone precio y lo demás y queda a la venta.
  */
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { MagnifyingGlassIcon, PlusIcon, XMarkIcon, PhotoIcon, ArchiveBoxIcon, CubeTransparentIcon } from '@heroicons/vue/24/outline'
 import IconoS from '@/components/common/IconoS.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -24,7 +25,7 @@ import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
 import api from '@/api'
 import {
-  getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados,
+  getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados, minimoPrefabricado,
   crearPrefabricado, moverPrefabricado, getMovimientosPrefabricado, asegurarProductoPrefabricado, terminarPrefabricadoSuelto,
 } from '@/api/prefabricados'
 import { comprimirImagen } from '@/utils/comprimirImagen'
@@ -48,12 +49,16 @@ const cargando   = ref(true)
 const cargandoMas = ref(false)
 const busqueda   = ref('')
 const categoria  = ref('')
-const existencia = ref('')
+// El aviso de "bajo el mínimo" llega con ?existencia=bajo.
+const existencia = ref(['con', 'sin', 'bajo', 'quieto'].includes(useRoute().query.existencia) ? useRoute().query.existencia : '')
 
 const EXISTENCIAS = [
   { valor: '',    texto: 'Todos' },
   { valor: 'con', texto: 'Con prefabricados' },
   { valor: 'sin', texto: 'Sin prefabricados' },
+  { valor: 'bajo', texto: 'Bajo el mínimo' },
+  // 2026-12-14: con unidades y nada movido en 90 días (olvidados).
+  { valor: 'quieto', texto: 'Sin movimiento en 90 días' },
 ]
 
 let pedido = 0
@@ -107,7 +112,11 @@ const TIPOS_MOV = [
   { valor: 'entrada', label: 'Agregar', ayuda: 'Llegaron o se hicieron piezas.' },
   { valor: 'salida',  label: 'Quitar',  ayuda: 'Se dañaron o salieron por otra razón (lo que va al taller sale solo con "A producción").' },
   { valor: 'ajuste',  label: 'Contar',  ayuda: 'Escribe cuántas hay de verdad; el sistema anota la diferencia.' },
+  // 2026-12-14: si baja de ahí, llega un aviso y la tarjeta ofrece Reponer.
+  { valor: 'minimo',  label: 'Mínimo',  ayuda: 'Cuántas deberían haber siempre. Si baja de ahí, avisa y ofrece Reponer. 0 = sin mínimo.' },
 ]
+// A un suelto (no está en el inventario) no se le pone mínimo: no se puede reponer.
+const tiposMov = computed(() => movSuelto.value ? TIPOS_MOV.filter(t => t.valor !== 'minimo') : TIPOS_MOV)
 
 const normal = (m) => String(m ?? '').trim().toLowerCase().replace(',', '.').replace(/\s+|m(ts?)?\.?$/g, '')
 const filaActual = computed(() => movSuelto.value
@@ -155,15 +164,17 @@ function escogerMedida(m) {
   movMedida.value = m
   movEtapa.value  = filaActual.value?.etapa ?? movEtapa.value
   if (movTipo.value === 'ajuste') movCant.value = hayAhora.value
+  if (movTipo.value === 'minimo') movCant.value = filaActual.value?.stock_minimo ?? 0
 }
 function cambiarTipo(t) {
   movTipo.value = t
-  movCant.value = t === 'ajuste' ? hayAhora.value : 1
+  movCant.value = t === 'ajuste' ? hayAhora.value : t === 'minimo' ? (filaActual.value?.stock_minimo ?? 0) : 1
 }
 
 async function guardarMov() {
   const c = Number(movCant.value)
   if (!Number.isInteger(c) || c < 0 || (movTipo.value !== 'ajuste' && c === 0)) { movError.value = 'Escribe una cantidad válida.'; return }
+  if (movTipo.value === 'minimo') return guardarMinimo(c)
   if (movTipo.value !== 'entrada' && !movMotivo.value.trim()) { movError.value = 'Escribe el motivo.'; return }
   if (quedan.value < 0) { movError.value = `Solo hay ${hayAhora.value}.`; return }
   movGuardando.value = true
@@ -185,6 +196,42 @@ async function guardarMov() {
   } finally {
     movGuardando.value = false
   }
+}
+
+async function guardarMinimo(c) {
+  movGuardando.value = true
+  movError.value = ''
+  try {
+    await minimoPrefabricado(movProd.value.id, { medida: movMedida.value || null, minimo: c })
+    toast.success(c ? `Mínimo: ${c}.` : 'Sin mínimo.')
+    movAbierto.value = false
+    cargar()
+  } catch (e) {
+    movError.value = primerError(e) || 'No se pudo guardar.'
+  } finally {
+    movGuardando.value = false
+  }
+}
+
+// "Quieto": con unidades y sin movimiento en 90 días.
+const quietaDesde = (f) => f.ultimo_movimiento
+  ? 'sin mover desde ' + new Date(f.ultimo_movimiento.replace(' ', 'T') + (f.ultimo_movimiento.includes('Z') ? '' : 'Z'))
+      .toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Bogota' })
+  : 'sin movimientos'
+
+// ── Reponer (2026-12-14) ──
+// Abre Producir con lo que falta para llegar al mínimo, los pasos de Gestión →
+// Taller hasta el paso donde se guarda la pieza, y la fila a la que vuelve.
+const filasVisibles = (p) => p.filas.filter(f => f.cantidad > 0 || f.stock_minimo > 0)
+function reponer(p, f) {
+  producirInicial.value = {
+    productos: [{ id: p.id, nombre: p.nombre, categoria: p.categoria }],
+    cantidad: Math.max(1, f.stock_minimo - f.cantidad),
+    hastaEtapa: f.etapa || null,
+    paraPrefabricadoId: f.id,
+    medidaTexto: f.medida || null,
+  }
+  producirAbierto.value = true
 }
 
 // ── Historial ───────────────────────────────────────────────────────────
@@ -497,12 +544,26 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             <p :class="['text-lg font-bold leading-none', p.prefabricados > 0 ? 'text-purple-700' : 'text-gray-300']">{{ p.prefabricados }}</p>
             <p class="text-xs text-gray-400 mt-0.5">Prefabricados</p>
           </div>
-          <div v-if="filasConStock(p).length" class="flex flex-wrap gap-1 min-w-0">
-            <span v-for="f in filasConStock(p)" :key="f.id" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">
-              {{ f.medida || 'Sin medida' }} · {{ f.cantidad }}<template v-if="f.etapa"> · hasta {{ nombreEtapa(f.etapa) }}</template>
+          <div v-if="filasVisibles(p).length" class="flex flex-wrap gap-1 min-w-0">
+            <span v-for="f in filasVisibles(p)" :key="f.id"
+              :class="['rounded-full border text-xs font-semibold px-2 py-0.5', f.bajo_minimo ? 'bg-red-50 border-red-200 text-red-700' : 'bg-white border-gray-200 text-gray-600']">
+              {{ f.medida || 'Sin medida' }} · {{ f.cantidad }}<template v-if="f.stock_minimo"> de {{ f.stock_minimo }}</template><template v-if="f.etapa"> · hasta {{ nombreEtapa(f.etapa) }}</template><template v-if="f.quieta"> · 💤 {{ quietaDesde(f) }}</template>
             </span>
           </div>
         </div>
+
+        <!-- Bajo el mínimo: reponer lo que falta -->
+        <template v-if="puedeMandar">
+          <button
+            v-for="f in p.filas.filter(x => x.bajo_minimo)" :key="'rep' + f.id" type="button" @click="reponer(p, f)"
+            class="w-full flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left"
+          >
+            <span class="text-xs text-red-700 min-w-0">
+              <span class="font-semibold">Faltan {{ f.stock_minimo - f.cantidad }}</span>{{ f.medida ? ' de ' + f.medida : '' }} para el mínimo ({{ f.stock_minimo }})
+            </span>
+            <span class="shrink-0 rounded-lg bg-red-600 text-white text-xs font-semibold px-2.5 py-1">Reponer</span>
+          </button>
+        </template>
 
         <div class="flex gap-2">
           <button type="button" @click="abrirMov(p, 'entrada')"
@@ -557,7 +618,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             </div>
 
             <div class="flex bg-gray-100 rounded-xl p-1">
-              <button v-for="t in TIPOS_MOV" :key="t.valor" type="button" @click="cambiarTipo(t.valor)"
+              <button v-for="t in tiposMov" :key="t.valor" type="button" @click="cambiarTipo(t.valor)"
                 :class="['flex-1 rounded-lg py-1.5 text-xs font-semibold', movTipo === t.valor ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
                 {{ t.label }}
               </button>
@@ -580,7 +641,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             </div>
 
             <!-- Hasta qué paso llega (al agregar o contar) -->
-            <div v-if="!movSuelto && movTipo !== 'salida' && etapas.length">
+            <div v-if="!movSuelto && movTipo !== 'salida' && movTipo !== 'minimo' && etapas.length">
               <p class="text-sm font-medium text-gray-700 mb-1">Hasta qué paso del taller llega <span class="font-normal text-gray-400">(opcional)</span></p>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" @click="movEtapa = ''"
@@ -596,12 +657,13 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1" for="pref-cant">{{ movTipo === 'ajuste' ? 'Cuántas hay' : 'Cantidad' }}</label>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="pref-cant">{{ movTipo === 'ajuste' ? 'Cuántas hay' : movTipo === 'minimo' ? 'Mínimo' : 'Cantidad' }}</label>
               <input id="pref-cant" v-model.number="movCant" type="number" min="0" inputmode="numeric"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
-              <p class="text-xs mt-1" :class="quedan < 0 ? 'text-red-600' : 'text-gray-500'">Hay {{ hayAhora }} · quedan {{ quedan }}</p>
+              <p v-if="movTipo === 'minimo'" class="text-xs mt-1 text-gray-500">Hay {{ hayAhora }}</p>
+              <p v-else class="text-xs mt-1" :class="quedan < 0 ? 'text-red-600' : 'text-gray-500'">Hay {{ hayAhora }} · quedan {{ quedan }}</p>
             </div>
-            <div>
+            <div v-if="movTipo !== 'minimo'">
               <label class="block text-sm font-medium text-gray-700 mb-1" for="pref-motivo">Motivo{{ movTipo === 'entrada' ? ' (opcional)' : '' }}</label>
               <input id="pref-motivo" v-model="movMotivo" type="text" maxlength="200"
                 :placeholder="movTipo === 'salida' ? 'Ej: Se dañó' : movTipo === 'ajuste' ? 'Ej: Conteo del sábado' : 'Ej: Las hizo Jorge'"

@@ -79,6 +79,10 @@ async function cargar({ silencioso = false } = {}) {
 
 const o = computed(() => datos.value?.ordenes)
 const p = computed(() => datos.value?.produccion)
+// Lo guardado a medio hacer en Prefabricados (2026-12-14). Null en un servidor viejo.
+const pref = computed(() => datos.value?.prefabricados ?? null)
+const irAPrefabricados = (bajo = false) =>
+  router.push({ name: 'reserva', query: { vista: 'prefabricados', ...(bajo ? { existencia: 'bajo' } : {}) } })
 
 const horaActualizado = computed(() => {
   if (!datos.value?.generado_at) return ''
@@ -182,6 +186,7 @@ const alertas = computed(() => {
   if (o.value.atrasadas)       lista.push({ txt: `${plural(o.value.atrasadas, 'orden tiene', 'órdenes tienen')} la entrega vencida`, ir: () => irAOrdenes({ retrasadas: 1 }) })
   if (p.value.sin_responsable) lista.push({ txt: `${plural(p.value.sin_responsable, 'pieza está', 'piezas están')} en un paso sin nadie apuntado`, ir: () => elegirTab('pasos') })
   if (o.value.por_estado.devuelto) lista.push({ txt: `${plural(o.value.por_estado.devuelto, 'orden devuelta espera', 'órdenes devueltas esperan')} decisión`, ir: () => irAOrdenes({ estado: 'devuelto' }) })
+  if (pref.value?.bajo_minimo) lista.push({ txt: `${plural(pref.value.bajo_minimo, 'prefabricado está', 'prefabricados están')} bajo su mínimo`, ir: () => irAPrefabricados(true) })
   if (o.value.por_estado.pendiente_cotizacion) lista.push({ txt: `${plural(o.value.por_estado.pendiente_cotizacion, 'orden espera', 'órdenes esperan')} que el taller ponga precio`, ir: () => irAOrdenes({ estado: 'pendiente_cotizacion' }) })
   return lista
 })
@@ -423,6 +428,23 @@ onMounted(async () => {
             <template v-else>Va parejo.</template>
           </p>
         </div>
+
+        <!-- Adelantado en Prefabricados -->
+        <button v-if="pref?.unidades" type="button" @click="irAPrefabricados()" class="w-full text-left bg-white rounded-xl shadow-sm p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-sm font-semibold text-gray-700">Adelantado en Prefabricados</p>
+              <p class="text-[11px] text-gray-400">Piezas a medio hacer guardadas en la Reserva, listas para seguir</p>
+            </div>
+            <p class="text-2xl font-bold text-purple-600">{{ pref.unidades }}</p>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            <span v-for="x in pref.por_paso" :key="x.nombre" class="rounded-full bg-purple-100 text-purple-700 text-xs font-semibold px-2 py-0.5">
+              {{ x.unidades }} hasta {{ x.nombre }}
+            </span>
+          </div>
+          <p v-if="pref.bajo_minimo" class="text-xs text-red-600">{{ plural(pref.bajo_minimo, 'está bajo su mínimo', 'están bajo su mínimo') }}</p>
+        </button>
       </template>
 
       <!-- ══════════════════ ÓRDENES ══════════════════ -->

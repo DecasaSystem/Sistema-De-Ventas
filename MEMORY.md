@@ -849,6 +849,26 @@ escribiendo precios (Fase 1b).
   `producto_por_completar` a los supervisores (grupo Producción). Por defecto mío (**falta confirmar**): completa
   el supervisor o quien tiene `edita_catalogo`; el resumen de la Reserva (unidades/plata) no cuenta los por
   completar hasta que se completan; Inventario no los muestra mientras estén apagados.
+  **Automatizar Prefabricados** (usuario, 2026-12-14: "lo que se puede mejorar para ayudar y automatizar", **sin
+  subir**, trae **migración** `2026_12_14_000001_para_prefabricado_en_produccion`, solo agrega
+  `produccion.para_prefabricado_id`). Hecho:
+  - del taller entra sola a la fila del producto y su medida, con el paso al que llegó;
+  - mínimo por medida, aviso al bajar de él y botón **Reponer**;
+  - la fecha sugerida de Nueva orden descuenta los pasos ya hechos;
+  - los prefabricados salen en "Qué fabricar" y en Carga de trabajo;
+  - filtro "Sin movimiento en 90 días".
+
+  El usuario dijo que **no**: poner plata a los prefabricados y apartar un esqueleto por orden. Detalle en
+  `docs/PROYECTO.md` §6.6.
+
+  Por defecto mío (**falta confirmar**):
+  - el aviso va a los supervisores y a quien tiene `gestiona_produccion`;
+  - con pasos ya hechos, los días de la plantilla se reparten en proporción a los pasos;
+  - un prefabricado solo adelanta la fecha si hay unidades para toda la cantidad del renglón;
+  - Reponer no ofrece "¿Usar un prefabricado?".
+
+  Trampa: `produccion.prefabricado_id` = a qué fila ENTRÓ (la pantalla lo usa para "En prefabricados");
+  `para_prefabricado_id` = a cuál VA. No juntarlos.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la

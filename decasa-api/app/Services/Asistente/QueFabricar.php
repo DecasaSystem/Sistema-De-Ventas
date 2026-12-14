@@ -61,6 +61,7 @@ class QueFabricar
         $ventas   = self::ventas($inicioUtc, $corteUtc, $finUtc, $tiendaId, $categoria);
         $stock    = self::stock($tiendaId, $categoria);
         $enTaller = self::enTaller();
+        $prefab   = self::prefabricados();
         $costos   = $conCostos ? self::costos() : collect();
 
         $ids = $ventas->keys()->merge($stock->keys())->merge($enTaller->keys())->unique();
@@ -71,7 +72,7 @@ class QueFabricar
             ->get(['id', 'nombre', 'categoria', 'precio_base'])
             ->keyBy('id');
 
-        $filas = $productos->map(function ($p) use ($ventas, $stock, $enTaller, $costos, $semanas, $conPlata) {
+        $filas = $productos->map(function ($p) use ($ventas, $stock, $enTaller, $prefab, $costos, $semanas, $conPlata) {
             $v        = $ventas->get($p->id);
             $s        = $stock->get($p->id);
             $vendidas = (int) ($v->vendidas ?? 0);
@@ -98,6 +99,9 @@ class QueFabricar
                 'fabricar_sugerido'    => $porSem > 0 ? max(0, (int) ceil($porSem * self::SEMANAS_OBJETIVO - $hay)) : 0,
                 'estado'               => self::estado($vendidas, $hay, $cubre),
             ];
+            // A medio hacer en Prefabricados (2026-12-14): no se venden todavía,
+            // así que no suman a "hay"; dicen que fabricarlo es más rápido.
+            if ($prefab->has($p->id)) $fila['prefabricados'] = $prefab->get($p->id);
 
             if ($conPlata) {
                 $fila['valor_vendido'] = round((float) ($v->valor ?? 0));
@@ -129,7 +133,9 @@ class QueFabricar
             'como_se_calcula'  => 'vendidas = unidades del modelo en ventas reales (sin canceladas, cotizaciones, borradores, '
                 . 'restauraciones ni muebles únicos). hay = libre en tiendas (físico − apartado para clientes) + libre en fábrica '
                 . '+ lo que el taller hace para la Reserva. fabricar_sugerido = lo que se vende en ' . self::SEMANAS_OBJETIVO
-                . ' semanas − lo que hay. urgente: alcanza < 2 semanas; pronto: 2 a 4; exceso: > 12.',
+                . ' semanas − lo que hay. urgente: alcanza < 2 semanas; pronto: 2 a 4; exceso: > 12. '
+                . 'prefabricados = piezas a medio hacer en la Reserva (esqueletos…): no suman a hay, pero con ellas '
+                . 'se fabrica más rápido (dilo al recomendar).',
             'resumen'          => [
                 'productos_analizados' => $filas->count(),
                 'urgente'              => $filas->where('estado', 'urgente')->count(),
@@ -233,6 +239,26 @@ class QueFabricar
             ->groupBy('producto_id')
             ->pluck('unidades', 'producto_id')
             ->map(fn ($u) => (int) $u);
+    }
+
+    /**
+     * Lo que hay a medio hacer en Prefabricados, por producto: unidades y hasta
+     * qué paso llegan (ej. [{medida: 1.40, unidades: 4, hasta: esqueleteria}]).
+     */
+    private static function prefabricados(): Collection
+    {
+        if (! Schema::hasTable('prefabricados') || ! Schema::hasTable('prefabricado_producto')) {
+            return collect();
+        }
+
+        return DB::table('prefabricados as f')
+            ->join('prefabricado_producto as fp', 'fp.prefabricado_id', '=', 'f.id')
+            ->where('f.activo', true)->where('f.cantidad', '>', 0)
+            ->get(['fp.producto_id', 'f.medida', 'f.cantidad', 'f.etapa'])
+            ->groupBy('producto_id')
+            ->map(fn ($g) => $g->map(fn ($f) => array_filter([
+                'medida' => $f->medida, 'unidades' => (int) $f->cantidad, 'hasta' => $f->etapa,
+            ], fn ($v) => $v !== null))->values()->all());
     }
 
     /** Costo de la ficha técnica vinculada al producto (la más barata si hay varias). */

@@ -45,11 +45,21 @@ class CalendarioController extends Controller
      */
     public function fechaSugerida(Request $request)
     {
+        // muebles[] (2026-12-14): con producto y medida, para descontar lo que
+        // ya hay en Prefabricados. tipos[] sigue valiendo (app vieja).
         $data = $request->validate([
-            'tipos'   => 'required|array|max:30',
-            'tipos.*' => 'string|max:40',
+            'tipos'                  => 'required_without:muebles|array|max:30',
+            'tipos.*'                => 'string|max:40',
+            'muebles'                => 'nullable|array|max:30',
+            'muebles.*.tipo'         => 'required|string|max:40',
+            'muebles.*.producto_id'  => 'nullable|integer',
+            'muebles.*.medida'       => 'nullable|string|max:50',
+            'muebles.*.cantidad'     => 'nullable|integer|min:1|max:9999',
         ]);
+        $muebles = ! empty($data['muebles'])
+            ? \App\Support\PlantillasTaller::conPrefabricados($data['muebles'])
+            : $data['tipos'];
 
-        return response()->json(['sugerida' => \App\Support\PlantillasTaller::fechaSugerida($data['tipos'])]);
+        return response()->json(['sugerida' => \App\Support\PlantillasTaller::fechaSugerida($muebles)]);
     }
 }

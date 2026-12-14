@@ -745,6 +745,8 @@ function destinoNotificacion(tipo, datos) {
   if (datos.conversacion_id || tipo === 'redes')     return { name: 'redes' }
   if (datos.comision_id || tipo === 'comisiones')    return { name: 'comisiones' }
   if (tipo === 'finanzas')    return { name: 'finanzas', query: datos.pestana ? { pestana: datos.pestana } : {} }
+  // Prefabricados bajo el mínimo: a la lista de los que hay que reponer.
+  if (tipo === 'prefabricado_bajo_minimo') return { name: 'reserva', query: { vista: 'prefabricados', existencia: 'bajo' } }
   if (datos.produccion_id)    return { name: auth.tieneAccesoPasos ? 'mis-pasos' : 'produccion' }
   // Encargos: el descuento le llega al trabajador y lo lleva a su propia
   // ficha, donde puede ver qué se contó ese día; el aviso de "toca revisar"
@@ -815,6 +817,7 @@ function tipoIcono(tipo) {
     solicitud_cambio_respuesta: DocumentCurrencyDollarIcon,
     descuento_revertido: ReceiptPercentIcon,
     stock_agotado:      ArchiveBoxArrowDownIcon,
+    prefabricado_bajo_minimo: ExclamationTriangleIcon,
     redes:              ChatBubbleLeftRightIcon,
     comisiones:         ReceiptPercentIcon,
     finanzas:           PresentationChartLineIcon,

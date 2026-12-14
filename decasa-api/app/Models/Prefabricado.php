@@ -54,6 +54,48 @@ class Prefabricado extends Model
         return $this->belongsTo(Usuario::class, 'creado_por');
     }
 
+    /** "1,40 m" y "1.40" son la misma medida. */
+    public static function normalizarMedida(?string $m): ?string
+    {
+        $m = mb_strtolower(trim((string) $m));
+        if ($m === '') return null;
+        $m = str_replace(',', '.', $m);
+        return preg_replace('/\s+|m(ts?)?\.?$/u', '', $m) ?: null;
+    }
+
+    /** La fila de prefabricados de un producto en esa medida, o null. */
+    public static function filaDe(int $productoId, ?string $medida): ?self
+    {
+        $m = self::normalizarMedida($medida);
+
+        return self::where('activo', true)
+            ->whereHas('productos', fn ($p) => $p->where('productos.id', $productoId))
+            ->get()
+            ->first(fn ($f) => self::normalizarMedida($f->medida) === $m);
+    }
+
+    /**
+     * La fila del producto en esa medida; si no existe, se crea en 0 con el
+     * nombre del producto (usuario, 2026-12-14: lo que sale del taller entra
+     * solo a su fila, sin escogerla de una lista).
+     */
+    public static function filaParaProducto(int $productoId, ?string $medida, ?int $creadoPor = null): self
+    {
+        if ($fila = self::filaDe($productoId, $medida)) return $fila;
+
+        $nombre = Producto::whereKey($productoId)->value('nombre') ?? 'Producto';
+        $fila = self::create([
+            'nombre'     => $nombre,
+            'medida'     => trim((string) $medida) ?: null,
+            'cantidad'   => 0,
+            'activo'     => true,
+            'creado_por' => $creadoPor,
+        ]);
+        $fila->productos()->sync([$productoId]);
+
+        return $fila;
+    }
+
     /** ¿Bajó del mínimo? Sin mínimo puesto nunca avisa. */
     public function bajoMinimo(): bool
     {
