@@ -340,9 +340,12 @@ escribiendo precios (Fase 1b).
   `NuevaOrdenView` / `EditarOrdenModal`, y comisiones en
   `ComisionIndependientes` + `ComisionController::sincronizarAbonoAlmacen`.
   El plan quedó como histórico; la regla vigente es la de §2 "independientes".
-- Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
-  `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
-  usuario si siguen vivas antes de basarse en ellas.
+- **Git Flow desde cero** (usuario, 2026-12-15): se borraron todas las ramas y worktrees; quedaron
+  `main` y `develop` (iguales ese día). Flujo en `docs/flujo-de-ramas-git.md`. Las ramas `claude/…`
+  que nombra este archivo ya no existen. Lo que **no estaba en `main`** quedó en
+  `Desktop/Respaldo-ramas-Sistema-De-Ventas-2026-12-15` (`LEEME.md` dice cómo recuperarlo): recibo de
+  entrega firmado, devolver sin llevarse nada, hardening de seguridad de septiembre, `COLA_ACTIVA`,
+  deudas de clientes, corregir pagos/comisiones (octubre) y el reintento al crear orden sin conexión.
 - **Elena asesora experta + Clientes de redes** (`docs/plan-elena-asesora-ventas.md`),
   hecho el 2026-10-08, **sin subir**, rama `claude/ai-sales-improvement-feddff` + repo
   `Desktop/Agentes`. Trae **migración** (`2026_10_16_000001_create_clientes_redes_table`,

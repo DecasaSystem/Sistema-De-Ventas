@@ -83,7 +83,7 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
    todos explican *por qué* son así (bugs reales que corrigieron).
 2. **Ramas** (`docs/flujo-de-ramas-git.md`): `main` = producción, `develop` =
    integración. Trabajo en `feature/…`, `fix/…`, `chore/…` desde `develop`;
-   `hotfix/…` desde `main`.
+   a `main` solo llegan `release/…` y `hotfix/…`, con su tag. La rama se borra al unirla.
 3. **Commits** en español: `tipo(alcance): mensaje` — tipos `feat`, `fix`,
    `chore`, `docs`, `refactor`. Alcances usuales: `ordenes`, `comisiones`,
    `inventario`, `produccion`, `nomina`, `telas`, `reportes`, `entregas`,
