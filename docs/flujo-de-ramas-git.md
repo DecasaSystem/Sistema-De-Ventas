@@ -11,7 +11,7 @@ release       \        ●──────●   \  /
                \      /        \   ●         hotfix
 develop   ──────●────●──●───────●───●─────   integración
                  \  /  /
-feature           ●   ●                      una por tarea, se borra al unirla
+feature           ●   ●                      solo lo grande, se borra al unirla
 ```
 
 ## Las dos ramas fijas
@@ -19,7 +19,7 @@ feature           ●   ●                      una por tarea, se borra al unir
 - **`main`**: lo que está en producción. Un push aquí despliega Render
   (`decasa-api`) y Vercel (`decasa-app`). Nadie trabaja directo en `main`: solo
   recibe `release/…` y `hotfix/…`.
-- **`develop`**: donde se junta el trabajo terminado. Un push a `develop` **no**
+- **`develop`**: donde se trabaja todos los días, directo. Un push a `develop` **no**
   despliega producción.
 
 Estas dos nunca se borran. Todas las demás son temporales.
@@ -28,13 +28,24 @@ Estas dos nunca se borran. Todas las demás son temporales.
 
 | Rama | Sale de | Vuelve a | Para qué |
 |---|---|---|---|
-| `feature/nombre-corto` | `develop` | `develop` | algo nuevo |
-| `fix/nombre-corto` | `develop` | `develop` | un bug que puede esperar a la próxima versión |
-| `chore/nombre-corto` | `develop` | `develop` | limpieza, dependencias, documentación |
+| `feature/nombre-corto` | `develop` | `develop` | solo algo grande, de varios días |
 | `release/X.Y.Z` | `develop` | `main` **y** `develop` | preparar una versión |
 | `hotfix/X.Y.Z` | `main` | `main` **y** `develop` | un bug de producción que no puede esperar |
 
 ## 1. Trabajar en algo
+
+Lo normal (decisión del dueño, 2026-12-15) es directo en `develop`, sin una rama por
+cada función:
+
+```bash
+git switch develop
+git pull
+# ... commits ...
+git push                           # no despliega
+```
+
+Solo si es algo grande, que va a estar a medias varios días y no debe frenar una
+salida a producción, lleva su rama:
 
 ```bash
 git switch develop

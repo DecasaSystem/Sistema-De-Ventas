@@ -1875,8 +1875,8 @@ Estados importantes:
 - **Frontend → Vercel** (`decasa-app/vercel.json`): reescribe `/api/*` y
   `/storage/*` al backend; el resto a `index.html` (SPA). Despliega por push a
   `main` o con el CLI desde la raíz.
-- **Ramas** (Git Flow): `main` (producción, con tags) ← `release/*` ← `develop` ←
-  `feature/*`, `fix/*`, `chore/*`; `hotfix/*` desde `main`. Ver `docs/flujo-de-ramas-git.md`.
+- **Ramas** (Git Flow): `main` (producción, con tags) ← `release/*` ← `develop` (trabajo
+  diario, directo); `feature/*` solo para algo grande; `hotfix/*` desde `main`. Ver `docs/flujo-de-ramas-git.md`.
 
 ---
 

@@ -13,6 +13,9 @@ del trabajo. Reglas para mantenerlo en [`AGENT.md` §8](AGENT.md#8-cómo-mantene
 - **No commit / push / deploy sin permiso explícito en ese momento.** El push a
   `main` redespliega Render y corta órdenes en curso (503). Cada "súbelo"
   autoriza solo esa subida. *(confirmado 2026-09-24)*
+- **Se trabaja directo en `develop`, sin una rama por función; a `main` solo cuando él pida
+  desplegar** (usuario, 2026-12-15: se habían juntado 120 ramas y había trabajo perdido en
+  ellas). Reglas en `AGENT.md` §3.2.
 - **Notificaciones siempre al PWA** (push al celular), con
   `NotificacionService::crear`. Ninguna se borra ni se esconde sola; la campana
   pagina con `antes_de` / `siguiente`. *(pedido 2026-09-30)*
