@@ -6881,6 +6881,7 @@ onBeforeUnmount(() => {
         v-model:ciudad="ciudadEnvio"
         v-model:direccion="direccionEnvio"
         :sugerencia="clienteSeleccionado?.direccion || ''"
+        permite-otro
       />
 
       <!-- ── Anexo de garantías ──

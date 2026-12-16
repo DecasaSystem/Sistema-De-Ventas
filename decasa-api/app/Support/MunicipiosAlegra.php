@@ -73,8 +73,11 @@ class MunicipiosAlegra
         if (count($parecidos) === 1) return $parecidos[0];
         // Bogotá D.C. tiene un solo municipio: cualquier forma de escribirlo es ese.
         if (count($lista) === 1 && str_contains(self::normal($lista[0]), $n)) return $lista[0];
+        // "Barcelona, Calarcá": un corregimiento o vereda escrito en Nueva orden
+        // con su municipio al final. A la DIAN va el municipio.
+        $coma = mb_strrpos((string) $texto, ',');
 
-        return null;
+        return $coma === false ? null : self::municipio($departamento, mb_substr((string) $texto, $coma + 1));
     }
 
     private static function normal(string $s): string
