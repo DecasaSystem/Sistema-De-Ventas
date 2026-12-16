@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exports\ReporteExport;
 use App\Models\Cliente;
 use App\Models\Orden;
+use App\Services\ClientesRepetidos;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
@@ -180,59 +181,17 @@ class ClienteController extends Controller
     /**
      * GET /api/clientes/verificar-duplicado?nombre=&telefono=&email=
      *
-     * Advertencia suave: devuelve posibles clientes que ya existen para que el
-     * vendedor confirme antes de crear un duplicado. Coincide si el email es
-     * igual, o si el nombre Y el teléfono son iguales.
+     * Advertencia suave: los clientes que podrían ser el mismo, para que quien lo
+     * está creando escoja el que ya existe o confirme que es otro. La regla de
+     * qué cuenta como repetido está en ClientesRepetidos.
      */
     public function verificarDuplicado(Request $request)
     {
-        $nombre   = mb_strtolower(trim((string) $request->query('nombre', '')));
-        $cedula   = preg_replace('/\D/', '', (string) $request->query('cedula', ''));
-        $telefono = preg_replace('/\D/', '', (string) $request->query('telefono', ''));
-        $email    = mb_strtolower(trim((string) $request->query('email', '')));
+        $dato = fn (string $k) => is_string($v = $request->query($k)) ? mb_substr($v, 0, 120) : null;
 
-        if ($nombre === '' && $cedula === '' && $email === '' && $telefono === '') {
-            return response()->json([]);
-        }
-
-        $candidatos = Cliente::query()
-            ->where(function ($q) use ($nombre, $cedula, $telefono, $email) {
-                if ($nombre !== '')   $q->orWhereRaw('LOWER(nombre) = ?', [$nombre]);
-                if ($email !== '')    $q->orWhereRaw('LOWER(email) = ?', [$email]);
-                // La comparación fina se hace abajo sobre solo los dígitos: en la
-                // base hay teléfonos guardados con espacios, guiones y prefijos.
-                if ($cedula !== '')   $q->orWhere('cedula', 'like', '%' . $cedula . '%');
-                if ($telefono !== '') $q->orWhere('telefono', 'like', '%' . $telefono . '%');
-            })
-            ->limit(80)
-            ->get(['id', 'nombre', 'telefono', 'email', 'cedula', 'tipo', 'direccion']);
-
-        $soloDigitos = fn ($v) => preg_replace('/\D/', '', (string) $v);
-
-        $matches = $candidatos->map(function ($c) use ($nombre, $cedula, $telefono, $email, $soloDigitos) {
-            // Se avisa solo por coincidencias obvias: el mismo documento, el
-            // mismo teléfono, el mismo correo o exactamente el mismo nombre.
-            // Nada de parecidos, para no llenar de falsas alarmas.
-            $motivos = [];
-            if ($cedula !== ''   && $soloDigitos($c->cedula)   === $cedula)   $motivos[] = 'la misma cédula';
-            if ($telefono !== '' && $soloDigitos($c->telefono) === $telefono) $motivos[] = 'el mismo teléfono';
-            if ($email !== ''    && mb_strtolower((string) $c->email) === $email) $motivos[] = 'el mismo correo';
-            if ($nombre !== ''   && mb_strtolower((string) $c->nombre) === $nombre) $motivos[] = 'el mismo nombre';
-
-            if (! $motivos) return null;
-
-            $c->motivo = implode(' y ', $motivos);
-            // La cédula es el dato que el guardado rechaza, así que esos van primero
-            $c->peso = in_array('la misma cédula', $motivos, true) ? 3
-                     : (count(array_intersect($motivos, ['el mismo teléfono', 'el mismo correo'])) ? 2 : 1);
-            return $c;
-        })
-        ->filter()
-        ->sortByDesc('peso')
-        ->take(5)
-        ->values();
-
-        return response()->json($matches);
+        return response()->json(ClientesRepetidos::buscar(
+            $dato('nombre'), $dato('cedula'), $dato('telefono'), $dato('email'),
+        ));
     }
 
     /**
