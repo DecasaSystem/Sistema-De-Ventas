@@ -1657,6 +1657,10 @@ escribiendo precios (Fase 1b).
   persona" (no se puede repetir); un nombre solo *parecido* con cédulas distintas no avisa; si la
   revisión falla o tarda más de 8 s, se guarda igual; Clientes → Nuevo avisa pero no frena. No junta
   los repetidos que ya hay.
+- **Registrar pago arranca vacío** (usuario, 2026-12-16, **en `develop`**, sin desplegar, sin migración, solo front). Venía con todo el
+  saldo puesto y los vendedores lo mandaban así aunque el cliente hubiera pagado una parte. No volver a
+  prellenarlo: para pagar todo está el botón "Usar saldo" (lo pidió él). Tampoco se sube solo al pasar a tarjeta. Debajo dice cuánto
+  queda debiendo o si se pasa. Igual el abono de una entrega parcial; la última entrega sí viene con lo que falta.
 - **Envío a un corregimiento o vereda** (usuario, 2026-12-15, **en `develop`**, sin desplegar, sin migración).
   En Nueva orden, Municipio tiene "Vereda u otro…": se escribe el lugar y, opcional, a qué municipio
   pertenece. Se guarda en la misma `ciudad_envio` como "Barcelona, Calarcá" (`DireccionColombia.vue`,
