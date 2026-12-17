@@ -1669,18 +1669,18 @@ escribiendo precios (Fase 1b).
   recomendado mudar Render a Virginia (pasos en el plan, Fase 2). Aiven tiene
   la allowlist de IPs **abierta a todo internet**: cerrarla tras la mudanza.
   Falta saber el valor de `CACHE_STORE` en el panel de Render.
-- **Cliente repetido en Nueva orden** (usuario, 2026-12-15, **en `develop`**, sin desplegar, sin migración). "Que revise si ya existe, le lance una alerta y una
+- **Cliente repetido en Nueva orden** (usuario, 2026-12-15, **subido a `main`** el 2026-12-17, sin migración). "Que revise si ya existe, le lance una alerta y una
   sugerencia; si está seguro de que es otro, continúa." Ya había un aviso, pero arriba del formulario
   (en el celular no se veía), Guardar no se detenía y solo encontraba datos escritos igual. Detalle en
   `docs/PROYECTO.md` §6.3. Por defecto mío (**falta confirmar**): con la misma cédula no hay "es otra
   persona" (no se puede repetir); un nombre solo *parecido* con cédulas distintas no avisa; si la
   revisión falla o tarda más de 8 s, se guarda igual; Clientes → Nuevo avisa pero no frena. No junta
   los repetidos que ya hay.
-- **Registrar pago arranca vacío** (usuario, 2026-12-16, **en `develop`**, sin desplegar, sin migración, solo front). Venía con todo el
+- **Registrar pago arranca vacío** (usuario, 2026-12-16, **subido a `main`** el 2026-12-17, sin migración, solo front). Venía con todo el
   saldo puesto y los vendedores lo mandaban así aunque el cliente hubiera pagado una parte. No volver a
   prellenarlo: para pagar todo está el botón "Usar saldo" (lo pidió él). Tampoco se sube solo al pasar a tarjeta. Debajo dice cuánto
   queda debiendo o si se pasa. Igual el abono de una entrega parcial; la última entrega sí viene con lo que falta.
-- **Envío a un corregimiento o vereda** (usuario, 2026-12-15, **en `develop`**, sin desplegar, sin migración).
+- **Envío a un corregimiento o vereda** (usuario, 2026-12-15, **subido a `main`** el 2026-12-17, sin migración).
   En Nueva orden, Municipio tiene "Vereda u otro…": se escribe el lugar y, opcional, a qué municipio
   pertenece. Se guarda en la misma `ciudad_envio` como "Barcelona, Calarcá" (`DireccionColombia.vue`,
   prop `permite-otro`); `MunicipiosAlegra::municipio` usa lo que va después de la última coma para la
