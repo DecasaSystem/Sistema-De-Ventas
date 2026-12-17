@@ -2932,7 +2932,8 @@ class ComisionController extends Controller
                     'pagada_por'        => $usuario->id,
                     'forma_pago_pagada' => 'independiente_5',
                 ];
-                $fila = Comision::create($datos + self::fotoDeReglas(new Comision($datos)));
+                $fila = Comision::create($datos + self::fotoDeReglas(new Comision($datos))
+                    + self::complementoDe((int) $datos['orden_id'], (int) $datos['vendedor_id']));
                 $pagadas++;
                 $total += (float) $o['diferencia'];
                 $descontado += AnticiposComision::descontar($fila, (float) $o['diferencia'], $mes, $usuario->id);
@@ -4369,12 +4370,25 @@ class ComisionController extends Controller
                     'fecha_venta'      => $base->fecha_venta,
                     'fecha_disponible' => $base->fecha_disponible,
                     'estado'           => 'pendiente',
-                ]);
+                ] + self::complementoDe((int) $orden->id, (int) $vendedorId));
                 $cambiadas++;
             }
         }
 
         return $cambiadas;
+    }
+
+    /**
+     * El número del renglón que sigue para esa persona en esa orden: 0 el de
+     * siempre, 1, 2… las diferencias. La tabla no deja dos con el mismo.
+     */
+    private static function complementoDe(int $ordenId, int $vendedorId): array
+    {
+        if (! \App\Support\Esquema::columna('comisiones', 'complemento')) return [];
+
+        $ultimo = Comision::where('orden_id', $ordenId)->where('vendedor_id', $vendedorId)->max('complemento');
+
+        return ['complemento' => $ultimo === null ? 0 : (int) $ultimo + 1];
     }
 
     /**
@@ -4783,7 +4797,8 @@ class ComisionController extends Controller
             // Un renglón abierto por persona: lo demás de ella en esta orden sobra.
             $abiertas->slice(1)->each->delete();
         } else {
-            Comision::create($datos + ['orden_id' => $orden->id, 'vendedor_id' => $companero, 'estado' => 'pendiente']);
+            Comision::create($datos + ['orden_id' => $orden->id, 'vendedor_id' => $companero, 'estado' => 'pendiente']
+                + self::complementoDe((int) $orden->id, (int) $companero));
         }
     }
 

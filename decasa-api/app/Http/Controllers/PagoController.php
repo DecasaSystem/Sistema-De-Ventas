@@ -146,7 +146,13 @@ class PagoController extends Controller
         // y eso solo se sabe al cobrar: si este pago fue con datáfono, la base
         // baja 5,5%. Sin esto la comisión se quedaría con la foto del día de
         // la venta, cuando todavía no se sabía cómo iba a pagar el cliente.
-        ComisionController::sincronizarValorOrden($orden->fresh());
+        // El pago ya quedó: si esto falla va al log, no a la pantalla (con un
+        // error, la persona lo registra otra vez y queda doble).
+        try {
+            ComisionController::sincronizarValorOrden($orden->fresh());
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         // Pagar no es entregar. Antes, si el saldo llegaba a cero con la orden
         // lista, se marcaba entregada sola: sin bajar el stock, sin cerrar la

@@ -844,4 +844,43 @@ class CambioProductoConReemplazoTest extends TestCase
         $this->assertSame(2, OrdenItem::where('orden_id', $orden->id)->count());
         $this->assertSame(0, Devolucion::count());
     }
+
+    /** El tiempo real es un extra: si Reverb no contesta, el cambio se guarda igual (orden 933, 2026-12-17). */
+    public function test_si_el_tiempo_real_no_responde_el_cambio_igual_queda(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        \Illuminate\Support\Facades\Event::listen(\App\Events\InventarioActualizado::class,
+            fn () => throw new \Illuminate\Broadcasting\BroadcastException('Reverb no contesta'));
+
+        $this->cambiar($this->jefa(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 200000]]])->assertOk();
+
+        $this->assertNotNull($sofa->fresh()->devuelto_en);
+        $this->assertSame([4, 1], $this->inv(6, 1));
+    }
+
+    /** La #4368: bonificación ya pagada y cambio por algo más caro. Abre la diferencia y el pago entra. */
+    public function test_con_la_bonificacion_pagada_se_abre_la_diferencia(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        $jefa = $this->jefa();
+        DB::table('comisiones')->insert([
+            'orden_id' => $orden->id, 'vendedor_id' => $orden->vendedor_id, 'tienda_id' => 1, 'origen' => 'venta',
+            'mes_venta' => '2026-10', 'valor_orden' => 1600000, 'fecha_venta' => '2026-10-01',
+            'fecha_disponible' => '2026-11-20', 'estado' => 'pagada', 'monto_comision' => 50000,
+        ]);
+
+        $this->cambiar($jefa, $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'Cambio', 'entregar_ahora' => true,
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 2000000]]])->assertOk();
+
+        $filas = DB::table('comisiones')->where('orden_id', $orden->id)->orderBy('id')->get();
+        $this->assertSame(['pagada', 'pendiente'], $filas->pluck('estado')->all());
+        $this->assertEquals([1600000, 1000000], $filas->pluck('valor_orden')->map(fn ($v) => (float) $v)->all());
+        $this->assertEquals(50000, $filas[0]->monto_comision);
+        $this->assertSame(1, DB::table('orden_mensajes')->where('orden_id', $orden->id)->count());
+
+        // Volver a pasar (un pago, el recálculo) no abre otra.
+        ComisionController::sincronizarValorOrden($orden->fresh());
+        $this->assertSame(2, DB::table('comisiones')->where('orden_id', $orden->id)->count());
+    }
 }

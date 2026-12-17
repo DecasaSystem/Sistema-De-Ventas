@@ -9,7 +9,7 @@ class Comision extends Model
     protected $table = 'comisiones';
 
     protected $fillable = [
-        'orden_id', 'vendedor_id', 'tienda_id', 'origen', 'clave_unica', 'mes_venta',
+        'orden_id', 'vendedor_id', 'tienda_id', 'origen', 'complemento', 'clave_unica', 'mes_venta',
         'valor_orden', 'fecha_venta', 'fecha_disponible',
         'estado', 'forma_pago_pagada', 'monto_comision', 'fecha_pago', 'pagada_por', 'notificado_lista',
         'reglas_usadas',

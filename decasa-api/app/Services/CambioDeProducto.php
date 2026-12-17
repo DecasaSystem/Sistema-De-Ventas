@@ -199,7 +199,13 @@ class CambioDeProducto
         $orden->refresh()->load(['items', 'pagos']);
 
         // El valor de la orden cambió: la comisión tiene que seguirlo.
-        ComisionController::sincronizarValorOrden($orden);
+        // El cambio ya se guardó: si esto falla queda en el log, pero no se le
+        // dice "error" a quien lo hizo (lo repetiría; pasó con la #4368).
+        try {
+            ComisionController::sincronizarValorOrden($orden);
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         // Un obsequio no se cobra: no cuenta en la diferencia.
         $valorNuevo = round(array_sum(array_map(

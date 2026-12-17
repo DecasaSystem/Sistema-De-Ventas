@@ -1474,6 +1474,11 @@ escribiendo precios (Fase 1b).
   (botón Cancelar, Devoluciones, Garantías). No entra: trimestrales (su pool queda quieto al pagarse)
   (lo de bajar de valor, abajo). Finanzas no cuenta ese renglón como plata que salió. Por defecto mío
   (**falta confirmar**): aviso a cada persona y mensaje en la orden; no hay botón para perdonarlo.
+  **Renglón de la diferencia rechazado por la base (2026-12-17, #4368, subido a `main` ese día, trae migración
+  `2026_12_17_000001_diferencia_de_bonificacion_en_comisiones`):** `comisiones` tenía única (orden, vendedor) y
+  la diferencia de una orden que sube después de pagada nunca se pudo abrir en producción: 500 con el cambio (o el
+  pago) ya guardado. Ahora la única lleva `complemento` (0 = el de siempre; todo segundo renglón se crea con
+  `complementoDe`). **Trampa:** las tablas hechas a mano en las pruebas no traían la llave; ya la traen.
   **Hueco 3, mismo día (subido a `main`, commit 9ed37857, sin migración):** cuando la orden BAJA de valor (quitar/cambiar
   producto, cancelar lo que falta, devolución, reembolso de garantía), `sincronizarValorOrden` ahora
   le baja el `valor_orden` también al renglón pagado (antes la meta del mes seguía contando lo

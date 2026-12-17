@@ -253,7 +253,13 @@ class AgregarItemsALaOrden
                     'motivo'      => $motivo,
                     'usuario_id'  => $usuario->id,
                 ]);
-                event(new InventarioActualizado((int) $origenId, (int) $productoId, 'reserva'));
+                // Que Reverb no conteste no puede tumbar el cambio (igual que
+                // al crear la orden). Sale al guardar, no con el stock bloqueado.
+                \Illuminate\Support\Facades\DB::afterCommit(function () use ($origenId, $productoId) {
+                    try {
+                        event(new InventarioActualizado((int) $origenId, (int) $productoId, 'reserva'));
+                    } catch (\Throwable) {}
+                });
 
                 // Si el stock sale de otra tienda, registrar para avisarle
                 if ($origenId !== (int) $orden->tienda_id) {
