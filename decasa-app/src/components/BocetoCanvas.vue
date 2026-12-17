@@ -303,7 +303,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     <!-- Modal expandido -->
     <Teleport to="body">
       <div v-if="expandido"
-        class="fixed inset-0 z-50 flex flex-col bg-white"
+        class="fixed inset-0 z-[100] flex flex-col bg-white"
         style="touch-action: none;">
 
         <!-- Barra de herramientas -->

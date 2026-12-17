@@ -115,7 +115,7 @@ abstract class TestCase extends BaseTestCase
         if (! \Illuminate\Support\Facades\Schema::hasTable('inventario_movimientos')) {
             \Illuminate\Support\Facades\Schema::create('inventario_movimientos', function ($t) {
                 $t->id(); $t->unsignedBigInteger('producto_id')->nullable(); $t->unsignedBigInteger('tienda_id')->nullable();
-                $t->string('tipo'); $t->integer('cantidad')->default(0); $t->string('motivo')->nullable();
+                $t->string('tipo'); $t->integer('cantidad')->default(0); $t->unsignedBigInteger('variante_id')->nullable(); $t->string('motivo')->nullable();
                 $t->unsignedBigInteger('usuario_id')->nullable(); $t->timestamps();
             });
         }

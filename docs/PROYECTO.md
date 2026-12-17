@@ -716,12 +716,27 @@ entregada"). Solo supervisor.
   garantía; lo que vuelve en el camión es devolución del conductor). Se devuelve
   lo que tiene en la casa (`cantidad_entregada`; en una orden `entregado`, todo;
   menos lo que esté en una garantía sin resolver), puede ser parte del renglón.
-- En el mismo paso entra el reemplazo: **catálogo** apartado en la tienda que
-  tenga libres (`GarantiaService::stockLibre` / `apartar`), **catálogo para
-  fabricar** o **diseño especial** (con su ficha de la declaración y bocetos);
-  los dos últimos nacen con producción y avisan al taller. Sin reemplazo
-  ("lo decide después") se comporta como antes: la orden entregada se reabre a
-  `pendiente_anticipo` y el producto se agrega en Editar.
+- En el mismo paso entra lo que se lleva, **uno o varios** (`items_nuevos`), montado
+  como en Nueva orden: del catálogo (de cualquier tienda), para fabricar,
+  personalizado, llevar a fábrica, diseño especial o mueble único. Lo que se
+  fabrica nace con producción y avisa al taller. No acepta restauración en una
+  venta, ni precio $0 en lo del taller (salvo obsequio), ni fecha pasada. Sin
+  reemplazo ("lo decide después", solo con la orden `entregado`) la orden se reabre
+  a `pendiente_anticipo` y el producto se agrega en Editar. El `reemplazo` viejo
+  (uno solo) se sigue aceptando para apps abiertas sin recargar.
+- **Cobrar la diferencia:** si la orden queda debiendo, la misma hoja pregunta "Paga ahora" o
+  "Queda debiendo" (`components/ordenes/PagoDiferencia.vue`, también en el botón "Cambiar" de
+  una orden en espera). Paga todo o una parte, hasta 4 medios, cada uno con comprobante, y la
+  tienda que recibe. No hay otra forma de cobrar: después de guardar el cambio cada pago entra
+  por `POST /ordenes/{id}/pagos`. Si el pago falla, el cambio queda y se abre "Registrar pago".
+- **"Ya se lo lleva"** (`entregar_ahora`): lo nuevo que ya está hecho sale del inventario como
+  entrega de mostrador; lo del taller queda pendiente. Sin marcarlo, queda por entregar.
+- `Orden::recalcularTotal` no revive el descuento por efectivo ya perdido (misma regla de Editar).
+- **Un solo formulario y una sola puerta:** `components/ordenes/FormularioProducto.vue`
+  (+ `utils/itemNuevo.js`) lo usan este cambio, Editar orden y el botón "Cambiar" de
+  cada producto; en el servidor todo pasa por `Services/AgregarItemsALaOrden`
+  (`OrdenController::update` y `CambioDeProducto`). Un campo nuevo de producto se
+  agrega ahí, no en una de las pantallas. Nueva orden tiene su propio formulario.
 - **Qué pasa con lo devuelto** (`devuelto`): va a una tienda o a la fábrica/bodega
   (`GET /devoluciones/destinos`) o sale como merma; y llega **ya** (entra de una),
   **programado** (fecha) o **con la entrega del nuevo**. La orden cambia en el

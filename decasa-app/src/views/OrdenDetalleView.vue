@@ -1294,9 +1294,11 @@ const puedeCambiarProducto = computed(() => {
     o.estado === 'entregado' || (Number(i.cantidad_entregada) || 0) > 0)
 })
 
-async function onCambioHecho() {
+async function onCambioHecho(r) {
   showCambio.value = false
   await cargarOrden()
+  // El cambio quedó pero el pago no entró: de una a registrarlo.
+  if (r?.pagoFallido) showPagoModal.value = true
 }
 
 // Lo que se le olvidó al vendedor en una orden ya entregada: entra ya
@@ -4654,6 +4656,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :orden="orden"
       :atajo="atajoProducto"
       @close="atajoProducto = null"
+      @pago-fallido="showPagoModal = true"
       @guardado="onOrdenEditada"
     />
 

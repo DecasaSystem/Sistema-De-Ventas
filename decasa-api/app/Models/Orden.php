@@ -902,11 +902,15 @@ class Orden extends Model
 
         $descuento    = min((float) $this->descuento_total, $subtotal);
         $baseCond     = max(0, $subtotal - $descuento);
-        $condicionado = min((float) $this->descuento_condicionado, $baseCond);
+        // El descuento por efectivo que ya se perdió (pagó con tarjeta) no
+        // vuelve solo porque la orden se recalcule: misma regla de Editar
+        // orden. La cifra se deja donde está, es el rastro de cuánto era.
+        $perdido      = $this->descuento_condicionado_revertido_at !== null;
+        $condicionado = $perdido ? 0.0 : min((float) $this->descuento_condicionado, $baseCond);
 
         $this->update([
             'descuento_total'        => $descuento,
-            'descuento_condicionado' => $condicionado,
+            'descuento_condicionado' => $perdido ? $this->descuento_condicionado : $condicionado,
             // El flete va encima, entero: ningún descuento lo rebaja.
             'valor_total'            => $baseCond - $condicionado + $this->costoEnvio(),
         ]);

@@ -38,8 +38,11 @@ use Illuminate\Support\Facades\DB;
  *     está para vender, o sale como merma.
  *  2. El reemplazo entra como renglón nuevo, por el mismo camino que una venta:
  *     de catálogo apartado en la tienda que lo tiene, de catálogo para
- *     fabricar, o un diseño especial. Cualquiera de los dos últimos entra a
- *     producción.
+ *     fabricar o personalizado, o un diseño especial. Lo que se fabrica entra a
+ *     producción. Puede ser más de uno (una cama por una base y un colchón).
+ *     Llega en `items_nuevos`, con todo lo que se puede decir de un producto en
+ *     Nueva orden (AgregarItemsALaOrden, la misma puerta de Editar orden).
+ *     `reemplazo` es la forma vieja, de una app abierta desde antes.
  *  3. El total se recalcula. Lo ya pagado no se toca: si lo nuevo vale más,
  *     el saldo sube y el cliente paga la diferencia; si vale menos, le queda a
  *     favor. La comisión sigue al valor, como en cualquier cambio.
@@ -63,7 +66,9 @@ class CambioDeProducto
     public static function ejecutar(Orden $orden, array $data, Usuario $quien): array
     {
         $reemplazo = $data['reemplazo'] ?? null;
-        $tipo      = $reemplazo['tipo'] ?? null;
+        $lista     = array_values($data['items_nuevos'] ?? []);
+        $tipo      = $lista ? 'items' : ($reemplazo['tipo'] ?? null);
+        self::revisarLista($orden, $lista);
 
         // Sin reemplazo, la orden queda abierta para editarla: eso solo tiene
         // sentido si ya estaba entregada (si no, sacarla de "en producción" o
@@ -99,10 +104,14 @@ class CambioDeProducto
 
         $fecha       = $data['fecha'] ?? now('America/Bogota')->toDateString();
         $plan        = self::planDevuelto($data, $item, $orden, (bool) $tipo);
+        $seLoLleva   = $lista && ! empty($data['entregar_ahora']);
+        if ($seLoLleva && $plan['recogida'] === 'con_entrega') {
+            self::fallar('Si ya se lleva el nuevo, no queda otra entrega para recoger lo que devuelve: di si ya está aquí o programa la recogida.');
+        }
         $valorViejo  = round($n * (float) $item->precio_unitario, 2);
         $nombreViejo = self::nombre($item);
 
-        $resultado = DB::transaction(function () use ($orden, $item, $data, $n, $fecha, $plan, $tipo, $reemplazo, $quien, $nombreViejo) {
+        $resultado = DB::transaction(function () use ($orden, $item, $data, $n, $fecha, $plan, $tipo, $reemplazo, $lista, $seLoLleva, $quien) {
             $orden = Orden::lockForUpdate()->findOrFail($orden->id);
 
             // En una orden entregada todo está en la casa. Si la caché dice
@@ -137,7 +146,12 @@ class CambioDeProducto
             }
 
             // 3. El reemplazo.
-            $nuevo = $tipo ? self::crearReemplazo($orden, $reemplazo, $data['motivo'], $quien) : null;
+            $origenes = [];
+            if ($lista) {
+                [$nuevos, $origenes] = self::crearLista($orden, $lista, $data['motivo'], $quien);
+            } else {
+                $nuevos = $tipo ? [self::crearReemplazo($orden, $reemplazo, $data['motivo'], $quien)] : [];
+            }
 
             $orden->recalcularTotal();
 
@@ -154,8 +168,8 @@ class CambioDeProducto
                 'estado'           => 'cambio',
                 'decidido_por_id'  => $quien->id,
                 'decidido_at'      => now(),
-                'notas_decision'   => $nuevo
-                    ? 'Se cambia por ' . self::nombre($nuevo) . self::comoSale($nuevo, $orden) . '.'
+                'notas_decision'   => $nuevos
+                    ? 'Se cambia por ' . self::listado($nuevos, $orden) . '.'
                     : 'El cliente lo cambia por otro producto.',
             ] + (Esquema::columna('devoluciones', 'destino') ? [
                 'destino'             => $plan['destino'],
@@ -167,41 +181,48 @@ class CambioDeProducto
             ] : []));
 
             // 4. La orden queda en lo que le toca con lo que tiene pendiente.
-            if ($nuevo) {
+            if ($nuevos) {
                 GarantiaService::ponerOrdenAlDia($orden);
             } else {
                 $orden->update(['estado' => 'pendiente_anticipo']);
             }
 
-            return compact('nuevo', 'devolucion');
+            // 5. Se lo llevó de una: baja del inventario y queda como una
+            //    entrega de mostrador. Lo del taller sigue pendiente.
+            $entregados = $seLoLleva ? self::entregarLoHecho($orden, $nuevos, $quien) : [];
+
+            return compact('nuevos', 'devolucion', 'origenes', 'entregados');
         });
 
-        /** @var OrdenItem|null $nuevo */
-        $nuevo = $resultado['nuevo'];
+        /** @var OrdenItem[] $nuevos */
+        $nuevos = $resultado['nuevos'];
         $orden->refresh()->load(['items', 'pagos']);
 
         // El valor de la orden cambió: la comisión tiene que seguirlo.
         ComisionController::sincronizarValorOrden($orden);
 
-        $valorNuevo = $nuevo ? round((int) $nuevo->cantidad * (float) $nuevo->precio_unitario, 2) : 0.0;
-        $diferencia = $nuevo ? round($valorNuevo - $valorViejo, 2) : null;
+        // Un obsequio no se cobra: no cuenta en la diferencia.
+        $valorNuevo = round(array_sum(array_map(
+            fn (OrdenItem $i) => $i->es_regalo ? 0 : (int) $i->cantidad * (float) $i->precio_unitario, $nuevos)), 2);
+        $diferencia = $nuevos ? round($valorNuevo - $valorViejo, 2) : null;
         $quedoVacia = $orden->items->filter->estaVivo()->isEmpty();
 
-        self::anotar($orden, $quien, $data, $n, $nombreViejo, $fecha, $plan, self::entraAlInventario($item), $nuevo, $diferencia);
+        self::anotar($orden, $quien, $data, $n, $nombreViejo, $fecha, $plan, self::entraAlInventario($item), $nuevos, $diferencia, $resultado['entregados']);
 
         if ($plan['recogida'] !== 'ya') {
             self::avisarRecogida($resultado['devolucion'], $orden, $nombreViejo);
         }
 
-        if ($nuevo && $nuevo->vaAlTaller()) {
-            self::avisarProduccion($orden, $nuevo);
+        foreach ($nuevos as $nuevo) {
+            if ($nuevo->vaAlTaller()) self::avisarProduccion($orden, $nuevo);
         }
+        AgregarItemsALaOrden::avisarTiendas($orden, $resultado['origenes'], 'cambio de producto');
 
         $saldo = $orden->saldoPendiente();
 
         return [
             'message' => match (true) {
-                ! $nuevo   => $quedoVacia
+                ! $nuevos  => $quedoVacia
                     ? 'Orden reabierta y sin productos: agrégale el reemplazo desde Editar para no dejarla vacía.'
                     : 'Orden reabierta. Ya puedes agregarle el producto nuevo desde Editar.',
                 $saldo > 0.5  => 'Cambio registrado. El cliente debe $' . number_format($saldo, 0, ',', '.') . '.',
@@ -214,7 +235,9 @@ class CambioDeProducto
             'valor_devuelto'  => $valorViejo,
             'valor_nuevo'     => $valorNuevo,
             'diferencia'      => $diferencia,
-            'orden_item_nuevo_id' => $nuevo?->id,
+            'orden_item_nuevo_id'   => $nuevos ? $nuevos[0]->id : null,
+            'entregados'      => count($resultado['entregados']),
+            'orden_items_nuevos_id' => array_map(fn (OrdenItem $i) => $i->id, $nuevos),
             'estado'          => $orden->estado,
             'valor_total'     => (float) $orden->valor_total,
             'total_pagado'    => $orden->totalPagado(),
@@ -435,8 +458,84 @@ class CambioDeProducto
 
     // ── El reemplazo ─────────────────────────────────────────────────────────
 
+    /** Lo que no se puede poner de reemplazo, antes de mover nada. */
+    private static function revisarLista(Orden $orden, array $lista): void
+    {
+        $soloRestauracion = $lista ? $orden->esSoloRestauracion() : false;
+
+        foreach ($lista as $i) {
+            $nombre = trim((string) ($i['nombre_custom'] ?? ''))
+                ?: (Producto::find($i['producto_id'] ?? 0)?->nombre ?? 'el producto nuevo');
+
+            // Ventas y restauraciones van en órdenes separadas.
+            if (! empty($i['es_restauracion']) && ! $soloRestauracion) {
+                self::fallar("Esta orden es una venta: la restauración de \"{$nombre}\" va en una orden aparte.");
+            }
+            // Con $0 lo que se fabrica queda "esperando cotización" y la orden
+            // se traba; un obsequio sí va en $0.
+            $vaAlTaller = empty($i['producto_unico']) && (empty($i['producto_id']) || ! empty($i['es_personalizado']));
+            if ($vaAlTaller && empty($i['es_regalo']) && (float) $i['precio_unitario'] <= 0) {
+                self::fallar("Ponle precio a \"{$nombre}\": con $0 la orden quedaría esperando cotización.");
+            }
+        }
+    }
+
     /**
-     * El renglón nuevo. Mismo esquema que Nueva orden: de stock se aparta en
+     * Los renglones nuevos, por la misma puerta de Editar orden.
+     *
+     * @return array{0: OrdenItem[], 1: array<int,string[]>}
+     */
+    private static function crearLista(Orden $orden, array $lista, string $motivo, Usuario $quien): array
+    {
+        $r = AgregarItemsALaOrden::agregar($orden, $lista, $quien, "Cambio de producto — orden {$orden->referencia}");
+
+        foreach ($r['items'] as $nuevo) {
+            if (! $nuevo->vaAlTaller()) continue;
+            // Al taller le dice por qué le llegó trabajo de una orden entregada.
+            Produccion::where('orden_item_id', $nuevo->id)->update(['motivo_retraso' => 'Cambio de producto: ' . $motivo]);
+            // La tela se aparta sin frenar el cambio (ver crearReemplazo).
+            ConsumoTelas::sincronizarItem($nuevo, $orden, false);
+        }
+
+        return [$r['items'], $r['origenes']];
+    }
+
+    /**
+     * El cliente se lleva ahora lo nuevo que ya está hecho.
+     *
+     * @param  OrdenItem[] $nuevos
+     * @return string[]    los nombres de lo que salió
+     */
+    private static function entregarLoHecho(Orden $orden, array $nuevos, Usuario $quien): array
+    {
+        $salen = collect($nuevos)->map(fn (OrdenItem $i) => $i->fresh())
+            ->filter(fn (OrdenItem $i) => ! $i->vaAlTaller() && ! $i->esperaTela() && $i->pendienteEntregar() > 0);
+        if ($salen->isEmpty()) {
+            self::fallar('Lo nuevo todavía no está hecho (o le falta definir la tela): no se puede marcar como entregado.');
+        }
+
+        EntregaService::entregarEnMostrador(
+            $orden->fresh(), $salen->mapWithKeys(fn ($i) => [$i->id => $i->pendienteEntregar()])->all(), $quien,
+            'Se lo llevó al hacer el cambio de producto: sin acta.',
+        );
+        self::alDiaTrasEntregar($orden);
+
+        return $salen->map(fn ($i) => self::nombre($i))->values()->all();
+    }
+
+    /** Con todo en la casa la orden queda entregada; si falta algo, en lo que le toque. */
+    private static function alDiaTrasEntregar(Orden $orden): void
+    {
+        $orden->refresh()->load('items.produccion');
+        if ($orden->todoEntregado()) {
+            if ($orden->estado !== 'entregado') $orden->update(['estado' => 'entregado']);
+        } else {
+            GarantiaService::ponerOrdenAlDia($orden);
+        }
+    }
+
+    /**
+     * El renglón nuevo de la forma vieja (`reemplazo`). Mismo esquema que Nueva orden: de stock se aparta en
      * la tienda escogida (solo si hay libres de verdad); para fabricar o de
      * diseño especial nace con su producción pendiente.
      *
@@ -621,21 +720,23 @@ class CambioDeProducto
 
     /** Queda escrito en el hilo de la orden, donde la gente ya mira. */
     private static function anotar(Orden $orden, Usuario $quien, array $data, int $n, string $nombreViejo, string $fecha,
-                                   array $plan, bool $entraAlInventario, ?OrdenItem $nuevo, ?float $diferencia): void
+                                   array $plan, bool $entraAlInventario, array $nuevos, ?float $diferencia, array $entregados = []): void
     {
         $msg = "🔁 Se devolvió {$n} × {$nombreViejo} el " . Carbon::parse($fecha)->format('d/m/Y')
              . ". Motivo: {$data['motivo']}. "
              . self::textoDestino($plan, $entraAlInventario) . ' ';
 
-        if (! $nuevo) {
+        if (! $nuevos) {
             $msg .= 'La orden vuelve a estar abierta para el cambio.';
         } else {
-            $msg .= "Se cambia por {$nuevo->cantidad} × " . self::nombre($nuevo) . self::comoSale($nuevo, $orden) . '. '
+            $msg .= 'Se cambia por ' . self::listado($nuevos, $orden) . '. '
                   . (abs((float) $diferencia) < 0.01 ? 'Sin diferencia de valor.'
                     : ($diferencia > 0
                         ? 'El valor de la venta sube $' . number_format($diferencia, 0, ',', '.') . '.'
                         : 'El valor de la venta baja $' . number_format(-$diferencia, 0, ',', '.') . '.'));
         }
+
+        if ($entregados) $msg .= ' Ya se llevó: ' . implode(', ', $entregados) . '.';
 
         OrdenMensaje::delSistema([
             'orden_id'   => $orden->id,
@@ -666,10 +767,21 @@ class CambioDeProducto
         }
     }
 
+    /** "1 × Sofá Milán (de El Edén) y 2 × Cojín (se manda a fabricar)". */
+    private static function listado(array $nuevos, Orden $orden): string
+    {
+        return collect($nuevos)
+            ->map(fn (OrdenItem $i) => "{$i->cantidad} × " . self::nombre($i) . self::comoSale($i, $orden))
+            ->join(', ', ' y ');
+    }
+
     private static function comoSale(OrdenItem $nuevo, Orden $orden): string
     {
+        if ($nuevo->producto_unico)                  return ' (mueble único, ya está hecho)';
         if ($nuevo->tipo_item === 'diseno_especial') return ' (diseño especial, se manda a fabricar)';
-        if ($nuevo->es_personalizado)                return ' (se manda a fabricar)';
+        if ($nuevo->fabricar_pedido)                 return ' (se manda a fabricar)';
+        if ($nuevo->es_personalizado)                return ' (personalizado, se manda a fabricar)';
+        if ($nuevo->retapizar)                       return ' (pasa primero por la fábrica)';
 
         $tiendaId = $nuevo->tienda_origen_id ?? $orden->tienda_id;
 

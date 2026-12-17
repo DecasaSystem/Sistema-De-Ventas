@@ -4,30 +4,25 @@
  *
  * No es garantía (no se dañó) ni lo que devuelve el conductor en la puerta: es
  * el respaldo para cuando, días después, lo quiere cambiar. En un solo paso se
- * escoge qué devuelve y qué se lleva:
- *  - del catálogo, de la tienda que lo tenga libre (se aparta),
- *  - del catálogo, para fabricar,
- *  - un diseño especial (entra a producción y pide su declaración),
- *  - o "lo decide después": la orden se reabre y el producto se agrega en
- *    Editar (solo con la orden entregada, como antes).
+ * escoge qué devuelve y qué se lleva. Lo que se lleva se monta con el mismo
+ * formulario de "Agregar producto" (FormularioProducto): del catálogo, para
+ * fabricar, personalizado, diseño especial o mueble único, con todo lo que pide
+ * Nueva orden, y puede ser más de uno. O "lo decide después": la orden se
+ * reabre y el producto se agrega en Editar (solo con la orden entregada).
  *
  * Lo ya pagado se queda: si lo nuevo vale más, la venta sube y paga la
  * diferencia; si vale menos, le queda a favor. Lo hace un supervisor.
  */
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { hoyBogota } from '@/utils/fechas'
-import api from '@/api'
 import { useToast } from '@/composables/useToast'
-import InputPesos from '@/components/common/InputPesos.vue'
-import AppSpinner from '@/components/common/AppSpinner.vue'
-import { getStockParaCambio } from '@/api/garantias'
+import FormularioProducto from '@/components/ordenes/FormularioProducto.vue'
+import PagoDiferencia from '@/components/ordenes/PagoDiferencia.vue'
+import { itemNuevoParaEnviar } from '@/utils/itemNuevo'
 import { cambiarProductoEntregado } from '@/api/ordenes'
 import { getDestinosDevolucion } from '@/api/devoluciones'
-import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
 import { pesos } from '@/components/garantias/garantias'
-import {
-  XMarkIcon, MagnifyingGlassIcon, BuildingStorefrontIcon, WrenchScrewdriverIcon, PencilIcon, ClockIcon,
-} from '@heroicons/vue/24/outline'
+import { XMarkIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({ orden: { type: Object, required: true } })
 const emit  = defineEmits(['cerrar', 'hecho'])
@@ -61,95 +56,24 @@ watch(itemId, () => {
   cantidad.value = maxDev.value || 1
   ponerDestinoPorDefecto()
 })
-watch(cantidad, (n) => { cantNueva.value = n })
 
 // ── Qué se lleva ────────────────────────────────────────────────────────────
 const permiteDespues = computed(() => props.orden.estado === 'entregado')
-const OPCIONES = computed(() => [
-  { v: 'catalogo',        t: 'Del catálogo',     d: 'De una tienda o para fabricar', icon: BuildingStorefrontIcon },
-  { v: 'diseno_especial', t: 'Diseño especial',  d: 'A la medida, se fabrica',       icon: PencilIcon },
-  ...(permiteDespues.value
-    ? [{ v: 'despues', t: 'Lo decide después', d: 'Se reabre y se agrega en Editar', icon: ClockIcon }]
-    : []),
-])
-const tipo      = ref('catalogo')
-const cantNueva = ref(cantidad.value)
-const precio    = ref(0)
-const fechaEntrega = ref('')
+const despues  = ref(false)      // "lo decide después"
+const nuevos   = ref([])         // los ya agregados (FormularioProducto)
+const form     = ref(null)
 
-// Del catálogo
-const busqueda      = ref('')
-const resultados    = ref([])
-const productoNuevo = ref(null)
-const stock         = ref(null)
-const cargandoStock = ref(false)
-const varianteId    = ref(null)
-const comboId       = ref(null)
-const tiendaId      = ref(null)
-const fabricar      = ref(false)
-// Lo que se manda a fabricar casi nunca sale idéntico: otras patas, otro
-// acabado. Va al taller como las notas de Nueva orden.
-const notasTaller   = ref('')
+// Una restauración va en una orden aparte de las ventas.
+const ordenDeRestauracion = computed(() => props.orden.serie === 'R'
+  || ((props.orden.items ?? []).length > 0 && props.orden.items.every(i => i.es_restauracion)))
 
-let tBusqueda = null
-watch(busqueda, (q) => {
-  clearTimeout(tBusqueda)
-  if (q.trim().length < 2) { resultados.value = []; return }
-  tBusqueda = setTimeout(async () => {
-    try {
-      const { data } = await api.get('/productos', { params: { search: q.trim(), limit: 12 }, silencioso: true })
-      resultados.value = data
-    } catch { resultados.value = [] }
-  }, 300)
-})
-
-async function cargarStock({ conPrecio = false } = {}) {
-  if (!productoNuevo.value) return
-  cargandoStock.value = true
-  try {
-    const { data } = await getStockParaCambio({
-      producto_id: productoNuevo.value.id,
-      variante_id: varianteId.value || undefined,
-      combo_config_id: comboId.value || undefined,
-    })
-    stock.value = data
-    if (conPrecio) precio.value = data.precio_sugerido
-    // Si la tienda escogida ya no alcanza, se suelta.
-    const t = data.tiendas.find(x => x.tienda_id === tiendaId.value)
-    if (!t || t.libres < cantNueva.value) tiendaId.value = null
-  } catch (e) {
-    toast.error(e.response?.data?.message || 'No se pudo consultar el inventario.')
-  } finally {
-    cargandoStock.value = false
-  }
-}
-
-function escogerProducto(p) {
-  productoNuevo.value = p
-  busqueda.value = ''; resultados.value = []
-  varianteId.value = null; comboId.value = null; tiendaId.value = null; fabricar.value = false
-  cargarStock({ conPrecio: true })
-}
-function quitarProducto() {
-  productoNuevo.value = null; stock.value = null; tiendaId.value = null; fabricar.value = false
-}
-watch(cantNueva, (n) => {
-  const t = stock.value?.tiendas.find(x => x.tienda_id === tiendaId.value)
-  if (t && t.libres < n) tiendaId.value = null
-})
-
-// Diseño especial: lo mismo que pide la ficha de la declaración.
-const especial = ref({ nombre: '', ancho: '', largo: '', alto: '', tela: '', madera: '', detalles: '' })
-const bocetos  = ref([])   // { file, preview }
-
-async function agregarBoceto(e) {
-  for (const original of Array.from(e.target.files ?? [])) {
-    if (bocetos.value.length >= 8) break
-    const file = await comprimirAlTomar(original)
-    bocetos.value.push({ file, preview: URL.createObjectURL(file) })
-  }
-  e.target.value = ''
-}
+// Lo que ya está hecho se lo puede llevar de una; lo del taller queda pendiente.
+const hecho = (i) => i.producto_unico
+  || (!i.es_personalizado && !i.retapizar && !i.es_restauracion && !i.tela_por_definir)
+const hayHecho    = computed(() => !despues.value && (nuevos.value.some(hecho) || !!form.value?.pendienteHecho))
+const todoHecho   = computed(() => nuevos.value.every(hecho) && (!form.value?.hayPendiente || form.value.pendienteHecho))
+const seLoLleva   = ref(false)
+const entregarAhora = computed(() => seLoLleva.value && hayHecho.value)
 
 // ── Lo que devuelve: a dónde va y cuándo se recoge ─────────────────────────
 // La orden cambia de una al guardar. Lo que se puede dejar para después es
@@ -175,23 +99,29 @@ onMounted(async () => {
 const RECOGIDAS = computed(() => [
   { v: 'ya',          t: 'Ya está aquí', d: 'Entra de una' },
   { v: 'programada',  t: 'Programar',    d: 'Se recoge otro día' },
-  ...(tipo.value !== 'despues' ? [{ v: 'con_entrega', t: 'Con el nuevo', d: 'Al llevarle el reemplazo' }] : []),
+  // Si ya se lleva el nuevo no hay otra entrega con la cual recogerlo.
+  ...(!despues.value && !entregarAhora.value ? [{ v: 'con_entrega', t: 'Con el nuevo', d: 'Al llevarle el reemplazo' }] : []),
 ])
 
-watch(tipo, (t) => {
-  if (t === 'despues' && recogida.value === 'con_entrega') recogida.value = 'programada'
-  if (t === 'diseno_especial') precio.value = 0
-  if (t === 'catalogo' && stock.value) precio.value = stock.value.precio_sugerido
+watch(() => despues.value || entregarAhora.value, (d) => {
+  if (d && recogida.value === 'con_entrega') recogida.value = 'programada'
 })
 
 // ── La cuenta ───────────────────────────────────────────────────────────────
 const valorViejo = computed(() => (Number(item.value?.precio_unitario) || 0) * (Number(cantidad.value) || 0))
-const valorNuevo = computed(() => tipo.value === 'despues' ? 0 : (Number(precio.value) || 0) * (Number(cantNueva.value) || 0))
+// Cuenta también lo que está escrito y todavía no se ha tocado "Agregar".
+const valorNuevo = computed(() => despues.value ? 0
+  : nuevos.value.reduce((s, i) => s + (Number(i.precio_unitario) || 0) * (Number(i.cantidad) || 1), 0)
+    + (form.value?.valorPendiente ?? 0))
+const descuento = computed(() => despues.value ? 0
+  : nuevos.value.reduce((s, i) => s + (Number(i._descuento) || 0) * (Number(i.cantidad) || 1), 0)
+    + (form.value?.descuentoPendiente ?? 0))
 const diferencia = computed(() => valorNuevo.value - valorViejo.value)
 const saldoDespues = computed(() => (Number(props.orden.saldo_pendiente) || 0) + diferencia.value)
 
 // ── Guardar ─────────────────────────────────────────────────────────────────
 const guardando = ref(false)
+const cobro     = ref(null)   // PagoDiferencia
 
 const falta = computed(() => {
   if (!item.value) return 'Escoge qué devuelve.'
@@ -200,36 +130,34 @@ const falta = computed(() => {
   if (!destinoSel.value) return 'Escoge a dónde va lo que devuelve.'
   if (recogida.value === 'programada' && !fechaRecogida.value) return 'Escoge qué día se recoge.'
   if (recogida.value === 'programada' && fechaRecogida.value < hoy) return 'La recogida no puede ser un día que ya pasó.'
-  if (tipo.value === 'despues') return null
-  if (!(cantNueva.value >= 1)) return 'Cuántos se lleva.'
-  if (tipo.value === 'catalogo') {
-    if (!productoNuevo.value) return 'Busca el producto nuevo.'
-    if (!fabricar.value && !tiendaId.value) return 'Escoge de qué tienda sale o mándalo a fabricar.'
-    if (precio.value === '' || precio.value === null) return 'Ponle precio.'
-  }
-  if (tipo.value === 'diseno_especial') {
-    if (especial.value.nombre.trim().length < 2) return 'Escribe qué mueble es.'
-    if (!(Number(precio.value) > 0)) return 'Ponle precio al diseño especial.'
-  }
+  if (!despues.value && !nuevos.value.length && !form.value?.hayPendiente) return 'Escoge qué se lleva.'
   return null
 })
-
-async function subirBocetos() {
-  const urls = []
-  for (const b of bocetos.value) {
-    const fd = new FormData()
-    fd.append('foto', await comprimirImagen(b.file), 'boceto.jpg')
-    fd.append('folder', 'bocetos')
-    urls.push((await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data.url)
-  }
-  return urls
-}
 
 async function guardar() {
   if (falta.value) { toast.error(falta.value); return }
   if (guardando.value) return
+  // Antes de agregar lo escrito: si falta decir cómo paga, el formulario se queda como está.
+  const faltaPago = despues.value ? null : cobro.value?.validar()
+  if (faltaPago) { toast.error(faltaPago); return }
   guardando.value = true
+  // Lo que quedó escrito sin tocar "Agregar" se suma solo; si le falta algo, ya se avisó.
+  if (!despues.value && form.value?.hayPendiente && !(await form.value.agregar())) {
+    guardando.value = false
+    return
+  }
+  // Con lo agregado ya fijo: la cuenta que se valida es la que se guarda.
+  await nextTick()
+  const problema = despues.value ? null : cobro.value?.validar()
+  if (problema) {
+    toast.error(problema)
+    guardando.value = false
+    return
+  }
   try {
+    // Los comprobantes primero: si falla la red, no se ha movido nada.
+    if (!despues.value) await cobro.value?.subir()
+    const cobrar = despues.value ? null : cobro.value?.preparar()
     const payload = {
       orden_item_id: item.value.id,
       cantidad: Number(cantidad.value),
@@ -241,38 +169,30 @@ async function guardar() {
         fecha_recogida: recogida.value === 'programada' ? fechaRecogida.value : null,
       },
     }
-    if (tipo.value === 'catalogo') {
-      payload.reemplazo = {
-        tipo: 'catalogo',
-        producto_id: productoNuevo.value.id,
-        variante_id: varianteId.value || null,
-        combo_config_id: comboId.value || null,
-        fabricar: fabricar.value,
-        tienda_id: fabricar.value ? null : tiendaId.value,
-        notas: fabricar.value ? (notasTaller.value.trim() || null) : null,
-        cantidad: Number(cantNueva.value),
-        precio_unitario: Number(precio.value) || 0,
-        fecha_entrega_prom: fechaEntrega.value || null,
-      }
-    } else if (tipo.value === 'diseno_especial') {
-      const e = especial.value
-      payload.reemplazo = {
-        tipo: 'diseno_especial',
-        nombre: e.nombre.trim(),
-        ancho: e.ancho.trim() || null, largo: e.largo.trim() || null, alto: e.alto.trim() || null,
-        tela: e.tela.trim() || null, madera: e.madera.trim() || null, detalles: e.detalles.trim() || null,
-        boceto_urls: await subirBocetos(),
-        cantidad: Number(cantNueva.value),
-        precio_unitario: Number(precio.value) || 0,
-        fecha_entrega_prom: fechaEntrega.value || null,
-      }
+    if (!despues.value) {
+      payload.items_nuevos   = nuevos.value.map(itemNuevoParaEnviar)
+      payload.entregar_ahora = entregarAhora.value
     }
 
     const { data } = await cambiarProductoEntregado(props.orden.id, payload)
-    toast.success(data.message, 9000)
-    emit('hecho', data)
+    // El cambio ya quedó. El pago entra como cualquier abono; si falla, se dice
+    // y se abre "Registrar pago" para no volver a hacer el cambio.
+    let pagoFallido = false
+    if (cobrar) {
+      try {
+        await cobro.value.pagar(cobrar)
+        toast.success('Cambio y pago registrados.', 9000)
+      } catch (e) {
+        pagoFallido = true
+        toast.error('El cambio quedó guardado, pero el pago no: '
+          + (e.response?.data?.message || 'falló la conexión') + ' Regístralo en "Registrar pago".', 12000)
+      }
+    } else {
+      toast.success(data.message, 9000)
+    }
+    emit('hecho', { ...data, pagoFallido })
   } catch (e) {
-    toast.error(e.response?.data?.message || 'No se pudo registrar el cambio.', 7000)
+    toast.error(e.response?.data?.message || e.message || 'No se pudo registrar el cambio.', 7000)
   } finally {
     guardando.value = false
   }
@@ -319,148 +239,36 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
           <!-- 2. Lo que se lleva -->
           <section class="space-y-2">
             <p class="text-xs font-semibold text-gray-500 uppercase">2 · Qué se lleva</p>
-            <div class="grid gap-2" :class="OPCIONES.length === 3 ? 'grid-cols-3' : 'grid-cols-2'">
-              <button
-                v-for="o in OPCIONES" :key="o.v" type="button" @click="tipo = o.v"
-                :class="['flex flex-col items-start gap-1 text-left rounded-xl px-3 py-2.5 border-2 transition-colors',
-                  tipo === o.v ? 'border-blue-500' : 'border-gray-200 hover:border-gray-300']"
-              >
-                <component :is="o.icon" :class="['w-4 h-4', tipo === o.v ? 'text-blue-600' : 'text-gray-500']" />
-                <span :class="['text-xs font-semibold', tipo === o.v ? 'text-blue-800' : 'text-gray-700']">{{ o.t }}</span>
-                <span class="text-[10px] text-gray-400 leading-tight">{{ o.d }}</span>
-              </button>
-            </div>
+            <label v-if="permiteDespues" class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+              <input v-model="despues" type="checkbox" class="rounded" />
+              Todavía no sabe: lo decide después
+            </label>
+            <FormularioProducto
+              v-show="!despues"
+              ref="form"
+              v-model="nuevos"
+              :orden="orden"
+              :cantidad-inicial="Number(cantidad) || 1"
+              :con-restauracion="ordenDeRestauracion"
+              exige-precio
+            />
 
-            <!-- Del catálogo -->
-            <template v-if="tipo === 'catalogo'">
-              <div v-if="!productoNuevo">
-                <div class="relative">
-                  <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input v-model="busqueda" placeholder="Buscar el producto nuevo…" class="w-full rounded-xl border border-gray-200 pl-9 pr-3 py-2 text-sm" />
-                </div>
-                <!-- En la lista y no flotando: dentro de la hoja con scroll, un
-                     menú flotante queda cortado abajo en el celular. -->
-                <div v-if="resultados.length" class="mt-1 bg-white border border-gray-200 rounded-xl max-h-56 overflow-y-auto">
-                  <button v-for="p in resultados" :key="p.id" type="button" @click="escogerProducto(p)"
-                    class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex justify-between gap-2">
-                    <span class="truncate">{{ p.nombre }}</span>
-                    <span class="text-[11px] text-gray-400 shrink-0">{{ p.categoria }}</span>
-                  </button>
-                </div>
-              </div>
-              <div v-else class="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2">
-                <span class="text-sm font-semibold text-gray-800 truncate">{{ productoNuevo.nombre }}</span>
-                <button type="button" @click="quitarProducto" class="text-xs text-blue-600 font-semibold">Cambiar</button>
-              </div>
+            <label v-if="hayHecho" class="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+              <input v-model="seLoLleva" type="checkbox" class="rounded mt-0.5" />
+              <span>
+                Ya se lo lleva (o ya se lo entregaron)
+                <span class="block text-[11px] text-gray-500">
+                  {{ todoHecho ? 'Sale del inventario y queda entregado.' : 'Solo lo que ya está hecho; lo del taller queda por entregar.' }}
+                  Si no lo marcas, queda pendiente por entregar.
+                </span>
+              </span>
+            </label>
 
-              <div v-if="productoNuevo && stock && (stock.variantes.length || stock.opciones.length)" class="grid grid-cols-2 gap-2">
-                <select v-if="stock.variantes.length" v-model="varianteId" @change="cargarStock({ conPrecio: true })" :class="inputCls">
-                  <option :value="null">Sin tela / variante</option>
-                  <option v-for="v in stock.variantes" :key="v.id" :value="v.id">{{ v.texto }}</option>
-                </select>
-                <select v-if="stock.opciones.length" v-model="comboId" @change="cargarStock({ conPrecio: true })" :class="inputCls">
-                  <option :value="null">Sin opción</option>
-                  <option v-for="o in stock.opciones" :key="o.id" :value="o.id">{{ o.texto }}</option>
-                </select>
-              </div>
-
-              <div v-if="productoNuevo">
-                <label class="block text-xs font-semibold text-gray-500 mb-1.5">
-                  ¿De dónde sale? <span class="font-normal text-gray-400">— libres de verdad (lo apartado para otras órdenes no cuenta)</span>
-                </label>
-                <AppSpinner v-if="cargandoStock" />
-                <div v-else class="space-y-1.5">
-                  <button
-                    v-for="t in stock?.tiendas ?? []" :key="t.tienda_id" type="button"
-                    :disabled="t.libres < cantNueva"
-                    @click="tiendaId = t.tienda_id; fabricar = false"
-                    :class="['w-full flex justify-between items-center rounded-xl px-3 py-2 border-2 text-sm transition-colors disabled:opacity-40',
-                      tiendaId === t.tienda_id && !fabricar ? 'border-teal-500' : 'border-gray-200']"
-                  >
-                    <span class="text-gray-800">{{ t.nombre }}</span>
-                    <span :class="['text-xs font-semibold rounded-full px-2 py-0.5', t.libres >= cantNueva ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600']">
-                      {{ t.libres }} libre{{ t.libres === 1 ? '' : 's' }}
-                    </span>
-                  </button>
-                  <p v-if="stock && !stock.tiendas.some(t => t.libres >= cantNueva)" class="text-[11px] text-amber-700">
-                    No hay {{ cantNueva > 1 ? `${cantNueva} libres` : 'uno libre' }} en ninguna tienda.
-                  </p>
-                  <button
-                    type="button" @click="fabricar = true; tiendaId = null"
-                    :class="['w-full text-left rounded-xl px-3 py-2 border-2 text-sm transition-colors', fabricar ? 'border-teal-500' : 'border-gray-200']"
-                  >
-                    <span class="flex items-center gap-1.5 font-semibold text-gray-800">
-                      <WrenchScrewdriverIcon class="w-4 h-4 text-gray-500" /> Mandarlo a fabricar
-                    </span>
-                    <span class="block text-[11px] text-gray-500">Entra a producción como un pedido para fabricar.</span>
-                  </button>
-                  <div v-if="fabricar">
-                    <label class="block text-xs font-semibold text-gray-500 mb-1.5">Notas para el taller <span class="font-normal text-gray-400">— opcional</span></label>
-                    <textarea v-model="notasTaller" rows="2" :class="inputCls + ' resize-none'"
-                      placeholder="Ej: patas en negro mate, sin botones en el espaldar, laca nogal…" />
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <!-- Diseño especial -->
-            <template v-if="tipo === 'diseno_especial'">
-              <input v-model="especial.nombre" placeholder="Qué mueble es. Ej: Sofá en L a la medida" :class="inputCls" />
-              <div class="grid grid-cols-3 gap-2">
-                <input v-model="especial.ancho" placeholder="Ancho" :class="inputCls" />
-                <input v-model="especial.largo" placeholder="Largo" :class="inputCls" />
-                <input v-model="especial.alto"  placeholder="Alto"  :class="inputCls" />
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <input v-model="especial.tela"   placeholder="Tela"   :class="inputCls" />
-                <input v-model="especial.madera" placeholder="Madera" :class="inputCls" />
-              </div>
-              <textarea v-model="especial.detalles" rows="2" placeholder="Detalles para el taller y el cliente" :class="inputCls + ' resize-none'" />
-              <div>
-                <div class="flex flex-wrap gap-1.5">
-                  <div v-for="(b, k) in bocetos" :key="b.preview" class="relative">
-                    <img :src="b.preview" class="w-14 h-14 rounded-lg object-cover border border-gray-100" />
-                    <button type="button" @click="bocetos.splice(k, 1)"
-                      class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-gray-700 text-white flex items-center justify-center">
-                      <XMarkIcon class="w-3 h-3" />
-                    </button>
-                  </div>
-                  <label v-if="bocetos.length < 8"
-                    class="w-14 h-14 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center text-[10px] text-gray-500 text-center cursor-pointer">
-                    + Boceto
-                    <input type="file" accept="image/*" multiple class="hidden" @change="agregarBoceto" />
-                  </label>
-                </div>
-                <p class="text-[11px] text-gray-400 mt-1">
-                  Con esto se arma la ficha de la declaración de diseños especiales: después de guardar,
-                  la orden te pide mandarla a firmar.
-                </p>
-              </div>
-            </template>
-
-            <p v-if="tipo === 'despues'" class="text-[11px] text-gray-600 bg-gray-100 rounded-lg px-2.5 py-2">
+            <p v-if="despues" class="text-[11px] text-gray-600 bg-gray-100 rounded-lg px-2.5 py-2">
               Lo devuelto deja de cobrarse y la orden vuelve a estar abierta. El producto nuevo se agrega desde
               <strong>Editar orden</strong>. Mientras tanto, lo que pagó queda a su favor.
             </p>
 
-            <!-- Cantidad, precio y fecha del nuevo -->
-            <div v-if="tipo !== 'despues' && (tipo === 'diseno_especial' || productoNuevo)" class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Cantidad</label>
-                <input v-model.number="cantNueva" type="number" min="1" :class="inputCls" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Precio unitario</label>
-                <InputPesos v-model="precio" :class="inputCls" />
-              </div>
-              <div v-if="tipo === 'diseno_especial' || fabricar" class="col-span-2">
-                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Fecha prometida <span class="font-normal text-gray-400">— opcional</span></label>
-                <input v-model="fechaEntrega" type="date" :class="inputCls" />
-              </div>
-              <p v-if="tipo === 'catalogo' && stock" class="col-span-2 text-[11px] text-gray-400 -mt-1">
-                Precio de lista: {{ pesos(stock.precio_sugerido) }}.
-              </p>
-            </div>
           </section>
 
           <!-- 3. Lo que devuelve: a dónde va y cuándo -->
@@ -507,12 +315,16 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
           </section>
 
           <!-- 4. La cuenta -->
-          <section v-if="item && (tipo !== 'catalogo' || productoNuevo)" class="rounded-xl border border-gray-200 p-3 space-y-1 text-xs">
+          <p v-if="item && (despues || nuevos.length || form?.hayPendiente)" class="text-xs font-semibold text-gray-500 uppercase">4 · La cuenta</p>
+          <section v-if="item && (despues || nuevos.length || form?.hayPendiente)" class="!mt-2 rounded-xl border border-gray-200 p-3 space-y-1 text-xs">
             <div class="flex justify-between text-gray-600">
               <span>Lo que devuelve</span><span>− {{ pesos(valorViejo) }}</span>
             </div>
-            <div v-if="tipo !== 'despues'" class="flex justify-between text-gray-600">
-              <span>Lo que se lleva</span><span>+ {{ pesos(valorNuevo) }}</span>
+            <div v-if="!despues" class="flex justify-between text-gray-600">
+              <span>Lo que se lleva</span><span>+ {{ pesos(valorNuevo + descuento) }}</span>
+            </div>
+            <div v-if="descuento > 0.5" class="flex justify-between text-green-700">
+              <span>Descuento</span><span>− {{ pesos(descuento) }}</span>
             </div>
             <div class="flex justify-between font-semibold pt-1 border-t border-gray-100"
               :class="diferencia > 0.5 ? 'text-amber-700' : diferencia < -0.5 ? 'text-green-700' : 'text-gray-700'">
@@ -525,12 +337,21 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
               <template v-else-if="saldoDespues < -0.5">Le quedan <strong>{{ pesos(-saldoDespues) }}</strong> a favor.</template>
               <template v-else>Queda a paz y salvo.</template>
             </p>
+            <p v-if="diferencia > 0.5 && !descuento" class="text-[11px] text-gray-500">
+              ¿Le vas a hacer descuento? Se pone arriba, en "Descuento c/u" del producto que se lleva.
+            </p>
           </section>
+
+          <!-- 5. Cómo paga lo que queda debiendo -->
+          <div v-if="item && !despues && saldoDespues > 0.5 && (nuevos.length || form?.hayPendiente)" class="space-y-2">
+            <p class="text-xs font-semibold text-gray-500 uppercase">5 · Cómo paga {{ pesos(saldoDespues) }}</p>
+            <PagoDiferencia ref="cobro" :orden="orden" :saldo="saldoDespues" />
+          </div>
         </div>
 
         <div class="flex gap-2.5 p-5 pt-3 border-t border-gray-100">
           <button @click="emit('cerrar')" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5">Cancelar</button>
-          <button @click="guardar" :disabled="!!falta || guardando" :title="falta || ''"
+          <button @click="guardar" :disabled="guardando"
             class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-blue-700 disabled:opacity-50">
             {{ guardando ? 'Guardando...' : 'Registrar cambio' }}
           </button>

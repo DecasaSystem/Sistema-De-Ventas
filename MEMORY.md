@@ -1271,6 +1271,25 @@ escribiendo precios (Fase 1b).
   confirmar**): mismas condiciones que el botón Editar (no en orden que ya salió ni pasados los 5/8 días de garantía;
   ahí sigue "Pedir cambio de dinero"), solo lo que no se ha entregado, y "Quitar" no sale si es el único producto
   (para eso está cancelar). Visto con servidor falso (390 px, claro y oscuro).
+- **Cambiar un producto es montar uno como en Nueva orden, antes y después de entregar** (usuario, 2026-12-17, **subido
+  a `main`** ese día, sin migración, rama `claude/product-change-options-order-107277`). Queja: en lo ya entregado no salía
+  "fabricar" (estaba escondido tras escoger el producto y solo pedía notas) y el diseño especial pedía menos que Nueva
+  orden. Ahora los dos caminos usan el mismo `FormularioProducto.vue` y `Services/AgregarItemsALaOrden`: del catálogo,
+  para fabricar, personalizado, diseño especial, mueble único (y restauración en Editar), con tela, medidas, bocetos
+  (también dibujados), ficha, cotizador de IA, descuento, obsequio y fecha. Detalle en `docs/PROYECTO.md` §6.9c.
+  Por defecto mío (**falta confirmar**): en lo entregado se puede llevar varios productos a cambio de uno; lo del
+  taller exige precio salvo obsequio; "Consultar costo" no se ofrece (dejaría la orden esperando cotización);
+  cualquier producto del catálogo se puede personalizar, no solo los marcados. Pendiente de decidir: Editar orden
+  sigue dejando meter una restauración en una venta (Nueva orden no deja). Visto con servidor falso (390 px, claro y
+  oscuro). El "Hay en:" de otras tiendas solo le sale a supervisor o quien maneja Producción.
+  **Cobro de la diferencia (mismo día, usuario: "le toca pagar el resto… descuento, cuánto va a pagar, comprobante"):**
+  `PagoDiferencia.vue` en los dos caminos, obliga a decir si paga ahora (todo o parte) o queda debiendo. "Ya se lo
+  lleva" entrega de una lo que está hecho. Por defecto mío (**falta confirmar**): comprobante obligatorio también en
+  efectivo (igual que Registrar pago); se puede llevar lo nuevo debiendo; al vendedor no se le pide el pago ahí (su
+  cambio espera aprobación y después usa Registrar pago). De paso: `Orden::recalcularTotal` revivía el descuento por
+  efectivo ya perdido con tarjeta (la orden cobraba de menos tras un cambio, devolución o garantía); ya no
+  (**confirmado por el usuario**, 2026-12-17). Las
+  órdenes viejas que hayan quedado así no se tocaron.
 - **Materiales repetidos juntados** (usuario, 2026-12-14, **subido a `main`** ese día, trae **migración** de datos
   `2026_12_14_000002_juntar_materiales_repetidos`; hecho en el worktree
   `duplicate-materials-analysis-87dfb0`, en HEAD separado sobre `origin/main`). El 2026-12-01 se sacó de producción la

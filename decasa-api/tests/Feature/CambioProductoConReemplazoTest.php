@@ -677,4 +677,171 @@ class CambioProductoConReemplazoTest extends TestCase
             ->assertJsonPath('0.nombre', 'Fábrica')
             ->assertJsonPath('0.es_fabrica', true);
     }
+
+    // ── Lo que se lleva, montado como en Nueva orden (items_nuevos) ──────────
+
+    public function test_para_fabricar_lleva_tela_medidas_notas_y_bocetos_al_taller(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+
+        $r = $this->cambiar($this->jefa(), $orden, [
+            'orden_item_id' => $sofa->id, 'motivo' => 'Lo quería más largo',
+            'items_nuevos'  => [[
+                'producto_id' => 8, 'cantidad' => 1, 'precio_unitario' => 1700000,
+                'es_personalizado' => true, 'fabricar_pedido' => true,
+                'fecha_entrega_prom' => '2026-11-20',
+                'specs_personalizacion' => ['tela' => 'Lafayette · Lino · Arena', 'largo_cm' => 240, 'notas' => 'Patas en nogal'],
+                'boceto_urls' => ['https://res.cloudinary.com/x/a.jpg', 'https://res.cloudinary.com/x/b.jpg'],
+            ]],
+        ])->assertOk();
+
+        $nuevo = OrdenItem::find($r->json('orden_item_nuevo_id'));
+        $this->assertTrue((bool) $nuevo->fabricar_pedido);
+        $this->assertSame(240, $nuevo->specs_personalizacion['largo_cm']);
+        $this->assertSame('Patas en nogal', $nuevo->specs_personalizacion['notas']);
+        $this->assertCount(2, $nuevo->bocetos_list);
+
+        // Entra al taller con su fecha y el porqué; la orden se vuelve a activar.
+        $pieza = Produccion::where('orden_item_id', $nuevo->id)->firstOrFail();
+        $this->assertSame('pendiente', $pieza->estado);
+        $this->assertStringContainsString('Lo quería más largo', $pieza->motivo_retraso);
+        $this->assertSame('2026-11-20', substr((string) $pieza->fecha_compromiso, 0, 10));
+        $this->assertSame('en_produccion', $orden->fresh()->estado);
+        $this->assertEquals(700000, $r->json('diferencia'));
+        // No aparta el que está en El Edén: se hace otro.
+        $this->assertSame([1, 0], $this->inv(8, 2));
+    }
+
+    public function test_un_personalizado_del_catalogo_tambien_se_puede(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+
+        $r = $this->cambiar($this->jefa(), $orden, [
+            'orden_item_id' => $sofa->id, 'motivo' => 'Otro color',
+            'items_nuevos'  => [['producto_id' => 10, 'cantidad' => 1, 'precio_unitario' => 1100000, 'es_personalizado' => true,
+                                 'specs_personalizacion' => ['tela' => 'Cuero negro']]],
+        ])->assertOk();
+
+        $nuevo = OrdenItem::find($r->json('orden_item_nuevo_id'));
+        $this->assertSame('personalizado', $nuevo->tipo_item);
+        $this->assertSame(1, Produccion::where('orden_item_id', $nuevo->id)->count());
+        $this->assertStringContainsString('personalizado, se manda a fabricar',
+            DB::table('orden_mensajes')->where('orden_id', $orden->id)->value('mensaje'));
+    }
+
+    public function test_se_puede_llevar_varios_y_de_distinta_forma(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+
+        $r = $this->cambiar($this->jefa(), $orden, [
+            'orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'items_nuevos'  => [
+                ['producto_id' => 6, 'cantidad' => 2, 'precio_unitario' => 200000],
+                ['nombre_custom' => 'Puff a la medida', 'categoria_custom' => 'Sala', 'cantidad' => 1, 'precio_unitario' => 500000,
+                 'es_personalizado' => true, 'specs_personalizacion' => ['material' => 'Cedro', 'alto_cm' => 45]],
+                ['producto_id' => 7, 'cantidad' => 1, 'precio_unitario' => 0, 'es_regalo' => true],
+            ],
+        ])->assertOk();
+
+        $this->assertCount(3, $r->json('orden_items_nuevos_id'));
+        $this->assertEquals(900000, $r->json('valor_nuevo'));
+        $this->assertEquals(-100000, $r->json('diferencia'));
+        $this->assertEquals(1500000, $r->json('valor_total'));
+        $this->assertSame([4, 2], $this->inv(6, 1));
+        $this->assertSame([3, 1], $this->inv(7, 1));
+        $this->assertSame(1, Produccion::count());
+        $nota = DB::table('orden_mensajes')->where('orden_id', $orden->id)->value('mensaje');
+        $this->assertStringContainsString('2 × Silla', $nota);
+        $this->assertStringContainsString('Puff a la medida', $nota);
+    }
+
+    public function test_lo_que_sale_de_otra_tienda_se_aparta_alla_y_se_le_avisa(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        $delEden = Usuario::create(['nombre' => 'Gladys', 'email' => 'g@d.com', 'password' => 'x', 'rol' => 'vendedor',
+                                    'activo' => true, 'tienda_default_id' => 2, 'created_at' => now()]);
+
+        $this->cambiar($this->jefa(), $orden, [
+            'orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'items_nuevos'  => [['producto_id' => 8, 'tienda_origen_id' => 2, 'cantidad' => 1, 'precio_unitario' => 1500000]],
+        ])->assertOk();
+
+        $this->assertSame([1, 1], $this->inv(8, 2));
+        $this->assertSame(1, DB::table('notificaciones')->where('usuario_id', $delEden->id)->where('tipo', 'venta_otra_tienda')->count());
+    }
+
+    public function test_si_vale_mas_paga_una_parte_ahi_mismo_y_queda_debiendo_el_resto(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        $jefa = $this->jefa();
+
+        // Con descuento: de $1.500.000 a $1.400.000. Sube $400.000.
+        $r = $this->cambiar($jefa, $orden, [
+            'orden_item_id' => $sofa->id, 'motivo' => 'No le cupo', 'entregar_ahora' => true,
+            'items_nuevos'  => [['producto_id' => 8, 'tienda_origen_id' => 2, 'cantidad' => 1,
+                                 'precio_unitario' => 1400000, 'descuento_unitario' => 100000]],
+        ])->assertOk()->assertJsonPath('entregados', 1);
+
+        $this->assertEquals(400000, $r->json('saldo_pendiente'));
+        // Se lo llevó: salió del inventario y la orden sigue entregada.
+        $this->assertSame([0, 0], $this->inv(8, 2));
+        $this->assertSame('entregado', $orden->fresh()->estado);
+        $this->assertSame(1, (int) OrdenItem::find($r->json('orden_item_nuevo_id'))->cantidad_entregada);
+
+        $pagar = fn (array $p) => $this->actingAs($jefa)->postJson("/api/ordenes/{$orden->id}/pagos", $p);
+        $pagar(['monto' => 250000, 'metodo' => 'transferencia'])->assertStatus(422);   // sin comprobante
+        $pagar(['monto' => 250000, 'metodo' => 'transferencia', 'comprobante_fotos' => ['https://x/c.jpg']])
+            ->assertCreated();
+        $this->assertEquals(150000, $orden->fresh()->saldoPendiente());
+        $pagar(['monto' => 150001, 'metodo' => 'efectivo', 'comprobante_fotos' => ['https://x/d.jpg']])->assertStatus(422);
+    }
+
+    public function test_se_lleva_lo_hecho_y_lo_del_taller_queda_pendiente(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        $silla   = ['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 200000];
+        $fabrica = ['producto_id' => 8, 'cantidad' => 1, 'precio_unitario' => 1500000, 'es_personalizado' => true, 'fabricar_pedido' => true];
+
+        // Solo algo del taller: no hay qué llevarse, y no cambia nada.
+        $this->cambiar($this->jefa(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'entregar_ahora' => true, 'items_nuevos' => [$fabrica]])->assertStatus(422);
+        $this->assertNull($sofa->fresh()->devuelto_en);
+
+        $this->cambiar(Usuario::first(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'entregar_ahora' => true, 'items_nuevos' => [$silla, $fabrica]])->assertOk()->assertJsonPath('entregados', 1);
+        $this->assertSame([3, 0], $this->inv(6, 1));
+        $this->assertSame('en_produccion', $orden->fresh()->estado);
+    }
+
+    public function test_el_descuento_por_efectivo_que_ya_se_perdio_no_vuelve_con_el_cambio(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        DB::table('ordenes')->where('id', $orden->id)->update([
+            'descuento_condicionado' => 80000, 'descuento_condicionado_revertido_at' => now(),
+        ]);
+
+        $r = $this->cambiar($this->jefa(), $orden->fresh(), ['orden_item_id' => $sofa->id, 'motivo' => 'No le cupo',
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 1000000]]])->assertOk();
+        $this->assertEquals(1600000, $r->json('valor_total'));
+    }
+
+    public function test_si_algo_no_se_puede_no_cambia_nada(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        $jefa = $this->jefa();
+        $pedir = fn (array $i) => $this->cambiar($jefa, $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'No le cupo', 'items_nuevos' => [$i]]);
+
+        // Sin stock en Norte, para el taller sin precio, una restauración en
+        // una venta, y prometido para un día que ya pasó.
+        $pedir(['producto_id' => 8, 'cantidad' => 1, 'precio_unitario' => 1500000])->assertStatus(422);
+        $pedir(['producto_id' => 8, 'cantidad' => 1, 'precio_unitario' => 0, 'es_personalizado' => true, 'fabricar_pedido' => true])->assertStatus(422);
+        $pedir(['nombre_custom' => 'Silla vieja', 'cantidad' => 1, 'precio_unitario' => 90000, 'es_restauracion' => true])->assertStatus(422);
+        $pedir(['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 200000, 'fecha_entrega_prom' => '2026-10-01'])->assertStatus(422);
+
+        $this->assertNull($sofa->fresh()->devuelto_en);
+        $this->assertSame('entregado', $orden->fresh()->estado);
+        $this->assertEquals(1600000, $orden->fresh()->valor_total);
+        $this->assertSame(2, OrdenItem::where('orden_id', $orden->id)->count());
+        $this->assertSame(0, Devolucion::count());
+    }
 }
