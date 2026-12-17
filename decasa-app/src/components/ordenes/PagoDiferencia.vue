@@ -56,24 +56,22 @@ const pierdeDescuento = computed(() => modo.value === 'ahora'
 const debe = computed(() => Math.round((props.saldo
   + (pierdeDescuento.value ? Number(props.orden.descuento_condicionado) : 0)) * 100) / 100)
 
-// `monto` vacío en un solo pago = todo lo que debe, y lo sigue si cambia el
-// precio o el descuento del producto mientras se arma.
-const montoDe = (p) => p.monto === '' || p.monto == null
-  ? (pagos.value.length === 1 ? debe.value : 0) : Number(p.monto) || 0
+// Arranca vacío, igual que en "Registrar pago": con el saldo ya puesto lo
+// mandaban así aunque el cliente hubiera pagado solo una parte.
+const montoDe = (p) => Number(p.monto) || 0
 const pagando = computed(() => modo.value === 'ahora' ? pagos.value.reduce((s, p) => s + montoDe(p), 0) : 0)
 const queda   = computed(() => debe.value - pagando.value)
 
-function nuevoPago(monto = '') {
-  pagos.value.push({ clave: ++clave, monto, metodo: 'efectivo', referencia: '', fotos: [] })
+function nuevoPago() {
+  pagos.value.push({ clave: ++clave, monto: '', metodo: 'efectivo', referencia: '', fotos: [] })
 }
 function escoger(m) {
   modo.value = m
   if (m === 'ahora' && !pagos.value.length) nuevoPago()
 }
-function otroMedio() {
-  // Se fija lo que ya iba y el nuevo toma lo que falte.
-  pagos.value.forEach(p => { p.monto = montoDe(p) })
-  nuevoPago(Math.max(0, queda.value) || '')
+/** Atajo para cuando sí paga todo: lo que falta después de los otros renglones. */
+function usarSaldo(p) {
+  p.monto = Math.max(0, Math.round((queda.value + montoDe(p)) * 100) / 100)
 }
 function quitarPago(i) {
   pagos.value.splice(i, 1)
@@ -111,7 +109,7 @@ function loQueFalta() {
   if (modo.value === 'debe') return null
   if (procesando.value) return 'Espera a que termine de cargar el comprobante.'
   if (pagos.value.some(p => montoDe(p) < 1)) return 'Escribe cuánto paga.'
-  if (queda.value < -0.5) return `Está pagando más de lo que debe (${plata(debe.value)}).`
+  if (queda.value <= -1) return `Está pagando más de lo que debe (${plata(debe.value)}).`
   if (pagos.value.some(p => !p.fotos.length)) {
     return pagos.value.length > 1 ? 'Cada pago lleva su comprobante.' : 'Sube el comprobante del pago.'
   }
@@ -133,10 +131,14 @@ async function subir() {
 /** Lo que se va a cobrar, fijo: al guardar el cambio el saldo de la pantalla ya no sirve. */
 function preparar() {
   if (modo.value !== 'ahora' || props.saldo <= 0.5) return null
+  // El campo no recibe centavos: si la diferencia es de menos de un peso, está
+  // pagando todo y el último renglón lleva el saldo exacto.
+  const completo = Math.abs(queda.value) < 1
+  const ultimo   = pagos.value.length - 1
   return {
-    completo: Math.abs(queda.value) < 1,
-    pagos: pagos.value.map(p => ({
-      monto: montoDe(p), metodo: p.metodo, referencia: p.referencia || undefined,
+    completo,
+    pagos: pagos.value.map((p, i) => ({
+      monto: Math.round((montoDe(p) + (completo && i === ultimo ? queda.value : 0)) * 100) / 100, metodo: p.metodo, referencia: p.referencia || undefined,
       comprobante_fotos: p.fotos.map(f => f.url), tienda_id: tiendaId.value || undefined,
       notas: 'Diferencia por cambio de producto',
       ...(pierdeDescuento.value ? { aceptar_perdida_descuento: true } : {}),
@@ -187,8 +189,12 @@ defineExpose({ validar, subir, preparar, pagar })
       <div v-for="(p, i) in pagos" :key="p.clave" class="rounded-xl border border-gray-200 bg-white p-3 space-y-2.5">
         <div class="flex items-end gap-2">
           <div class="flex-1 min-w-0">
-            <label class="block text-xs font-semibold text-gray-500 mb-1">¿Cuánto paga?</label>
-            <InputPesos :model-value="montoDe(p)" @update:model-value="v => p.monto = v ?? 0"
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label class="text-xs font-semibold text-gray-500">¿Cuánto paga?</label>
+              <button type="button" @click="usarSaldo(p)"
+                class="shrink-0 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Usar saldo</button>
+            </div>
+            <InputPesos v-model="p.monto" permite-vacio placeholder="Escribe el monto"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <button v-if="pagos.length > 1" type="button" @click="quitarPago(i)" aria-label="Quitar este pago"
@@ -230,7 +236,7 @@ defineExpose({ validar, subir, preparar, pagar })
         </div>
       </div>
 
-      <button v-if="pagos.length < 4" type="button" @click="otroMedio"
+      <button v-if="pagos.length < 4" type="button" @click="nuevoPago()"
         class="flex items-center gap-1 text-xs font-semibold text-blue-600">
         <PlusIcon class="w-3.5 h-3.5" /> Paga con otro medio también
       </button>
@@ -247,11 +253,11 @@ defineExpose({ validar, subir, preparar, pagar })
         pasa a deber {{ plata(debe) }}. Avísale al cliente.
       </p>
 
-      <div class="text-xs space-y-1">
+      <div v-if="pagando > 0" class="text-xs space-y-1">
         <p class="flex justify-between text-gray-600"><span>Paga ahora</span><span>{{ plata(pagando) }}</span></p>
-        <p :class="['flex justify-between font-semibold', queda < -0.5 ? 'text-red-600' : queda > 0.5 ? 'text-amber-700' : 'text-green-700']">
-          <span>{{ queda < -0.5 ? 'Se pasa por' : queda > 0.5 ? 'Queda debiendo' : 'Queda a paz y salvo' }}</span>
-          <span v-if="Math.abs(queda) > 0.5">{{ plata(Math.abs(queda)) }}</span>
+        <p :class="['flex justify-between font-semibold', queda <= -1 ? 'text-red-600' : queda >= 1 ? 'text-amber-700' : 'text-green-700']">
+          <span>{{ queda <= -1 ? 'Se pasa por' : queda >= 1 ? 'Queda debiendo' : 'Queda a paz y salvo' }}</span>
+          <span v-if="Math.abs(queda) >= 1">{{ plata(Math.abs(queda)) }}</span>
         </p>
       </div>
     </template>

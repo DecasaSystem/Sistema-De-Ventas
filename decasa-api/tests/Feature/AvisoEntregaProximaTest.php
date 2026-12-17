@@ -33,6 +33,10 @@ class AvisoEntregaProximaTest extends TestCase
     {
         parent::setUp();
 
+        // Un lunes: si el día de la entrega no se abre (domingo, festivo), el
+        // aviso se adelanta y estas cuentas cambiaban según el día en que se corre.
+        Carbon::setTestNow('2026-12-14 12:00:00');
+
         Schema::create('usuarios', function (Blueprint $t) {
             $t->id(); $t->string('nombre'); $t->string('email')->nullable(); $t->string('password')->nullable();
             $t->string('rol')->nullable(); $t->boolean('activo')->default(true);

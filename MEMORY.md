@@ -1289,7 +1289,7 @@ escribiendo precios (Fase 1b).
   sigue dejando meter una restauración en una venta (Nueva orden no deja). Visto con servidor falso (390 px, claro y
   oscuro). El "Hay en:" de otras tiendas solo le sale a supervisor o quien maneja Producción.
   **Cobro de la diferencia (mismo día, usuario: "le toca pagar el resto… descuento, cuánto va a pagar, comprobante"):**
-  `PagoDiferencia.vue` en los dos caminos, obliga a decir si paga ahora (todo o parte) o queda debiendo. "Ya se lo
+  `PagoDiferencia.vue` en los dos caminos (monto vacío + "Usar saldo", como Registrar pago), obliga a decir si paga ahora (todo o parte) o queda debiendo. "Ya se lo
   lleva" entrega de una lo que está hecho. Por defecto mío (**falta confirmar**): comprobante obligatorio también en
   efectivo (igual que Registrar pago); se puede llevar lo nuevo debiendo; al vendedor no se le pide el pago ahí (su
   cambio espera aprobación y después usa Registrar pago). De paso: `Orden::recalcularTotal` revivía el descuento por
