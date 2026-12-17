@@ -13,6 +13,9 @@ del trabajo. Reglas para mantenerlo en [`AGENT.md` §8](AGENT.md#8-cómo-mantene
 - **No commit / push / deploy sin permiso explícito en ese momento.** El push a
   `main` redespliega Render y corta órdenes en curso (503). Cada "súbelo"
   autoriza solo esa subida. *(confirmado 2026-09-24)*
+- **Se trabaja directo en `develop`, sin una rama por función; a `main` solo cuando él pida
+  desplegar** (usuario, 2026-12-15: se habían juntado 120 ramas y había trabajo perdido en
+  ellas). Reglas en `AGENT.md` §3.2.
 - **Notificaciones siempre al PWA** (push al celular), con
   `NotificacionService::crear`. Ninguna se borra ni se esconde sola; la campana
   pagina con `antes_de` / `siguiente`. *(pedido 2026-09-30)*
@@ -340,9 +343,12 @@ escribiendo precios (Fase 1b).
   `NuevaOrdenView` / `EditarOrdenModal`, y comisiones en
   `ComisionIndependientes` + `ComisionController::sincronizarAbonoAlmacen`.
   El plan quedó como histórico; la regla vigente es la de §2 "independientes".
-- Ramas remotas sin cerrar: `develop`, `feat/entregas-parciales`,
-  `fix/comisiones-reemplazos`, `seguridad/hardening-auditoria`. Confirmar con el
-  usuario si siguen vivas antes de basarse en ellas.
+- **Git Flow desde cero** (usuario, 2026-12-15): se borraron todas las ramas y worktrees; quedaron
+  `main` y `develop` (iguales ese día). Flujo en `docs/flujo-de-ramas-git.md`. Las ramas `claude/…`
+  que nombra este archivo ya no existen. Lo que **no estaba en `main`** quedó en
+  `Desktop/Respaldo-ramas-Sistema-De-Ventas-2026-12-15` (`LEEME.md` dice cómo recuperarlo): recibo de
+  entrega firmado, devolver sin llevarse nada, hardening de seguridad de septiembre, `COLA_ACTIVA`,
+  deudas de clientes, corregir pagos/comisiones (octubre) y el reintento al crear orden sin conexión.
 - **Elena asesora experta + Clientes de redes** (`docs/plan-elena-asesora-ventas.md`),
   hecho el 2026-10-08, **sin subir**, rama `claude/ai-sales-improvement-feddff` + repo
   `Desktop/Agentes`. Trae **migración** (`2026_10_16_000001_create_clientes_redes_table`,
@@ -1663,6 +1669,23 @@ escribiendo precios (Fase 1b).
   recomendado mudar Render a Virginia (pasos en el plan, Fase 2). Aiven tiene
   la allowlist de IPs **abierta a todo internet**: cerrarla tras la mudanza.
   Falta saber el valor de `CACHE_STORE` en el panel de Render.
+- **Cliente repetido en Nueva orden** (usuario, 2026-12-15, **en `develop`**, sin desplegar, sin migración). "Que revise si ya existe, le lance una alerta y una
+  sugerencia; si está seguro de que es otro, continúa." Ya había un aviso, pero arriba del formulario
+  (en el celular no se veía), Guardar no se detenía y solo encontraba datos escritos igual. Detalle en
+  `docs/PROYECTO.md` §6.3. Por defecto mío (**falta confirmar**): con la misma cédula no hay "es otra
+  persona" (no se puede repetir); un nombre solo *parecido* con cédulas distintas no avisa; si la
+  revisión falla o tarda más de 8 s, se guarda igual; Clientes → Nuevo avisa pero no frena. No junta
+  los repetidos que ya hay.
+- **Registrar pago arranca vacío** (usuario, 2026-12-16, **en `develop`**, sin desplegar, sin migración, solo front). Venía con todo el
+  saldo puesto y los vendedores lo mandaban así aunque el cliente hubiera pagado una parte. No volver a
+  prellenarlo: para pagar todo está el botón "Usar saldo" (lo pidió él). Tampoco se sube solo al pasar a tarjeta. Debajo dice cuánto
+  queda debiendo o si se pasa. Igual el abono de una entrega parcial; la última entrega sí viene con lo que falta.
+- **Envío a un corregimiento o vereda** (usuario, 2026-12-15, **en `develop`**, sin desplegar, sin migración).
+  En Nueva orden, Municipio tiene "Vereda u otro…": se escribe el lugar y, opcional, a qué municipio
+  pertenece. Se guarda en la misma `ciudad_envio` como "Barcelona, Calarcá" (`DireccionColombia.vue`,
+  prop `permite-otro`); `MunicipiosAlegra::municipio` usa lo que va después de la última coma para la
+  factura. Sin municipio, el facturador tiene que escogerlo. La dirección de la factura sigue solo con
+  la lista oficial (la DIAN no acepta otra cosa): no ponerle `permite-otro`.
 
 ## 4. Entorno y pruebas
 

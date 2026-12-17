@@ -302,6 +302,16 @@ Job diario avisa las que van a vencer.
 `ClienteController`: CRUD, verificación de duplicados, exportar a Excel,
 órdenes del cliente. Borrar solo supervisor.
 
+**¿Ya existe?** (2026-12-15): `GET /clientes/verificar-duplicado` → `Services/ClientesRepetidos`
+(única regla de qué cuenta como repetido: misma cédula/NIT, teléfono o correo aunque estén
+escritos distinto; mismo nombre en cualquier orden; nombre parecido con dos palabras o más).
+En Nueva orden avisa mientras se escribe y, al Guardar, `ClienteRepetidoHoja.vue` frena:
+"Usar este" o "Es otra persona, crear"; con la misma cédula solo se puede usar el que existe o
+corregir. Clientes → Nuevo usa la misma consulta, solo como aviso. Prueba: `ClienteRepetidoTest`.
+
+**Dirección de envío** (`DireccionColombia.vue`): departamento y municipio de la lista, o "Vereda u
+otro…" para escribir un corregimiento o vereda (`ciudad_envio` = "Barcelona, Calarcá").
+
 **Clientes de redes** (2026-10-08, pestaña *Redes* en `ClientesView`,
 `components/clientes/ClientesRedesPanel.vue` + `ClienteRedModal.vue`): las personas
 que escribieron por WhatsApp o Instagram, con el nombre y el celular que le dieron a
@@ -1890,8 +1900,8 @@ Estados importantes:
 - **Frontend → Vercel** (`decasa-app/vercel.json`): reescribe `/api/*` y
   `/storage/*` al backend; el resto a `index.html` (SPA). Despliega por push a
   `main` o con el CLI desde la raíz.
-- **Ramas**: `main` (producción) ← `develop` ← `feature/*`, `fix/*`, `chore/*`;
-  `hotfix/*` desde `main`. Ver `docs/flujo-de-ramas-git.md`.
+- **Ramas** (Git Flow): `main` (producción, con tags) ← `release/*` ← `develop` (trabajo
+  diario, directo); `feature/*` solo para algo grande; `hotfix/*` desde `main`. Ver `docs/flujo-de-ramas-git.md`.
 
 ---
 

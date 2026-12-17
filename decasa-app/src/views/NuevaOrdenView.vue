@@ -13,8 +13,10 @@ import { useToast } from '@/composables/useToast'
 import api from '@/api'
 import { getVariantes } from '@/api/inventario'
 import { getReservaInfo, getReservaStockLote } from '@/api/reserva'
-import { updateCliente } from '@/api/clientes'
+import { updateCliente, verificarDuplicadoCliente } from '@/api/clientes'
 import AvisosCliente from '@/components/clientes/AvisosCliente.vue'
+import ClientesRepetidosLista from '@/components/clientes/ClientesRepetidosLista.vue'
+import ClienteRepetidoHoja from '@/components/clientes/ClienteRepetidoHoja.vue'
 import { digitoVerificacion } from '@/utils/revisarCliente'
 import { SPECS_TEMPLATES, resolverCategoria, camposParaModo, specsToDescripcion, extraerDimensiones } from '@/constants/specsConfig'
 import { useTelas } from '@/composables/useTelas'
@@ -137,46 +139,66 @@ const creandoCliente = ref(false)
 const errCliente = ref('')
 
 // ── Aviso de cliente repetido ────────────────────────────────────────────────
-// Mientras se llena el formulario se consulta si ya existe alguien con la misma
-// cédula, teléfono, correo o nombre exacto. Sirve para no terminar con el mismo
-// cliente dos veces, y sobre todo para no chocar al guardar: la cédula es única
-// en la base y el error salía recién al darle a crear.
+// Mientras se llena el formulario se consulta si ya existe alguien con esos
+// datos, y al Guardar se revisa otra vez: si aparece alguien, no se crea hasta
+// que la persona escoja el que ya está o confirme que es otro (usuario,
+// 2026-12-15). El aviso solo, sin la parada en Guardar, se pasaba de largo.
 const posiblesDuplicados = ref([])
+const repetidosAlGuardar = ref([])   // con algo adentro, la hoja está abierta
 let dupTimer = null
+let pedidoDup = 0
+
+/** Los que se parecen a lo escrito, o [] si todavía no dice nada. */
+async function buscarRepetidos() {
+  const c = nuevoCliente.value
+  const params = {
+    nombre:   (c.nombre   || '').trim(),
+    cedula:   (c.cedula   || '').trim(),
+    telefono: (c.telefono || '').trim(),
+    email:    (c.email    || '').trim(),
+  }
+  const digitos = (v) => v.replace(/\D/g, '').length
+  // Un nombre a medio escribir no dice nada; los identificadores sí
+  const vale = digitos(params.cedula) >= 5 || digitos(params.telefono) >= 7 ||
+               params.email.includes('@') || params.nombre.length >= 6
+  if (!vale) return []
+  // silencioso: no debe encender la S, se escribe mientras tanto. Con mala señal
+  // se suelta a los 8 s: revisar no puede dejar el Guardar esperando.
+  const { data } = await verificarDuplicadoCliente(params, { silencioso: true, timeout: 8000 })
+  return Array.isArray(data) ? data : []
+}
 
 watch(
   () => [nuevoCliente.value.nombre, nuevoCliente.value.cedula,
          nuevoCliente.value.telefono, nuevoCliente.value.email],
-  ([nombre, cedula, telefono, email]) => {
+  () => {
     clearTimeout(dupTimer)
-    const params = {
-      nombre:   (nombre   || '').trim(),
-      cedula:   (cedula   || '').replace(/\D/g, ''),
-      telefono: (telefono || '').replace(/\D/g, ''),
-      email:    (email    || '').trim(),
-    }
-    // Un nombre a medio escribir no dice nada; los identificadores sí
-    const vale = params.cedula.length >= 5 || params.telefono.length >= 7 ||
-                 params.email.includes('@') || params.nombre.length >= 6
-    if (!vale) { posiblesDuplicados.value = []; return }
-
+    const pedido = ++pedidoDup   // la respuesta de lo que ya se borró no cuenta
     dupTimer = setTimeout(async () => {
-      try {
-        const { data } = await api.get('/clientes/verificar-duplicado', {
-          params, silencioso: true,   // no debe encender la S: se escribe mientras tanto
-        })
-        posiblesDuplicados.value = data ?? []
-      } catch { posiblesDuplicados.value = [] }
+      const lista = await buscarRepetidos().catch(() => [])
+      if (pedido === pedidoDup) posiblesDuplicados.value = lista
     }, 400)
   }
 )
 
-/** Usar el cliente que ya existía en vez de crear uno repetido. */
-function usarClienteExistente(c) {
-  seleccionarCliente(c)
-  modoNuevoCliente.value  = false
+function cerrarNuevoCliente() {
+  modoNuevoCliente.value   = false
   posiblesDuplicados.value = []
+  repetidosAlGuardar.value = []
   nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' }
+}
+
+/** Usar el cliente que ya existía en vez de crear uno repetido. */
+async function usarClienteExistente(c) {
+  const escrito = { ...nuevoCliente.value }
+  seleccionarCliente(c)
+  cerrarNuevoCliente()
+  // Lo que se alcanzó a escribir y a la ficha le falta no se pierde: queda
+  // puesto en "Completar datos" (los datos que ya tenía no se tocan).
+  await nextTick()
+  for (const k of ['cedula', 'telefono', 'email', 'direccion']) {
+    if (!formCompletarCliente.value[k] && escrito[k]?.trim()) formCompletarCliente.value[k] = escrito[k].trim()
+  }
 }
 
 // Completar datos de interesado antes de continuar
@@ -335,7 +357,8 @@ function nuevoClienteValido() {
   return c.nombre.trim() && c.cedula.trim() && c.telefono.trim() && c.direccion.trim()
 }
 
-async function crearCliente() {
+async function crearCliente({ esOtro = false } = {}) {
+  if (creandoCliente.value) return
   errCliente.value = ''
   const c = nuevoCliente.value
   if (c.tipo === 'oficial') {
@@ -344,8 +367,17 @@ async function crearCliente() {
     if (!c.telefono.trim())  { errCliente.value = 'El teléfono es obligatorio.';  return }
     if (!c.direccion.trim()) { errCliente.value = 'La dirección es obligatoria.'; return }
   }
+  repetidosAlGuardar.value = []
   creandoCliente.value = true
   try {
+    if (!esOtro) {
+      // Si la revisión falla (sin red), no se frena la venta: se guarda igual.
+      const repetidos = await buscarRepetidos().catch(() => [])
+      if (repetidos.length) {
+        repetidosAlGuardar.value = repetidos
+        return
+      }
+    }
     // Persona o empresa (NIT) va con el cliente para no corregirlo al facturar;
     // sin documento no se manda (un interesado puede no tenerlo todavía).
     const payload = { ...nuevoCliente.value }
@@ -353,8 +385,7 @@ async function crearCliente() {
     if (payload.tipo_documento !== 'NIT') delete payload.dv
     const { data } = await api.post('/clientes', payload)
     seleccionarCliente(data)
-    modoNuevoCliente.value = false
-    nuevoCliente.value = { nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' }
+    cerrarNuevoCliente()
   } catch (e) {
     errCliente.value = e.response?.data?.message ?? 'Error al crear cliente'
   } finally {
@@ -4498,37 +4529,6 @@ onBeforeUnmount(() => {
       <div v-if="modoNuevoCliente" class="bg-gray-50 rounded-xl p-4 space-y-3">
         <p class="text-sm font-semibold text-gray-700">Nuevo cliente</p>
 
-        <!-- Ya existe alguien con estos datos -->
-        <div v-if="posiblesDuplicados.length" class="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2">
-          <p class="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
-            <ExclamationTriangleIcon class="w-4 h-4 flex-shrink-0" />
-            {{ posiblesDuplicados.length === 1 ? 'Ya existe un cliente con estos datos' : 'Ya existen clientes con estos datos' }}
-          </p>
-          <div
-            v-for="c in posiblesDuplicados"
-            :key="c.id"
-            class="bg-white border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2"
-          >
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium text-gray-800 truncate">{{ c.nombre }}</p>
-              <p class="text-xs text-gray-500 truncate">
-                <span v-if="c.cedula">CC {{ c.cedula }}</span>
-                <span v-if="c.cedula && c.telefono"> · </span>
-                <span v-if="c.telefono">{{ c.telefono }}</span>
-              </p>
-              <p class="text-[11px] text-amber-700">Tiene {{ c.motivo }}</p>
-            </div>
-            <button
-              type="button"
-              @click="usarClienteExistente(c)"
-              class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors flex-shrink-0"
-            >Usar este</button>
-          </div>
-          <p class="text-[11px] text-amber-700">
-            Si de verdad es otra persona, sigue llenando y créalo — solo la cédula no se puede repetir.
-          </p>
-        </div>
-
         <!-- Tipo -->
         <div>
           <label class="text-xs text-gray-500 mb-1">Tipo</label>
@@ -4610,6 +4610,16 @@ onBeforeUnmount(() => {
         />
         <AvisosCliente :cliente="nuevoCliente" @aplicar="arreglarNuevoCliente" />
 
+        <!-- Ya existe alguien con estos datos. Va debajo de los campos: arriba
+             quedaba fuera de la pantalla del celular y corría lo que se escribía. -->
+        <div v-if="posiblesDuplicados.length" class="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2">
+          <p class="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+            <ExclamationTriangleIcon class="w-4 h-4 flex-shrink-0" />
+            ¿Es {{ posiblesDuplicados.length === 1 ? 'este cliente' : 'alguno de estos clientes' }}? Ya está registrado
+          </p>
+          <ClientesRepetidosLista :clientes="posiblesDuplicados" @usar="usarClienteExistente" />
+        </div>
+
         <!-- Campos para interesado -->
         <template v-if="nuevoCliente.tipo === 'interesado'">
           <div>
@@ -4637,10 +4647,17 @@ onBeforeUnmount(() => {
         <p v-if="errCliente" class="text-xs text-red-600">{{ errCliente }}</p>
         <div class="flex gap-2">
           <button @click="modoNuevoCliente = false" class="btn-secondary flex-1">Cancelar</button>
-          <button @click="crearCliente" :disabled="creandoCliente || !nuevoClienteValido()" class="btn-primary flex-1">
+          <button @click="crearCliente()" :disabled="creandoCliente || !nuevoClienteValido()" class="btn-primary flex-1">
             {{ creandoCliente ? 'Guardando...' : 'Guardar' }}
           </button>
         </div>
+        <ClienteRepetidoHoja
+          v-if="repetidosAlGuardar.length"
+          :clientes="repetidosAlGuardar"
+          @usar="usarClienteExistente"
+          @crear="crearCliente({ esOtro: true })"
+          @cerrar="repetidosAlGuardar = []"
+        />
       </div>
 
       <button
@@ -6864,6 +6881,7 @@ onBeforeUnmount(() => {
         v-model:ciudad="ciudadEnvio"
         v-model:direccion="direccionEnvio"
         :sugerencia="clienteSeleccionado?.direccion || ''"
+        permite-otro
       />
 
       <!-- ── Anexo de garantías ──

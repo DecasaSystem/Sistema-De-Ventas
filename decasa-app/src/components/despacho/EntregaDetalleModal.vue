@@ -140,9 +140,9 @@ function agregarPago() {
   // El siguiente medio que no se esté usando: tarjeta + efectivo es lo normal.
   const usados = pagos.value.map(p => p.metodo)
   const libre = ['efectivo', 'tarjeta', 'transferencia', 'addi', 'otro'].find(m => !usados.includes(m)) ?? 'efectivo'
-  // En una parcial el nuevo renglón arranca en 0; en la última se llena solo
+  // En una parcial el nuevo renglón arranca vacío; en la última se llena solo
   // con lo que falta (ver el watch de abajo).
-  pagos.value.push({ metodo: libre, monto: 0, referencia: '', fotos: [] })
+  pagos.value.push({ metodo: libre, monto: '', referencia: '', fotos: [] })
 }
 
 function quitarPago(i) {
@@ -396,6 +396,23 @@ watch([metodosClave, descuentoCond, esLaUltimaEntrega], () => {
   if (!esPartido.value) pagos.value[0].monto = montoACobrar.value
 })
 
+// Si era la última y desmarcan un producto, pasa a ser un abono: se quita el
+// saldo que se había puesto solo, para que escriban lo que de verdad abonó.
+watch(esLaUltimaEntrega, (ultima) => {
+  if (esEntregado.value || ultima) return
+  pagos.value[pagos.value.length - 1].monto = ''
+})
+
+// Con tarjeta se pierde el descuento y en la última entrega no se puede cobrar
+// menos. En una parcial es un abono: ahí el monto se escribe (igual que el servidor).
+const montoBloqueado = computed(() => !esPartido.value && pierdeDescuento.value && esLaUltimaEntrega.value)
+
+// Atajo del abono: lo que falta después de los otros renglones.
+function usarSaldo(p) {
+  const otros = montoTotal.value - (Number(p.monto) || 0)
+  p.monto = Math.max(0, Math.round((montoACobrar.value - otros) * 100) / 100)
+}
+
 // Partido en la última entrega: el último renglón es lo que falta, para que
 // entre todos den justo el saldo. Quien cobra escribe los demás.
 const restoDelUltimo = computed(() => {
@@ -493,7 +510,9 @@ async function cargar(id) {
       llevar.value = Object.keys(marcado).length ? marcado : Object.fromEntries(
         (data.orden?.items ?? []).filter(oi => oi.entregable && (oi.pendiente_entregar ?? 0) > 0).map(oi => [oi.id, oi.pendiente_entregar])
       )
-      pagos.value = [{ metodo: 'efectivo', monto: data.orden?.saldo_pendiente || 0, referencia: '', fotos: [] }]
+      // En la última se cobra todo lo que falta. En una parcial arranca vacío:
+      // venía con todo el saldo y lo mandaban así aunque abonaran menos.
+      pagos.value = [{ metodo: 'efectivo', monto: esLaUltimaEntrega.value ? (data.orden?.saldo_pendiente || 0) : '', referencia: '', fotos: [] }]
       // Se precarga el cliente: en la mayoría de entregas recibe él mismo, y si
       // no, el conductor lo cambia por quien esté firmando.
       recibidoNombre.value = data.orden?.cliente?.nombre ?? ''
@@ -1033,21 +1052,28 @@ async function guardarPagoYEntregar() {
                       </select>
                     </div>
                     <div>
-                      <label :for="`ent-monto-${i}`" class="campo-label">
-                        {{ esPartido ? 'Monto' : 'Monto cobrado' }}
-                        <span v-if="ultimoEsResto && i === pagos.length - 1" class="font-normal text-gray-500">· lo que falta</span>
-                      </label>
+                      <div class="flex items-center justify-between gap-2">
+                        <label :for="`ent-monto-${i}`" class="campo-label">
+                          {{ esPartido ? 'Monto' : esParcial ? '¿Cuánto abona?' : 'Monto cobrado' }}
+                          <span v-if="ultimoEsResto && i === pagos.length - 1" class="font-normal text-gray-500">· lo que falta</span>
+                        </label>
+                        <button
+                          v-if="esParcial" type="button" @click="usarSaldo(p)"
+                          class="shrink-0 mb-1 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                        >Usar saldo</button>
+                      </div>
                       <InputPesos
                         :id="`ent-monto-${i}`" v-model="p.monto"
-                        :disabled="(!esPartido && pierdeDescuento) || (ultimoEsResto && i === pagos.length - 1)"
+                        permite-vacio placeholder="Escribe el monto"
+                        :disabled="montoBloqueado || (ultimoEsResto && i === pagos.length - 1)"
                         :class="['w-full border rounded-lg px-3 py-2.5 text-base outline-none',
-                          (!esPartido && pierdeDescuento)
+                          montoBloqueado
                             ? 'border-amber-300 bg-amber-50 font-bold text-amber-900 cursor-not-allowed'
                             : (ultimoEsResto && i === pagos.length - 1)
                               ? 'border-gray-200 bg-gray-50 font-semibold text-gray-800 cursor-not-allowed'
                               : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500']"
                       />
-                      <p v-if="!esPartido && pierdeDescuento" class="text-xs text-amber-700 mt-1">
+                      <p v-if="montoBloqueado" class="text-xs text-amber-700 mt-1">
                         No se puede cobrar menos: el descuento no aplica con este medio de pago.
                       </p>
                     </div>
@@ -1134,7 +1160,7 @@ async function guardarPagoYEntregar() {
                       {{ descuentoCond.explicacion }}
                     </p>
                     <div class="bg-white rounded-lg px-3 py-2">
-                      <p class="text-xs text-gray-500">Debes cobrar</p>
+                      <p class="text-xs text-gray-500">{{ esLaUltimaEntrega ? 'Debes cobrar' : 'Saldo nuevo' }}</p>
                       <p class="text-lg font-bold text-amber-900">
                         <MoneyDisplay :amount="descuentoCond.saldo_sin_descuento" />
                       </p>

@@ -81,9 +81,24 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
 1. **Entender antes de cambiar.** Lee `MEMORY.md` y la sección del módulo en
    `docs/PROYECTO.md`. Busca el comentario del método que vas a tocar: casi
    todos explican *por qué* son así (bugs reales que corrigieron).
-2. **Ramas** (`docs/flujo-de-ramas-git.md`): `main` = producción, `develop` =
-   integración. Trabajo en `feature/…`, `fix/…`, `chore/…` desde `develop`;
-   `hotfix/…` desde `main`.
+2. **Ramas y despliegue** (decidido por el usuario el 2026-12-15; comandos en
+   `docs/flujo-de-ramas-git.md`). Solo hay dos ramas fijas: `main` = producción y
+   `develop` = trabajo del día a día.
+   - **Antes de tocar código:** `git status -sb`. Hay que estar en `develop` y al día
+     (`git pull`). Si hay cambios sin guardar que no son tuyos, pregunta antes de seguir.
+   - **Se trabaja directo en `develop`.** No se crea una rama por cada función. Solo algo
+     grande, de varios días, lleva `feature/…` (pregunta antes) y se borra al unirla.
+   - **Si el chat abrió en un worktree con rama `claude/…`:** avísalo al empezar y parte de
+     `origin/develop`, no de `main`. Al terminar, con permiso, el trabajo se une a `develop`
+     y se borran la rama y el worktree. Nunca se une directo a `main` ni se deja la rama viva.
+   - **Subir a `develop` no despliega.** Subir a `main` **sí**: redespliega Render y Vercel y
+     puede cortar órdenes en curso.
+   - **A producción** solo cuando el usuario lo pida: se junta lo probado en `develop`, se pasa
+     a `main` con `release/X.Y.Z` y su tag `vX.Y.Z`, a una hora tranquila, y se borra la
+     `release`. Di antes qué cambios van y si hay migración.
+   - **Urgente en producción:** `hotfix/X.Y.Z` desde `main`, con tag, y se une también a
+     `develop`.
+   - Un "súbelo" sin decir a dónde es a `develop`. Para `main`, confirma que quiere desplegar.
 3. **Commits** en español: `tipo(alcance): mensaje` — tipos `feat`, `fix`,
    `chore`, `docs`, `refactor`. Alcances usuales: `ordenes`, `comisiones`,
    `inventario`, `produccion`, `nomina`, `telas`, `reportes`, `entregas`,

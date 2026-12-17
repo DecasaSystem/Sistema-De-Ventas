@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { COLOMBIA } from '@/data/colombia'
-import { MapPinIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
+import { MapPinIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
   departamento:  { type: String, default: '' },
@@ -13,6 +13,9 @@ const props = defineProps({
   sugerenciaLabel: { type: String, default: 'Usar la dirección del cliente' },
   // Facturación electrónica la usa para la dirección fiscal del cliente.
   titulo:        { type: String, default: 'Dirección de envío' },
+  // Dejar escribir un corregimiento o vereda que no está en la lista. La
+  // factura no lo usa: la DIAN solo acepta municipios de la lista oficial.
+  permiteOtro:   { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:departamento', 'update:ciudad', 'update:direccion'])
@@ -23,8 +26,6 @@ const deptLocal   = ref(props.departamento ?? '')
 const ciudadLocal = ref(props.ciudad ?? '')
 const dirLocal    = ref(props.direccion ?? '')
 
-watch(() => props.departamento, v => { deptLocal.value = v ?? '' })
-watch(() => props.ciudad,       v => { ciudadLocal.value = v ?? '' })
 watch(() => props.direccion,    v => { dirLocal.value = v ?? '' })
 
 const municipios = computed(() => {
@@ -32,14 +33,68 @@ const municipios = computed(() => {
   return COLOMBIA.find(d => d.departamento === deptLocal.value)?.municipios ?? []
 })
 
+// ── Corregimiento o vereda (usuario, 2026-12-15) ──────────────────────────────
+// Muchas entregas van a uno que no está en la lista de municipios. Se escribe a
+// mano y, si se sabe, se dice a qué municipio pertenece. Todo va en la misma
+// ciudad de siempre, "Barcelona, Calarcá": así el mapa encuentra el lugar, sale
+// en los papeles y la factura saca el municipio oficial (MunicipiosAlegra).
+const OTRO = '__otro__'
+const otro        = ref(false)
+const lugar       = ref('')   // el corregimiento o la vereda
+const perteneceA  = ref('')   // su municipio, de la lista
+const lugarInput  = ref(null)
+
+/** "Barcelona, Calarcá" guardado → sus dos partes. */
+function leerCiudad() {
+  const v = ciudadLocal.value.trim()
+  otro.value = props.permiteOtro && !!v && !municipios.value.includes(v)
+  if (!otro.value) { lugar.value = ''; perteneceA.value = ''; return }
+  const coma = v.lastIndexOf(',')
+  const mun  = coma > 0 ? v.slice(coma + 1).trim() : ''
+  const esMunicipio = municipios.value.includes(mun)
+  lugar.value      = esMunicipio ? v.slice(0, coma).trim() : v
+  perteneceA.value = esMunicipio ? mun : ''
+}
+leerCiudad()
+
+// Los dos a la vez: al seguir un borrador llegan juntos y el municipio se lee
+// con su departamento. Lo que se acaba de escribir aquí vuelve igual y se deja.
+watch(() => [props.departamento, props.ciudad], ([d, m]) => {
+  if ((d ?? '') === deptLocal.value && (m ?? '') === ciudadLocal.value) return
+  deptLocal.value   = d ?? ''
+  ciudadLocal.value = m ?? ''
+  leerCiudad()
+})
+
+function emitirLugar() {
+  ciudadLocal.value = [lugar.value.trim(), perteneceA.value].filter(Boolean).join(', ')
+  emit('update:ciudad', ciudadLocal.value)
+}
+function onLugar(e)    { lugar.value = e.target.value; emitirLugar() }
+function onPertenece(e) { perteneceA.value = e.target.value; emitirLugar() }
+
 function onDept(e) {
   deptLocal.value   = e.target.value
   ciudadLocal.value = ''
+  otro.value = false
+  lugar.value = ''
+  perteneceA.value = ''
   emit('update:departamento', deptLocal.value)
   emit('update:ciudad', '')
 }
 
-function onCiudad(e) {
+async function onCiudad(e) {
+  if (e.target.value === OTRO) {
+    // Si ya había escogido el municipio, es de ahí el corregimiento.
+    perteneceA.value = municipios.value.includes(ciudadLocal.value) ? ciudadLocal.value : ''
+    lugar.value = ''
+    otro.value  = true
+    emitirLugar()
+    await nextTick()
+    lugarInput.value?.focus()
+    return
+  }
+  otro.value = false
   ciudadLocal.value = e.target.value
   emit('update:ciudad', ciudadLocal.value)
 }
@@ -89,7 +144,6 @@ function usarSugerencia() {
               {{ d.departamento }}
             </option>
           </select>
-          <ChevronDownIcon class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         </div>
       </div>
 
@@ -98,18 +152,51 @@ function usarSugerencia() {
         <label class="text-xs font-medium text-gray-500 uppercase tracking-wide">Municipio</label>
         <div class="relative">
           <select
-            :value="ciudadLocal"
+            :value="otro ? OTRO : ciudadLocal"
             @change="onCiudad"
             :disabled="!deptLocal"
             class="w-full appearance-none rounded-lg border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-800 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 transition disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
           >
             <option value="">{{ deptLocal ? 'Elegir...' : '—' }}</option>
+            <!-- De primero: al final de 100 municipios nadie la encuentra -->
+            <option v-if="permiteOtro && deptLocal" :value="OTRO">Vereda u otro…</option>
             <option v-for="m in municipios" :key="m" :value="m">{{ m }}</option>
           </select>
-          <ChevronDownIcon class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         </div>
       </div>
 
+    </div>
+
+    <!-- Corregimiento o vereda que no está en la lista -->
+    <div v-if="otro" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div class="space-y-1">
+        <label for="envio-lugar" class="text-xs font-medium text-gray-500 uppercase tracking-wide">Corregimiento o vereda</label>
+        <input
+          id="envio-lugar"
+          ref="lugarInput"
+          :value="lugar"
+          @input="onLugar"
+          type="text"
+          maxlength="60"
+          placeholder="Ej. Barcelona, vereda La Bella"
+          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm placeholder:text-gray-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
+        />
+      </div>
+      <div class="space-y-1">
+        <label for="envio-pertenece" class="text-xs font-medium text-gray-500 uppercase tracking-wide">¿De qué municipio?</label>
+        <div class="relative">
+          <select
+            id="envio-pertenece"
+            :value="perteneceA"
+            @change="onPertenece"
+            class="w-full appearance-none rounded-lg border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-800 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
+          >
+            <option value="">No sé / no aplica</option>
+            <option v-for="m in municipios" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </div>
+      </div>
+      <p class="sm:col-span-2 text-xs text-gray-500">Con el municipio, el conductor lo encuentra más fácil en el mapa.</p>
     </div>
 
     <!-- Dirección específica -->

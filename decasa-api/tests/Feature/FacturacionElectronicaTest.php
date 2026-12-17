@@ -1359,4 +1359,16 @@ class FacturacionElectronicaTest extends TestCase
         [, $errores] = ReglasFacturacion::guardar(['aviso_sin_facturar_hora' => '5 pm']);
         $this->assertNotEmpty($errores);
     }
+
+    /** Usuario, 2026-12-15: el envío puede ir a un corregimiento o vereda; a la DIAN va su municipio. */
+    public function test_un_corregimiento_con_su_municipio_factura_con_el_municipio(): void
+    {
+        $de = fn ($t) => \App\Support\MunicipiosAlegra::municipio('Quindío', $t);
+
+        $this->assertSame('Calarcá', $de('Barcelona, Calarcá'));
+        $this->assertSame('Calarcá', $de('Vereda La Bella, sector 2, calarca'));
+        // Sin municipio no se adivina: lo escoge el facturador.
+        $this->assertNull($de('Vereda La Bella'));
+        $this->assertNull($de('Barcelona, Pereira'));
+    }
 }

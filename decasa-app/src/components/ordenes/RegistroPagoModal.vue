@@ -34,7 +34,9 @@ const metodosOpts = [
   { value: 'otro',          label: 'Otro' },
 ]
 
-const monto         = ref(0)
+// Arranca vacío a propósito: venía con todo el saldo y los vendedores lo
+// mandaban así aunque el cliente hubiera pagado solo una parte.
+const monto         = ref('')
 const metodo        = ref('efectivo')
 const referencia    = ref('')
 const notas         = ref('')
@@ -82,11 +84,8 @@ async function verificarMetodo() {
     const { data } = await api.post(`/ordenes/${props.ordenId}/verificar-pago`, { metodo: metodo.value })
     if (data.pierde_descuento) {
       avisoDescuento.value = data
-      // Si venía con el saldo viejo, subirlo al nuevo: cobrar de menos aquí
-      // dejaría un saldo pendiente que nadie notaría.
-      if (Math.abs(Number(monto.value) - saldoPendienteN.value) < 0.01) {
-        monto.value = Number(data.saldo_sin_descuento)
-      }
+      // El monto no se toca: es lo que el cliente pagó y lo escribe el
+      // vendedor. Lo que quede faltando se ve debajo del campo.
     }
   } catch {
     // Si la consulta falla no se bloquea el cobro: el backend vuelve a validar
@@ -98,9 +97,24 @@ async function verificarMetodo() {
 
 watch(metodo, verificarMetodo)
 
+// ── Lo que escribe el vendedor contra lo que se debe ─────────────────────────
+// Con el descuento perdido el saldo sube, así que el tope es el saldo nuevo.
+const topeSaldo = computed(() => avisoDescuento.value
+  ? Number(avisoDescuento.value.saldo_sin_descuento)
+  : saldoPendienteN.value)
+
+// El campo no recibe centavos, pero un descuento en % puede dejarlos en el
+// saldo: si la diferencia es de menos de un peso, se está pagando todo.
+const montoPagado = computed(() => {
+  const n = Number(monto.value) || 0
+  return n > 0 && Math.abs(n - topeSaldo.value) < 1 ? topeSaldo.value : n
+})
+const sePasa      = computed(() => montoPagado.value > topeSaldo.value + 0.01)
+const quedaDebiendo = computed(() => Math.max(0, topeSaldo.value - montoPagado.value))
+
 watch(() => props.show, (val) => {
   if (val) {
-    monto.value            = saldoPendienteN.value
+    monto.value            = ''
     metodo.value           = 'efectivo'
     referencia.value       = ''
     notas.value            = ''
@@ -167,17 +181,12 @@ function closeModal() {
 async function submit() {
   error.value = ''
 
-  if (!monto.value || monto.value <= 0) {
-    error.value = 'Ingresa un monto válido.'
+  if (montoPagado.value <= 0) {
+    error.value = 'Escribe cuánto pagó el cliente.'
     return
   }
-  // Con el descuento perdido el saldo sube, así que el tope es el saldo nuevo.
-  const topeSaldo = avisoDescuento.value
-    ? Number(avisoDescuento.value.saldo_sin_descuento)
-    : saldoPendienteN.value
-
-  if (monto.value > topeSaldo + 0.01) {
-    error.value = `El monto no puede superar el saldo pendiente ($${topeSaldo.toLocaleString('es-CO')}).`
+  if (sePasa.value) {
+    error.value = `El monto no puede superar el saldo pendiente (${money(topeSaldo.value)}).`
     return
   }
   if (!comprobanteFile.value && !comprobanteUrl.value) {
@@ -199,7 +208,7 @@ async function submit() {
     }
 
     await registrarPago(props.ordenId, {
-      monto:            monto.value,
+      monto:            montoPagado.value,
       metodo:           metodo.value,
       referencia:       referencia.value || undefined,
       notas:            notas.value || undefined,
@@ -245,12 +254,31 @@ async function submit() {
 
         <!-- Monto -->
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Monto a pagar</label>
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label for="monto-pagado" class="text-sm font-medium text-gray-700">
+              ¿Cuánto pagó el cliente? <span class="text-red-500">*</span>
+            </label>
+            <!-- Atajo para cuando sí pagó todo: hay que tocarlo, no viene puesto -->
+            <button
+              type="button" @click="monto = topeSaldo" :disabled="verificando"
+              class="shrink-0 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            >Usar saldo</button>
+          </div>
           <InputPesos
+            id="monto-pagado"
             v-model="monto"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="0"
+            permite-vacio
+            :class="['w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2',
+              sePasa ? 'border-red-400 focus:ring-red-400' : 'border-gray-300 focus:ring-blue-500']"
+            placeholder="Escribe el monto"
           />
+          <p v-if="sePasa" class="text-xs text-red-600 mt-1" aria-live="polite">
+            Se pasa: el saldo pendiente es {{ money(topeSaldo) }}.
+          </p>
+          <p v-else-if="montoPagado > 0" class="text-xs text-gray-500 mt-1" aria-live="polite">
+            <template v-if="quedaDebiendo > 0">Queda debiendo <b class="text-gray-700">{{ money(quedaDebiendo) }}</b></template>
+            <template v-else>Con esto la orden queda <b class="text-gray-700">pagada por completo</b></template>
+          </p>
         </div>
 
         <!-- Método -->
@@ -391,7 +419,7 @@ async function submit() {
 
         <div class="flex gap-3">
           <button @click="closeModal" :disabled="loading" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50">Cancelar</button>
-          <button @click="submit" :disabled="loading || (!comprobanteFile && !comprobanteUrl)" class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button @click="submit" :disabled="loading || verificando || montoPagado <= 0 || sePasa || (!comprobanteFile && !comprobanteUrl)" class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors">
             {{ loading ? 'Guardando...' : 'Registrar pago' }}
           </button>
         </div>
