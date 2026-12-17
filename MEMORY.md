@@ -1479,6 +1479,15 @@ escribiendo precios (Fase 1b).
   la diferencia de una orden que sube después de pagada nunca se pudo abrir en producción: 500 con el cambio (o el
   pago) ya guardado. Ahora la única lleva `complemento` (0 = el de siempre; todo segundo renglón se crea con
   `complementoDe`). **Trampa:** las tablas hechas a mano en las pruebas no traían la llave; ya la traen.
+  **Repaso de la #4368 (2026-12-17, subido a `main` ese día, sin migración).** La diferencia es del mes de la venta (septiembre) y
+  de su equipo de ese mes, y se paga en el siguiente pago; lo cobrado cuenta en diciembre (solo los $180.000).
+  Revisado con copia de producción: $2.521 a Martha, NN y Manuela. Arreglado: (1) si el cambio **baja** el valor de
+  una venta ya pagada, `CambioDeProducto` sincroniza en transacción (suelto, `DB::afterCommit` corría antes de
+  bajar y no descontaba nada); (2) `ReporteController` cortaba el mes en UTC (esta venta salía en octubre en Canales
+  y Excel): usar `RangoFechas::utc()` para comparar con `created_at`; (3) Excel de vendedores = pestaña Vendedores, y
+  el de pagos dice quién vendió, quién registró y el número de la orden; (4) lo que se lleva en un cambio queda con
+  fecha de hoy y una orden entregada no pide fecha. **Sin decidir:** un pago con tarjeta que llega después de pagada
+  la bonificación baja la base, pero no se descuenta de lo cobrado (`PagoController` sincroniza fuera de transacción).
   **Hueco 3, mismo día (subido a `main`, commit 9ed37857, sin migración):** cuando la orden BAJA de valor (quitar/cambiar
   producto, cancelar lo que falta, devolución, reembolso de garantía), `sincronizarValorOrden` ahora
   le baja el `valor_orden` también al renglón pagado (antes la meta del mes seguía contando lo

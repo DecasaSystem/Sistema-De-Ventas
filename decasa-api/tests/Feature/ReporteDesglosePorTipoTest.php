@@ -80,7 +80,7 @@ class ReporteDesglosePorTipoTest extends TestCase
 
     private function reporte(string $ruta): array
     {
-        $jefe = Usuario::create([
+        $jefe = Usuario::firstOrCreate(['email' => 'j@d.com'], [
             'nombre' => 'Jefa', 'email' => 'j@d.com', 'password' => 'x', 'rol' => 'supervisor',
             'created_at' => now(),
         ]);
@@ -159,5 +159,25 @@ class ReporteDesglosePorTipoTest extends TestCase
         $this->assertEquals((float) $resumen['monto_venta'],        (float) $vendedor['monto_venta']);
         $this->assertEquals((float) $resumen['monto_restauracion'], (float) $vendedor['monto_restauracion']);
         $this->assertEquals((float) $resumen['monto_fv2'],          (float) $vendedor['monto_fv2']);
+    }
+
+    /** La #4368: vendida el 30 de septiembre a las 7:10 p. m. (en la base ya es 1 de octubre). */
+    public function test_el_mes_se_corta_con_la_hora_de_colombia(): void
+    {
+        $id = $this->orden(3280000, null, [false], []);
+        DB::table('ordenes')->where('id', $id)->update(['created_at' => '2026-10-01 00:10:37']);
+        DB::table('pagos')->insert([
+            ['orden_id' => $id, 'monto' => 3100000, 'created_at' => '2026-10-01 00:10:38'],
+            // La diferencia del cambio de producto, en diciembre.
+            ['orden_id' => $id, 'monto' => 180000, 'created_at' => '2026-12-17 21:10:13'],
+        ]);
+
+        $cobrado = fn ($d, $h) => (float) $this->reporte("/api/reportes/ventas?desde=$d&hasta=$h")['resumen']['total_cobrado'];
+        $this->assertEquals(3100000, $cobrado('2026-09-01', '2026-09-30'));
+        $this->assertEquals(0, $cobrado('2026-10-01', '2026-10-31'));
+        $this->assertEquals(180000, $cobrado('2026-12-01', '2026-12-31'), 'en diciembre solo entra el excedente');
+
+        $sep = $this->reporte('/api/reportes/ventas?desde=2026-09-01&hasta=2026-09-30');
+        $this->assertSame([['fecha' => '2026-09-30', 'monto' => 3100000]], $sep['porDia']);
     }
 }

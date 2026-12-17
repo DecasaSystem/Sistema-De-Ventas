@@ -59,14 +59,12 @@ class ReporteController extends Controller
 
         $total  = (clone $baseLeads)->count();
         $nuevos = (clone $baseLeads)
-            ->when($desde, fn($q) => $q->whereDate('created_at', '>=', $desde))
-            ->when($hasta, fn($q) => $q->whereDate('created_at', '<=', $hasta))
+            ->whereBetween('created_at', RangoFechas::utc($desde, $hasta))
             ->count();
 
         // Nuevos por día en período (para gráfica)
         $porDia = (clone $baseLeads)
-            ->when($desde, fn($q) => $q->whereDate('created_at', '>=', $desde))
-            ->when($hasta, fn($q) => $q->whereDate('created_at', '<=', $hasta))
+            ->whereBetween('created_at', RangoFechas::utc($desde, $hasta))
             ->selectRaw('DATE(created_at) as fecha, COUNT(*) as total')
             ->groupByRaw('DATE(created_at)')
             ->orderBy('fecha')
@@ -179,7 +177,7 @@ class ReporteController extends Controller
 
         $filas = DB::table('ordenes as o')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
             ->selectRaw('
                 COALESCE(o.canal, "otro")  AS canal,
@@ -213,7 +211,7 @@ class ReporteController extends Controller
     /** GET /api/reportes/resumen-mensual */
     public function resumenMensual()
     {
-        $hoy   = now();
+        $hoy   = RangoFechas::hoy();
         $desde = $hoy->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
         $hasta = $hoy->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
 
@@ -221,7 +219,7 @@ class ReporteController extends Controller
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->selectRaw('
                 p.id               AS producto_id,
                 COALESCE(p.nombre, oi.nombre_custom, "Producto personalizado") AS nombre,
@@ -239,7 +237,7 @@ class ReporteController extends Controller
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->selectRaw('
                 o.tienda_id,
                 t.nombre           AS tienda_nombre,
@@ -282,7 +280,7 @@ class ReporteController extends Controller
     /** GET /api/reportes/resumen-mensual/exportar */
     public function exportarResumenMensual()
     {
-        $hoy   = now();
+        $hoy   = RangoFechas::hoy();
         $desde = $hoy->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
         $hasta = $hoy->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
 
@@ -290,7 +288,7 @@ class ReporteController extends Controller
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->selectRaw('"TOP GENERAL" AS seccion,
                 COALESCE(p.nombre, oi.nombre_custom, "Producto personalizado") AS nombre,
                 COALESCE(p.categoria, oi.categoria_custom, "personalizado")    AS categoria,
@@ -306,7 +304,7 @@ class ReporteController extends Controller
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->selectRaw('t.nombre AS seccion, t.id AS tienda_id,
                 COALESCE(p.nombre, oi.nombre_custom, "Producto personalizado") AS nombre,
                 COALESCE(p.categoria, oi.categoria_custom, "personalizado")    AS categoria,
@@ -363,7 +361,7 @@ class ReporteController extends Controller
         // de las ÓRDENES (cuántas, valor, ticket) sigue sin ellas: no son venta.
         $base = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
-            ->whereBetween('p.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('p.created_at', RangoFechas::utc($desde, $hasta))
             ->whereNotIn('o.estado', Orden::ESTADOS_FUERA_DE_LO_COBRADO)
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId));
         $baseVentas = (clone $base)->where('o.estado', '!=', 'cancelado');
@@ -406,10 +404,12 @@ class ReporteController extends Controller
         $resumen->ordenes_fv2          = (int) ($ordenesPorTipo->fv2 ?? 0);
 
         $porDia = (clone $base)
-            ->selectRaw('DATE(p.created_at) AS fecha, SUM(p.monto) AS monto')
-            ->groupByRaw('DATE(p.created_at)')
-            ->orderBy('fecha')
-            ->get();
+            ->orderBy('p.created_at')
+            ->get(['p.created_at', 'p.monto'])
+            // El día de Colombia, no el de la base (UTC).
+            ->groupBy(fn ($p) => \Illuminate\Support\Carbon::parse($p->created_at, 'UTC')->setTimezone(RangoFechas::TZ_NEGOCIO)->toDateString())
+            ->map(fn ($ps, $fecha) => ['fecha' => $fecha, 'monto' => round((float) $ps->sum('monto'), 2)])
+            ->values();
 
         $porTienda = (clone $base)
             ->join('tiendas as t', 't.id', '=', 'o.tienda_id')
@@ -425,7 +425,7 @@ class ReporteController extends Controller
     {
         [$desde, $hasta] = $this->rango($r);
 
-        $rango = [$desde . ' 00:00:00', $hasta . ' 23:59:59'];
+        $rango = RangoFechas::utc($desde, $hasta);
 
         return DB::table('usuarios as u')
             // Las canceladas se quedan fuera del join: ni cuentan como orden
@@ -472,7 +472,7 @@ class ReporteController extends Controller
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->join('ordenes as o', 'o.id', '=', 'oi.orden_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
             ->selectRaw('
                 p.id               AS producto_id,
@@ -629,14 +629,18 @@ class ReporteController extends Controller
 
         $rows = DB::table('pagos as p')
             ->join('ordenes as o', 'o.id', '=', 'p.orden_id')
-            ->join('clientes as c', 'c.id', '=', 'o.cliente_id')
-            ->join('tiendas as t',  't.id', '=', 'o.tienda_id')
-            ->join('usuarios as u', 'u.id', '=', 'p.vendedor_id')
-            ->whereBetween('p.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->leftJoin('clientes as c', 'c.id', '=', 'o.cliente_id')
+            // La tienda que recibió la plata, como en el Resumen.
+            ->leftJoin('tiendas as t', fn ($j) => $j->whereRaw('t.id = COALESCE(p.tienda_id, o.tienda_id)'))
+            // La venta es de quien la vendió, no de quien registró el abono (los
+            // $180.000 de la #4368, de Martha, salían a nombre de Juan David).
+            ->leftJoin('usuarios as u', 'u.id', '=', 'o.vendedor_id')
+            ->leftJoin('usuarios as reg', 'reg.id', '=', 'p.vendedor_id')
+            ->whereBetween('p.created_at', RangoFechas::utc($desde, $hasta))
             // Igual que buildVentas: el Excel tiene que cuadrar con la
             // pantalla. Lo de una persona, sin canceladas (no es venta suya).
             ->whereNotIn('o.estado', $vendedorId ? Orden::ESTADOS_FUERA_DE_REPORTES : Orden::ESTADOS_FUERA_DE_LO_COBRADO)
-            ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
+            ->when($tiendaId, fn($q) => $q->whereRaw('COALESCE(p.tienda_id, o.tienda_id) = ?', [$tiendaId]))
             ->when($vendedorId, fn($q) => $q->where('o.vendedor_id', $vendedorId))
             ->select(
                 'p.created_at as fecha',
@@ -644,6 +648,8 @@ class ReporteController extends Controller
                 'c.nombre as cliente',
                 't.nombre as tienda',
                 'u.nombre as vendedor',
+                'reg.nombre as registro',
+                'o.numero_orden', 'o.serie', 'o.serie_numero',
                 'o.estado',
                 'o.valor_total',
                 'p.tipo',
@@ -654,12 +660,14 @@ class ReporteController extends Controller
             ->orderBy('p.created_at')
             ->get()
             ->map(fn($r) => [
-                $r->fecha, $r->orden_id, $r->cliente, $r->tienda,
-                $r->vendedor, $this->estadoLabel($r->estado),
+                \Illuminate\Support\Carbon::parse($r->fecha, 'UTC')->setTimezone(RangoFechas::TZ_NEGOCIO)->format('Y-m-d H:i'),
+                // El número que la gente conoce, no el id interno.
+                $r->serie && $r->serie_numero ? "{$r->serie}-{$r->serie_numero}" : ($r->numero_orden ?? "id {$r->orden_id}"),
+                $r->cliente ?? '', $r->tienda ?? '', $r->vendedor ?? '', $this->estadoLabel($r->estado),
                 number_format($r->valor_total, 0, '.', ','),
                 $r->tipo, $r->metodo,
                 number_format($r->monto, 0, '.', ','),
-                $r->referencia ?? '',
+                $r->referencia ?? '', $r->registro ?? '',
             ]);
 
         $totalMonto = $rows->sum(fn($r) => (float) str_replace(',', '', $r[9]));
@@ -668,12 +676,12 @@ class ReporteController extends Controller
             '', '', '', '', 'TOTALES', '',
             '', '', '',
             number_format($totalMonto, 0, '.', ','),
-            '',
+            '', '',
         ];
 
         $headings = [
-            'Fecha', 'Orden ID', 'Cliente', 'Tienda', 'Vendedor',
-            'Estado', 'Valor Orden', 'Tipo Pago', 'Método', 'Monto (COP)', 'Referencia'
+            'Fecha', 'Orden', 'Cliente', 'Tienda', 'Vendedor',
+            'Estado', 'Valor Orden', 'Tipo Pago', 'Método', 'Monto (COP)', 'Referencia', 'Registró el pago'
         ];
 
         return [
@@ -702,15 +710,20 @@ class ReporteController extends Controller
     {
         [$desde, $hasta] = $this->rango($r);
 
-        $rows = collect($this->buildVendedores($r))->map(fn($v) => [
-            $v->vendedor, $v->total_ordenes,
-            number_format($v->total_cobrado, 2, '.', ''),
-            number_format($v->ticket_promedio, 2, '.', ''),
+        // Lo mismo que la pestaña Vendedores de la pantalla. Tenía su propia
+        // cuenta: lo cobrado DE LO VENDIDO en el mes, así que un abono de una
+        // venta vieja (la diferencia de un cambio) no salía, y la compartida se
+        // contaba entera a uno solo.
+        $rows = collect(app(StatsController::class)->vendedores($r)->getData(true))->map(fn($v) => [
+            $v['nombre'], $v['ordenes_totales'],
+            number_format($v['total_vendido'], 2, '.', ''),
+            number_format($v['ingresos'], 2, '.', ''),
+            number_format($v['ticket_promedio'], 2, '.', ''),
         ]);
 
         return [
             $rows,
-            ['Vendedor', 'Total Órdenes', 'Total Cobrado (COP)', 'Ticket Promedio (COP)'],
+            ['Vendedor', 'Total Órdenes', 'Total Vendido (COP)', 'Cobrado en el período (COP)', 'Ticket Promedio (COP)'],
             "vendedores_{$desde}_{$hasta}.xlsx",
             "Vendedores {$desde} al {$hasta}",
             [],
@@ -737,7 +750,7 @@ class ReporteController extends Controller
             ->join('ordenes as o',   'o.id', '=', 'oi.orden_id')
             ->join('tiendas as t',   't.id', '=', 'o.tienda_id')
             ->whereNotIn('o.estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
-            ->whereBetween('o.created_at', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereBetween('o.created_at', RangoFechas::utc($desde, $hasta))
             ->when($tiendaId, fn($q) => $q->where('o.tienda_id', $tiendaId))
             ->when($vendedorId, fn($q) => $q->where('o.vendedor_id', $vendedorId))
             ->when($filtroClase === 'especiales', fn($q) => $q->whereRaw("{$clase} <> 'catalogo'"))

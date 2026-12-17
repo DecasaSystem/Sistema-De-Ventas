@@ -53,6 +53,22 @@ class RangoFechas
     }
 
     /**
+     * Esos días de Colombia como se guardan en la base (UTC), para comparar
+     * con `created_at`. Comparar con '00:00:00' a secas manda lo de después de
+     * las 7 p. m. al día siguiente: la #4368, vendida el 30 de septiembre a
+     * las 7:10 p. m., salía en octubre en Canales y en los Excel.
+     *
+     * @return array{0:string,1:string}
+     */
+    public static function utc(string $desde, string $hasta): array
+    {
+        return [
+            Carbon::parse($desde, self::TZ_NEGOCIO)->startOfDay()->utc()->toDateTimeString(),
+            Carbon::parse($hasta, self::TZ_NEGOCIO)->endOfDay()->utc()->toDateTimeString(),
+        ];
+    }
+
+    /**
      * El rango que pide la pantalla, en días del negocio.
      *
      * @return array{0:string,1:string} [desde, hasta] en Y-m-d

@@ -74,7 +74,7 @@
         <tr>
             <td style="padding: 6px 10px; vertical-align: middle;">
                 <span style="font-size: 9px; font-weight: bold; color: #1d4ed8; text-transform: uppercase;">Fecha de entrega</span>
-                <span style="font-size: 14px; font-weight: bold; color: #1e3a8a; margin-left: 8px;">{{ $fechaEntrega ? $fechaEntrega->format('d/m/Y') : 'Por definir' }}</span>
+                <span style="font-size: 14px; font-weight: bold; color: #1e3a8a; margin-left: 8px;">{{ $fechaEntrega ? $fechaEntrega->format('d/m/Y') : ($orden->estado === 'entregado' ? 'Entregada' : 'Por definir') }}</span>
                 @if($fechaEntrega && $variasFechas)
                     <span style="font-size: 9px; color: #3b82f6;">(la última de los ítems)</span>
                 @endif

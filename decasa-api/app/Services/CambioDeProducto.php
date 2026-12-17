@@ -201,8 +201,12 @@ class CambioDeProducto
         // El valor de la orden cambió: la comisión tiene que seguirlo.
         // El cambio ya se guardó: si esto falla queda en el log, pero no se le
         // dice "error" a quien lo hizo (lo repetiría; pasó con la #4368).
+        //
+        // En transacción: si lo nuevo vale menos y la bonificación ya se pagó,
+        // lo cobrado de más se calcula al terminar (DB::afterCommit). Suelto
+        // corría antes de bajar el valor: daba $0 y no se descontaba nada.
         try {
-            ComisionController::sincronizarValorOrden($orden);
+            DB::transaction(fn () => ComisionController::sincronizarValorOrden($orden));
         } catch (\Throwable $e) {
             report($e);
         }
@@ -518,6 +522,13 @@ class CambioDeProducto
             ->filter(fn (OrdenItem $i) => ! $i->vaAlTaller() && ! $i->esperaTela() && $i->pendienteEntregar() > 0);
         if ($salen->isEmpty()) {
             self::fallar('Lo nuevo todavía no está hecho (o le falta definir la tela): no se puede marcar como entregado.');
+        }
+
+        // Se lo lleva hoy: esa es su fecha de entrega. Sin ella, la orden ya
+        // entregada pedía "Falta la fecha de entrega" (#4368, 2026-12-17).
+        if (Esquema::columna('orden_items', 'fecha_entrega_prom')) {
+            OrdenItem::whereIn('id', $salen->pluck('id'))->whereNull('fecha_entrega_prom')
+                ->update(['fecha_entrega_prom' => RangoFechas::hoyTexto()]);
         }
 
         EntregaService::entregarEnMostrador(

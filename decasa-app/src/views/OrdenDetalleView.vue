@@ -298,9 +298,13 @@ const puedeEditar = computed(() => {
   return true
 })
 
+// Lo que el cliente ya tiene no necesita fecha: una orden entregada pedía
+// "Falta la fecha de entrega" después de cambiar un producto (#4368).
+const yaLoTiene = i => orden.value?.estado === 'entregado'
+  || (Number(i.cantidad_entregada) || 0) >= (Number(i.cantidad) || 1)
 const todasFechasAsignadas = computed(() => {
   const vivos = (orden.value?.items ?? []).filter(i => !i.devuelto_en)
-  return vivos.length > 0 && vivos.every(i => i.fecha_entrega_prom)
+  return vivos.length > 0 && vivos.every(i => i.fecha_entrega_prom || yaLoTiene(i))
 })
 
 /**
@@ -326,9 +330,10 @@ const fechasIgualesALaPrometida = computed(() => {
 const fechaEntregaOrden = computed(() => {
   if (!todasFechasAsignadas.value) return null
   return orden.value.items
+    .filter(i => !i.devuelto_en && i.fecha_entrega_prom)
     .map(i => String(i.fecha_entrega_prom).substring(0, 10))
     .sort()
-    .at(-1)
+    .at(-1) ?? null
 })
 
 // ── Numeración: convertir a serie (o volver a normal) y corregir consecutivos ──
@@ -466,6 +471,7 @@ async function aplicarNumeroManual() {
 
 const variasFechasEntrega = computed(() => {
   const fechas = (orden.value?.items ?? [])
+    .filter(i => !i.devuelto_en)
     .map(i => i.fecha_entrega_prom ? String(i.fecha_entrega_prom).substring(0, 10) : null)
     .filter(Boolean)
   return new Set(fechas).size > 1
@@ -2412,23 +2418,23 @@ onMounted(() => { cargarTipos(); cargarOrden() })
 
         <!-- Fecha de entrega arriba de todo: es lo que más se consulta, y
              antes tocaba bajar hasta los ítems para deducirla. -->
-        <div class="rounded-lg px-3 py-2.5 mb-1" :class="fechaEntregaOrden ? 'bg-blue-50 border border-blue-100' : 'bg-amber-50 border border-amber-100'">
+        <div class="rounded-lg px-3 py-2.5 mb-1" :class="todasFechasAsignadas ? 'bg-blue-50 border border-blue-100' : 'bg-amber-50 border border-amber-100'">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
-              <CalendarIcon class="w-4 h-4 shrink-0" :class="fechaEntregaOrden ? 'text-blue-500' : 'text-amber-500'" />
-              <span class="text-xs font-semibold uppercase" :class="fechaEntregaOrden ? 'text-blue-700' : 'text-amber-700'">Fecha de entrega</span>
+              <CalendarIcon class="w-4 h-4 shrink-0" :class="todasFechasAsignadas ? 'text-blue-500' : 'text-amber-500'" />
+              <span class="text-xs font-semibold uppercase" :class="todasFechasAsignadas ? 'text-blue-700' : 'text-amber-700'">Fecha de entrega</span>
             </div>
-            <span class="font-bold text-base shrink-0" :class="fechaEntregaOrden ? 'text-blue-900' : 'text-amber-700'">
-              {{ fechaEntregaOrden ? formatFecha(fechaEntregaOrden) : 'Por definir' }}
+            <span class="font-bold text-base shrink-0" :class="todasFechasAsignadas ? 'text-blue-900' : 'text-amber-700'">
+              {{ fechaEntregaOrden ? formatFecha(fechaEntregaOrden) : (todasFechasAsignadas ? 'Entregada' : 'Por definir') }}
             </span>
           </div>
           <p v-if="fechaEntregaOrden && variasFechasEntrega" class="text-[11px] text-blue-600 mt-1">
             Es la última de los ítems — cada uno tiene su fecha más abajo.
           </p>
-          <p v-else-if="!fechaEntregaOrden" class="text-[11px] text-amber-700 mt-1">
+          <p v-else-if="!todasFechasAsignadas" class="text-[11px] text-amber-700 mt-1">
             Falta asignarle fecha a algún ítem.
           </p>
-          <p v-if="orden.fecha_sugerida_vendedor" class="text-[11px] mt-1" :class="fechaEntregaOrden ? 'text-blue-600' : 'text-amber-700'">
+          <p v-if="orden.fecha_sugerida_vendedor" class="text-[11px] mt-1" :class="todasFechasAsignadas ? 'text-blue-600' : 'text-amber-700'">
             Prometida al cliente: <span class="font-semibold">{{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>
           </p>
         </div>
@@ -3694,7 +3700,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
 
         <!-- Sin fecha del vendedor no hay de dónde sacarla: hay que ponerla. -->
-        <div v-else class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+        <div v-else-if="!todasFechasAsignadas" class="bg-amber-50 border border-amber-200 rounded-lg p-3">
           <p class="text-xs text-amber-900">
             Esta orden se creó sin fecha prometida al cliente, así que hay que ponerle una.
           </p>

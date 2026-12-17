@@ -249,9 +249,14 @@ class Orden extends Model
         // ya no se entrega, y mirarlo dejaría la orden sin fecha para siempre.
         $items = $this->items->filter->estaVivo();
 
-        if ($items->isEmpty() || $items->contains(fn ($i) => empty($i->fecha_entrega_prom))) {
-            return null;
-        }
+        // Lo que ya tiene en la casa no necesita fecha: solo falta la de lo
+        // que está por entregar.
+        $falta = fn ($i) => empty($i->fecha_entrega_prom)
+            && $this->estado !== 'entregado' && (int) $i->cantidad > (int) ($i->cantidad_entregada ?? 0);
+        if ($items->contains($falta)) return null;
+
+        $items = $items->filter(fn ($i) => ! empty($i->fecha_entrega_prom));
+        if ($items->isEmpty()) return null;
 
         return $items
             ->map(fn ($i) => \Carbon\Carbon::parse($i->fecha_entrega_prom))

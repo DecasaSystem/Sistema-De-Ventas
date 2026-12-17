@@ -883,4 +883,48 @@ class CambioProductoConReemplazoTest extends TestCase
         ComisionController::sincronizarValorOrden($orden->fresh());
         $this->assertSame(2, DB::table('comisiones')->where('orden_id', $orden->id)->count());
     }
+
+    /** Se lo lleva hoy: queda con la fecha de hoy y la orden entregada no pide fecha (#4368). */
+    public function test_lo_que_se_lleva_de_una_queda_con_la_fecha_de_hoy(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+
+        $r = $this->cambiar($this->jefa(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'Cambio', 'entregar_ahora' => true,
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 1200000]]])->assertOk();
+
+        $this->assertSame('entregado', $r->json('estado'));
+        $this->assertSame('2026-10-21', OrdenItem::find($r->json('orden_items_nuevos_id')[0])->fecha_entrega_prom->toDateString());
+        // Las mesas, entregadas sin fecha, no la dejan "por definir".
+        $this->assertSame('2026-10-21', $orden->fresh('items')->fechaEntregaEstimada()?->toDateString());
+    }
+
+    public function test_si_falta_por_entregar_algo_sin_fecha_la_orden_sigue_sin_fecha(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+
+        $this->cambiar($this->jefa(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'Cambio',
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 1200000]]])->assertOk();
+
+        $this->assertNull($orden->fresh('items')->fechaEntregaEstimada());
+    }
+
+    /** Al revés de la #4368: lo nuevo vale menos y la bonificación ya se pagó. Se calcula con el valor ya bajado. */
+    public function test_si_vale_menos_lo_cobrado_de_mas_se_calcula_despues_de_bajar_el_valor(): void
+    {
+        [$orden, $sofa] = $this->ordenEntregada();
+        DB::table('comisiones')->insert([
+            'orden_id' => $orden->id, 'vendedor_id' => 99, 'tienda_id' => 1, 'origen' => 'venta', 'mes_venta' => '2026-10',
+            'valor_orden' => 1600000, 'fecha_venta' => '2026-10-01', 'estado' => 'pagada', 'monto_comision' => 50000,
+        ]);
+
+        $niveles = [];
+        DB::listen(function ($q) use (&$niveles) {
+            if (str_starts_with($q->sql, 'update "comisiones"')) $niveles[] = DB::transactionLevel();
+        });
+        $this->cambiar($this->jefa(), $orden, ['orden_item_id' => $sofa->id, 'motivo' => 'Cambio', 'entregar_ahora' => true,
+            'items_nuevos' => [['producto_id' => 6, 'cantidad' => 1, 'precio_unitario' => 400000]]])->assertOk();
+
+        $this->assertEquals(1000000, (float) DB::table('comisiones')->value('valor_orden'));
+        $this->assertSame([1], $niveles, 'el valor baja dentro de la transacción que espera BonificacionCobradaDeMas');
+    }
 }
