@@ -4013,7 +4013,10 @@ class OrdenController extends Controller
         // de entregar, puede dar por LISTA una orden suya de su tienda cuando
         // la mercancía ya le llegó del almacén. Es el paso previo a entregarla
         // él mismo, y sin esto dependía de que un supervisor lo hiciera.
-        if ($usuario->rol === 'vendedor') {
+        // La regla es para todo el que no sea supervisor: escrita como "si es
+        // vendedor", alguien del taller o un conductor cancelaba cualquier
+        // orden (2026-12-18).
+        if ($usuario->rol !== 'supervisor') {
             $esSuya = (int) $orden->vendedor_id === (int) $usuario->id
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'

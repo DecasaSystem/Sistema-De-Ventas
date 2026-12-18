@@ -387,6 +387,44 @@ class Usuario extends Authenticatable
     }
 
     /**
+     * ¿Puede cobrar y editar cualquier orden, aunque no sea suya ni de su tienda?
+     *
+     * Solo el supervisor. El vendedor con "puede ver todas las órdenes" las VE
+     * todas, pero solo hace cosas en las suyas y las de su tienda (usuario,
+     * 2026-12-18; antes también cobraba y editaba las ajenas). Y los demás: las reglas decían "si no es vendedor, puede todo", y
+     * alguien del taller con el módulo Órdenes cobraba y cancelaba ventas de
+     * cualquier tienda (revisión del 2026-12-18). Los demás, solo lo que
+     * vendieron ellos. Ver no es tocar: para ver está abreCualquierOrden().
+     */
+    public function tocaCualquierOrden(): bool
+    {
+        return $this->rol === 'supervisor';
+    }
+
+    /**
+     * ¿Puede abrir cualquier orden (solo mirarla)?
+     *
+     * Al vendedor lo rige lo de siempre (lo suyo y lo de su tienda, salvo "ve
+     * todas" o facturación). A los demás, tener un módulo que trabaja sobre las
+     * órdenes: antes bastaba con no ser vendedor, así que un conductor o alguien
+     * del taller sin ningún módulo abría cualquiera por su número.
+     */
+    public function abreCualquierOrden(): bool
+    {
+        if ($this->tocaCualquierOrden() || (bool) $this->facturacion) return true;
+        if ($this->rol === 'vendedor') return (bool) $this->ve_todas_ordenes;
+
+        return $this->tienePermiso('acceso_ordenes')
+            || (bool) $this->acceso_despacho
+            || (bool) $this->acceso_costos
+            || (bool) $this->acceso_comisiones
+            || (bool) $this->acceso_finanzas
+            || $this->gestionaProduccion()
+            // Última: puede ir a la base a buscar qué pasos lleva.
+            || $this->veProduccion();
+    }
+
+    /**
      * ¿Tiene prendido este permiso? Lo usa el middleware `permiso:`.
      *
      * Los módulos de venta (ModulosDeVenta) son columnas nuevas: si la fila

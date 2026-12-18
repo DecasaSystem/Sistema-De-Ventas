@@ -639,18 +639,14 @@ class Orden extends Model
      */
     public function scopeVisiblesPara($query, Usuario $usuario)
     {
-        if (! $usuario->soloVeSusOrdenes()) {
-            return $query;
-        }
-
         // Un facturador factura lo de TODAS las tiendas: el sistema ya le
         // avisa de cada abono que entra en cualquiera de ellas y le deja
         // tomar su facturación (ver PagoController::tomarFacturacion, que no
         // mira tienda ni estado). Lo que faltaba era poder abrir la orden
         // para ver qué está facturando: le llegaba el aviso, entraba, y le
         // salía "No autorizado". Ver no es tocar — editar y cobrar siguen
-        // con sus reglas de siempre.
-        if ($usuario->facturacion) {
+        // con sus reglas de siempre. (Y quién más las abre todas, también.)
+        if ($usuario->abreCualquierOrden()) {
             return $query;
         }
 
@@ -669,7 +665,7 @@ class Orden extends Model
                     ->whereNotIn('estado', self::ESTADOS_NO_COMERCIALES));
             }
 
-            if (! $usuario->tienda_default_id) {
+            if ($usuario->rol !== 'vendedor' || ! $usuario->tienda_default_id) {
                 return;
             }
 
@@ -683,12 +679,13 @@ class Orden extends Model
      * La tienda cuyas ventas le salen a esta persona como de su equipo: la de
      * su perfil, si vende en una tienda. Un independiente no tiene equipo: sus
      * ventas son solo suyas (y la "sede" de independientes no es una tienda
-     * donde se atienda a nadie).
+     * donde se atienda a nadie). Tampoco quien no es vendedor: un trabajador
+     * del taller con sede en la fábrica no atiende las ventas de ahí.
      */
     private static function tiendaDelEquipo(Usuario $usuario): ?int
     {
         $tienda = (int) $usuario->tienda_default_id;
-        if (! $tienda || $usuario->independiente) return null;
+        if (! $tienda || $usuario->independiente || $usuario->rol !== 'vendedor') return null;
 
         self::$sedesIndependientes ??= \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'es_independientes')
             ? Tienda::where('es_independientes', true)->pluck('id')->map(fn ($v) => (int) $v)->all()
@@ -734,7 +731,7 @@ class Orden extends Model
      * ¿Puede cobrarle a esta orden: registrar un abono, verificarlo o
      * corregirle el medio de pago?
      *
-     * Hoy es la misma respuesta que "¿puede verla?", y a propósito: si la
+     * Para un vendedor es la misma respuesta que "¿puede verla?", y a propósito: si la
      * venta se comparte con una tienda, el cliente puede llegar a esa tienda
      * a abonar, y quien lo atienda tiene que poder recibirle la plata. Va
      * aparte de laPuedeVer() porque es un permiso sobre dinero: si algún día
@@ -742,7 +739,7 @@ class Orden extends Model
      */
     public function laPuedeCobrar(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes())                    return true;
+        if ($usuario->tocaCualquierOrden())                    return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // El cliente vuelve a la tienda a abonar: quien esté ahí le recibe.
@@ -751,7 +748,8 @@ class Orden extends Model
         $tienda = (int) $usuario->tienda_default_id;
         if (! $tienda) return false;
 
-        if ((int) $this->tienda_abonada_id === $tienda && $this->estado !== 'borrador') {
+        if ($usuario->rol === 'vendedor'
+            && (int) $this->tienda_abonada_id === $tienda && $this->estado !== 'borrador') {
             return true;
         }
 
@@ -780,7 +778,7 @@ class Orden extends Model
      */
     public function laPuedeEditar(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes())                    return true;
+        if ($usuario->tocaCualquierOrden())                    return true;
         if ((int) $this->vendedor_id   === (int) $usuario->id) return true;
         if ((int) $this->covendedor_id === (int) $usuario->id) return true;
         // Una venta de la tienda: si el cliente vuelve a cambiar algo o a
@@ -790,6 +788,7 @@ class Orden extends Model
         $tienda = (int) $usuario->tienda_default_id;
 
         return $tienda > 0
+            && $usuario->rol === 'vendedor'
             && (int) $this->tienda_abonada_id === $tienda
             && $this->estado !== 'borrador';
     }
@@ -804,10 +803,25 @@ class Orden extends Model
      */
     public function laPuedeVer(Usuario $usuario): bool
     {
-        if (! $usuario->soloVeSusOrdenes()) return true;
-        if ((bool) $usuario->facturacion)   return true;
+        if ($this->laPuedeCobrar($usuario)) return true;
+        if ($usuario->abreCualquierOrden()) return true;
 
-        return $this->laPuedeCobrar($usuario);
+        return $usuario->rol !== 'vendedor' && $this->leTocaPorOtroLado($usuario);
+    }
+
+    /**
+     * ¿Le toca esta orden aunque no tenga un módulo que las abra todas? El
+     * conductor que la lleva o la llevó (acta, hoja de entrega, devolución) y
+     * quien tiene asignada una visita o la visita de una garantía de ella.
+     */
+    private function leTocaPorOtroLado(Usuario $usuario): bool
+    {
+        return $this->entregas()->whereHas('despacho', fn ($q) => $q
+                ->where('conductor_id', $usuario->id)->orWhere('entregado_por_id', $usuario->id))->exists()
+            || (\App\Support\Esquema::columna('visitas', 'orden_id')
+                && Visita::where('orden_id', $this->id)->where('asignado_a_id', $usuario->id)->exists())
+            || (\App\Support\Esquema::columna('garantias', 'visita_por_id')
+                && Garantia::where('orden_id', $this->id)->where('visita_por_id', $usuario->id)->exists());
     }
 
     /**

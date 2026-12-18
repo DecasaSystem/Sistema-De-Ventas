@@ -610,8 +610,8 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // Restauraciones
-    Route::get('/restauraciones',  [RestauracionController::class, 'index']);
-    Route::post('/restauraciones', [RestauracionController::class, 'store']);
+    Route::get('/restauraciones',  [RestauracionController::class, 'index'])->middleware('permiso:acceso_ordenes');
+    Route::post('/restauraciones', [RestauracionController::class, 'store'])->middleware('permiso:acceso_nueva_orden');
 
     // Pagos
     Route::get('/ordenes/{id}/pagos',  [PagoController::class, 'index']);

@@ -554,4 +554,121 @@ class VerOrdenesCompartidasTest extends TestCase
         $r->assertStatus(404)->assertJson(['no_existe' => true, 'eliminada' => true]);
         $this->assertSame('La orden #4311 (de Jorge Adkins) se eliminó el 02/10/2026 por Jefa. Motivo: Duplicada', $r->json('message'));
     }
+
+    // ── Quien no es vendedor ni supervisor (2026-12-18) ─────────────────────
+    // Las reglas decían "si no es vendedor, puede todo": alguien del taller con
+    // el módulo Órdenes cobraba y cancelaba ventas de cualquier tienda.
+
+    private function persona(string $nombre, string $rol, array $extra = []): Usuario
+    {
+        foreach (['acceso_ordenes', 'acceso_despacho', 'acceso_costos'] as $c) {
+            if (! Schema::hasColumn('usuarios', $c)) {
+                Schema::table('usuarios', fn (Blueprint $t) => $t->boolean($c)->default(false));
+            }
+        }
+        if (! Schema::hasTable('tipos_proceso')) {
+            Schema::create('tipos_proceso', function (Blueprint $t) { $t->id(); $t->string('clave'); $t->boolean('activo')->default(true); });
+            Schema::create('proceso_trabajadores', function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('tipo_proceso_id'); $t->unsignedBigInteger('usuario_id'); $t->string('linea')->nullable();
+            });
+        }
+        $u = Usuario::create([
+            'nombre' => $nombre, 'email' => "$nombre@d.com", 'password' => 'x', 'rol' => $rol, 'created_at' => now(),
+        ]);
+        $u->forceFill($extra)->save();
+
+        return $u->fresh();
+    }
+
+    private function ventaDe(Usuario $quien, array $extra = []): Orden
+    {
+        return Orden::create($extra + [
+            'cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $quien->id,
+            'estado' => 'pendiente_anticipo', 'valor_total' => 1000000,
+        ]);
+    }
+
+    private const PAGO = ['monto' => 100000, 'metodo' => 'efectivo', 'tipo' => 'abono',
+        'comprobante_url' => 'https://res.cloudinary.com/x/a.jpg'];
+
+    public function test_un_operario_con_ordenes_las_ve_pero_no_las_toca(): void
+    {
+        $orden    = $this->ventaDe($this->vendedor('Marta', 1));
+        // Con sede en la tienda de la venta: tampoco por eso es del equipo.
+        $operario = $this->persona('Operario', 'operario', ['acceso_ordenes' => true, 'tienda_default_id' => 1]);
+
+        $this->assertContains($orden->id, $this->loQueVe($operario));
+        $this->getJson("/api/ordenes/{$orden->id}")->assertOk()
+            ->assertJsonPath('puede_cobrar', false)->assertJsonPath('puede_editar', false);
+
+        $this->postJson("/api/ordenes/{$orden->id}/pagos", self::PAGO)->assertForbidden();
+        $this->patchJson("/api/ordenes/{$orden->id}", ['anticipo_pct' => 10])->assertForbidden();
+        $this->patchJson("/api/ordenes/{$orden->id}/estado", ['estado' => 'cancelado'])->assertForbidden();
+
+        $this->assertSame('pendiente_anticipo', $orden->fresh()->estado);
+        $this->assertSame(0, DB::table('pagos')->count());
+    }
+
+    public function test_sin_ningun_modulo_no_abre_una_orden_por_su_numero(): void
+    {
+        $orden = $this->ventaDe($this->vendedor('Marta', 1));
+
+        foreach (['operario', 'conductor'] as $rol) {
+            $this->actingAs($this->persona($rol, $rol));
+            $this->getJson("/api/ordenes/{$orden->id}")->assertForbidden();
+            $this->getJson("/api/ordenes/{$orden->id}/pagos")->assertForbidden();
+            $this->patchJson("/api/ordenes/{$orden->id}/estado", ['estado' => 'cancelado'])->assertForbidden();
+        }
+    }
+
+    public function test_el_conductor_abre_la_orden_que_lleva(): void
+    {
+        $orden     = $this->ventaDe($this->vendedor('Marta', 1));
+        $conductor = $this->persona('Conductor', 'conductor');
+        $despacho  = \App\Models\Despacho::create(['conductor_id' => $conductor->id, 'fecha' => '2026-12-18', 'estado' => 'asignado']);
+        DB::table('despacho_items')->insert(['despacho_id' => $despacho->id, 'orden_id' => $orden->id, 'estado' => 'pendiente']);
+
+        $this->assertTrue($orden->laPuedeVer($conductor));
+        $this->assertFalse($orden->laPuedeCobrar($conductor));
+        $this->assertFalse($orden->laPuedeEditar($conductor));
+    }
+
+    public function test_quien_no_es_vendedor_sigue_manejando_lo_que_vendio(): void
+    {
+        $henry = $this->persona('Henry', 'ebanista', ['independiente' => true]);
+        $orden = $this->ventaDe($henry, ['tienda_id' => 2]);
+
+        $this->assertTrue($orden->laPuedeVer($henry));
+        $this->actingAs($henry)->postJson("/api/ordenes/{$orden->id}/pagos", self::PAGO)->assertCreated();
+        $this->assertTrue($orden->laPuedeEditar($henry));
+        // Como a cualquier vendedor: la plata la aprueba un supervisor.
+        $this->assertTrue(\App\Services\CambiosDePlata::requiereAprobacion($henry, $orden));
+        $this->patchJson("/api/ordenes/{$orden->id}/estado", ['estado' => 'cancelado'])->assertForbidden();
+    }
+
+    public function test_el_vendedor_que_ve_todas_solo_toca_las_de_su_tienda(): void
+    {
+        $marta = $this->vendedor('Marta', 1);
+        $orden = $this->ventaDe($marta);
+        $deSuTienda = $this->ventaDe($marta, ['tienda_id' => 2]);
+        $sup   = $this->persona('Sup', 'supervisor');
+        $todas = $this->persona('Todas', 'vendedor', ['ve_todas_ordenes' => true, 'acceso_ordenes' => true, 'tienda_default_id' => 2]);
+
+        $this->assertTrue($orden->laPuedeVer($sup) && $orden->laPuedeCobrar($sup) && $orden->laPuedeEditar($sup));
+        $this->assertContains($orden->id, $this->loQueVe($todas));
+        $this->assertTrue($orden->laPuedeVer($todas));
+        $this->assertFalse($orden->laPuedeCobrar($todas));
+        $this->assertFalse($orden->laPuedeEditar($todas));
+        $this->assertTrue($deSuTienda->laPuedeCobrar($todas) && $deSuTienda->laPuedeEditar($todas));
+        $this->assertFalse(\App\Services\CambiosDePlata::requiereAprobacion($sup, $orden));
+        $this->assertTrue(\App\Services\CambiosDePlata::requiereAprobacion($todas, $orden));
+    }
+
+    public function test_el_excel_de_vendedores_es_solo_de_supervisores(): void
+    {
+        foreach (['operario', 'vendedor'] as $rol) {
+            $this->actingAs($this->persona($rol, $rol))
+                ->getJson('/api/reportes/exportar?tipo=vendedores')->assertForbidden();
+        }
+    }
 }
