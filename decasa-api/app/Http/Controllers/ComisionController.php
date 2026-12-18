@@ -513,7 +513,10 @@ class ComisionController extends Controller
         // juntas salía una sola tarjeta con la tienda de la primera orden, el
         // pool de una mezclado con el de la otra y una "parte del asesor" que
         // no era la de ninguna. Cada tienda es un reparto distinto.
-        $grouped = $enriquecidas->groupBy(fn ($i) => $i['vendedor_id'] . '_' . $i['tienda_id'])->map(function ($items) use ($conDetalle) {
+        // Lo de antes se mide como en Listas: su día de pago ya pasó antes del
+        // último día de pago (si no, noviembre saldría "de antes" el 21 de diciembre).
+        $ultimoPago = self::ultimoDiaDePago($hoy)->toDateString();
+        $grouped = $enriquecidas->groupBy(fn ($i) => $i['vendedor_id'] . '_' . $i['tienda_id'])->map(function ($items) use ($conDetalle, $ultimoPago) {
             $first = $items->first();
             return ($conDetalle ? ['cuenta' => self::cuentaDeLaTarjeta($items)] : []) + [
                 'vendedor_id'     => (int) $first['vendedor_id'],
@@ -556,6 +559,23 @@ class ComisionController extends Controller
                     'fecha_venta'    => $i['fecha_venta'],
                     'cliente_nombre' => $i['cliente_nombre'] ?? null,
                     'canal'          => $i['canal'] ?? null,
+                    // Para que el Resumen diga lo mismo que Listas (usuario,
+                    // 2026-12-18): si ya pasó su día de pago y viene de antes,
+                    // por qué todavía no se paga y por qué la base es menor.
+                    'atrasada'       => ($i['estado_calculado'] ?? null) === 'lista'
+                        && isset($i['fecha_disponible'])
+                        && substr((string) $i['fecha_disponible'], 0, 10) < $ultimoPago,
+                    'fecha_disponible' => isset($i['fecha_disponible']) ? substr((string) $i['fecha_disponible'], 0, 10) : null,
+                    'pct_pagado'     => $i['pct_pagado'] ?? 0,
+                    'req_50_pct'     => (bool) ($i['req_50_pct'] ?? false),
+                    'req_mes_vencido'=> (bool) ($i['req_mes_vencido'] ?? false),
+                    'meta_cumplida'  => (bool) ($i['meta_cumplida'] ?? false),
+                    'es_compartida'  => (bool) ($i['orden']['es_compartida'] ?? false),
+                    'costo_datafono' => (float) ($i['costo_datafono'] ?? 0),
+                    'pagado_tarjeta' => (float) ($i['pagado_tarjeta'] ?? 0),
+                    'abono_de_almacen' => (bool) ($i['abono_de_almacen'] ?? false),
+                    'valor_orden_entera' => (float) ($i['valor_orden_entera'] ?? 0),
+                    'pagado_orden'   => (float) ($i['pagado_orden'] ?? 0),
                 ] + ($conDetalle ? self::ordenParaElExcel($i) : []))->values(),
             ];
         })->keyBy(fn ($f) => $f['vendedor_id'] . '_' . $f['tienda_id']);
