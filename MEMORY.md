@@ -219,6 +219,12 @@ de independientes vendido antes de esa fecha.
   (`crearPartesDePool` / portadores); sale en Listas como mes atrasado y se paga en el siguiente pago.
   También si sin ella no se había llegado a la meta. Trimestrales: el pool queda quieto al primer pago.
   Test `AuditoriaComisionesTest::test_si_el_pool_crece_despues_de_pagar_se_abre_otro_renglon_por_la_diferencia`.
+- **Cuándo se paga lo que cumple tarde** (usuario, 2026-12-18, sin cambio de código: ya funcionaba así). Sale en
+  Listas como mes atrasado apenas cumple y se paga en el **siguiente día de pago**: una de octubre que no se pudo
+  pagar el 20 de noviembre y el cliente termina de pagar el 18 de noviembre se paga ese mismo 20 de noviembre; si
+  termina el 25, el 20 de diciembre. Las normales siguen igual (vendida el 18 de diciembre → 20 de enero). Se
+  propuso esperar siempre al 20 del mes siguiente a cuando cumple y el usuario dijo que no. Tests en
+  `LoQueCumpleTardeSePagaDespuesTest`.
 ### Trabajadores que no son de ventas ayudan a vender (usuario, 2026-11-25, **subido a `main`** ese día, trae **migración** `2026_11_26_000001_apto_para_compartir_ventas`, solo agrega columna)
 - "A veces los mismos trabajadores que no son vendedores ayudan a cerrar ventas o incluso las
   hacen." En la ficha: **Apto para ventas** (era "Apto para bonificaciones", `apto_comisiones`, que

@@ -27,8 +27,20 @@ use Illuminate\Support\Facades\DB;
  *   VENTA         -> es de quien la hizo. 5% de lo suyo (÷1,19 primero),
  *                    solo para esa persona. No entra al bolsón.
  *
- *   Y aparte, si se comparte con un almacén, el almacén cobra su propio 5%
- *   (venta o restauración, da igual), sobre el valor completo.
+ *   Y si se comparte con un almacén (tienda_abonada_id), depende de qué es y
+ *   de cuándo se vendió (ComisionController::fraccionAparteDelAlmacen):
+ *
+ *     VENTA desde el 2026-11-12 -> 50/50 (dueño: "que no se pague dos veces
+ *                    y sea 2,5 para cada uno"). El independiente cobra su 5%
+ *                    sobre SU mitad (mitadDelIndependiente) y la otra mitad es
+ *                    del almacén: le suma a su meta y la paga su pool; si el
+ *                    almacén no tiene meta, su gente cobra el 5% de esa mitad.
+ *     VENTA de antes del corte -> la regla vieja: el independiente cobra el
+ *                    5% de la venta entera y el almacén otro 5% de la venta
+ *                    entera, además de la mitad en su meta.
+ *     RESTAURACIÓN -> caso aparte que no va 50/50 (dueño, 2026-11-12: "eso se
+ *                    queda así"): entra entera al bolsón y el almacén cobra
+ *                    su 5% de la restauración entera, partido entre su gente.
  *
  *   RESTAURACIÓN DE UN ALMACÉN -> también entra al bolsón. Toda restauración
  *                    le suma a los independientes, la suba quien la suba: si
@@ -38,9 +50,9 @@ use Illuminate\Support\Facades\DB;
  *                    datáfono) y la tienda sigue cobrando su 5% por su lado,
  *                    con sus reglas de siempre (el equipo o quien la hizo).
  *
- * Lo de las mitades es otra cosa: a la META del almacén le suma la mitad de
- * la venta, y solo si es venta —una restauración compartida le paga su 5% al
- * almacén pero no le cuenta para la meta.
+ * A la META del almacén le suma la mitad de la venta, y solo si es venta —una
+ * restauración compartida le paga su 5% al almacén pero no le cuenta para la
+ * meta.
  *
  * Sobre qué se saca ese 5% lo decide `conLaBaseQueDeVerdadComisiona()`: el
  * valor de la orden menos lo que se llevó la franquicia de la tarjeta. Es la
