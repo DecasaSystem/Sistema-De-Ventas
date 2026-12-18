@@ -650,6 +650,23 @@ class Orden extends Model
             return $query;
         }
 
+        return $query->suyas($usuario);
+    }
+
+    /**
+     * Las que le salen en el módulo Órdenes. Casi siempre lo mismo que
+     * visiblesPara; la diferencia es quien tiene "solo las suyas" y además otro
+     * módulo que las abre todas (Producción, Despacho…): desde allá las abre,
+     * pero en Órdenes le salen solo las de él.
+     */
+    public function scopeEnSuModulo($query, Usuario $usuario)
+    {
+        return $usuario->enOrdenesSoloLasSuyas() ? $query->suyas($usuario) : $query->visiblesPara($usuario);
+    }
+
+    /** Las de esta persona: lo que explica scopeVisiblesPara y, a quien no es vendedor, aquellas en las que trabaja. */
+    public function scopeSuyas($query, Usuario $usuario)
+    {
         $equipo = self::tiendaDelEquipo($usuario);
 
         return $query->where(function ($q) use ($usuario, $equipo) {
@@ -665,7 +682,12 @@ class Orden extends Model
                     ->whereNotIn('estado', self::ESTADOS_NO_COMERCIALES));
             }
 
-            if ($usuario->rol !== 'vendedor' || ! $usuario->tienda_default_id) {
+            if ($usuario->rol !== 'vendedor') {
+                self::dondeLeToca($q, $usuario);
+
+                return;
+            }
+            if (! $usuario->tienda_default_id) {
                 return;
             }
 
@@ -811,17 +833,34 @@ class Orden extends Model
 
     /**
      * ¿Le toca esta orden aunque no tenga un módulo que las abra todas? El
-     * conductor que la lleva o la llevó (acta, hoja de entrega, devolución) y
-     * quien tiene asignada una visita o la visita de una garantía de ella.
+     * conductor que la lleva o la llevó (acta, hoja de entrega, devolución),
+     * quien tiene asignada una visita o la visita de una garantía de ella y
+     * quien hizo un paso de alguno de sus muebles en el taller.
      */
     private function leTocaPorOtroLado(Usuario $usuario): bool
     {
-        return $this->entregas()->whereHas('despacho', fn ($q) => $q
-                ->where('conductor_id', $usuario->id)->orWhere('entregado_por_id', $usuario->id))->exists()
-            || (\App\Support\Esquema::columna('visitas', 'orden_id')
-                && Visita::where('orden_id', $this->id)->where('asignado_a_id', $usuario->id)->exists())
-            || (\App\Support\Esquema::columna('garantias', 'visita_por_id')
-                && Garantia::where('orden_id', $this->id)->where('visita_por_id', $usuario->id)->exists());
+        return self::whereKey($this->id)->where(fn ($q) => self::dondeLeToca($q, $usuario))->exists();
+    }
+
+    private static function dondeLeToca($q, Usuario $usuario): void
+    {
+        $q->orWhereHas('entregas.despacho', fn ($d) => $d->where(fn ($d2) => $d2
+            ->where('conductor_id', $usuario->id)->orWhere('entregado_por_id', $usuario->id)));
+
+        if (\App\Support\Esquema::columna('visitas', 'orden_id')) {
+            $q->orWhereIn('ordenes.id', Visita::where('asignado_a_id', $usuario->id)->whereNotNull('orden_id')->select('orden_id'));
+        }
+        if (\App\Support\Esquema::columna('garantias', 'visita_por_id')) {
+            $q->orWhereIn('ordenes.id', Garantia::where('visita_por_id', $usuario->id)->select('orden_id'));
+        }
+        if (\App\Support\Esquema::columna('paso_trabajadores', 'usuario_id')) {
+            $q->orWhereIn('ordenes.id', \Illuminate\Support\Facades\DB::table('paso_trabajadores as pt')
+                ->join('produccion_pasos as pp', 'pp.id', '=', 'pt.paso_id')
+                ->join('produccion as pr', 'pr.id', '=', 'pp.produccion_id')
+                ->join('orden_items as oi', 'oi.id', '=', 'pr.orden_item_id')
+                ->where('pt.usuario_id', $usuario->id)
+                ->select('oi.orden_id'));
+        }
     }
 
     /**

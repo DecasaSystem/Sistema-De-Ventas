@@ -633,6 +633,54 @@ class VerOrdenesCompartidasTest extends TestCase
         $this->assertFalse($orden->laPuedeEditar($conductor));
     }
 
+    public function test_con_solo_las_suyas_en_ordenes_le_salen_las_que_vendio_trabajo_o_entrega(): void
+    {
+        (require database_path('migrations/2026_12_18_000002_ordenes_solo_suyas_en_usuarios.php'))->up();
+        if (! Schema::hasTable('paso_trabajadores')) {
+            Schema::create('paso_trabajadores', function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('paso_id'); $t->unsignedBigInteger('usuario_id');
+            });
+        }
+        if (! Schema::hasTable('produccion_pasos')) {
+            Schema::create('produccion_pasos', function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('produccion_id'); $t->string('tipo_proceso')->nullable(); $t->string('estado')->nullable(); $t->integer('orden')->default(1);
+            });
+        }
+        \App\Support\CachesDePeticion::olvidarTodo();
+
+        $marta    = $this->vendedor('Marta', 1);
+        $operario = $this->persona('Operario', 'operario', ['acceso_ordenes' => true, 'ordenes_solo_suyas' => true]);
+        $ajena    = $this->ventaDe($marta);
+        $vendida  = $this->ventaDe($operario);
+        $compartida = $this->ventaDe($marta, ['covendedor_id' => $operario->id]);
+        $trabajada  = $this->ventaDe($marta);
+        $item = DB::table('orden_items')->insertGetId(['orden_id' => $trabajada->id, 'producto_id' => 1, 'cantidad' => 1, 'precio_unitario' => 1]);
+        $pieza = DB::table('produccion')->insertGetId(['orden_item_id' => $item]);
+        $paso = DB::table('produccion_pasos')->insertGetId(['produccion_id' => $pieza]);
+        DB::table('paso_trabajadores')->insert(['paso_id' => $paso, 'usuario_id' => $operario->id]);
+        $llevada  = $this->ventaDe($marta);
+        $despacho = \App\Models\Despacho::create(['conductor_id' => $operario->id, 'fecha' => '2026-12-18', 'estado' => 'asignado']);
+        DB::table('despacho_items')->insert(['despacho_id' => $despacho->id, 'orden_id' => $llevada->id, 'estado' => 'pendiente']);
+
+        $suyas = [$vendida->id, $compartida->id, $trabajada->id, $llevada->id];
+        $this->assertEqualsCanonicalizing($suyas, array_map('intval', [...$this->loQueVe($operario)]));
+        $this->assertFalse($ajena->laPuedeVer($operario));
+        foreach ([$vendida, $compartida, $trabajada, $llevada] as $o) {
+            $this->assertTrue($o->laPuedeVer($operario));
+        }
+        // Haber trabajado en ella no deja cobrarla.
+        $this->assertFalse($trabajada->laPuedeCobrar($operario));
+
+        // Con Despacho abre cualquiera desde allá, pero en Órdenes sigue con las suyas.
+        $operario->forceFill(['acceso_despacho' => true])->save();
+        $this->assertTrue($ajena->laPuedeVer($operario));
+        $this->assertEqualsCanonicalizing($suyas, array_map('intval', [...$this->loQueVe($operario)]));
+
+        // A un vendedor no le aplica: su mínimo sigue siendo lo de su tienda.
+        $pedro = $this->persona('Pedro', 'vendedor', ['acceso_ordenes' => true, 'ordenes_solo_suyas' => true, 'tienda_default_id' => 1]);
+        $this->assertContains($ajena->id, $this->loQueVe($pedro));
+    }
+
     public function test_quien_no_es_vendedor_sigue_manejando_lo_que_vendio(): void
     {
         $henry = $this->persona('Henry', 'ebanista', ['independiente' => true]);

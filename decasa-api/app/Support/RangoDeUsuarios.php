@@ -30,7 +30,7 @@ final class RangoDeUsuarios
      * nómina, tienda…) lo sigue editando el supervisor como siempre.
      */
     public const PERMISOS = [
-        'rol_id', 'es_super_admin', 'facturacion', 'independiente', 've_todas_ordenes', 'puede_fv2_sin_iva',
+        'rol_id', 'es_super_admin', 'facturacion', 'independiente', 've_todas_ordenes', 'ordenes_solo_suyas', 'puede_fv2_sin_iva',
         'acceso_redes', 'acceso_comisiones', 'acceso_reglas_comision', 'recarga_telas', 'acceso_telas',
         'acceso_surtir', 'acceso_costos', 'acceso_proveedores', 'acceso_despacho', 'acceso_entregas',
         'acceso_produccion', 'gestiona_produccion', 'acceso_reserva', 'acceso_nomina', 'acceso_finanzas',

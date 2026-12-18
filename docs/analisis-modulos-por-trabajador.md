@@ -143,7 +143,8 @@ Cada paso se puede subir solo. 💰 = toca plata o permisos delicados.
 - Lo que siga siendo solo de supervisor se ve apagado y dice por qué.
 
 **Paso 3. Configuración de cada módulo** 💰
-- Órdenes: cuáles ve, qué puede hacer y si ve la plata (§5).
+- Órdenes: todas o solo las suyas — **hecho el 2026-12-18, en `develop` sin desplegar** (trae migración). Lo demás de §5
+  quedó decidido sin casilla: ve toda la información y no cobra ni edita.
 - Caja y Nueva orden: de qué tienda.
 - Inventario: ver o cambiar, y en qué tienda.
 - Producción: ver o mandar. Encargos: ver o revisar. Estos dos ya existen como casillas sueltas.

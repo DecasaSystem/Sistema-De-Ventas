@@ -73,6 +73,14 @@ revisiones; no trae Traslado; Compras puede venir con el rol aunque esté en la 
 la pidió para el Operario); quien deja de ser supervisor pierde Bonificaciones, Despacho, Nómina y Finanzas
 salvo que se le vuelvan a prender. Tests en `ElRolTraeSusModulosTest`.
 
+**Órdenes: todas o "Solo las suyas"** (usuario, 2026-12-18, **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000002_ordenes_solo_suyas_en_usuarios`, solo agrega la columna). Se escoge al dar Órdenes a quien no es
+vendedor ni supervisor; sin escoger, todas para mirar. Al vendedor no se le ofrece: su mínimo es lo suyo y lo de su
+tienda. La lista de Órdenes usa `Orden::enSuModulo()` (no `visiblesPara`): quien además tiene Producción, Despacho u
+otro módulo que abre órdenes sigue abriendo las ajenas desde allá, pero en Órdenes le salen solo las de él. Por defecto
+mío (**falta confirmar**): "las suyas" = las que vendió o le compartieron, entrega, visita o trabajó en el taller (un
+paso cerrado sin decir quién lo hizo no cuenta). Test en `VerOrdenesCompartidasTest`.
+
 ### Comisiones de tiendas con meta (pool)
 - Pool = (ventas − meta) ÷ 1,19 × 5 %. Sin meta cumplida → $0.
 - **Las 3 condiciones para cobrar no cambian nunca:** (1) el cliente pagó el

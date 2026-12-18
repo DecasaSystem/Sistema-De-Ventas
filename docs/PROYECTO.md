@@ -270,6 +270,8 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   `laPuedeEditar` (ver `MEMORY.md` §2). Ver no es tocar (2026-12-18): cobrar, editar y cambiar
   estado sin ser supervisor es solo en las suyas o, si es vendedor, las de su tienda
   (`Usuario::tocaCualquierOrden`); quién abre cualquiera, `Usuario::abreCualquierOrden`.
+  Con "Solo las suyas" (`ordenes_solo_suyas`, para quien no es vendedor ni supervisor) el módulo Órdenes
+  lista con `Orden::enSuModulo`: lo que vendió, le compartieron, entrega, visita o trabajó en el taller.
 - **Flete (costo de envío)** (usuario, 2026-12-04): `ordenes.costo_envio`. Se pone en Nueva
   orden (también al cotizar y en borradores; va en el respaldo del aparato y en la cuenta) y
   se corrige en Editar orden (el vendedor lo pide como solicitud; el supervisor lo cambia
@@ -1743,7 +1745,7 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   `acceso_surtir`, `acceso_costos`, `acceso_proveedores`, `acceso_despacho`,
   `acceso_entregas`, `acceso_produccion`, `gestiona_produccion`, `acceso_reserva`,
   `acceso_nomina`, `acceso_finanzas` (además de ser supervisor), `acceso_compras`, `lleva_encargos`, `acceso_encargos`,
-  `revisa_encargos`, `ve_todas_ordenes`, `puede_fv2_sin_iva`, `apto_comisiones`,
+  `revisa_encargos`, `ve_todas_ordenes`, `ordenes_solo_suyas`, `puede_fv2_sin_iva`, `apto_comisiones`,
   `apto_produccion`, `no_usa_programa`, `notif_*`.
 - **Vender como módulos** (2026-11-19, `App\Support\ModulosDeVenta`, front
   `utils/modulosDeVenta.js`): `acceso_nueva_orden`, `acceso_ordenes`, `acceso_clientes`,

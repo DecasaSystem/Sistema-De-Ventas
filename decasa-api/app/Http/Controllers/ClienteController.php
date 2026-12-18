@@ -376,7 +376,7 @@ class ClienteController extends Controller
             'tienda:id,nombre',
             'vendedor:id,nombre',
         ])
-            ->visiblesPara($request->user())
+            ->enSuModulo($request->user())
             ->withSum('pagos', 'monto')
             ->where('cliente_id', $id)
             ->orderByDesc('created_at')

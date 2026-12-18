@@ -231,7 +231,7 @@ class OrdenController extends Controller
 
         $clientes = \App\Models\Cliente::query()
             ->whereIn('id', Orden::query()
-                ->visiblesPara($request->user())
+                ->enSuModulo($request->user())
                 ->where('estado', '!=', 'cotizacion')
                 ->whereNotNull('cliente_id')
                 ->select('cliente_id'))
@@ -257,7 +257,7 @@ class OrdenController extends Controller
     {
         $base = fn () => Orden::query()
             ->where('estado', '!=', 'cotizacion')
-            ->visiblesPara($request->user());
+            ->enSuModulo($request->user());
 
         $ids = $base()->whereNotNull('vendedor_id')->distinct()->pluck('vendedor_id')
             ->merge($base()->whereNotNull('covendedor_id')->distinct()->pluck('covendedor_id'))
@@ -295,7 +295,7 @@ class OrdenController extends Controller
             ->where('estado', '!=', 'cotizacion');
 
         // Lo suyo, lo que le compartieron y lo que le abonaron a su tienda.
-        $query->visiblesPara($usuario);
+        $query->enSuModulo($usuario);
 
         if ($v = $request->query('estado')) {
             $query->where('estado', $v);

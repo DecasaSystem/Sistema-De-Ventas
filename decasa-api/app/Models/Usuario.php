@@ -85,6 +85,7 @@ class Usuario extends Authenticatable
         'revisa_encargos',
         'encargo_revision_dias',
         've_todas_ordenes',
+        'ordenes_solo_suyas',
         // Le aparece el switch de "no se le resta el IVA" al crear una FV2.
         'puede_fv2_sin_iva',
         // Trabajador de fábrica: sin login, sin tienda, sin permisos.
@@ -169,6 +170,7 @@ class Usuario extends Authenticatable
             'acceso_encargos'     => 'boolean',
             'revisa_encargos'     => 'boolean',
             've_todas_ordenes'    => 'boolean',
+            'ordenes_solo_suyas'  => 'boolean',
             'puede_fv2_sin_iva'   => 'boolean',
             'no_usa_programa'     => 'boolean',
             'apto_comisiones'     => 'boolean',
@@ -387,6 +389,18 @@ class Usuario extends Authenticatable
     }
 
     /**
+     * ¿En el módulo Órdenes le salen solo las suyas, sin ser vendedor?
+     *
+     * Se escoge al darle el módulo (usuario, 2026-12-18); sin escoger, todas
+     * para mirar. Al vendedor no le aplica: lo suyo y lo de su tienda es su
+     * mínimo, y lo amplía "ve todas". Qué son "las suyas": Orden::scopeSuyas.
+     */
+    public function enOrdenesSoloLasSuyas(): bool
+    {
+        return ! in_array($this->rol, ['vendedor', 'supervisor'], true) && (bool) $this->ordenes_solo_suyas;
+    }
+
+    /**
      * ¿Puede cobrar y editar cualquier orden, aunque no sea suya ni de su tienda?
      *
      * Solo el supervisor. El vendedor con "puede ver todas las órdenes" las VE
@@ -414,7 +428,7 @@ class Usuario extends Authenticatable
         if ($this->tocaCualquierOrden() || (bool) $this->facturacion) return true;
         if ($this->rol === 'vendedor') return (bool) $this->ve_todas_ordenes;
 
-        return $this->tienePermiso('acceso_ordenes')
+        return ($this->tienePermiso('acceso_ordenes') && ! $this->enOrdenesSoloLasSuyas())
             || (bool) $this->acceso_despacho
             || (bool) $this->acceso_costos
             || (bool) $this->acceso_comisiones

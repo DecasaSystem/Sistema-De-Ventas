@@ -52,17 +52,21 @@ export const GRUPOS_DE_MODULOS = [
         },
         acceso_ordenes: {
           nota: (c) => (c.arquetipo === 'vendedor' || c.arquetipo === 'supervisor') ? ''
-            : 'Ve todas las órdenes, con precios y pagos, pero solo para mirar: no cobra ni edita las ajenas.',
+            : 'Con precios, pagos y datos del cliente. Solo para mirar: no cobra ni edita las que no vendió.',
           dentro: [{
             campo: 've_todas_ordenes', nombre: 'Ve todas las órdenes', si: (c) => c.arquetipo === 'vendedor',
             ayuda: 'Las de otras tiendas, solo para mirar: cobra y edita las suyas y las de su tienda.',
+          }, {
+            campo: 'ordenes_solo_suyas', nombre: 'Solo las suyas', si: (c) => !['vendedor', 'supervisor'].includes(c.arquetipo),
+            ayuda: 'Las que vendió o le compartieron, las que entrega o visita y las que trabajó en el taller. Sin esto las ve todas.',
           }],
         },
         acceso_caja: {
           nota: (c) => c.sinTienda ? 'No tiene tienda: la caja le sale en $0 y no deja registrar movimientos.' : '',
         },
       }),
-      { campo: 'acceso_entregas', nombre: 'Entrega directa', ayuda: 'Entregar sin conductor una orden que puede cobrar: pide foto, comprobante y acta.' },
+      { campo: 'acceso_entregas', nombre: 'Entrega directa', ayuda: 'Entregar sin conductor una orden: pide foto, comprobante y acta.',
+        nota: (c) => c.arquetipo === 'supervisor' ? '' : c.sinTienda ? 'No tiene tienda: no va a poder entregar ninguna.' : 'Solo las que vendió en su tienda.' },
       { campo: 'acceso_redes', nombre: 'Redes', ayuda: 'Las conversaciones de WhatsApp e Instagram. Incluye Métricas para el supervisor.' },
     ],
   },

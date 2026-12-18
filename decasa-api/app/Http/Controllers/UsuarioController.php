@@ -75,6 +75,7 @@ class UsuarioController extends Controller
             'revisa_encargos'     => (bool) $u->revisa_encargos,
             'encargo_revision_dias' => $u->encargo_revision_dias,
             've_todas_ordenes'    => (bool) $u->ve_todas_ordenes,
+            'ordenes_solo_suyas'  => (bool) ($u->ordenes_solo_suyas ?? false),
             'puede_fv2_sin_iva'   => (bool) $u->puede_fv2_sin_iva,
             'tienda_default_id'   => $u->tienda_default_id,
             'tienda_default'      => $u->relationLoaded('tiendaDefault') ? $u->tiendaDefault : null,
@@ -182,6 +183,7 @@ class UsuarioController extends Controller
             'revisa_encargos'     => 'boolean',
             'encargo_revision_dias' => 'nullable|integer|min:1|max:730',
             've_todas_ordenes'    => 'boolean',
+            'ordenes_solo_suyas'  => 'boolean',
             'puede_fv2_sin_iva'   => 'boolean',
             'tienda_default_id' => [
                 // Un independiente no elige tienda: se le asigna la sede propia.
@@ -279,6 +281,8 @@ class UsuarioController extends Controller
             // verlo, así que el acceso va implícito (modulosAlCrear).
             'revisa_encargos'     => ! $noUsaPrograma && $request->boolean('revisa_encargos'),
             've_todas_ordenes'    => $request->boolean('ve_todas_ordenes'),
+            ...(Esquema::columna('usuarios', 'ordenes_solo_suyas')
+                ? ['ordenes_solo_suyas' => $request->boolean('ordenes_solo_suyas')] : []),
             'puede_fv2_sin_iva'   => $request->boolean('puede_fv2_sin_iva'),
             'tienda_default_id'   => $independiente
                 ? Tienda::sedeIndependientes()?->id
@@ -403,6 +407,7 @@ class UsuarioController extends Controller
             'asigna_fechas'          => 'nullable|boolean',
             'edita_catalogo'         => 'nullable|boolean',
             've_todas_ordenes'    => 'nullable|boolean',
+            'ordenes_solo_suyas'  => 'nullable|boolean',
             'puede_fv2_sin_iva'   => 'nullable|boolean',
             'tienda_default_id'   => 'sometimes|nullable|exists:tiendas,id',
         ], [
@@ -593,6 +598,10 @@ class UsuarioController extends Controller
         if ($request->has('apto_produccion')) {
             // A quien no usa el programa no se le puede quitar: es del taller.
             $data['apto_produccion'] = $usuario->no_usa_programa || $request->boolean('apto_produccion');
+        }
+        unset($data['ordenes_solo_suyas']);
+        if ($request->has('ordenes_solo_suyas') && Esquema::columna('usuarios', 'ordenes_solo_suyas')) {
+            $data['ordenes_solo_suyas'] = $request->boolean('ordenes_solo_suyas');
         }
         if ($request->has('ve_todas_ordenes')) {
             $data['ve_todas_ordenes'] = $request->boolean('ve_todas_ordenes');
