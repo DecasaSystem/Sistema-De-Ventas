@@ -25,6 +25,31 @@ final class ModulosDeVenta
         'acceso_estadisticas'    => 'Estadísticas',
     ];
 
+    /**
+     * Los demás del día a día que también puede traer un rol (usuario,
+     * 2026-12-18: "el Operario trae Producción, Telas, Reserva, Surtir…").
+     * Antes el rol solo traía los de venta y estos se marcaban uno por uno,
+     * y en la ficha varios ni salían si la persona no era vendedor.
+     *
+     * Van aparte de MODULOS porque no son ventas: sin la columna no vale "lo
+     * de antes" (comoAntes), vale apagado. Los delicados (Nómina, Costos,
+     * Finanzas…) no están: nunca vienen con el rol.
+     */
+    public const DEL_DIA = [
+        'acceso_produccion'  => 'Producción',
+        'recarga_telas'      => 'Telas: recargar',
+        'acceso_telas'       => 'Telas: descontar',
+        'acceso_reserva'     => 'Reserva',
+        'acceso_surtir'      => 'Surtir',
+        'acceso_traslado'    => 'Traslado',
+        'acceso_compras'     => 'Compras',
+        'acceso_proveedores' => 'Proveedores',
+        'acceso_encargos'    => 'Encargos',
+    ];
+
+    /** Todo lo que puede venir con un rol. */
+    public const TODOS = self::MODULOS + self::DEL_DIA;
+
     /** Los roles que nunca los tuvieron en pantalla. */
     public const SIN_VENTAS_ANTES = ['conductor', 'despachador'];
 
@@ -52,20 +77,29 @@ final class ModulosDeVenta
      * Los que trae un rol cuando no se le han escogido (`roles.modulos_venta`
      * null). Vendedor: lo que dijo el usuario el 2026-11-19 ("Nueva orden,
      * Órdenes, Clientes, Cotizaciones, Mis estadísticas, Consultar costo; solo
-     * eso"): Caja va aparte. Supervisor: todos.
+     * eso"): Caja va aparte. Supervisor: todos. Traslado, Reserva, Compras y
+     * Proveedores son los que el formulario ya les ponía de entrada.
      */
     public const DEL_ARQUETIPO = [
         'vendedor'   => ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
-                         'acceso_consultas_costo', 'acceso_estadisticas'],
+                         'acceso_consultas_costo', 'acceso_estadisticas',
+                         'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores'],
         'supervisor' => ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
-                         'acceso_caja', 'acceso_consultas_costo', 'acceso_estadisticas'],
+                         'acceso_caja', 'acceso_consultas_costo', 'acceso_estadisticas',
+                         'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores'],
     ];
 
-    /** Los módulos de venta que trae un rol (lista de columnas). */
+    /** Las columnas que existen de verdad (las pruebas montan el esquema a mano). */
+    public static function columnas(): array
+    {
+        return array_values(array_filter(array_keys(self::TODOS), fn ($c) => Esquema::columna('usuarios', $c)));
+    }
+
+    /** Los módulos que trae un rol (lista de columnas). */
     public static function delRol(?\App\Models\Rol $rol, ?string $rolTexto = null): array
     {
         if ($rol && is_array($rol->modulos_venta ?? null)) {
-            return array_values(array_intersect(array_keys(self::MODULOS), $rol->modulos_venta));
+            return array_values(array_intersect(array_keys(self::TODOS), $rol->modulos_venta));
         }
 
         return self::DEL_ARQUETIPO[$rol?->arquetipo ?? $rolTexto] ?? [];
@@ -78,7 +112,7 @@ final class ModulosDeVenta
     public static function quedan(array $delRol, array $ajustes): array
     {
         $out = [];
-        foreach (array_keys(self::MODULOS) as $c) {
+        foreach (self::columnas() as $c) {
             $out[$c] = array_key_exists($c, $ajustes) ? (bool) $ajustes[$c] : in_array($c, $delRol, true);
         }
 
@@ -93,7 +127,7 @@ final class ModulosDeVenta
     public static function ajustesPara(array $delRol, array $quiere): array
     {
         $ajustes = [];
-        foreach (array_keys(self::MODULOS) as $c) {
+        foreach (self::columnas() as $c) {
             if (! array_key_exists($c, $quiere)) continue;
             if ((bool) $quiere[$c] !== in_array($c, $delRol, true)) {
                 $ajustes[$c] = (bool) $quiere[$c];
@@ -114,6 +148,21 @@ final class ModulosDeVenta
 
         $u->loadMissing('rolAsignado');
         $quedan = self::quedan(self::delRol($u->rolAsignado, $u->rol), $u->modulos_ajustados ?? []);
+
+        // Quien no usa el programa no lleva módulos, aunque su rol los traiga:
+        // si no, los Operarios sin cuenta saldrían como quien recibe surtidos.
+        if ($u->no_usa_programa) {
+            $quedan = array_map(fn () => false, $quedan);
+        }
+        // Hacer las revisiones necesita el módulo abierto, y mandar en el
+        // taller necesita verlo.
+        if ($u->revisa_encargos && ! $u->no_usa_programa && array_key_exists('acceso_encargos', $quedan)) {
+            $quedan['acceso_encargos'] = true;
+        }
+        if (array_key_exists('acceso_produccion', $quedan) && ! $quedan['acceso_produccion'] && $u->gestiona_produccion) {
+            $quedan['gestiona_produccion'] = false;
+        }
+
         $u->forceFill($quedan)->saveQuietly();
     }
 }

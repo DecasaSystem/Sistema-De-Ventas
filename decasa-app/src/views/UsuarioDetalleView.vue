@@ -12,7 +12,8 @@ import {
   BanknotesIcon,
 } from '@heroicons/vue/24/outline'
 import { getUsuario, toggleActivo, resetPassword, updateUsuario } from '@/api/usuarios'
-import { MODULOS_DE_VENTA, PERMISOS_ESPECIALES, modulosDelRol } from '@/utils/modulosDeVenta'
+import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
+import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosParaGuardar } from '@/utils/modulosDeVenta'
 import { useAuthStore } from '@/stores/auth'
 import { getTiendas } from '@/api/ordenes'
 import { getRoles } from '@/api/roles'
@@ -42,16 +43,9 @@ const confirmacionPassword = ref('')
 
 // Edit form
 const editForm = ref({
-  nombre: '', email: '', rol_id: '', facturacion: false, independiente: false,
-  notif_asignar_fecha: true, notif_stock: false, acceso_redes: false, acceso_comisiones: false,
-  acceso_reglas_comision: false,
-  recarga_telas: false, acceso_telas: false, acceso_surtir: false, acceso_traslado: false, acceso_costos: false, acceso_proveedores: false,
-  acceso_despacho: false, acceso_entregas: false, acceso_produccion: false, gestiona_produccion: false, acceso_nomina: false, acceso_finanzas: false, acceso_reserva: false,
-  acceso_compras: false,
-  ...Object.fromEntries(MODULOS_DE_VENTA.map(m => [m.campo, false])),
-  asigna_fechas: false, edita_catalogo: false,
-  lleva_encargos: false, acceso_encargos: false, revisa_encargos: false,
-  ve_todas_ordenes: false, puede_fv2_sin_iva: false, tienda_default_id: '',
+  nombre: '', email: '', rol_id: '', independiente: false,
+  ...Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, false])),
+  lleva_encargos: false, tienda_default_id: '',
   apto_comisiones: false, apto_compartir_ventas: false, apto_produccion: false,
   no_usa_programa: false, password: '', password_confirmation: '',
 })
@@ -71,24 +65,24 @@ function alPrenderAptoVentas() {
   editForm.value.acceso_ordenes = true
 }
 
-// Módulos de venta: lo que trae el rol escogido y si a esta persona se le
-// agregó o quitó algo encima (el servidor guarda solo la diferencia).
+// Los módulos: lo que trae el rol escogido y lo que a esta persona se le
+// agregó o quitó encima (el servidor guarda solo la diferencia).
 const authStore = useAuthStore()
 const editRol = computed(() => roles.value.find(r => r.id === editForm.value.rol_id))
-const delRolEditado = computed(() => modulosDelRol(editRol.value))
-function origenModulo(campo) {
-  const trae = delRolEditado.value.includes(campo)
-  const tiene = !!editForm.value[campo]
-  if (tiene === trae) return trae ? 'del rol' : ''
-  return tiene ? 'agregado' : 'quitado'
-}
-// Al cambiar de rol en el formulario, los módulos siguen al rol nuevo con
-// los ajustes que la persona ya tenía.
-watch(() => editForm.value.rol_id, (nuevo, viejo) => {
-  if (!viejo || nuevo === viejo || !showEditModal.value) return
-  const ajustes = usuario.value?.modulos_ajustados ?? {}
-  for (const m of MODULOS_DE_VENTA) {
-    editForm.value[m.campo] = m.campo in ajustes ? !!ajustes[m.campo] : delRolEditado.value.includes(m.campo)
+// Al cambiar de rol, o al darle entrada al programa a quien no lo usaba, los
+// módulos siguen al rol con los ajustes que la persona ya tenía. Si vuelve al
+// rol de antes, queda como estaba.
+watch(() => [editForm.value.rol_id, editForm.value.no_usa_programa], ([rol, noUsa], [rolAntes, noUsaAntes]) => {
+  if (!showEditModal.value || !usuario.value || (rol === rolAntes && noUsa === noUsaAntes) || noUsa) return
+  if (rol === usuario.value.rol_id && !usuario.value.no_usa_programa) {
+    for (const c of CAMPOS_DE_MODULOS) editForm.value[c] = !!usuario.value[c]
+    return
+  }
+  Object.assign(editForm.value, modulosDeArranque(editRol.value, usuario.value.modulos_ajustados ?? {}))
+  // Quien deja de ser supervisor no se lleva puesto lo más delicado: si de
+  // verdad lo necesita, se le vuelve a prender aquí mismo.
+  if (editArquetipo.value !== 'supervisor') {
+    for (const c of ['acceso_comisiones', 'acceso_despacho', 'acceso_nomina', 'acceso_finanzas']) editForm.value[c] = false
   }
 })
 
@@ -167,34 +161,9 @@ function openEditModal() {
     nombre: usuario.value.nombre,
     email: usuario.value.email,
     rol_id: usuario.value.rol_id,
-    facturacion: usuario.value.facturacion ?? false,
     independiente: usuario.value.independiente ?? false,
-    notif_asignar_fecha: usuario.value.notif_asignar_fecha ?? true,
-    notif_stock: usuario.value.notif_stock ?? false,
-    acceso_redes: usuario.value.acceso_redes ?? false,
-    acceso_comisiones: usuario.value.acceso_comisiones ?? false,
-    acceso_reglas_comision: usuario.value.acceso_reglas_comision ?? false,
-    recarga_telas: usuario.value.recarga_telas ?? false,
-    acceso_telas: usuario.value.acceso_telas ?? false,
-    acceso_surtir: usuario.value.acceso_surtir ?? false,
-    acceso_traslado: usuario.value.acceso_traslado ?? false,
-    acceso_costos: usuario.value.acceso_costos ?? false,
-    acceso_proveedores: usuario.value.acceso_proveedores ?? false,
-    acceso_despacho: usuario.value.acceso_despacho ?? false,
-    acceso_entregas: usuario.value.acceso_entregas ?? false,
-    acceso_produccion: usuario.value.acceso_produccion ?? false,
-    gestiona_produccion: usuario.value.gestiona_produccion ?? false,
-    acceso_nomina: usuario.value.acceso_nomina ?? false,
-    acceso_finanzas: usuario.value.acceso_finanzas ?? false,
-    acceso_compras: usuario.value.acceso_compras ?? false,
-    ...Object.fromEntries(MODULOS_DE_VENTA.map(m => [m.campo, usuario.value[m.campo] ?? false])),
-    ...Object.fromEntries(PERMISOS_ESPECIALES.map(p => [p.campo, usuario.value[p.campo] ?? false])),
+    ...Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, usuario.value[c] ?? false])),
     lleva_encargos: usuario.value.lleva_encargos ?? false,
-    acceso_encargos: usuario.value.acceso_encargos ?? false,
-    revisa_encargos: usuario.value.revisa_encargos ?? false,
-    acceso_reserva: usuario.value.acceso_reserva ?? false,
-    ve_todas_ordenes: usuario.value.ve_todas_ordenes ?? false,
-    puede_fv2_sin_iva: usuario.value.puede_fv2_sin_iva ?? false,
     apto_comisiones: usuario.value.apto_comisiones ?? false,
     apto_compartir_ventas: usuario.value.apto_compartir_ventas ?? false,
     apto_produccion: usuario.value.apto_produccion ?? false,
@@ -213,20 +182,23 @@ async function submitEdit() {
     actionError.value = 'El nombre es obligatorio.'
     return
   }
-  if (!editForm.value.email.trim()) {
+  // Quien no usa el programa no tiene correo: no se le exige para guardar la ficha.
+  const correo = (editForm.value.email ?? '').trim()
+  if (!correo && !editForm.value.no_usa_programa) {
     actionError.value = 'El email es obligatorio.'
     return
   }
   editLoading.value = true
+  const { acceso_reglas_comision: reglas, ...modulos } = modulosParaGuardar(editForm.value, { arquetipo: editArquetipo.value, editando: true })
+  // "Cambia las reglas" solo viaja si se movió: lo da o lo quita únicamente
+  // quien ya lo tiene (el servidor lo revisa), y así no frena la ficha.
+  if (reglas !== !!usuario.value.acceso_reglas_comision) modulos.acceso_reglas_comision = reglas
   try {
     const { data } = await updateUsuario(usuario.value.id, {
       nombre: editForm.value.nombre.trim(),
-      email: editForm.value.email.trim(),
+      email: correo || null,
       rol_id: editForm.value.rol_id,
-      facturacion: !editForm.value.no_usa_programa && editForm.value.facturacion,
       independiente: editEsIndependiente.value,
-      acceso_redes: !editForm.value.no_usa_programa && editForm.value.acceso_redes,
-      acceso_comisiones: editArquetipo.value === 'supervisor' ? editForm.value.acceso_comisiones : false,
       apto_comisiones: editForm.value.apto_comisiones,
       apto_compartir_ventas: !esDeVentas.value && editForm.value.apto_compartir_ventas,
       apto_produccion: editForm.value.apto_produccion,
@@ -235,38 +207,12 @@ async function submitEdit() {
       ...(editForm.value.password
         ? { password: editForm.value.password, password_confirmation: editForm.value.password_confirmation }
         : {}),
-      recarga_telas: editForm.value.recarga_telas,
-      acceso_telas: editForm.value.acceso_telas,
-      acceso_surtir: editForm.value.acceso_surtir,
-      acceso_traslado: editForm.value.acceso_traslado,
-      acceso_costos: editForm.value.acceso_costos,
-      acceso_proveedores: editForm.value.acceso_proveedores,
-      acceso_despacho: editArquetipo.value === 'supervisor' ? editForm.value.acceso_despacho : false,
-      acceso_entregas: ['vendedor', 'supervisor'].includes(editArquetipo.value) ? editForm.value.acceso_entregas : false,
-      acceso_produccion: editForm.value.acceso_produccion,
-      gestiona_produccion: editForm.value.acceso_produccion && editForm.value.gestiona_produccion,
-      acceso_nomina: editArquetipo.value === 'supervisor' ? editForm.value.acceso_nomina : false,
-      acceso_finanzas: editArquetipo.value === 'supervisor' ? editForm.value.acceso_finanzas : false,
-      acceso_compras: editForm.value.acceso_compras,
       // La marca de super admin solo la manda quien es super admin.
       ...(authStore.usuario?.es_super_admin ? { es_super_admin: editForm.value.es_super_admin } : {}),
-      // Vender como módulos: quien no usa el programa no vende.
-      ...Object.fromEntries(MODULOS_DE_VENTA.map(m => [m.campo, !editForm.value.no_usa_programa && editForm.value[m.campo]])),
-      ...Object.fromEntries(PERMISOS_ESPECIALES.map(p => [p.campo, !editForm.value.no_usa_programa && editForm.value[p.campo]])),
-      // Responder por herramientas vale también para quien no usa el programa;
-      // mirar el módulo y hacer los checks, no.
+      // Responder por herramientas vale también para quien no usa el programa.
       lleva_encargos: editForm.value.lleva_encargos,
-      acceso_encargos: !editForm.value.no_usa_programa && editForm.value.acceso_encargos,
-      revisa_encargos: !editForm.value.no_usa_programa && editForm.value.acceso_encargos && editForm.value.revisa_encargos,
-      acceso_reserva: editForm.value.acceso_reserva,
-      ve_todas_ordenes: editArquetipo.value === 'vendedor' ? editForm.value.ve_todas_ordenes : false,
-      puede_fv2_sin_iva: ['vendedor', 'supervisor'].includes(editArquetipo.value) ? editForm.value.puede_fv2_sin_iva : false,
+      ...modulos,
       tienda_default_id: editMostrarTienda.value ? (editForm.value.tienda_default_id || null) : null,
-      // Solo viaja si se movió: lo da o lo quita únicamente quien ya lo tiene
-      // (el servidor lo revisa), y así no frena el resto de la ficha.
-      ...(editForm.value.acceso_reglas_comision !== !!usuario.value.acceso_reglas_comision
-        ? { acceso_reglas_comision: editForm.value.acceso_comisiones && editForm.value.acceso_reglas_comision }
-        : {}),
     })
     // Si cambió de tienda y estaba en un equipo de comisiones, el servidor
     // ya lo trasladó: se le dice para que no vaya a hacerlo a mano.
@@ -488,7 +434,7 @@ onMounted(async () => {
             <p class="font-medium text-blue-700">Ve todas las órdenes</p>
           </div>
         </div>
-        <div v-if="usuario.acceso_despacho && usuario.arquetipo === 'supervisor'" class="flex items-center gap-3">
+        <div v-if="usuario.acceso_despacho" class="flex items-center gap-3">
           <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <span class="text-sm">🚚</span>
           </div>
@@ -515,7 +461,7 @@ onMounted(async () => {
             <p class="font-medium text-blue-700">Acceso habilitado</p>
           </div>
         </div>
-        <div v-if="usuario.acceso_nomina && usuario.arquetipo === 'supervisor'" class="flex items-center gap-3">
+        <div v-if="usuario.acceso_nomina" class="flex items-center gap-3">
           <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <span class="text-sm">💵</span>
           </div>
@@ -753,58 +699,25 @@ onMounted(async () => {
                 </p>
               </div>
             </div>
-            <!-- Facturación y Redes, para cualquier rol (fase 5). -->
-            <div v-if="!editForm.no_usa_programa" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-facturacion"
-                type="checkbox"
-                v-model="editForm.facturacion"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-facturacion" class="text-sm font-medium text-gray-700 cursor-pointer">Facturación</label>
-                <p class="text-xs text-gray-500 mt-0.5">Entra a Facturación electrónica (Alegra): revisa y factura lo entregado, y cambia los Ajustes del módulo.</p>
-              </div>
+            <div v-if="editMostrarTienda">
+              <label class="block text-sm font-medium text-gray-700 mb-1">Tienda{{ editRequiereTienda ? '' : ' (opcional)' }}</label>
+              <select v-model="editForm.tienda_default_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">{{ editArquetipo === 'supervisor' ? 'Sin tienda (jefe)' : 'Seleccionar...' }}</option>
+                <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
+              </select>
+              <p v-if="editArquetipo === 'supervisor'" class="text-xs text-gray-500 mt-1">
+                "Sin tienda" es para un jefe que no pertenece a ninguna en particular — no le toca el reparto de bonificaciones de ninguna tienda.
+              </p>
+              <!-- Cambiar la tienda es un traslado: si se cubre a alguien
+                   unos días, eso se registra en Bonificaciones → Reemplazos. -->
+              <p v-else-if="usuario && Number(editForm.tienda_default_id) !== Number(usuario.tienda_default_id)" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-1">
+                Cambiar la tienda es un <strong>traslado definitivo</strong>: si está en el equipo de bonificaciones, desde hoy cuenta en la nueva y desde el próximo mes pasa a su equipo.
+                Si solo va a cubrir a alguien unos días, no cambies la tienda: regístralo en Bonificaciones → Reemplazos.
+              </p>
             </div>
-            <div v-if="!editForm.no_usa_programa" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-redes"
-                type="checkbox"
-                v-model="editForm.acceso_redes"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-acceso-redes" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de redes</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá acceder al módulo de redes sociales y seguimiento digital. Incluye Métricas: no es un permiso aparte.</p>
-              </div>
-            </div>
-            <div v-if="editArquetipo === 'supervisor'" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-comisiones"
-                type="checkbox"
-                v-model="editForm.acceso_comisiones"
-                class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
-              />
-              <div>
-                <label for="edit-acceso-comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de bonificaciones</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá ver, gestionar y marcar como pagadas las bonificaciones de los vendedores.</p>
-              </div>
-            </div>
-            <div v-if="editArquetipo === 'supervisor' && editForm.acceso_comisiones" class="flex items-start gap-3 py-1 pl-6">
-              <input
-                id="edit-acceso-reglas-comision"
-                type="checkbox"
-                v-model="editForm.acceso_reglas_comision"
-                class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
-              />
-              <div>
-                <label for="edit-acceso-reglas-comision" class="text-sm font-medium text-gray-700 cursor-pointer">Reglas de bonificación</label>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  Podrá cambiar los porcentajes, el día de pago y demás reglas con que se calculan las bonificaciones de todos.
-                  Este permiso solo lo da o lo quita quien ya lo tiene.
-                </p>
-              </div>
-            </div>
+            <p v-else-if="editEsIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+              No se elige tienda: al ser independiente no pertenece a ninguna.
+            </p>
             <div v-if="!usuario.no_usa_programa" class="flex items-start gap-3 py-1">
               <input
                 id="edit-apto-comisiones"
@@ -862,33 +775,6 @@ onMounted(async () => {
                 </p>
               </div>
             </div>
-            <!-- Vender como módulos (ModulosDeVenta): cada uno se prende por
-                 persona, sea cual sea su rol. -->
-            <div v-if="!editForm.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
-              <p class="text-sm font-semibold text-gray-800">Ventas</p>
-              <p class="text-xs text-gray-500">Lo que puede usar para vender. Se prende o se apaga por persona, sea cual sea su rol.</p>
-              <label v-for="m in MODULOS_DE_VENTA" :key="m.campo" class="flex items-start gap-3 py-1 cursor-pointer">
-                <input type="checkbox" v-model="editForm[m.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                <span>
-                  <span class="text-sm font-medium text-gray-700">{{ m.nombre }}</span>
-                  <span v-if="origenModulo(m.campo)" :class="['ml-1.5 text-[10px] font-semibold rounded-full px-1.5 py-0.5', origenModulo(m.campo) === 'del rol' ? 'bg-gray-100 text-gray-500' : origenModulo(m.campo) === 'agregado' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700']">{{ origenModulo(m.campo) }}</span>
-                  <span class="block text-xs text-gray-500">{{ m.ayuda }}</span>
-                </span>
-              </label>
-              <p class="text-[11px] text-gray-400">Si lo dejas como lo trae el rol, sigue al rol cuando el rol cambie.</p>
-            </div>
-            <!-- Permisos especiales (fase 6): antes solo del supervisor. -->
-            <div v-if="!editForm.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
-              <p class="text-sm font-semibold text-gray-800">Permisos especiales</p>
-              <label v-for="p in PERMISOS_ESPECIALES" :key="p.campo" class="flex items-start gap-3 py-1 cursor-pointer">
-                <input type="checkbox" v-model="editForm[p.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                <span>
-                  <span class="text-sm font-medium text-gray-700">{{ p.nombre }}</span>
-                  <span class="block text-xs text-gray-500">{{ p.ayuda }}</span>
-                </span>
-              </label>
-            </div>
-
             <!-- Encargos. Fuera de cualquier condición de rol: el de los dos
                  taladros suele ser justo el que no entra al programa. -->
             <div class="flex items-start gap-3 py-2 px-3 bg-teal-50 border border-teal-200 rounded-xl">
@@ -906,251 +792,10 @@ onMounted(async () => {
                 </p>
               </div>
             </div>
-            <div v-if="!editForm.no_usa_programa" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-encargos"
-                type="checkbox"
-                v-model="editForm.acceso_encargos"
-                class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              />
-              <div>
-                <label for="edit-acceso-encargos" class="text-sm font-medium text-gray-700 cursor-pointer">Ve los Encargos de todos</label>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  Podrá abrir el módulo y mirar quién responde por qué. Solo mirar.
-                </p>
-              </div>
-            </div>
-            <div v-if="!editForm.no_usa_programa && editForm.acceso_encargos" class="flex items-start gap-3 py-1 pl-6">
-              <input
-                id="edit-revisa-encargos"
-                type="checkbox"
-                v-model="editForm.revisa_encargos"
-                class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              />
-              <div>
-                <label for="edit-revisa-encargos" class="text-sm font-medium text-gray-700 cursor-pointer">…y hace las revisiones</label>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  Es quien pasa contando y decide qué se descuenta.
-                  <strong>El aviso del día del chequeo le llega solo a él.</strong>
-                </p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 py-1">
-              <input
-                id="edit-recarga-telas"
-                type="checkbox"
-                v-model="editForm.recarga_telas"
-                class="mt-0.5 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-              />
-              <div>
-                <label for="edit-recarga-telas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede recargar telas</label>
-                <p class="text-xs text-gray-500 mt-0.5">Tendrá acceso al módulo de telas para agregar metros cuando llegue nueva mercancía.</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-telas"
-                type="checkbox"
-                v-model="editForm.acceso_telas"
-                class="mt-0.5 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-              />
-              <div>
-                <label for="edit-acceso-telas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede descontar telas</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá descontar del inventario los metros que use en producción.</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-surtir"
-                type="checkbox"
-                v-model="editForm.acceso_surtir"
-                class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-              />
-              <div>
-                <label for="edit-acceso-surtir" class="text-sm font-medium text-gray-700 cursor-pointer">Surtir tiendas desde la fábrica</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá mandar mercancía de la fábrica (Reserva) a las tiendas.</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 py-1">
-              <input id="edit-acceso-traslado" type="checkbox" v-model="editForm.acceso_traslado" class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500" />
-              <div>
-                <label for="edit-acceso-traslado" class="text-sm font-medium text-gray-700 cursor-pointer">Traslados entre tiendas</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá mover mercancía de su tienda a otra (la recibe otra persona).</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-compras"
-                type="checkbox"
-                v-model="editForm.acceso_compras"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-acceso-compras" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de Compras</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá pedir lo que haga falta comprar y marcar cuando ya lo compró.</p>
-              </div>
-            </div>
-            <div v-if="['vendedor', 'supervisor'].includes(editArquetipo)" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-costos"
-                type="checkbox"
-                v-model="editForm.acceso_costos"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-acceso-costos" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de Costos</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá ver fichas técnicas y configuración de costos de producción.</p>
-              </div>
-            </div>
-            <div v-if="editArquetipo === 'vendedor'" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-proveedores"
-                type="checkbox"
-                v-model="editForm.acceso_proveedores"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-acceso-proveedores" class="text-sm font-medium text-gray-700 cursor-pointer">Puede crear y editar proveedores</label>
-                <p class="text-xs text-gray-500 mt-0.5">Ver la lista ya está disponible para todos; esto habilita agregar o modificar.</p>
-              </div>
-            </div>
-            <div v-if="['vendedor', 'supervisor'].includes(editArquetipo)" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-reserva"
-                type="checkbox"
-                v-model="editForm.acceso_reserva"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-acceso-reserva" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Reserva / Fábrica</label>
-                <p class="text-xs text-gray-500 mt-0.5">Podrá consultar y mover el inventario que está en fábrica/reserva.</p>
-              </div>
-            </div>
-            <div v-if="['vendedor', 'supervisor'].includes(editArquetipo)" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-acceso-entregas"
-                type="checkbox"
-                v-model="editForm.acceso_entregas"
-                class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
-              />
-              <div>
-                <label for="edit-acceso-entregas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede entregar sus órdenes (entrega directa)</label>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  Marcar entregada una orden suya de su tienda sin conductor: pide foto del producto,
-                  comprobante de pago y acta de quien recibe. Medida temporal mientras los conductores
-                  no usan el programa.
-                </p>
-              </div>
-            </div>
-            <div v-if="editArquetipo === 'vendedor'" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-ve-todas-ordenes"
-                type="checkbox"
-                v-model="editForm.ve_todas_ordenes"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-ve-todas-ordenes" class="text-sm font-medium text-gray-700 cursor-pointer">Puede ver todas las órdenes</label>
-                <p class="text-xs text-gray-500 mt-0.5">Sin esto solo ve las suyas. No hace falta volverlo supervisor para darle esta visibilidad.</p>
-              </div>
-            </div>
-            <div v-if="['vendedor', 'supervisor'].includes(editArquetipo)" class="flex items-start gap-3 py-1">
-              <input
-                id="edit-puede-fv2-sin-iva"
-                type="checkbox"
-                v-model="editForm.puede_fv2_sin_iva"
-                class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <label for="edit-puede-fv2-sin-iva" class="text-sm font-medium text-gray-700 cursor-pointer">FV2 sin restar el IVA</label>
-                <p class="text-xs text-gray-500 mt-0.5">Al crear una FV2 le aparece el switch "No se resta el IVA": la bonificación de esa orden se saca sobre el valor completo.</p>
-              </div>
-            </div>
-            <template v-if="editArquetipo === 'supervisor'">
-              <div class="flex items-start gap-3 py-1">
-                <input
-                  id="edit-acceso-despacho"
-                  type="checkbox"
-                  v-model="editForm.acceso_despacho"
-                  class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <label for="edit-acceso-despacho" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Despacho (logística de entregas)</label>
-                  <p class="text-xs text-gray-500 mt-0.5">
-                    Asignar conductores, armar rutas y ver el historial de entregas a domicilio.
-                    <strong>No es el paso de producción</strong> (cuando un producto termina y pasa a listo para entrega) —
-                    eso ya lo tiene automático quien sea despachador o encargado de tapicería, sin necesitar esto.
-                  </p>
-                </div>
-              </div>
-              <div class="flex items-start gap-3 py-1">
-                <input
-                  id="edit-acceso-produccion"
-                  type="checkbox"
-                  v-model="editForm.acceso_produccion"
-                  class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <label for="edit-acceso-produccion" class="text-sm font-medium text-gray-700 cursor-pointer">Ver Producción</label>
-                  <p class="text-xs text-gray-500 mt-0.5">Podrá abrir el tablero del taller y mirar en qué va cada pieza. Solo mirar.</p>
-                </div>
-              </div>
-              <div v-if="editForm.acceso_produccion" class="flex items-start gap-3 py-1 pl-6">
-                <input
-                  id="edit-gestiona-produccion"
-                  type="checkbox"
-                  v-model="editForm.gestiona_produccion"
-                  class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <label for="edit-gestiona-produccion" class="text-sm font-medium text-gray-700 cursor-pointer">…y gestionarla</label>
-                  <p class="text-xs text-gray-500 mt-0.5">Además podrá arrancar procesos y cambiarle el estado a una pieza.</p>
-                </div>
-              </div>
-              <div class="flex items-start gap-3 py-1">
-                <input
-                  id="edit-acceso-nomina"
-                  type="checkbox"
-                  v-model="editForm.acceso_nomina"
-                  class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <label for="edit-acceso-nomina" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Nómina</label>
-                  <p class="text-xs text-gray-500 mt-0.5">Podrá gestionar el pago quincenal de los trabajadores del taller.</p>
-                </div>
-              </div>
-              <div class="flex items-start gap-3 py-1">
-                <input
-                  id="edit-acceso-finanzas"
-                  type="checkbox"
-                  v-model="editForm.acceso_finanzas"
-                  class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <label for="edit-acceso-finanzas" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Finanzas</label>
-                  <p class="text-xs text-gray-500 mt-0.5">Verá cuánto gana o pierde la empresa, los gastos y las proyecciones, y podrá registrar gastos.</p>
-                </div>
-              </div>
-            </template>
-            <div v-if="editMostrarTienda">
-              <label class="block text-sm font-medium text-gray-700 mb-1">Tienda{{ editRequiereTienda ? '' : ' (opcional)' }}</label>
-              <select v-model="editForm.tienda_default_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <option value="">{{ editArquetipo === 'supervisor' ? 'Sin tienda (jefe)' : 'Seleccionar...' }}</option>
-                <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
-              </select>
-              <p v-if="editArquetipo === 'supervisor'" class="text-xs text-gray-500 mt-1">
-                "Sin tienda" es para un jefe que no pertenece a ninguna en particular — no le toca el reparto de bonificaciones de ninguna tienda.
-              </p>
-              <!-- Cambiar la tienda es un traslado: si se cubre a alguien
-                   unos días, eso se registra en Bonificaciones → Reemplazos. -->
-              <p v-else-if="usuario && Number(editForm.tienda_default_id) !== Number(usuario.tienda_default_id)" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-1">
-                Cambiar la tienda es un <strong>traslado definitivo</strong>: si está en el equipo de bonificaciones, desde hoy cuenta en la nueva y desde el próximo mes pasa a su equipo.
-                Si solo va a cubrir a alguien unos días, no cambies la tienda: regístralo en Bonificaciones → Reemplazos.
-              </p>
-            </div>
-            <p v-else-if="editEsIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-              No se elige tienda: al ser independiente no pertenece a ninguna.
-            </p>
+            <ListaDeModulos
+              v-if="!editForm.no_usa_programa" editando
+              :form="editForm" :rol="editRol" :sin-tienda="!editEsIndependiente && (!editMostrarTienda || !editForm.tienda_default_id)"
+            />
             <p v-if="actionError" class="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{{ actionError }}</p>
           </div>
 

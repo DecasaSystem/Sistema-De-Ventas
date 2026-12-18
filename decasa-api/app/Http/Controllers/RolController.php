@@ -150,12 +150,12 @@ class RolController extends Controller
         ];
     }
 
-    /** Los módulos de venta que trae el rol (ModulosDeVenta). */
+    /** Los módulos que trae el rol: los de venta y los del día a día (ModulosDeVenta). */
     private function reglasModulos(): array
     {
         return [
             'modulos_venta'   => 'sometimes|nullable|array',
-            'modulos_venta.*' => ['string', Rule::in(array_keys(ModulosDeVenta::MODULOS))],
+            'modulos_venta.*' => ['string', Rule::in(array_keys(ModulosDeVenta::TODOS))],
         ];
     }
 

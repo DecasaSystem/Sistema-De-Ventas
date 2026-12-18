@@ -407,7 +407,10 @@ const navSugerida = computed(() => {
   }
   // Quien solo trabaja Telas (no vende): su barra es esa. Antes le pasaba a
   // cualquiera con "descontar telas", aunque vendiera.
-  if (auth.puedeUsarTelas && !auth.isSupervisor && !auth.puedeNuevaOrden && !auth.puedeOrdenes) {
+  // Y a quien además tiene otros de la fábrica (el Operario) tampoco: lleva la
+  // de la fábrica, más abajo.
+  const otrosDeFabrica = auth.puedeProduccion || auth.puedeReserva || auth.puedeSurtir || auth.puedeCompras || auth.puedeEncargos
+  if (auth.puedeUsarTelas && !auth.isSupervisor && !auth.puedeNuevaOrden && !auth.puedeOrdenes && !otrosDeFabrica) {
     return modulos.soloVisibles([
       { name: 'telas', modulo: 'telas', label: 'Telas', icon: SwatchIcon },
       ...navCopiasDeTelas.value,
@@ -434,6 +437,21 @@ const navSugerida = computed(() => {
       ...(auth.tieneAccesoRedes ? [{ name: 'redes', modulo: 'redes', label: 'Redes', icon: ChatBubbleLeftRightIcon, badge: redesPendientes.value }] : []),
       ...(auth.puedeRecargarTelas ? [{ name: 'telas', modulo: 'telas', label: 'Telas', icon: SwatchIcon }, ...navCopiasDeTelas.value] : []),
       { name: 'mis-stats',    modulo: 'mis-stats',    label: 'Estadíst.',    icon: PresentationChartLineIcon },
+    ])
+  }
+  // Quien trabaja en la fábrica y no vende (el Operario): primero lo del taller.
+  if (otrosDeFabrica && auth.usuario?.rol !== 'vendedor' && !auth.puedeNuevaOrden && !auth.puedeOrdenes) {
+    return modulos.soloVisibles([
+      { name: 'dashboard',   modulo: 'dashboard',   label: 'Inicio',      icon: HomeIcon },
+      ...(auth.tieneAccesoPasos ? [{ name: 'mis-pasos', modulo: 'mis-pasos', label: 'Mis pasos', icon: ClipboardDocumentCheckIcon, badge: pasos.pendientesCount }] : []),
+      { name: 'produccion',  modulo: 'produccion',  label: 'Producción',  icon: WrenchScrewdriverIcon },
+      { name: 'reserva',     modulo: 'fabrica',     label: 'Fábrica',     icon: BuildingOffice2Icon },
+      { name: 'inventario',  modulo: 'inventario',  label: 'Inventario',  icon: ArchiveBoxIcon, badge: surtidos.pendientesCount },
+      ...(auth.puedeUsarTelas || auth.puedeRecargarTelas ? [{ name: 'telas', modulo: 'telas', label: 'Telas', icon: SwatchIcon }, ...navCopiasDeTelas.value] : []),
+      { name: 'surtir',      modulo: 'surtir',      label: 'Surtir',      icon: ArrowPathIcon },
+      { name: 'compras',     modulo: 'compras',     label: 'Compras',     icon: ShoppingCartIcon },
+      { name: 'proveedores', modulo: 'proveedores', label: 'Proveedores', icon: BuildingStorefrontIcon },
+      ...(auth.puedeEncargos ? [{ name: 'encargos', modulo: 'encargos', label: 'Encargos', icon: BriefcaseIcon }] : []),
     ])
   }
   // Vendedor regular — primeros 4 siempre visibles, resto en "Más"

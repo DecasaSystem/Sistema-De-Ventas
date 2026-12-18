@@ -7,7 +7,7 @@ import { getTiendasAdmin, crearTienda, actualizarTienda, eliminarTienda } from '
 import CerrarTiendaModal from '@/components/gestion/CerrarTiendaModal.vue'
 import { getRoles, crearRol, actualizarRol, eliminarRol } from '@/api/roles'
 import { useAuthStore } from '@/stores/auth'
-import { MODULOS_DE_VENTA, modulosDelRol } from '@/utils/modulosDeVenta'
+import { MODULOS_DE_VENTA, MODULOS_DEL_DIA, MODULOS_DEL_ROL, modulosDelRol } from '@/utils/modulosDeVenta'
 import {
   Cog6ToothIcon,
   BuildingStorefrontIcon,
@@ -66,10 +66,14 @@ const formRol         = ref({ nombre: '', arquetipo: 'vendedor', modulos_venta: 
 // servidor lo vuelve a mirar). Sin super admin, como antes.
 const auth = useAuthStore()
 const puedeTocarRoles = computed(() => !auth.usuario?.hay_super_admin || !!auth.usuario?.es_super_admin)
-const nombreModulo = (c) => MODULOS_DE_VENTA.find(m => m.campo === c)?.nombre ?? c
+const nombreModulo = (c) => MODULOS_DEL_ROL.find(m => m.campo === c)?.nombre ?? c
 function alternarModuloRol(c) {
   const l = formRol.value.modulos_venta
   formRol.value.modulos_venta = l.includes(c) ? l.filter(x => x !== c) : [...l, c]
+}
+// En un rol nuevo, los módulos arrancan con los de su tipo.
+function alCambiarTipoDeRol() {
+  if (!editandoRol.value) formRol.value.modulos_venta = [...modulosDelRol({ arquetipo: formRol.value.arquetipo })]
 }
 const guardandoRol    = ref(false)
 
@@ -383,6 +387,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Se comporta como</label>
                   <select
                     v-model="formRol.arquetipo"
+                    @change="alCambiarTipoDeRol"
                     :disabled="!!editandoRol"
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow disabled:bg-gray-50 disabled:text-gray-400"
                   >
@@ -393,16 +398,18 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   </p>
                 </div>
                 <div>
-                  <p class="block text-xs font-semibold text-gray-500 mb-1.5">Módulos de venta que trae</p>
-                  <div class="space-y-1">
-                    <label v-for="m in MODULOS_DE_VENTA" :key="m.campo" class="flex items-center gap-2.5 py-1 cursor-pointer">
+                  <p class="block text-xs font-semibold text-gray-500 mb-1.5">Módulos que trae</p>
+                  <div v-for="g in [{ titulo: 'Ventas', modulos: MODULOS_DE_VENTA }, { titulo: 'Fábrica e inventario', modulos: MODULOS_DEL_DIA }]" :key="g.titulo" class="border border-gray-200 rounded-xl px-3 py-2 mb-2">
+                    <p class="text-xs text-gray-400 mb-0.5">{{ g.titulo }}</p>
+                    <label v-for="m in g.modulos" :key="m.campo" class="flex items-center gap-2.5 py-1 cursor-pointer">
                       <input type="checkbox" :checked="formRol.modulos_venta.includes(m.campo)" @change="alternarModuloRol(m.campo)" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                       <span class="text-sm text-gray-700">{{ m.nombre }}</span>
                     </label>
                   </div>
                   <p class="text-[11px] text-gray-400 mt-1">
                     Le salen a todos los que tienen este rol. A cada persona se le puede agregar o quitar
-                    en su ficha; lo que no se le cambió sigue al rol.
+                    en su ficha; lo que no se le cambió sigue al rol. Lo delicado (Nómina, Costos,
+                    Bonificaciones…) no viene con el rol: se da persona por persona.
                   </p>
                 </div>
               </div>

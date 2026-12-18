@@ -149,7 +149,7 @@ class ModulosDeVentaTest extends TestCase
         $this->conLasColumnas();
 
         $ctrl = new \App\Http\Controllers\UsuarioController();
-        $m = new \ReflectionMethod($ctrl, 'modulosDeVentaAlCrear');
+        $m = new \ReflectionMethod($ctrl, 'modulosAlCrear');
 
         $rol = fn (string $a) => new \App\Models\Rol(['clave' => $a, 'nombre' => $a, 'arquetipo' => $a]);
         $vendedor  = $m->invoke($ctrl, request(), $rol('vendedor'), false);

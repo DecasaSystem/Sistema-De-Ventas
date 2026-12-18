@@ -267,7 +267,9 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   devoluciones, firma…) entran solo por `OrdenMensaje::delSistema` (`es_sistema`): salen en
   vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
 - **Visibilidad:** `Orden::scopeVisiblesPara` / `laPuedeVer` / `laPuedeCobrar` /
-  `laPuedeEditar` (ver `MEMORY.md` §2).
+  `laPuedeEditar` (ver `MEMORY.md` §2). Ver no es tocar (2026-12-18): cobrar, editar y cambiar
+  estado sin ser supervisor es solo en las suyas o, si es vendedor, las de su tienda
+  (`Usuario::tocaCualquierOrden`); quién abre cualquiera, `Usuario::abreCualquierOrden`.
 - **Flete (costo de envío)** (usuario, 2026-12-04): `ordenes.costo_envio`. Se pone en Nueva
   orden (también al cotizar y en borradores; va en el respaldo del aparato y en la cuenta) y
   se corrige en Editar orden (el vendedor lo pide como solicitud; el supervisor lo cambia
@@ -1769,6 +1771,12 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   permisos queda en `permisos_bitacora` (quién, a quién, qué) y si un supervisor da algo delicado
   (Facturación, Costos, Bonificaciones, Reglas, Nómina, Finanzas, Compras, Despacho) le llega el
   aviso `permiso_delicado` al super admin.
+- **Cualquier módulo a cualquier trabajador** (2026-12-18): crear y editar usan la misma lista,
+  `components/usuarios/ListaDeModulos.vue` (qué hay: `GRUPOS_DE_MODULOS` en `utils/modulosDeVenta.js`),
+  completa para todos los roles. Cada módulo se da solo; su configuración sale al prenderlo. Solo se
+  bloquea lo que el servidor no deja (Finanzas a quien no es supervisor) y dice por qué. El rol trae los
+  de venta y los del día a día (`ModulosDeVenta::TODOS` = `MODULOS` + `DEL_DIA`, misma columna
+  `roles.modulos_venta`); los delicados nunca. Quien no usa el programa no lleva módulos ni ajustes.
 - **Módulos de venta por rol**: `roles.modulos_venta` (null = los de su tipo: Vendedor sin Caja,
   Supervisor todos; `ModulosDeVenta::DEL_ARQUETIPO`) y `usuarios.modulos_ajustados` (solo lo que
   a esa persona se le agregó o quitó). Las columnas `acceso_*` de venta siguen siendo lo que lee

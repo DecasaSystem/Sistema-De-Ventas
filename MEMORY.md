@@ -45,6 +45,34 @@ ni independientes (lo de ellos es solo suyo). Implementado 2026-10-03 en
 tests en `VerOrdenesCompartidasTest`. El usuario lo ha pedido "siempre": nunca
 limitar a un vendedor a solo lo suyo.
 
+**Ver no es tocar** (usuario, 2026-12-18, **en `develop`, sin desplegar**, sin migración). Las reglas decían "si no es
+vendedor, puede todo": un Operario con Órdenes cobraba, editaba y cancelaba ventas de cualquier tienda.
+Ahora todo lo toca solo el supervisor. Los demás: lo que vendieron; el vendedor, además, lo de su tienda.
+"Ve todas las órdenes" es **solo mirar** (antes dejaba cobrar y editar las ajenas). Quien no es
+supervisor pide aprobación para cambios de plata. **Una regla nueva se escribe "si no es supervisor",
+nunca "si es vendedor".** Por defecto mío (**falta confirmar**): quien no es vendedor pero vendió la orden
+(ebanista independiente, "apto para ventas") la sigue cobrando y editando.
+
+**Módulos por trabajador, lo que sigue** (`docs/analisis-modulos-por-trabajador.md`, pasos 3 y 5 sin
+hacer). Decidido por el usuario el 2026-12-18: el alcance en Órdenes se escoge al dar el módulo (sin
+escoger: todas, solo mirar); quien las ve, ve **toda** la información (precios, pagos, cliente); quien no
+es vendedor ni supervisor no cobra ni edita; el **Operario trae** Producción, Telas, Reserva, Surtir,
+Compras, Proveedores, Encargos, Herramientas e Inventario, y el resto se le puede activar. Sin responder:
+Finanzas, Reportes y pagar Bonificaciones a quien no es supervisor, y si un supervisor normal sigue dando los delicados.
+
+**Cualquier módulo a cualquier trabajador** (usuario, 2026-12-18, pasos 2 y 4, **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000001_el_rol_trae_mas_modulos`, no crea columnas). Una sola lista en crear y editar
+(`ListaDeModulos.vue` + `utils/modulosDeVenta.js`); el rol también trae Producción, Telas, Reserva, Surtir,
+Traslado, Compras, Proveedores y Encargos (`ModulosDeVenta::DEL_DIA`); Gestión → Roles los deja escoger. **Un
+módulo nuevo por persona va en `GRUPOS_DE_MODULOS`, no como casilla suelta.** De paso: "descontar telas" no se
+guardaba al crear. La migración les da los suyos a los Operarios que ya usan el programa sin quitarles nada
+(los de venta que tenían quedan "agregado"); a los demás no les cambia nada; a quien no usa el programa le
+apaga los módulos (no entra; si se le da cuenta, arranca con los de su rol). Por defecto mío (**falta
+confirmar**): el Operario ve Producción sin manejarla, recarga y descuenta telas, y ve Encargos sin hacer
+revisiones; no trae Traslado; Compras puede venir con el rol aunque esté en la lista de delicados (el usuario
+la pidió para el Operario); quien deja de ser supervisor pierde Bonificaciones, Despacho, Nómina y Finanzas
+salvo que se le vuelvan a prender. Tests en `ElRolTraeSusModulosTest`.
+
 ### Comisiones de tiendas con meta (pool)
 - Pool = (ventas − meta) ÷ 1,19 × 5 %. Sin meta cumplida → $0.
 - **Las 3 condiciones para cobrar no cambian nunca:** (1) el cliente pagó el

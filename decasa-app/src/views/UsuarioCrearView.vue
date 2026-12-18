@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router'
 import { createUsuario } from '@/api/usuarios'
 import { getTiendas } from '@/api/ordenes'
 import { getRoles } from '@/api/roles'
-import { MODULOS_DE_VENTA, PERMISOS_ESPECIALES, modulosDeVentaDeArranque } from '@/utils/modulosDeVenta'
+import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
+import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosParaGuardar } from '@/utils/modulosDeVenta'
 
 const router = useRouter()
 
@@ -27,47 +28,13 @@ const form = ref({
   password: '',
   password_confirmation: '',
   rol_id: '',
-  facturacion: false,
   independiente: false,
   notif_asignar_fecha: true,
   notif_stock: false,
-  acceso_redes: false,
-  acceso_comisiones: false,
-  recarga_telas: false,
-  acceso_telas: false,
-  // El rol por defecto de este formulario es 'vendedor', y un vendedor
-  // siempre ha tenido Surtir, Proveedores y Reserva por su rol — se arrancan
-  // encendidos para que crear uno nuevo no lo deje sin algo que antes traía
-  // de fábrica. Costos/Despacho/Métricas/Producción sí arrancan apagados
-  // aunque el rol sea supervisor: dejaron de ser automáticos, así que quien
-  // crea la cuenta los prende a propósito si corresponde.
-  // Surtir y Traslado aparte (fase 7): Traslado arranca prendido (lo hacen
-  // los vendedores); Surtir, solo para supervisor (ver el watch del rol).
-  acceso_surtir: false,
-  acceso_traslado: true,
-  acceso_proveedores: true,
-  acceso_reserva: true,
-  // Compras nació abierta a cualquiera con sesión, sin importar el rol: se
-  // arranca encendida por la misma razón que Surtir, para no dejar a nadie
-  // nuevo sin algo que el módulo ya daba por hecho.
-  acceso_compras: true,
-  // Vender como módulos: arrancan según el rol escogido (ver el watch de abajo).
-  ...modulosDeVentaDeArranque(null),
-  asigna_fechas: false, edita_catalogo: false,
-  // Encargos: responder por herramientas es una cosa y administrar el módulo
-  // es otra. Ambas arrancan apagadas — a la mayoría no se le entrega nada.
+  // Responder por herramientas vale también para quien no usa el programa.
   lleva_encargos: false,
-  acceso_encargos: false,
-  revisa_encargos: false,
-  acceso_costos: false,
-  acceso_despacho: false,
-  acceso_entregas: false,
-  acceso_produccion: false,
-  gestiona_produccion: false,
-  acceso_nomina: false,
-  acceso_finanzas: false,
-  ve_todas_ordenes: false,
-  puede_fv2_sin_iva: false,
+  // Los módulos arrancan apagados y se prenden los del rol (ver el watch).
+  ...Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, false])),
   tienda_default_id: '',
 })
 
@@ -81,13 +48,15 @@ const mostrarConfirm = ref(false)
 // en sí puede ser cualquier nombre que la empresa haya inventado.
 const rolSeleccionado = computed(() => roles.value.find(r => r.id === form.value.rol_id))
 const arquetipo = computed(() => rolSeleccionado.value?.arquetipo ?? '')
-// Al escoger el rol, los módulos de venta arrancan con lo de ese rol.
-// El supervisor arranca con los permisos especiales (como antes); los demás, no.
-watch(rolSeleccionado, (r) => Object.assign(form.value, modulosDeVentaDeArranque(r), {
-  asigna_fechas: r?.arquetipo === 'supervisor', edita_catalogo: r?.arquetipo === 'supervisor',
-  acceso_surtir: r?.arquetipo === 'supervisor',
-}))
-const claveSeleccionada = computed(() => rolSeleccionado.value?.clave ?? '')
+// Al escoger el rol, los módulos arrancan con los suyos y lo demás apagado:
+// así nadie queda con algo marcado de un rol que se miró antes. El supervisor
+// arranca además con asignar fechas y editar el catálogo, como siempre.
+watch(rolSeleccionado, (r) => Object.assign(
+  form.value,
+  Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, false])),
+  modulosDeArranque(r),
+  { asigna_fechas: r?.arquetipo === 'supervisor', edita_catalogo: r?.arquetipo === 'supervisor' },
+))
 // Vendedores y supervisores ya venden y comparten: las marcas de "apto" son
 // para los demás (conductor, taller…).
 const esDeVentas = computed(() => ['vendedor', 'supervisor'].includes(arquetipo.value))
@@ -165,34 +134,11 @@ async function submit() {
       apto_produccion: form.value.no_usa_programa || form.value.apto_produccion,
       // Se le entregan herramientas: vale igual para el que no usa el programa.
       lleva_encargos: form.value.lleva_encargos,
-      // Ver el módulo y hacer los checks sí necesitan entrar al programa.
-      acceso_encargos: !form.value.no_usa_programa && form.value.acceso_encargos,
-      revisa_encargos: !form.value.no_usa_programa && form.value.acceso_encargos && form.value.revisa_encargos,
       rol_id: form.value.rol_id,
-      facturacion: form.value.facturacion,
       independiente: esIndependiente.value,
       notif_asignar_fecha: form.value.notif_asignar_fecha,
       notif_stock: arquetipo.value === 'supervisor' ? form.value.notif_stock : false,
-      acceso_redes: form.value.acceso_redes,
-      acceso_comisiones: arquetipo.value === 'supervisor' ? form.value.acceso_comisiones : false,
-      recarga_telas: form.value.recarga_telas,
-      acceso_telas: form.value.acceso_telas,
-      acceso_surtir: form.value.acceso_surtir,
-      acceso_traslado: form.value.acceso_traslado,
-      acceso_costos: form.value.acceso_costos,
-      acceso_proveedores: form.value.acceso_proveedores,
-      acceso_despacho: arquetipo.value === 'supervisor' ? form.value.acceso_despacho : false,
-      acceso_entregas: ['vendedor', 'supervisor'].includes(arquetipo.value) ? form.value.acceso_entregas : false,
-      acceso_produccion: form.value.acceso_produccion,
-      gestiona_produccion: form.value.acceso_produccion && form.value.gestiona_produccion,
-      acceso_nomina: arquetipo.value === 'supervisor' ? form.value.acceso_nomina : false,
-      acceso_finanzas: arquetipo.value === 'supervisor' ? form.value.acceso_finanzas : false,
-      acceso_compras: form.value.acceso_compras,
-      ...Object.fromEntries(MODULOS_DE_VENTA.map(m => [m.campo, !form.value.no_usa_programa && form.value[m.campo]])),
-      ...Object.fromEntries(PERMISOS_ESPECIALES.map(p => [p.campo, !form.value.no_usa_programa && form.value[p.campo]])),
-      acceso_reserva: form.value.acceso_reserva,
-      ve_todas_ordenes: arquetipo.value === 'vendedor' ? form.value.ve_todas_ordenes : false,
-      puede_fv2_sin_iva: ['vendedor', 'supervisor'].includes(arquetipo.value) ? form.value.puede_fv2_sin_iva : false,
+      ...modulosParaGuardar(form.value, { arquetipo: arquetipo.value }),
       tienda_default_id: mostrarTienda.value ? (form.value.tienda_default_id || null) : null,
     })
     router.push({ name: 'usuarios' })
@@ -443,21 +389,25 @@ async function submit() {
         </div>
       </div>
 
-      <!-- Facturación (solo vendedores) -->
-      <!-- Facturación y Redes, para cualquier rol (fase 5): el contador que
-           solo factura puede no ser vendedor. -->
-      <div v-if="!form.no_usa_programa" class="flex items-start gap-3 py-2">
-        <input
-          id="facturacion"
-          type="checkbox"
-          v-model="form.facturacion"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="facturacion" class="text-sm font-medium text-gray-700 cursor-pointer">Facturación</label>
-          <p class="text-xs text-gray-500 mt-0.5">Entra a Facturación electrónica (Alegra): revisa y factura lo entregado, y cambia los Ajustes del módulo.</p>
-        </div>
+      <!-- Tienda -->
+      <div v-if="mostrarTienda">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Tienda predeterminada{{ requiereTienda ? ' *' : '' }}</label>
+        <select
+          v-model="form.tienda_default_id"
+          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          :class="{ 'border-red-400': errores.tienda_default_id }"
+        >
+          <option value="">{{ arquetipo === 'supervisor' ? 'Sin tienda (jefe)' : 'Seleccionar tienda...' }}</option>
+          <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
+        </select>
+        <p v-if="errores.tienda_default_id" class="text-xs text-red-600 mt-1">{{ errMsg(errores.tienda_default_id) }}</p>
+        <p v-else-if="arquetipo === 'supervisor'" class="text-xs text-gray-500 mt-1">
+          Déjalo en "Sin tienda" si es un jefe que no pertenece a ninguna en particular — no le tocará el reparto de bonificaciones de ninguna tienda.
+        </p>
       </div>
+      <p v-else-if="esIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+        No se elige tienda: al ser independiente no pertenece a ninguna.
+      </p>
 
       <!-- Opciones solo para supervisores -->
       <template v-if="arquetipo === 'supervisor'">
@@ -487,339 +437,7 @@ async function submit() {
         </div>
       </template>
 
-      <!-- Acceso redes (vendedor y supervisor) -->
-      <div v-if="!form.no_usa_programa" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_redes"
-          type="checkbox"
-          v-model="form.acceso_redes"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="acceso_redes" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de redes</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá acceder al módulo de redes sociales y seguimiento digital. Incluye Métricas: no es un permiso aparte.</p>
-        </div>
-      </div>
-
-      <!-- Acceso bonificaciones (solo supervisor) -->
-      <div v-if="arquetipo === 'supervisor'" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_comisiones"
-          type="checkbox"
-          v-model="form.acceso_comisiones"
-          class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
-        />
-        <div>
-          <label for="acceso_comisiones" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de bonificaciones</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá ver, gestionar y marcar como pagadas las bonificaciones de los vendedores.</p>
-        </div>
-      </div>
-
-      <!-- Telas: dos permisos sueltos, sin atarlos a ningún oficio -->
-      <div class="flex items-start gap-3 py-2">
-        <input
-          id="recarga_telas"
-          type="checkbox"
-          v-model="form.recarga_telas"
-          class="mt-0.5 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-        />
-        <div>
-          <label for="recarga_telas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede recargar telas</label>
-          <p class="text-xs text-gray-500 mt-0.5">Tendrá acceso al módulo de telas para agregar metros cuando llegue nueva mercancía.</p>
-        </div>
-      </div>
-
-      <div class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_telas"
-          type="checkbox"
-          v-model="form.acceso_telas"
-          class="mt-0.5 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-        />
-        <div>
-          <label for="acceso_telas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede descontar telas</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá descontar del inventario los metros que use en producción. Antes esto dependía de tener el rol "Costurero"; ahora es un permiso, para que cada empresa llame a su gente como quiera.</p>
-        </div>
-      </div>
-
-      <!-- Acceso surtir (cualquier rol: es lo que se pidió, poder asignarlo) -->
-      <div class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_surtir"
-          type="checkbox"
-          v-model="form.acceso_surtir"
-          class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-        />
-        <div>
-          <label for="acceso_surtir" class="text-sm font-medium text-gray-700 cursor-pointer">Surtir tiendas desde la fábrica</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá mandar mercancía de la fábrica (Reserva) a las tiendas.</p>
-        </div>
-      </div>
-      <div class="flex items-start gap-3 py-1">
-        <input id="acceso_traslado" type="checkbox" v-model="form.acceso_traslado" class="mt-0.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500" />
-        <div>
-          <label for="acceso_traslado" class="text-sm font-medium text-gray-700 cursor-pointer">Traslados entre tiendas</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá mover mercancía de su tienda a otra (la recibe otra persona).</p>
-        </div>
-      </div>
-
-      <!-- Costos (vendedor y supervisor; el ebanista ya lo trae automático) -->
-      <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_costos"
-          type="checkbox"
-          v-model="form.acceso_costos"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="acceso_costos" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de Costos</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá ver fichas técnicas y configuración de costos de producción.</p>
-        </div>
-      </div>
-
-      <!-- Entrega directa (vendedor y supervisor) -->
-      <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_entregas"
-          type="checkbox"
-          v-model="form.acceso_entregas"
-          class="mt-0.5 rounded border-gray-300 text-green-600 focus:ring-green-500"
-        />
-        <div>
-          <label for="acceso_entregas" class="text-sm font-medium text-gray-700 cursor-pointer">Puede entregar sus órdenes (entrega directa)</label>
-          <p class="text-xs text-gray-500 mt-0.5">
-            Marcar como entregada una orden suya de su tienda, sin conductor: se le pide la foto del
-            producto, el comprobante de pago y el acta de quien recibe. Medida temporal mientras los
-            conductores no usan el programa.
-          </p>
-        </div>
-      </div>
-
-      <!-- Proveedores (activable solo para vendedor: el supervisor ya lo trae de por sí) -->
-      <div v-if="arquetipo === 'vendedor'" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_proveedores"
-          type="checkbox"
-          v-model="form.acceso_proveedores"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="acceso_proveedores" class="text-sm font-medium text-gray-700 cursor-pointer">Puede crear y editar proveedores</label>
-          <p class="text-xs text-gray-500 mt-0.5">Ver la lista de proveedores ya está disponible para todos; esto habilita agregar o modificar.</p>
-        </div>
-      </div>
-
-      <!-- Compras (cualquier rol: igual que Surtir, es lo que se pidió) -->
-      <div class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_compras"
-          type="checkbox"
-          v-model="form.acceso_compras"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="acceso_compras" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a módulo de Compras</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá pedir lo que haga falta comprar y marcar cuando ya lo compró.</p>
-        </div>
-      </div>
-
-      <!-- Encargos: mirar y hacer los checks son dos permisos (como Producción) -->
-      <div class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_encargos"
-          type="checkbox"
-          v-model="form.acceso_encargos"
-          class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-        />
-        <div>
-          <label for="acceso_encargos" class="text-sm font-medium text-gray-700 cursor-pointer">Ve los Encargos de todos</label>
-          <p class="text-xs text-gray-500 mt-0.5">
-            Podrá abrir el módulo y mirar quién responde por qué. Solo mirar. Es otra cosa que
-            responder por las suyas: para eso está la casilla de arriba.
-          </p>
-        </div>
-      </div>
-      <div v-if="form.acceso_encargos" class="flex items-start gap-3 py-2 pl-6">
-        <input
-          id="revisa_encargos"
-          type="checkbox"
-          v-model="form.revisa_encargos"
-          class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-        />
-        <div>
-          <label for="revisa_encargos" class="text-sm font-medium text-gray-700 cursor-pointer">…y hace las revisiones</label>
-          <p class="text-xs text-gray-500 mt-0.5">
-            Es quien pasa contando: entrega herramientas, marca qué se dañó o se perdió y decide
-            qué se descuenta. <strong>El aviso del día del chequeo le llega solo a él.</strong>
-          </p>
-        </div>
-      </div>
-
-      <!-- Vender como módulos (ModulosDeVenta): arrancan prendidos para
-           vendedor y supervisor, y se pueden cambiar para cualquiera. -->
-      <div v-if="!form.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
-        <p class="text-sm font-semibold text-gray-800">Ventas</p>
-        <p class="text-xs text-gray-500">Lo que puede usar para vender. Se prende o se apaga por persona, sea cual sea su rol.</p>
-        <label v-for="m in MODULOS_DE_VENTA" :key="m.campo" class="flex items-start gap-3 py-1 cursor-pointer">
-          <input type="checkbox" v-model="form[m.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-          <span>
-            <span class="text-sm font-medium text-gray-700">{{ m.nombre }}</span>
-            <span class="block text-xs text-gray-500">{{ m.ayuda }}</span>
-          </span>
-        </label>
-      </div>
-
-      <!-- Permisos especiales (fase 6): antes solo del supervisor. -->
-      <div v-if="!form.no_usa_programa" class="py-2 px-3 border border-gray-200 rounded-xl space-y-1">
-        <p class="text-sm font-semibold text-gray-800">Permisos especiales</p>
-        <label v-for="p in PERMISOS_ESPECIALES" :key="p.campo" class="flex items-start gap-3 py-1 cursor-pointer">
-          <input type="checkbox" v-model="form[p.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-          <span>
-            <span class="text-sm font-medium text-gray-700">{{ p.nombre }}</span>
-            <span class="block text-xs text-gray-500">{{ p.ayuda }}</span>
-          </span>
-        </label>
-      </div>
-
-      <!-- Reserva / Fábrica (vendedor y supervisor) -->
-      <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
-        <input
-          id="acceso_reserva"
-          type="checkbox"
-          v-model="form.acceso_reserva"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="acceso_reserva" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Reserva / Fábrica</label>
-          <p class="text-xs text-gray-500 mt-0.5">Podrá consultar y mover el inventario que está en fábrica/reserva.</p>
-        </div>
-      </div>
-
-      <!-- Ver todas las órdenes (solo vendedor: el supervisor ya ve todo) -->
-      <div v-if="arquetipo === 'vendedor'" class="flex items-start gap-3 py-2">
-        <input
-          id="ve_todas_ordenes"
-          type="checkbox"
-          v-model="form.ve_todas_ordenes"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="ve_todas_ordenes" class="text-sm font-medium text-gray-700 cursor-pointer">Puede ver todas las órdenes</label>
-          <p class="text-xs text-gray-500 mt-0.5">Sin esto solo ve las suyas. No hace falta volverlo supervisor para darle esta visibilidad.</p>
-        </div>
-      </div>
-
-      <!-- FV2 sin restar el IVA: casos especiales, como los de don Henry -->
-      <div v-if="['vendedor', 'supervisor'].includes(arquetipo)" class="flex items-start gap-3 py-2">
-        <input
-          id="puede_fv2_sin_iva"
-          type="checkbox"
-          v-model="form.puede_fv2_sin_iva"
-          class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <label for="puede_fv2_sin_iva" class="text-sm font-medium text-gray-700 cursor-pointer">FV2 sin restar el IVA</label>
-          <p class="text-xs text-gray-500 mt-0.5">Al crear una FV2 le aparece el switch "No se resta el IVA": la bonificación de esa orden se saca sobre el valor completo.</p>
-        </div>
-      </div>
-
-
-      <!-- Los pasos del taller no se dan aquí: se asignan por proceso -->
-      <div class="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2.5">
-        <p class="text-xs text-blue-800 leading-snug">
-          <span class="font-semibold">¿Va a llevar pasos del taller?</span>
-          Eso ya no depende del rol. Se asigna en <strong>Producción → Procesos</strong>,
-          eligiendo quién hace cada paso. Cualquiera puede estar a cargo de uno.
-        </p>
-      </div>
-
-      <!-- Opciones activables solo para supervisor: ya no vienen automáticas -->
-      <template v-if="arquetipo === 'supervisor'">
-        <div class="flex items-start gap-3 py-2">
-          <input
-            id="acceso_despacho"
-            type="checkbox"
-            v-model="form.acceso_despacho"
-            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <div>
-            <label for="acceso_despacho" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Despacho (logística de entregas)</label>
-            <p class="text-xs text-gray-500 mt-0.5">
-              Asignar conductores, armar rutas y ver el historial de entregas a domicilio.
-              <strong>No es el paso de producción</strong> (cuando un producto termina y pasa a listo para entrega) —
-              eso ya lo tiene automático quien sea despachador o encargado de tapicería, sin necesitar esto.
-            </p>
-          </div>
-        </div>
-        <div class="flex items-start gap-3 py-2">
-          <input
-            id="acceso_produccion"
-            type="checkbox"
-            v-model="form.acceso_produccion"
-            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <div>
-            <label for="acceso_produccion" class="text-sm font-medium text-gray-700 cursor-pointer">Ver Producción</label>
-            <p class="text-xs text-gray-500 mt-0.5">Podrá abrir el tablero del taller y mirar en qué va cada pieza. Solo mirar.</p>
-          </div>
-        </div>
-        <div v-if="form.acceso_produccion" class="flex items-start gap-3 py-2 pl-6">
-          <input
-            id="gestiona_produccion"
-            type="checkbox"
-            v-model="form.gestiona_produccion"
-            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <div>
-            <label for="gestiona_produccion" class="text-sm font-medium text-gray-700 cursor-pointer">…y gestionarla</label>
-            <p class="text-xs text-gray-500 mt-0.5">Además podrá arrancar procesos, armar el flujo de pasos y cambiarle el estado a una pieza. Sin esto, el tablero es de solo lectura.</p>
-          </div>
-        </div>
-        <div class="flex items-start gap-3 py-2">
-          <input
-            id="acceso_nomina"
-            type="checkbox"
-            v-model="form.acceso_nomina"
-            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <div>
-            <label for="acceso_nomina" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Nómina</label>
-            <p class="text-xs text-gray-500 mt-0.5">Podrá gestionar el pago quincenal de los trabajadores del taller.</p>
-          </div>
-        </div>
-        <div class="flex items-start gap-3 py-2">
-          <input
-            id="acceso_finanzas"
-            type="checkbox"
-            v-model="form.acceso_finanzas"
-            class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <div>
-            <label for="acceso_finanzas" class="text-sm font-medium text-gray-700 cursor-pointer">Acceso a Finanzas</label>
-            <p class="text-xs text-gray-500 mt-0.5">Verá cuánto gana o pierde la empresa, los gastos y las proyecciones, y podrá registrar gastos.</p>
-          </div>
-        </div>
-      </template>
-
-      <!-- Tienda -->
-      <div v-if="mostrarTienda">
-        <label class="block text-sm font-medium text-gray-700 mb-1">Tienda predeterminada{{ requiereTienda ? ' *' : '' }}</label>
-        <select
-          v-model="form.tienda_default_id"
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          :class="{ 'border-red-400': errores.tienda_default_id }"
-        >
-          <option value="">{{ arquetipo === 'supervisor' ? 'Sin tienda (jefe)' : 'Seleccionar tienda...' }}</option>
-          <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
-        </select>
-        <p v-if="errores.tienda_default_id" class="text-xs text-red-600 mt-1">{{ errMsg(errores.tienda_default_id) }}</p>
-        <p v-else-if="arquetipo === 'supervisor'" class="text-xs text-gray-500 mt-1">
-          Déjalo en "Sin tienda" si es un jefe que no pertenece a ninguna en particular — no le tocará el reparto de bonificaciones de ninguna tienda.
-        </p>
-      </div>
-      <p v-else-if="esIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-        No se elige tienda: al ser independiente no pertenece a ninguna.
-      </p>
+      <ListaDeModulos :form="form" :rol="rolSeleccionado" :sin-tienda="!esIndependiente && (!mostrarTienda || !form.tienda_default_id)" />
 
       </template>
 
