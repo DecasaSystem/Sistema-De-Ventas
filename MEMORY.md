@@ -225,6 +225,11 @@ de independientes vendido antes de esa fecha.
   termina el 25, el 20 de diciembre. Las normales siguen igual (vendida el 18 de diciembre → 20 de enero). Se
   propuso esperar siempre al 20 del mes siguiente a cuando cumple y el usuario dijo que no. Tests en
   `LoQueCumpleTardeSePagaDespuesTest`.
+- **El Resumen dice lo de antes que entra en el mismo pago** (usuario, 2026-12-18, caso R-1132 de Flabio: octubre,
+  pagada el 12 dic, no salía en noviembre). Miran Resumen antes del 20 para saber cuánto pagar, y Resumen va por mes
+  de venta. En el mes que toca y en el del próximo pago, un bloque rojo aparte "También se paga en este pago" por
+  persona, más un aviso arriba con el total. Sale de Listas (no calcula nada) y **no suma a las cifras del mes**
+  (decisión del usuario: aparte, no mezclado).
 ### Trabajadores que no son de ventas ayudan a vender (usuario, 2026-11-25, **subido a `main`** ese día, trae **migración** `2026_11_26_000001_apto_para_compartir_ventas`, solo agrega columna)
 - "A veces los mismos trabajadores que no son vendedores ayudan a cerrar ventas o incluso las
   hacen." En la ficha: **Apto para ventas** (era "Apto para bonificaciones", `apto_comisiones`, que
