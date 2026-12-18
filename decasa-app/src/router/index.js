@@ -38,7 +38,7 @@ const routes = [
   { path: '/carga-trabajo/ayuda', name: 'carga-trabajo-ayuda', component: () => import('@/views/AyudaCargaTrabajoView.vue'), meta: { requiresAuth: true, requiresCargaTrabajo: true } },
   { path: '/mis-stats',  name: 'mis-stats',  component: () => import('@/views/StatsVendedorView.vue'), meta: { requiresAuth: true, requiresEstadisticas: true } },
   { path: '/mis-stats-conductor', name: 'mis-stats-conductor', component: () => import('@/views/StatsConductorView.vue'), meta: { requiresAuth: true, requiresConductor: true } },
-  { path: '/reportes',   name: 'reportes',   component: () => import('@/views/ReportesView.vue'),   meta: { requiresAuth: true, requiresSupervisor: true } },
+  { path: '/reportes',   name: 'reportes',   component: () => import('@/views/ReportesView.vue'),   meta: { requiresAuth: true, requiresReportes: true } },
   { path: '/usuarios', name: 'usuarios', component: () => import('@/views/UsuariosView.vue'), meta: { requiresAuth: true, requiresSupervisor: true } },
   { path: '/gestion', name: 'gestion', component: () => import('@/views/GestionView.vue'), meta: { requiresAuth: true, requiresSupervisor: true } },
   { path: '/nomina', name: 'nomina', component: () => import('@/views/NominaView.vue'), meta: { requiresAuth: true, requiresNomina: true } },
@@ -51,7 +51,7 @@ const routes = [
   { path: '/surtir', name: 'surtir', component: () => import('@/views/SurtirView.vue'), meta: { requiresAuth: true, requiresSurtir: true } },
   // Nuevas rutas para roles de producción
   { path: '/mis-pasos', name: 'mis-pasos', component: () => import('@/views/EbanistaView.vue'), meta: { requiresAuth: true, requiresProduccionWorker: true } },
-  { path: '/stats/vendedor/:id', name: 'stats-vendedor', component: () => import('@/views/StatsVendedorDetalleView.vue'), meta: { requiresAuth: true, requiresSupervisor: true } },
+  { path: '/stats/vendedor/:id', name: 'stats-vendedor', component: () => import('@/views/StatsVendedorDetalleView.vue'), meta: { requiresAuth: true, requiresReportes: true } },
   { path: '/costos', name: 'costos', component: () => import('@/views/CostosView.vue'), meta: { requiresAuth: true, requiresCostos: true } },
   // La "Facturación" vieja se quitó el 2026-11-14 (la reemplaza Facturación
   // electrónica): un enlace o acceso guardado a /facturacion llega a la nueva.
@@ -189,6 +189,7 @@ export function moduloDeLaRuta(to) {
  */
 export function puedeAbrir(to, auth) {
   if (to.meta.requiresSupervisor && !auth.isSupervisor) return false
+  if (to.meta.requiresReportes && !auth.puedeReportes) return false
   // Surtir y Traslado comparten pantalla (fase 7): entra quien tenga cualquiera.
   if (to.meta.requiresSurtir && !auth.puedeSurtir && !auth.puedeTrasladar) return false
   if (to.meta.requiresCostos && !auth.puedeCostos) return false

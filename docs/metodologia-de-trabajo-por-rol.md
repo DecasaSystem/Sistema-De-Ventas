@@ -200,6 +200,9 @@ mueve con **Traslado**, que normalmente hace el vendedor y lo acepta quien recib
 
 ## 8. Lo que tiene que decidir el usuario
 
+> **Cambiado el 2026-12-18 (usuario):** un rol sí puede traer lo delicado, si el super admin se lo pone. Lo de
+> "nunca vienen con el rol" del punto 1 ya no vale; los roles de fábrica siguen sin traerlo.
+
 1. ✅ **Decidido y corregido (usuario, 2026-11-19): el rol solo manda en lo de todos los
    días; lo delicado es por persona.** Primero dijo "el rol manda"; después lo corrigió:
    "yo soy vendedor y facturador, tengo facturación; otro vendedor que no tiene nada que ver

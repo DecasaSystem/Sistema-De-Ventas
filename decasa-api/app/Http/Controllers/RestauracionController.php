@@ -39,7 +39,7 @@ class RestauracionController extends Controller
         // Una restauración compartida —con otro vendedor o abonada a una
         // tienda— le sale a todos los que comisionan por ella, igual que en
         // el módulo de órdenes.
-        $query->visiblesPara($usuario);
+        $query->enSuModulo($usuario);
 
         if ($estado = $request->query('estado')) {
             $query->where('estado', $estado);

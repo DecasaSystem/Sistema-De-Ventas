@@ -359,7 +359,8 @@ class GuiaDeLaApp
             'proveedores'             => $sup || (bool) $u->acceso_proveedores,
             'nomina'                  => (bool) $u->acceso_nomina,
             'finanzas'                => PermisosAsistente::veFinanzas($u),
-            'reportes', 'usuarios', 'gestion' => $sup,
+            'reportes'                => $u->veReportes(),
+            'usuarios', 'gestion'     => $sup,
             // Inicio, Inventario, Citas y Configuración: todo el que usa el chat.
             default                   => true,
         };

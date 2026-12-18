@@ -1220,7 +1220,7 @@ class AgentService
             ->leftJoin('productos as p', 'p.id', '=', 'oi.producto_id')
             ->leftJoin('clientes as c', 'c.id', '=', 'o.cliente_id')
             ->leftJoin('tiendas as t', 't.id', '=', 'o.tienda_id')
-            ->whereIn('o.id', \App\Models\Orden::query()->visiblesPara($usuario)->select('id'));
+            ->whereIn('o.id', \App\Models\Orden::query()->enSuModulo($usuario)->select('id'));
 
         match ($estado) {
             'abiertas' => $q->whereIn('g.estado', \App\Models\Garantia::ABIERTAS),
@@ -1861,7 +1861,7 @@ class AgentService
         // Lo que esta persona ve en la lista de órdenes, ni más ni menos
         // (Orden::visiblesPara): antes un vendedor solo veía lo que vendió él,
         // y "las ventas de la tienda son de la tienda".
-        $visibles = \App\Models\Orden::query()->visiblesPara($usuario)->select('id');
+        $visibles = \App\Models\Orden::query()->enSuModulo($usuario)->select('id');
         $resumenQ->whereIn('o.id', $visibles);
         if ($tiendaIdResuelto) {
             $resumenQ->where('o.tienda_id', $tiendaIdResuelto);
@@ -2635,7 +2635,7 @@ class AgentService
      */
     private function handleResumenFinanciero(array $args, Usuario $usuario): array
     {
-        if ($usuario->rol !== 'supervisor' || ! $usuario->acceso_finanzas) {
+        if (! PermisosAsistente::veFinanzas($usuario)) {
             return ['error' => 'No tienes acceso a Finanzas. Pídeselo a un supervisor con ese permiso.'];
         }
 
@@ -3216,7 +3216,7 @@ class AgentService
             'Finanzas'                   => ! PermisosAsistente::veFinanzas($usuario),
             'Costos (fichas técnicas)'   => ! PermisosAsistente::veCostos($usuario),
             'Interesados y Clientes de redes' => ! PermisosAsistente::veInteresados($usuario),
-            'Reportes de toda la empresa' => $usuario->rol !== 'supervisor',
+            'Reportes de toda la empresa' => ! $usuario->veReportes(),
         ]));
         $listaSinAcceso = $sinAcceso ? implode(', ', $sinAcceso) : 'ninguno';
 

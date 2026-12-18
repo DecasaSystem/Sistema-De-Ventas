@@ -26,10 +26,10 @@ use Illuminate\Support\Facades\DB;
  */
 class SaldoAFavorController extends Controller
 {
-    /** Ven la lista quien maneja la plata: supervisores y facturación. */
+    /** Ven la lista quien maneja la plata: supervisores, facturación y quien tiene Reportes. */
     private function puedeVer($u): bool
     {
-        return $u && ($u->rol === 'supervisor' || (bool) ($u->facturacion ?? false));
+        return $u && ($u->veReportes() || (bool) ($u->facturacion ?? false));
     }
 
     /**

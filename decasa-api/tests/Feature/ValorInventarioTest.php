@@ -258,8 +258,17 @@ class ValorInventarioTest extends TestCase
         $this->assertTrue($jefa->fresh()->ver_valor_inventario);
         $this->actingAs($jefa)->patchJson('/api/auth/mi-inventario', [])->assertStatus(422);
 
-        // Un vendedor nunca ve la plata: no tiene interruptor.
-        $this->actingAs($this->usuario('vendedor'))->patchJson('/api/auth/mi-inventario', ['ver_valor' => true])->assertForbidden();
+        // Un vendedor nunca ve la plata: no tiene interruptor en Inventario.
+        $vendedor = $this->usuario('vendedor');
+        $this->actingAs($vendedor)->patchJson('/api/auth/mi-inventario', ['ver_valor' => true])->assertForbidden();
+
+        // El de la Reserva esconde todo el resumen y lo tiene cualquier rol
+        // (usuario, 2026-12-18); no toca el de Inventario.
+        $this->actingAs($vendedor)->patchJson('/api/auth/mi-inventario', ['ver_valor_reserva' => false])
+            ->assertOk()->assertJsonPath('ver_valor_reserva', false);
+        $this->assertFalse($vendedor->fresh()->ver_valor_reserva);
+        $this->actingAs($vendedor)->patchJson('/api/auth/mi-inventario', ['ver_valor_reserva' => false, 'ver_valor' => false])
+            ->assertForbidden();
     }
 
     public function test_la_unica_unidad_es_la_variante_barata_y_suma_su_precio_no_el_general(): void

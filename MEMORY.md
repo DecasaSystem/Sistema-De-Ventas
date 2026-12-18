@@ -45,6 +45,52 @@ ni independientes (lo de ellos es solo suyo). Implementado 2026-10-03 en
 tests en `VerOrdenesCompartidasTest`. El usuario lo ha pedido "siempre": nunca
 limitar a un vendedor a solo lo suyo.
 
+**Ver no es tocar** (usuario, 2026-12-18, **en `develop`, sin desplegar**, sin migración). Las reglas decían "si no es
+vendedor, puede todo": un Operario con Órdenes cobraba, editaba y cancelaba ventas de cualquier tienda.
+Ahora todo lo toca solo el supervisor. Los demás: lo que vendieron; el vendedor, además, lo de su tienda.
+"Ve todas las órdenes" es **solo mirar** (antes dejaba cobrar y editar las ajenas). Quien no es
+supervisor pide aprobación para cambios de plata. **Una regla nueva se escribe "si no es supervisor",
+nunca "si es vendedor".** Por defecto mío (**falta confirmar**): quien no es vendedor pero vendió la orden
+(ebanista independiente, "apto para ventas") la sigue cobrando y editando.
+
+**Módulos por trabajador, lo que sigue** (`docs/analisis-modulos-por-trabajador.md`, falta el resto del
+paso 3: tienda en Caja y Nueva orden, Inventario ver o cambiar). Decidido por el usuario el 2026-12-18: el alcance en Órdenes se escoge al dar el módulo (sin
+escoger: todas, solo mirar); quien las ve, ve **toda** la información (precios, pagos, cliente); quien no
+es vendedor ni supervisor no cobra ni edita; el **Operario trae** Producción, Telas, Reserva, Surtir,
+Compras, Proveedores, Encargos, Herramientas e Inventario, y el resto se le puede activar.
+
+**Un rol guardado con lo que uno quiera** (usuario, 2026-12-18: "que yo cree otro rol, le ponga los módulos que yo
+quiera y lo configure, y luego lo elija y se me cree tal cual", **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000003_el_rol_puede_traer_todo`: agrega `usuarios.acceso_reportes` y `paga_comisiones`, y anota como ajuste
+lo que cada uno ya tiene). **Cambia la decisión del 2026-11-19**: lo delicado ya puede venir con un rol. Finanzas,
+Reportes y pagar Bonificaciones se le pueden dar a quien no es supervisor, a los que él escoja; un supervisor normal
+sigue dando los delicados (con aviso al super admin). Por defecto mío (**falta confirmar**): cambiar las reglas de
+bonificación no viene con ningún rol; "También las paga" cubre además metas, equipos, abonos y anticipos, y puede
+pagarse lo suyo; Finanzas da todo el módulo, no solo mirar; editar un rol les cambia de una a todos los que lo tienen,
+menos lo ajustado a mano; la migración apaga Finanzas a quien no es supervisor (esa marca no le servía) para que no se
+le abra sola. **Un permiso nuevo por persona va en `ModulosDeVenta::TODOS`**, o no lo podrá traer un rol.
+
+**Cualquier módulo a cualquier trabajador** (usuario, 2026-12-18, pasos 2 y 4, **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000001_el_rol_trae_mas_modulos`, no crea columnas). Una sola lista en crear y editar
+(`ListaDeModulos.vue` + `utils/modulosDeVenta.js`); el rol también trae Producción, Telas, Reserva, Surtir,
+Traslado, Compras, Proveedores y Encargos (`ModulosDeVenta::DEL_DIA`); Gestión → Roles los deja escoger. **Un
+módulo nuevo por persona va en `GRUPOS_DE_MODULOS`, no como casilla suelta.** De paso: "descontar telas" no se
+guardaba al crear. La migración les da los suyos a los Operarios que ya usan el programa sin quitarles nada
+(los de venta que tenían quedan "agregado"); a los demás no les cambia nada; a quien no usa el programa le
+apaga los módulos (no entra; si se le da cuenta, arranca con los de su rol). Por defecto mío (**falta
+confirmar**): el Operario ve Producción sin manejarla, recarga y descuenta telas, y ve Encargos sin hacer
+revisiones; no trae Traslado; Compras puede venir con el rol aunque esté en la lista de delicados (el usuario
+la pidió para el Operario); quien deja de ser supervisor pierde Bonificaciones, Despacho, Nómina y Finanzas
+salvo que se le vuelvan a prender. Tests en `ElRolTraeSusModulosTest`.
+
+**Órdenes: todas o "Solo las suyas"** (usuario, 2026-12-18, **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000002_ordenes_solo_suyas_en_usuarios`, solo agrega la columna). Se escoge al dar Órdenes a quien no es
+vendedor ni supervisor; sin escoger, todas para mirar. Al vendedor no se le ofrece: su mínimo es lo suyo y lo de su
+tienda. La lista de Órdenes usa `Orden::enSuModulo()` (no `visiblesPara`): quien además tiene Producción, Despacho u
+otro módulo que abre órdenes sigue abriendo las ajenas desde allá, pero en Órdenes le salen solo las de él. Por defecto
+mío (**falta confirmar**): "las suyas" = las que vendió o le compartieron, entrega, visita o trabajó en el taller (un
+paso cerrado sin decir quién lo hizo no cuenta). Test en `VerOrdenesCompartidasTest`.
+
 ### Comisiones de tiendas con meta (pool)
 - Pool = (ventas − meta) ÷ 1,19 × 5 %. Sin meta cumplida → $0.
 - **Las 3 condiciones para cobrar no cambian nunca:** (1) el cliente pagó el
@@ -225,6 +271,11 @@ de independientes vendido antes de esa fecha.
   termina el 25, el 20 de diciembre. Las normales siguen igual (vendida el 18 de diciembre → 20 de enero). Se
   propuso esperar siempre al 20 del mes siguiente a cuando cumple y el usuario dijo que no. Tests en
   `LoQueCumpleTardeSePagaDespuesTest`.
+- **El Resumen dice lo de antes que entra en el mismo pago** (usuario, 2026-12-18, caso R-1132 de Flabio: octubre,
+  pagada el 12 dic, no salía en noviembre). Miran Resumen antes del 20 para saber cuánto pagar, y Resumen va por mes
+  de venta. En el mes que toca y en el del próximo pago, un bloque rojo aparte "También se paga en este pago" por
+  persona, más un aviso arriba con el total. Sale de Listas (no calcula nada) y **no suma a las cifras del mes**
+  (decisión del usuario: aparte, no mezclado).
 ### Trabajadores que no son de ventas ayudan a vender (usuario, 2026-11-25, **subido a `main`** ese día, trae **migración** `2026_11_26_000001_apto_para_compartir_ventas`, solo agrega columna)
 - "A veces los mismos trabajadores que no son vendedores ayudan a cerrar ventas o incluso las
   hacen." En la ficha: **Apto para ventas** (era "Apto para bonificaciones", `apto_comisiones`, que
@@ -1189,6 +1240,15 @@ escribiendo precios (Fase 1b).
   se guarda en su cuenta (`PATCH /auth/mi-inventario`, viaja en `/auth/me`), no en el aparato.
   Solo supervisores. La Reserva tiene su propio interruptor, aparte (mismo día, **subido a `main`**, migración `2026_11_17_000003_ver_valor_reserva_en_usuarios`, columna `ver_valor_reserva`, mismo PATCH con `ver_valor_reserva`). El Excel no se esconde. Revisado ese día que una unidad marcada como
   una versión suma el precio de esa versión y la sin marcar el general (test del sofá).
+  **2026-12-18 (usuario, sin subir, sin migración):** el interruptor de la Reserva ahora se llama "Ver
+  resumen", lo tiene **cualquier rol** que entre a la Reserva (antes solo salía con la plata, o sea al
+  supervisor) y apagado esconde **todo** lo de arriba (conteos, plata y por categoría), no solo la plata.
+  El servidor deja guardar `ver_valor_reserva` a cualquiera; `ver_valor` (Inventario) sigue solo de
+  supervisor. El resumen de Prefabricados no tiene interruptor. Mismo día: Reserva y Prefabricados cargan
+  la página siguiente solas al llegar al final (`composables/useCargarAlFinal.js`; Prefabricados tenía
+  botón "Ver más"). Trampa: el pane del navegador escondido no dispara `IntersectionObserver`; para
+  probar scroll infinito hay que mostrar el pane. Cambiar de pestaña en la Reserva remonta toda la vista
+  (`:key="route.fullPath"` en App.vue).
 - **Traslados: un supervisor también puede recibirlos** (dueño, 2026-11-07, **sin subir**, sin
   migración, rama `claude/traslado-modulo-inventario-f24b9e`). La Reserva como **destino** ya
   existía (2431961); como **origen no** (dueño: para eso está Surtir desde Reserva). Ahora quien

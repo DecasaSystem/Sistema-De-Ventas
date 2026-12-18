@@ -254,7 +254,7 @@ class StatsController extends Controller
         $user       = $request->user();
         $f          = $this->parseFechas($request);
         $tiendaId   = $request->query('tienda_id');
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $vendedorId = ! $user->veReportes() ? $user->id : null;
 
         $actual   = $this->kpis($f['desde'],         $f['hasta'],         $tiendaId, $vendedorId);
         $anterior = $this->kpis($f['desdeAnterior'], $f['hastaAnterior'], $tiendaId, $vendedorId);
@@ -289,11 +289,9 @@ class StatsController extends Controller
         // Escoger a quién se mira es solo del supervisor (detalle de un
         // vendedor). Antes se leía `vendedor_id` de cualquiera: un vendedor
         // cambiaba el número en la petición y veía la tendencia de otro.
-        $vendedorId = match ($user->rol) {
-            'supervisor' => $request->query('vendedor_id'),
-            'vendedor'   => $user->id,
-            default      => null,
-        };
+        // Sin Reportes, lo suyo, sea del rol que sea: antes el taller o un
+        // conductor recibían las cifras de toda la empresa (2026-12-18).
+        $vendedorId = $user->veReportes() ? $request->query('vendedor_id') : $user->id;
 
         $desde = $f['desde'];
         $hasta = $f['hasta'];
@@ -357,7 +355,7 @@ class StatsController extends Controller
         $user       = $request->user();
         $f          = $this->parseFechas($request);
         $tiendaId   = $request->query('tienda_id');
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $vendedorId = ! $user->veReportes() ? $user->id : null;
 
         $q = $this->itemsVendidos($request, $f, $tiendaId, $vendedorId)
             ->selectRaw("
@@ -384,7 +382,7 @@ class StatsController extends Controller
     {
         $user       = $request->user();
         $f          = $this->parseFechas($request);
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $vendedorId = ! $user->veReportes() ? $user->id : null;
 
         $q = $this->itemsVendidos($request, $f, $request->query('tienda_id'), $vendedorId, conClase: false)
             ->selectRaw('
@@ -449,7 +447,7 @@ class StatsController extends Controller
         $tipo       = $request->query('tipo', 'valor');
         $busqueda   = trim($request->query('q', ''));
         $limit      = $busqueda ? 50 : min((int) $request->query('limit', 10), 50);
-        $vendedorId = $user->rol === 'vendedor' ? $user->id : null;
+        $vendedorId = ! $user->veReportes() ? $user->id : null;
 
         // Una fila por producto del catálogo y por clase —el sofá vendido tal
         // cual y el mismo sofá personalizado salen aparte, cada uno con su

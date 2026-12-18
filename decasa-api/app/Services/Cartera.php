@@ -61,11 +61,11 @@ class Cartera
             $q->whereRaw("({$sqlTipo}) = ?", [$tipo]);
         }
 
-        if ($usuario->rol === 'vendedor') {
+        if (! $usuario->veReportes()) {
             $q->where(function ($w) use ($usuario) {
                 $w->where('o.vendedor_id', $usuario->id)
                   ->orWhere('o.covendedor_id', $usuario->id);
-                if (! $usuario->independiente && $usuario->tienda_default_id) {
+                if ($usuario->rol === 'vendedor' && ! $usuario->independiente && $usuario->tienda_default_id) {
                     $w->orWhere('o.tienda_id', $usuario->tienda_default_id);
                 }
             });

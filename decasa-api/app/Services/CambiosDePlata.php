@@ -11,7 +11,7 @@ use App\Models\Usuario;
 /**
  * Qué cambios de una orden mueven plata, y quién necesita permiso para hacerlos.
  *
- * Un vendedor no cambia plata solo: el precio de lo vendido, la cantidad, el
+ * Quien no es supervisor no cambia plata solo: el precio de lo vendido, la cantidad, el
  * producto, lo que se regala, lo que se agrega o se quita, los descuentos, el
  * % de anticipo, ni el monto o el medio de un abono. Lo pide, con motivo y
  * soporte, y un supervisor lo aprueba (ver SolicitudCambioController).
@@ -30,7 +30,10 @@ class CambiosDePlata
 {
     public static function requiereAprobacion(Usuario $usuario, Orden $orden): bool
     {
-        return $usuario->rol === 'vendedor' && $orden->estado !== 'borrador';
+        // "No es supervisor", no "es vendedor": también venden el ebanista
+        // independiente y el del taller apto para ventas, y a ellos no se les
+        // pedía aprobación (2026-12-18).
+        return $usuario->rol !== 'supervisor' && $orden->estado !== 'borrador';
     }
 
     /**
@@ -62,7 +65,7 @@ class CambiosDePlata
      */
     public static function edicionVencida(Usuario $usuario, Orden $orden): bool
     {
-        if ($usuario->rol !== 'vendedor' || $orden->estado === 'borrador') return false;
+        if ($usuario->rol === 'supervisor' || $orden->estado === 'borrador') return false;
 
         $hasta = self::editableHasta($orden);
         return $hasta !== null && now()->greaterThan($hasta);

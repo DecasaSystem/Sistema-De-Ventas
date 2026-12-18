@@ -113,7 +113,7 @@ class SuperAdminYRangosTest extends TestCase
         $pedro = $pedro->fresh();
         $this->assertTrue((bool) $pedro->acceso_costos);
         $this->assertFalse((bool) $pedro->acceso_cotizaciones);
-        $this->assertSame(['acceso_cotizaciones' => false], $pedro->modulos_ajustados);
+        $this->assertEquals(['acceso_cotizaciones' => false, 'acceso_costos' => true], $pedro->modulos_ajustados);
     }
 
     public function test_nadie_se_cambia_sus_permisos_salvo_el_unico_super_admin(): void

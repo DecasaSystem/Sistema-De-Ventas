@@ -187,6 +187,8 @@ class AuthController extends Controller
             'acceso_reserva'     => (bool) $usuario->acceso_reserva,
             'acceso_nomina'      => (bool) $usuario->acceso_nomina,
             'acceso_finanzas'    => (bool) $usuario->acceso_finanzas,
+            'acceso_reportes'    => $usuario->veReportes(),
+            'paga_comisiones'    => $usuario->tienePermiso('paga_comisiones'),
             'acceso_compras'     => (bool) $usuario->acceso_compras,
             // Rangos: la pantalla muestra lo del super admin (Gestión → Roles,
             // la marca en la ficha). El servidor lo vuelve a mirar siempre.
@@ -235,19 +237,25 @@ class AuthController extends Controller
      * Los interruptores para ver o esconder cuánta plata hay: uno en
      * Inventario (`ver_valor`) y otro, aparte, en la Reserva de fábrica
      * (`ver_valor_reserva`) (usuario, 2026-11-17). Se guardan en la cuenta:
-     * valen en el celular, en el computador y al recargar. Solo supervisores:
-     * los demás nunca ven esa plata.
+     * valen en el celular, en el computador y al recargar.
+     *
+     * El de Inventario es solo de supervisores (los demás nunca ven esa
+     * plata). El de la Reserva esconde todo el resumen de arriba, no solo la
+     * plata, y lo tiene cualquiera que entre a la Reserva (usuario,
+     * 2026-12-18: "para todas las personas que se les active el módulo,
+     * cualquier rol"). Es solo una preferencia de pantalla: no abre nada; la
+     * plata la sigue mandando el resumen solo a supervisores.
      */
     public function guardarInventario(Request $request)
     {
         $u = $request->user();
-        if ($u->rol !== 'supervisor') {
-            return response()->json(['message' => 'Solo los supervisores ven el valor del inventario.'], 403);
-        }
         $data = $request->validate([
             'ver_valor'         => 'required_without:ver_valor_reserva|boolean',
             'ver_valor_reserva' => 'nullable|boolean',
         ]);
+        if (array_key_exists('ver_valor', $data) && $u->rol !== 'supervisor') {
+            return response()->json(['message' => 'Solo los supervisores ven el valor del inventario.'], 403);
+        }
 
         $cambios = [];
         if (array_key_exists('ver_valor', $data) && \App\Support\Esquema::columna('usuarios', 'ver_valor_inventario')) {

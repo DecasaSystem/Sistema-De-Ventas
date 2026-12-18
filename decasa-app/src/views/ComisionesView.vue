@@ -266,6 +266,14 @@ async function cargarResumen() {
   try {
     const { data } = await api.get('/comisiones/resumen', { params: { mes: mesActual.value } })
     resumenData.value = data
+    // Lo de meses anteriores que entra en el mismo pago: si Listas está
+    // filtrada por un mes, no trae todo, así que se pide aparte.
+    // (Sin filtro se usa lo de Listas, que se carga al abrir: pedirlo dos veces cuesta.)
+    if (mesListas.value) {
+      api.get('/comisiones/por-pagar', { silencioso: true })
+        .then(r => { porPagarTodo.value = r.data })
+        .catch(() => { porPagarTodo.value = null })
+    }
   } catch {
     toast.error('Error cargando resumen')
   } finally {
@@ -1310,6 +1318,63 @@ const badges = computed(() => ({
 // ── Resumen computed ───────────────────────────────────────────────────────────
 const resumenFiltro = ref('vendedor') // 'general' | 'tienda' | 'vendedor'
 
+// ── Lo de antes que entra en el mismo pago (usuario, 2026-12-18) ─────────────
+// Resumen va por mes de venta: la R-1132 (octubre, pagada el 12 dic) no salía
+// en noviembre, que es lo que miran antes del 20 para saber cuánto pagar. Ahora
+// el mes que se paga en el próximo pago (y el que toca hoy) muestra aparte lo
+// de meses anteriores que ya está listo y no se ha pagado. Sale de Listas: no
+// se calcula nada nuevo y no suma a las cifras del mes.
+const porPagarTodo = ref(null)
+const fuenteLoDeAntes = computed(() => (!mesListas.value && listasData.value.personas) ? listasData.value : porPagarTodo.value)
+
+function mesSiguiente(m) {
+  const [a, mm] = m.split('-').map(Number)
+  return mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, '0')}`
+}
+
+/** Solo en el mes que toca pagar hoy y en el del próximo pago: los viejos ya pasaron. */
+const muestraLoDeAntes = computed(() => {
+  const toca = fuenteLoDeAntes.value?.mes_que_toca
+  const mes = mesActual.value
+  return !!(toca && mes && (mes === toca || mes === mesSiguiente(toca)))
+})
+
+const bloquesDeAntes = computed(() => {
+  if (!muestraLoDeAntes.value) return []
+  return (fuenteLoDeAntes.value?.personas ?? [])
+    .flatMap(p => p.bloques.map(b => ({ ...b, vendedor_id: b.vendedor_id ?? p.vendedor_id, vendedor_nombre: b.vendedor_nombre ?? p.vendedor_nombre })))
+    .filter(b => b.mes < mesActual.value && Number(b.lista) > 0)
+    .sort((a, b) => a.mes.localeCompare(b.mes))
+})
+
+const mismaTarjeta = (r, b) => Number(b.vendedor_id) === Number(r.vendedor_id)
+  && (Number(b.tienda_id) === Number(r.tienda_id) || (b.es_independiente && r.es_independiente))
+
+function deAntesDe(r) {
+  return bloquesDeAntes.value.filter(b => mismaTarjeta(r, b))
+}
+const totalDeAntes = bloques => bloques.reduce((s, b) => s + (Number(b.lista) || 0), 0)
+
+/** Quien tiene algo de antes pero nada en este mes: sin esto no saldría en ninguna tarjeta. */
+const soloDeAntes = computed(() => {
+  const sueltos = bloquesDeAntes.value.filter(b => !resumenData.value.some(r => mismaTarjeta(r, b)))
+  const porPersona = new Map()
+  for (const b of sueltos) {
+    const k = `${b.vendedor_id}_${b.tienda_id}`
+    if (!porPersona.has(k)) porPersona.set(k, { clave: k, vendedor_nombre: b.vendedor_nombre, tienda_nombre: b.tienda_nombre, bloques: [] })
+    porPersona.get(k).bloques.push(b)
+  }
+  return [...porPersona.values()]
+})
+
+/** Las órdenes de un bloque y, si el monto no sale todo de ellas, la parte del equipo o del bolsón. */
+function lineasDelBloque(b) {
+  const ordenes = (b.ordenes_listas ?? []).filter(o => o.orden_id)
+  const deOrdenes = ordenes.reduce((s, o) => s + (Number(o.monto_comision) || 0), 0)
+  const resto = Math.round((Number(b.lista) || 0) - deOrdenes)
+  return { ordenes, resto: resto > 1 ? resto : 0 }
+}
+
 const totalGeneral = computed(() => ({
   comision: resumenData.value.reduce((s, r) => s + r.comision_total, 0),
   ventas:   resumenData.value.reduce((s, r) => s + r.total_ventas, 0),
@@ -1817,6 +1882,7 @@ onMounted(() => {
       </h1>
       <div class="flex items-center gap-2 shrink-0">
         <button
+          v-if="auth.pagaComisiones"
           @click="abrirHojaMetas"
           class="flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 bg-white rounded-lg px-2.5 py-1.5 hover:bg-gray-50"
         >
@@ -1847,6 +1913,7 @@ onMounted(() => {
           <div v-if="menuMas"
                class="absolute right-0 mt-1 w-56 z-40 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
             <button
+              v-if="auth.pagaComisiones"
               @click="menuMas = false; recalcular()"
               :disabled="recalculando"
               class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-gray-700 hover:bg-gray-50 disabled:opacity-60"
@@ -2082,6 +2149,27 @@ onMounted(() => {
       </div>
 
       <div v-else>
+        <!-- Lo de meses anteriores que entra en el mismo pago (usuario, 2026-12-18):
+             Resumen va por mes de venta y lo miran antes del día de pago para
+             saber cuánto pagar; sin esto no salía (R-1132, octubre, pagada el 12 dic). -->
+        <div v-if="bloquesDeAntes.length"
+             class="mb-4 flex items-start gap-2 bg-white border border-red-200 rounded-xl px-4 py-3">
+          <ExclamationCircleIcon class="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+          <div class="min-w-0 flex-1 text-xs text-red-700">
+            <p>
+              <span class="font-semibold">Este pago también lleva {{ cop(totalDeAntes(bloquesDeAntes)) }} de meses anteriores</span>
+              ({{ [...new Set(bloquesDeAntes.map(b => nombreMes(b.mes)))].join(' y ') }},
+              {{ new Set(bloquesDeAntes.map(b => b.vendedor_id)).size }}
+              {{ new Set(bloquesDeAntes.map(b => b.vendedor_id)).size !== 1 ? 'personas' : 'persona' }}).
+              No suman a {{ nombreMes(mesActual) }}: salen aparte en cada persona, en Por vendedor.
+            </p>
+            <p class="mt-1 text-gray-600">
+              {{ nombreMes(mesActual) }} {{ cop(totalGeneral.comision) }} + de antes {{ cop(totalDeAntes(bloquesDeAntes)) }}
+              = <strong class="text-gray-800">{{ cop(totalGeneral.comision + totalDeAntes(bloquesDeAntes)) }}</strong>
+            </p>
+          </div>
+        </div>
+
         <!-- Selector de agrupación -->
         <div class="flex rounded-xl bg-gray-100 p-1 mb-4 gap-1">
           <button
@@ -2212,7 +2300,7 @@ onMounted(() => {
             v-for="r in resumenData"
             :key="claveFila(r)"
             :class="['bg-white rounded-xl shadow-sm border border-gray-100 border-l-4 overflow-hidden',
-              atrasadasResumen(r).length ? 'border-l-red-400'
+              atrasadasResumen(r).length || deAntesDe(r).length ? 'border-l-red-400'
                 : montosResumen(r).lista > 0 ? 'border-l-green-400'
                 : montosResumen(r).pendiente > 0 ? 'border-l-amber-400' : 'border-l-gray-300']"
           >
@@ -2252,6 +2340,48 @@ onMounted(() => {
                      ]" :key="e.k" class="rounded-lg bg-gray-50 px-2 py-1.5 text-center">
                   <p :class="['text-xs font-bold', montosResumen(r)[e.k] > 0 ? e.c : 'text-gray-300']">{{ cop(montosResumen(r)[e.k]) }}</p>
                   <p class="text-[11px] text-gray-500">{{ e.t }}</p>
+                </div>
+              </div>
+
+              <!-- Lo de meses anteriores que entra en el mismo pago: aparte, no suma al mes -->
+              <div v-if="deAntesDe(r).length" class="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 space-y-2">
+                <div class="flex items-baseline justify-between gap-2">
+                  <p class="text-[11px] font-semibold uppercase tracking-wide text-red-700">También se paga en este pago</p>
+                  <span class="text-xs font-bold text-red-700 shrink-0">{{ cop(totalDeAntes(deAntesDe(r))) }}</span>
+                </div>
+                <div v-for="b in deAntesDe(r)" :key="b.mes + '_' + b.tienda_id" class="space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                      De {{ nombreMes(b.mes) }}{{ b.atrasada ? ` · tocaba el ${diaCorto(b.se_cobra_el)}` : '' }}
+                    </span>
+                    <span class="text-xs font-semibold text-red-700 shrink-0">{{ cop(b.lista) }}</span>
+                  </div>
+                  <div
+                    v-for="o in lineasDelBloque(b).ordenes"
+                    :key="'antes' + o.id"
+                    class="flex items-start justify-between gap-2 text-xs rounded-lg px-3 py-2 bg-white border border-red-200"
+                  >
+                    <div class="flex items-baseline gap-1.5 min-w-0">
+                      <button
+                        @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
+                        class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
+                      >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
+                      <span v-if="o.cliente_nombre" class="text-gray-600 truncate" :title="o.cliente_nombre">{{ nombreCorto(o.cliente_nombre) }}</span>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <p class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</p>
+                      <p v-if="Number(o.valor_orden) > 0" class="text-[11px] text-gray-400">de {{ cop(o.valor_orden) }}</p>
+                    </div>
+                  </div>
+                  <div v-if="lineasDelBloque(b).resto"
+                       class="flex justify-between gap-2 text-xs rounded-lg px-3 py-2 bg-white border border-red-200">
+                    <span class="text-gray-600">{{ b.es_independiente ? 'Su parte del bolsón de restauraciones' : 'Su parte del equipo' }}</span>
+                    <span class="font-semibold text-green-700 shrink-0">{{ cop(lineasDelBloque(b).resto) }}</span>
+                  </div>
+                </div>
+                <div class="flex justify-between text-xs pt-1 border-t border-red-200">
+                  <span class="text-gray-600">{{ nombreMes(mesActual) }} + lo de antes</span>
+                  <span class="font-bold text-gray-800">{{ cop(r.comision_total + totalDeAntes(deAntesDe(r))) }}</span>
                 </div>
               </div>
 
@@ -2422,7 +2552,7 @@ onMounted(() => {
 
               <!-- Botón pagar todas las listas -->
               <button
-                v-if="r.listas > 0"
+                v-if="r.listas > 0 && auth.pagaComisiones"
                 @click="pagarTodasListas(r)"
                 :disabled="pagandoListas === claveFila(r)"
                 class="mt-3 w-full flex items-center justify-between bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl px-4 py-2.5 transition-colors"
@@ -2441,6 +2571,56 @@ onMounted(() => {
               </p>
             </div>
 
+          </div>
+
+          <!-- Quien no tiene nada en este mes pero sí algo de antes que entra en este pago -->
+          <div
+            v-for="p in soloDeAntes"
+            :key="'solo' + p.clave"
+            class="bg-white rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-red-400 overflow-hidden"
+          >
+            <div class="p-4">
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="flex-1 min-w-0">
+                  <p class="font-semibold text-gray-800 text-sm truncate">{{ p.vendedor_nombre }}</p>
+                  <p class="text-xs text-gray-400 mt-0.5 truncate">{{ p.tienda_nombre }} · nada en {{ nombreMes(mesActual) }}</p>
+                </div>
+                <p class="text-lg font-bold text-red-700 shrink-0">{{ cop(totalDeAntes(p.bloques)) }}</p>
+              </div>
+              <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 space-y-2">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-red-700">También se paga en este pago</p>
+                <div v-for="b in p.bloques" :key="b.mes + '_' + b.tienda_id" class="space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                      De {{ nombreMes(b.mes) }}{{ b.atrasada ? ` · tocaba el ${diaCorto(b.se_cobra_el)}` : '' }}
+                    </span>
+                    <span class="text-xs font-semibold text-red-700 shrink-0">{{ cop(b.lista) }}</span>
+                  </div>
+                  <div
+                    v-for="o in lineasDelBloque(b).ordenes"
+                    :key="'antes' + o.id"
+                    class="flex items-start justify-between gap-2 text-xs rounded-lg px-3 py-2 bg-white border border-red-200"
+                  >
+                    <div class="flex items-baseline gap-1.5 min-w-0">
+                      <button
+                        @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
+                        class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
+                      >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
+                      <span v-if="o.cliente_nombre" class="text-gray-600 truncate" :title="o.cliente_nombre">{{ nombreCorto(o.cliente_nombre) }}</span>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <p class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</p>
+                      <p v-if="Number(o.valor_orden) > 0" class="text-[11px] text-gray-400">de {{ cop(o.valor_orden) }}</p>
+                    </div>
+                  </div>
+                  <div v-if="lineasDelBloque(b).resto"
+                       class="flex justify-between gap-2 text-xs rounded-lg px-3 py-2 bg-white border border-red-200">
+                    <span class="text-gray-600">{{ b.es_independiente ? 'Su parte del bolsón de restauraciones' : 'Su parte del equipo' }}</span>
+                    <span class="font-semibold text-green-700 shrink-0">{{ cop(lineasDelBloque(b).resto) }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2732,6 +2912,7 @@ onMounted(() => {
               <p v-for="(t, i) in cobrosDeMasTexto(p)" :key="'demas' + i" class="text-[11px] text-red-600 mt-1">{{ t }}</p>
 
               <button
+                v-if="auth.pagaComisiones"
                 @click="pagarPersona(p)"
                 :disabled="pagandoListas === clavePersona(p)"
                 class="mt-3 w-full flex items-center justify-between bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl px-4 py-2.5 transition-colors"
@@ -2746,7 +2927,7 @@ onMounted(() => {
               <!-- Pagar un mes y después el otro: solo el más viejo, que es
                    el único que se puede pagar sin saltarse ninguno. -->
               <button
-                v-if="mesesDe(p).length > 1"
+                v-if="mesesDe(p).length > 1 && auth.pagaComisiones"
                 type="button"
                 @click="pagarPersona(p, true)"
                 :disabled="pagandoListas === clavePersona(p) + '_mes'"
@@ -2761,7 +2942,7 @@ onMounted(() => {
                 Se paga primero {{ nombreMes(p.bloques[0].mes) }}. Queda un recibo por mes.
               </p>
               <button
-                v-if="auth.usuario?.rol === 'supervisor' && p.entregar > 0"
+                v-if="auth.pagaComisiones && p.entregar > 0"
                 type="button"
                 @click="abrirAbono(p)"
                 class="mt-2 w-full text-xs font-semibold text-green-700 hover:text-green-800 border border-green-200 rounded-lg py-2"
@@ -2958,7 +3139,7 @@ onMounted(() => {
               </span>
               <div class="flex items-center gap-2">
                 <button
-                  v-if="c.estado_calculado === 'lista' && !['independiente_5', 'bolson_restauraciones'].includes(c.forma_pago)"
+                  v-if="c.estado_calculado === 'lista' && auth.pagaComisiones && !['independiente_5', 'bolson_restauraciones'].includes(c.forma_pago)"
                   @click="pagar(c.id)"
                   :disabled="pagando === c.id"
                   class="flex items-center gap-1 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg px-3 py-1.5 transition-colors disabled:opacity-50"
@@ -2971,7 +3152,7 @@ onMounted(() => {
                   <span v-if="c.pagada_por">por {{ c.pagada_por?.nombre }}</span>
                 </span>
                 <button
-                  v-if="c.estado_calculado === 'pagada' && auth.usuario?.rol === 'supervisor'"
+                  v-if="c.estado_calculado === 'pagada' && auth.pagaComisiones"
                   @click="deshacerPago(c)"
                   :disabled="deshaciendo === c.id"
                   class="text-[11px] font-semibold text-red-600 hover:text-red-800 disabled:opacity-50"
@@ -3446,7 +3627,7 @@ onMounted(() => {
                     <p class="text-[11px] font-semibold text-gray-700 shrink-0">Se liquida</p>
                     <select
                       :value="m.periodicidad || 'mensual'"
-                      :disabled="guardandoPeriodicidad === m.tienda_id || auth.usuario?.rol !== 'supervisor'"
+                      :disabled="guardandoPeriodicidad === m.tienda_id || !auth.pagaComisiones"
                       @change="cambiarPeriodicidad(m, $event.target.value)"
                       class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-indigo-400 disabled:opacity-50"
                     >
@@ -3683,7 +3864,7 @@ onMounted(() => {
                 </p>
 
                 <!-- Activar / cambiar / apagar -->
-                <div v-if="auth.usuario?.rol === 'supervisor'" class="flex flex-wrap items-end gap-2 p-2.5 rounded-lg bg-gray-50">
+                <div v-if="auth.pagaComisiones" class="flex flex-wrap items-end gap-2 p-2.5 rounded-lg bg-gray-50">
                   <div class="flex-1 min-w-[140px]">
                     <p class="text-[11px] text-gray-400 mb-0.5">Vendedor</p>
                     <select v-model="formAnticipo.vendedor_id" class="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white">
@@ -3727,7 +3908,7 @@ onMounted(() => {
                       <p class="text-[11px] text-gray-400">Debe</p>
                       <p :class="['text-sm font-bold tabular-nums', a.debe > 0 ? 'text-red-600' : 'text-gray-400']">{{ cop(a.debe) }}</p>
                       <button
-                        v-if="auth.usuario?.rol === 'supervisor'"
+                        v-if="auth.pagaComisiones"
                         @click="editarConfigAnticipo(a)"
                         class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
                       >Cambiar</button>
@@ -3749,12 +3930,12 @@ onMounted(() => {
                           {{ m.tipo === 'anticipo' ? '+' : '−' }}{{ cop(m.monto) }}
                         </span>
                         <button
-                          v-if="m.es_abono && auth.usuario?.rol === 'supervisor'"
+                          v-if="m.es_abono && auth.pagaComisiones"
                           @click="quitarAbono(a, m)"
                           class="text-[11px] font-semibold text-red-600 hover:text-red-800"
                         >Quitar</button>
                         <button
-                          v-else-if="m.tipo === 'anticipo' && !m.es_cobro_de_mas && auth.usuario?.rol === 'supervisor'"
+                          v-else-if="m.tipo === 'anticipo' && !m.es_cobro_de_mas && auth.pagaComisiones"
                           @click="corregirAnticipoMes(a, m.mes, m.monto)"
                           class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
                         >Editar</button>
@@ -3762,7 +3943,7 @@ onMounted(() => {
                     </div>
                   </div>
                   <button
-                    v-if="auth.usuario?.rol === 'supervisor'"
+                    v-if="auth.pagaComisiones"
                     @click="corregirAnticipoMes(a, null, 0)"
                     class="mt-1.5 text-[11px] font-semibold text-gray-500 hover:text-gray-700"
                   >+ Anotar un mes distinto</button>

@@ -205,8 +205,8 @@ class AsistenteIaTest extends TestCase
         $this->assertContains('obtener_ficha_tecnica', PermisosAsistente::herramientas($conTodo));
         $this->assertContains('resumen_financiero', PermisosAsistente::herramientas($conTodo));
 
-        // acceso_finanzas sin ser supervisor no basta (igual que la ruta).
-        $this->assertNotContains('resumen_financiero',
+        // Finanzas va con su bandera, sea cual sea el rol (igual que la ruta).
+        $this->assertContains('resumen_financiero',
             PermisosAsistente::herramientas($this->usuario('vendedor', ['acceso_finanzas' => true])));
     }
 

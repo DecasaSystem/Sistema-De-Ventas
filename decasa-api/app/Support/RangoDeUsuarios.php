@@ -30,14 +30,14 @@ final class RangoDeUsuarios
      * nómina, tienda…) lo sigue editando el supervisor como siempre.
      */
     public const PERMISOS = [
-        'rol_id', 'es_super_admin', 'facturacion', 'independiente', 've_todas_ordenes', 'puede_fv2_sin_iva',
+        'rol_id', 'es_super_admin', 'facturacion', 'independiente', 've_todas_ordenes', 'ordenes_solo_suyas', 'puede_fv2_sin_iva',
         'acceso_redes', 'acceso_comisiones', 'acceso_reglas_comision', 'recarga_telas', 'acceso_telas',
         'acceso_surtir', 'acceso_costos', 'acceso_proveedores', 'acceso_despacho', 'acceso_entregas',
         'acceso_produccion', 'gestiona_produccion', 'acceso_reserva', 'acceso_nomina', 'acceso_finanzas',
         'acceso_compras', 'lleva_encargos', 'acceso_encargos', 'revisa_encargos',
         'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones', 'acceso_caja',
         'acceso_consultas_costo', 'acceso_estadisticas', 'asigna_fechas', 'edita_catalogo',
-        'acceso_traslado',
+        'acceso_traslado', 'acceso_reportes', 'paga_comisiones',
     ];
 
     /** Los delicados: cuando alguien que no es super admin los da, se le avisa al super admin. */
@@ -45,9 +45,11 @@ final class RangoDeUsuarios
         'facturacion'            => 'Facturación',
         'acceso_costos'          => 'Costos',
         'acceso_comisiones'      => 'Bonificaciones',
+        'paga_comisiones'        => 'Pagar bonificaciones',
         'acceso_reglas_comision' => 'Reglas de bonificación',
         'acceso_nomina'          => 'Nómina',
         'acceso_finanzas'        => 'Finanzas',
+        'acceso_reportes'        => 'Reportes',
         'acceso_compras'         => 'Compras',
         'acceso_despacho'        => 'Despacho',
         'edita_catalogo'         => 'Editar catálogo (precios)',

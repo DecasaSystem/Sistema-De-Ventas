@@ -610,8 +610,8 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // Restauraciones
-    Route::get('/restauraciones',  [RestauracionController::class, 'index']);
-    Route::post('/restauraciones', [RestauracionController::class, 'store']);
+    Route::get('/restauraciones',  [RestauracionController::class, 'index'])->middleware('permiso:acceso_ordenes');
+    Route::post('/restauraciones', [RestauracionController::class, 'store'])->middleware('permiso:acceso_nueva_orden');
 
     // Pagos
     Route::get('/ordenes/{id}/pagos',  [PagoController::class, 'index']);
@@ -837,8 +837,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/mis-tiendas',      [StatsController::class, 'misTiendas'])->middleware('permiso:acceso_estadisticas');
         Route::get('/conductor',        [StatsController::class, 'statsConductor']);
 
-        // Solo supervisor
-        Route::middleware('role:supervisor')->group(function () {
+        // Toda la empresa: supervisor, o quien tiene Reportes
+        Route::middleware('permiso:acceso_reportes')->group(function () {
             Route::get('/tiendas',          [StatsController::class, 'tiendas']);
             Route::get('/vendedores',       [StatsController::class, 'vendedores']);
             Route::get('/vendedor/{id}',    [StatsController::class, 'statsVendedor']);
@@ -847,9 +847,9 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // Finanzas — lo que entra y lo que sale de la empresa (docs/plan-gestion-financiera.md).
-    // Supervisor Y acceso_finanzas: la utilidad es lo más sensible del sistema.
+    // Va solo con su bandera, sea cual sea el rol (usuario, 2026-12-18; antes además supervisor).
     // Ojo con el orden: las rutas literales antes de las de {id}.
-    Route::middleware(['role:supervisor', 'permiso:acceso_finanzas'])->prefix('finanzas')->group(function () {
+    Route::middleware('permiso:acceso_finanzas')->prefix('finanzas')->group(function () {
         Route::get('/resumen',            [FinanzasController::class, 'resumen']);
         Route::get('/estado-resultados',  [FinanzasController::class, 'estadoResultados']);
         Route::get('/flujo-caja',         [FinanzasController::class, 'flujoCaja']);
@@ -893,7 +893,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/retrasos', [ReporteController::class, 'retrasos']);
         Route::get('/exportar', [ReporteController::class, 'exportar']);
 
-        Route::middleware('role:supervisor')->group(function () {
+        Route::middleware('permiso:acceso_reportes')->group(function () {
             Route::get('/ventas',                    [ReporteController::class, 'ventas']);
             Route::get('/vendedores',                [ReporteController::class, 'vendedores']);
             Route::get('/productos-top',             [ReporteController::class, 'productosTop']);
@@ -1072,17 +1072,18 @@ Route::middleware('auth:sanctum')->group(function () {
         // Los independientes cobran por porcentaje fijo, no por meta
         Route::get('/independientes',            [ComisionController::class, 'independientes']);
         Route::get('/asesores-asignados',        [ComisionController::class, 'getAsesoresAsignados']);
-        Route::post('/metas',                    [ComisionController::class, 'setMeta'])->middleware('role:supervisor');
-        Route::post('/recalcular',               [ComisionController::class, 'recalcular'])->middleware('role:supervisor');
+        // Pagar, metas, equipos, anticipos…: el supervisor, o quien tiene "También las paga".
+        Route::post('/metas',                    [ComisionController::class, 'setMeta'])->middleware('permiso:paga_comisiones');
+        Route::post('/recalcular',               [ComisionController::class, 'recalcular'])->middleware('permiso:paga_comisiones');
         // Recalcular corre aparte (tardaba minutos): la pantalla pregunta cómo va.
         Route::get('/recalcular/estado',         [ComisionController::class, 'estadoRecalcular']);
-        Route::post('/asesores-asignados',       [ComisionController::class, 'addAsesor'])->middleware('role:supervisor');
+        Route::post('/asesores-asignados',       [ComisionController::class, 'addAsesor'])->middleware('permiso:paga_comisiones');
         // Si en esa tienda la comision es del equipo o de cada quien.
         Route::patch('/tiendas/{id}/compartidas', [ComisionController::class, 'setComisionesCompartidas'])
-            ->middleware('role:supervisor')->whereNumber('id');
+            ->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Si liquida el pool cada mes o cada trimestre: guardado en la tienda.
         Route::patch('/tiendas/{id}/periodicidad', [ComisionController::class, 'setPeriodicidad'])
-            ->middleware('role:supervisor')->whereNumber('id');
+            ->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Quién cambió qué: metas, equipos, reemplazos, pagos.
         Route::get('/bitacora',                  [ComisionController::class, 'bitacora']);
         // Reglas del cálculo con fecha (porcentajes, día de pago, 50 %…): las
@@ -1095,21 +1096,21 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/reglas/{id}',            [ReglaComisionController::class, 'quitar'])->middleware('role:supervisor')->whereNumber('id');
         // Anticipos de comisión: lo que se llevan cada mes y se les descuenta al pagar.
         Route::get('/anticipos',                 [ComisionController::class, 'anticipos']);
-        Route::post('/anticipos',                [ComisionController::class, 'setAnticipo'])->middleware('role:supervisor');
-        Route::put('/anticipos/mes',             [ComisionController::class, 'setAnticipoDelMes'])->middleware('role:supervisor');
+        Route::post('/anticipos',                [ComisionController::class, 'setAnticipo'])->middleware('permiso:paga_comisiones');
+        Route::put('/anticipos/mes',             [ComisionController::class, 'setAnticipoDelMes'])->middleware('permiso:paga_comisiones');
         // Una orden que no suma a la meta ni al pool y no paga comisión (con motivo).
-        Route::patch('/ordenes/{id}/fuera-del-pool', [ComisionController::class, 'fueraDelPool'])->middleware('role:supervisor')->whereNumber('id');
+        Route::patch('/ordenes/{id}/fuera-del-pool', [ComisionController::class, 'fueraDelPool'])->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Abono: una parte de una comisión ya lista que se dio antes de pagarla toda.
-        Route::post('/abonos',                   [ComisionController::class, 'registrarAbono'])->middleware('role:supervisor');
-        Route::delete('/abonos/{id}',            [ComisionController::class, 'quitarAbono'])->middleware('role:supervisor')->whereNumber('id');
-        Route::delete('/asesores-asignados/{id}',[ComisionController::class, 'removeAsesor'])->middleware('role:supervisor')->whereNumber('id');
+        Route::post('/abonos',                   [ComisionController::class, 'registrarAbono'])->middleware('permiso:paga_comisiones');
+        Route::delete('/abonos/{id}',            [ComisionController::class, 'quitarAbono'])->middleware('permiso:paga_comisiones')->whereNumber('id');
+        Route::delete('/asesores-asignados/{id}',[ComisionController::class, 'removeAsesor'])->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Quién fue a cubrir a otra tienda y por cuántos días: es lo que
         // reparte el pool cuando alguien reemplaza.
         Route::get('/reemplazos',                [ComisionController::class, 'getReemplazos']);
-        Route::post('/reemplazos',               [ComisionController::class, 'addReemplazo'])->middleware('role:supervisor');
-        Route::put('/reemplazos/{id}',           [ComisionController::class, 'editReemplazo'])->middleware('role:supervisor')->whereNumber('id');
-        Route::delete('/reemplazos/{id}',        [ComisionController::class, 'removeReemplazo'])->middleware('role:supervisor')->whereNumber('id');
-        Route::post('/pagar-listas',             [ComisionController::class, 'pagarListas'])->middleware('role:supervisor');
+        Route::post('/reemplazos',               [ComisionController::class, 'addReemplazo'])->middleware('permiso:paga_comisiones');
+        Route::put('/reemplazos/{id}',           [ComisionController::class, 'editReemplazo'])->middleware('permiso:paga_comisiones')->whereNumber('id');
+        Route::delete('/reemplazos/{id}',        [ComisionController::class, 'removeReemplazo'])->middleware('permiso:paga_comisiones')->whereNumber('id');
+        Route::post('/pagar-listas',             [ComisionController::class, 'pagarListas'])->middleware('permiso:paga_comisiones');
         // Todo lo que hay por pagar, un bloque por mes (los meses que se juntan
         // por pagar tarde), y pagar varios meses del más viejo al más nuevo.
         Route::get('/por-pagar',                 [ComisionController::class, 'porPagar']);
@@ -1118,10 +1119,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/pagos-pendientes/quienes',  [ComisionController::class, 'quienesTienenPendientes']);
         Route::get('/pagos-pendientes',          [ComisionController::class, 'pagosPendientes']);
         Route::get('/libro-tienda',              [ComisionController::class, 'libroTienda']);
-        Route::post('/pagar-meses',              [ComisionController::class, 'pagarMeses'])->middleware('role:supervisor');
-        Route::post('/{id}/pagar',               [ComisionController::class, 'marcarPagada'])->middleware('role:supervisor')->whereNumber('id');
+        Route::post('/pagar-meses',              [ComisionController::class, 'pagarMeses'])->middleware('permiso:paga_comisiones');
+        Route::post('/{id}/pagar',               [ComisionController::class, 'marcarPagada'])->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Un pago marcado por error se puede deshacer (queda en la bitácora).
-        Route::post('/{id}/deshacer-pago',       [ComisionController::class, 'deshacerPago'])->middleware('role:supervisor')->whereNumber('id');
+        Route::post('/{id}/deshacer-pago',       [ComisionController::class, 'deshacerPago'])->middleware('permiso:paga_comisiones')->whereNumber('id');
     });
 
     // Redes (módulo WhatsApp centralizado)

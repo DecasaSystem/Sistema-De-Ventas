@@ -54,7 +54,7 @@ class ResumenFinancieroMensual implements ShouldQueue, ShouldBeUnique
         $titulo = Periodo::nombre($mes) . ' cerró ' . ($m['utilidad_operativa'] >= 0 ? 'con utilidad' : 'en pérdida');
         $mensaje = implode('. ', $partes) . '.';
 
-        $quienes = Usuario::where('activo', true)->where('rol', 'supervisor')->where('acceso_finanzas', true)->pluck('id');
+        $quienes = Usuario::where('activo', true)->where('acceso_finanzas', true)->pluck('id');
         foreach ($quienes as $id) {
             NotificacionService::crear('finanzas', $titulo, $mensaje, ['ruta' => 'finanzas', 'pestana' => 'resumen', 'mes' => $mes], $id);
         }

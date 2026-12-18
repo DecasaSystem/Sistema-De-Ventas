@@ -294,7 +294,7 @@ function textoVariante(item) {
 const puedeEditar = computed(() => {
   if (!orden.value) return false
   if (orden.value.estado === 'cancelado') return false
-  if (auth.soloVeSusOrdenes && !esParteDeLaOrden('puede_editar')) return false
+  if (!auth.isSupervisor && !esParteDeLaOrden('puede_editar')) return false
   return true
 })
 
@@ -730,8 +730,8 @@ const porcentajePagado = computed(() => {
 // queda firmado con nombre y hora.
 const puedeCorregirMedio = computed(() => {
   if (!orden.value) return false
-  if (auth.isSupervisor || auth.isFacturador) return true
-  return puedeEditar.value
+  if (auth.isSupervisor) return true
+  return esParteDeLaOrden('puede_cobrar') || puedeEditar.value
 })
 
 /**
@@ -1047,7 +1047,7 @@ const puedeRegistrarPago = computed(() => {
   // 'entregado' se permite para cobrar el saldo residual de una venta directa.
   if (['cancelado', 'borrador'].includes(orden.value.estado)) return false
   if (orden.value.saldo_pendiente <= 0) return false
-  if (auth.soloVeSusOrdenes && !esParteDeLaOrden('puede_cobrar')) return false
+  if (!auth.isSupervisor && !esParteDeLaOrden('puede_cobrar')) return false
   return true
 })
 

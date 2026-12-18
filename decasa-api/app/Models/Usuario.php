@@ -64,6 +64,8 @@ class Usuario extends Authenticatable
         'acceso_nomina',
         // Ve Finanzas (además de ser supervisor): la utilidad de la empresa.
         'acceso_finanzas',
+        'acceso_reportes',
+        'paga_comisiones',
         'acceso_compras',
         // Vender como módulos (App\Support\ModulosDeVenta).
         'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
@@ -85,6 +87,7 @@ class Usuario extends Authenticatable
         'revisa_encargos',
         'encargo_revision_dias',
         've_todas_ordenes',
+        'ordenes_solo_suyas',
         // Le aparece el switch de "no se le resta el IVA" al crear una FV2.
         'puede_fv2_sin_iva',
         // Trabajador de fábrica: sin login, sin tienda, sin permisos.
@@ -152,6 +155,8 @@ class Usuario extends Authenticatable
             'acceso_reserva'      => 'boolean',
             'acceso_nomina'       => 'boolean',
             'acceso_finanzas'     => 'boolean',
+            'acceso_reportes'     => 'boolean',
+            'paga_comisiones'     => 'boolean',
             'acceso_compras'      => 'boolean',
             'acceso_nueva_orden'     => 'boolean',
             'acceso_ordenes'         => 'boolean',
@@ -169,6 +174,7 @@ class Usuario extends Authenticatable
             'acceso_encargos'     => 'boolean',
             'revisa_encargos'     => 'boolean',
             've_todas_ordenes'    => 'boolean',
+            'ordenes_solo_suyas'  => 'boolean',
             'puede_fv2_sin_iva'   => 'boolean',
             'no_usa_programa'     => 'boolean',
             'apto_comisiones'     => 'boolean',
@@ -387,6 +393,57 @@ class Usuario extends Authenticatable
     }
 
     /**
+     * ¿En el módulo Órdenes le salen solo las suyas, sin ser vendedor?
+     *
+     * Se escoge al darle el módulo (usuario, 2026-12-18); sin escoger, todas
+     * para mirar. Al vendedor no le aplica: lo suyo y lo de su tienda es su
+     * mínimo, y lo amplía "ve todas". Qué son "las suyas": Orden::scopeSuyas.
+     */
+    public function enOrdenesSoloLasSuyas(): bool
+    {
+        return ! in_array($this->rol, ['vendedor', 'supervisor'], true) && (bool) $this->ordenes_solo_suyas;
+    }
+
+    /**
+     * ¿Puede cobrar y editar cualquier orden, aunque no sea suya ni de su tienda?
+     *
+     * Solo el supervisor. El vendedor con "puede ver todas las órdenes" las VE
+     * todas, pero solo hace cosas en las suyas y las de su tienda (usuario,
+     * 2026-12-18; antes también cobraba y editaba las ajenas). Y los demás: las reglas decían "si no es vendedor, puede todo", y
+     * alguien del taller con el módulo Órdenes cobraba y cancelaba ventas de
+     * cualquier tienda (revisión del 2026-12-18). Los demás, solo lo que
+     * vendieron ellos. Ver no es tocar: para ver está abreCualquierOrden().
+     */
+    public function tocaCualquierOrden(): bool
+    {
+        return $this->rol === 'supervisor';
+    }
+
+    /**
+     * ¿Puede abrir cualquier orden (solo mirarla)?
+     *
+     * Al vendedor lo rige lo de siempre (lo suyo y lo de su tienda, salvo "ve
+     * todas" o facturación). A los demás, tener un módulo que trabaja sobre las
+     * órdenes: antes bastaba con no ser vendedor, así que un conductor o alguien
+     * del taller sin ningún módulo abría cualquiera por su número.
+     */
+    public function abreCualquierOrden(): bool
+    {
+        if ($this->tocaCualquierOrden() || (bool) $this->facturacion) return true;
+        if ($this->rol === 'vendedor') return (bool) $this->ve_todas_ordenes;
+
+        return ($this->tienePermiso('acceso_ordenes') && ! $this->enOrdenesSoloLasSuyas())
+            || (bool) $this->acceso_despacho
+            || (bool) $this->acceso_costos
+            || (bool) $this->acceso_comisiones
+            || (bool) $this->acceso_finanzas
+            || (bool) $this->acceso_reportes
+            || $this->gestionaProduccion()
+            // Última: puede ir a la base a buscar qué pasos lleva.
+            || $this->veProduccion();
+    }
+
+    /**
      * ¿Tiene prendido este permiso? Lo usa el middleware `permiso:`.
      *
      * Los módulos de venta (ModulosDeVenta) son columnas nuevas: si la fila
@@ -403,6 +460,11 @@ class Usuario extends Authenticatable
 
     public function tienePermiso(string $columna): bool
     {
+        // Reportes y pagar bonificaciones: el supervisor siempre, como antes;
+        // a los demás se les da (usuario, 2026-12-18).
+        if (in_array($columna, ['acceso_reportes', 'paga_comisiones'], true) && $this->rol === 'supervisor') {
+            return true;
+        }
         if (ModulosDeVenta::es($columna) && ! array_key_exists($columna, $this->getAttributes())) {
             return ModulosDeVenta::comoAntes($this->rol);
         }
@@ -416,6 +478,12 @@ class Usuario extends Authenticatable
         }
 
         return (bool) $this->getAttribute($columna);
+    }
+
+    /** ¿Ve las cifras de toda la empresa (Reportes)? Sin esto, solo lo suyo. */
+    public function veReportes(): bool
+    {
+        return $this->tienePermiso('acceso_reportes');
     }
 
     /**

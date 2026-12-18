@@ -45,8 +45,7 @@ class OrdenMensajeController extends Controller
             || (bool) $u->acceso_produccion
             || (int) $u->id === (int) $orden->vendedor_id
             || (int) $u->id === (int) $orden->covendedor_id
-            // Entre vendedores, la regla de siempre. Solo a ellos: para un
-            // conductor o alguien del taller `laPuedeEditar` dice que sí a todo.
+            // Entre vendedores, la regla de siempre.
             || ($u->rol === 'vendedor' && $orden->laPuedeEditar($u));
     }
 

@@ -88,7 +88,7 @@ const accesosCopiasDeTelas = computed(() => modulos.instancias('telas').map(m =>
 // general, y un conductor que vendía o un vendedor con Nómina no veían su
 // acceso aunque tuvieran el permiso. Ahora es un solo catálogo, en el orden en
 // que salen, y cada acceso dice cuándo se ve. Lo único que sigue mirando el
-// rango es lo de administrar (Trabajadores, Reportes, Gestión: supervisor) y
+// rango es lo de administrar (Trabajadores, Gestión: supervisor) y
 // dos nombres que el supervisor ve distinto (Reserva / Fábrica, Surtir).
 // Cada `ve` es la misma regla del guard de la ruta (router/index.js).
 const sup = () => auth.isSupervisor
@@ -143,7 +143,7 @@ const accesos = computed(() => modulos.soloVisibles(CATALOGO().filter(a => a.ve(
 // supervisor, aunque un vendedor tuviera Nómina o Despacho).
 const accesosAdmin = computed(() => modulos.soloVisibles([
   { modulo: 'usuarios',       label: 'Trabajadores',   icon: UsersIcon,                to: { name: 'usuarios' },       ve: sup },
-  { modulo: 'reportes',       label: 'Reportes',       icon: ChartBarIcon,             to: { name: 'reportes' },       ve: sup },
+  { modulo: 'reportes',       label: 'Reportes',       icon: ChartBarIcon,             to: { name: 'reportes' },       ve: () => auth.puedeReportes },
   // Gestión no se puede apagar: es de donde se encienden los demás.
   { label: 'Gestión',                                  icon: Cog6ToothIcon,            to: { name: 'gestion' },        ve: sup },
   { modulo: 'despacho',       label: 'Despacho',       icon: TruckIcon,                to: { name: 'despacho' },       ve: () => auth.puedeDespacho, badge: despacho.ordenesPendientes },

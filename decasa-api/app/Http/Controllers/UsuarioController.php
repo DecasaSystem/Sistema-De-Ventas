@@ -54,6 +54,8 @@ class UsuarioController extends Controller
             'acceso_reserva'      => (bool) $u->acceso_reserva,
             'acceso_nomina'       => (bool) $u->acceso_nomina,
             'acceso_finanzas'     => (bool) $u->acceso_finanzas,
+            'acceso_reportes'     => (bool) ($u->acceso_reportes ?? false),
+            'paga_comisiones'     => (bool) ($u->paga_comisiones ?? false),
             'acceso_compras'      => (bool) $u->acceso_compras,
             // Vender como módulos (ModulosDeVenta).
             ...collect(array_keys(ModulosDeVenta::MODULOS))->mapWithKeys(fn ($c) => [$c => $u->tienePermiso($c)])->all(),
@@ -75,6 +77,7 @@ class UsuarioController extends Controller
             'revisa_encargos'     => (bool) $u->revisa_encargos,
             'encargo_revision_dias' => $u->encargo_revision_dias,
             've_todas_ordenes'    => (bool) $u->ve_todas_ordenes,
+            'ordenes_solo_suyas'  => (bool) ($u->ordenes_solo_suyas ?? false),
             'puede_fv2_sin_iva'   => (bool) $u->puede_fv2_sin_iva,
             'tienda_default_id'   => $u->tienda_default_id,
             'tienda_default'      => $u->relationLoaded('tiendaDefault') ? $u->tiendaDefault : null,
@@ -182,6 +185,7 @@ class UsuarioController extends Controller
             'revisa_encargos'     => 'boolean',
             'encargo_revision_dias' => 'nullable|integer|min:1|max:730',
             've_todas_ordenes'    => 'boolean',
+            'ordenes_solo_suyas'  => 'boolean',
             'puede_fv2_sin_iva'   => 'boolean',
             'tienda_default_id' => [
                 // Un independiente no elige tienda: se le asigna la sede propia.
@@ -220,8 +224,6 @@ class UsuarioController extends Controller
             return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
         }
 
-        $esSupervisor = ($arquetipo === 'supervisor');
-
 
         // Va por su cuenta quien vende: un vendedor, o un supervisor que además
         // vende (Henry lleva el taller y vende por su cuenta). Un conductor o
@@ -250,54 +252,20 @@ class UsuarioController extends Controller
             'periodicidad'        => $data['periodicidad'] ?? 'quincenal',
             'nomina_sueldo_id'    => $data['nomina_sueldo_id'] ?? null,
             'rol_id'              => $data['rol_id'],
-            // Facturación, Redes y recargar telas ya no van amarrados al rol
-            // (fase 5): el contador que solo factura puede no ser vendedor.
-            // Quien no usa el programa no entra, así que no los lleva.
-            'facturacion'         => ! $noUsaPrograma && $request->boolean('facturacion'),
-            // Sin restricción de rol: es justo lo que se pidió, que un perfil
-            // de producción se le pueda asignar a cualquier trabajador.
             'independiente'       => $independiente,
             'notif_asignar_fecha' => $request->boolean('notif_asignar_fecha'),
             'notif_stock'         => $request->boolean('notif_stock'),
-            'acceso_redes'        => ! $noUsaPrograma && $request->boolean('acceso_redes'),
-            'acceso_comisiones'   => $request->boolean('acceso_comisiones'),
-            'recarga_telas'       => ! $noUsaPrograma && $request->boolean('recarga_telas'),
-            // Igual que acceso_surtir: estos módulos ya no van atados al rol,
-            // así que se guardan tal cual se pidan, sin restricción — es
-            // justo lo que se pidió, poder dárselos a cualquiera.
-            'acceso_surtir'       => $request->boolean('acceso_surtir'),
-            // Traslado (fase 7): si la pantalla no lo manda (app vieja), lo trae
-            // quien trae Surtir, como era antes.
-            ...(Esquema::columna('usuarios', 'acceso_traslado')
-                ? ['acceso_traslado' => ! $noUsaPrograma && $request->boolean('acceso_traslado', $request->boolean('acceso_surtir'))] : []),
-            'acceso_costos'       => $request->boolean('acceso_costos'),
-            'acceso_proveedores'  => $request->boolean('acceso_proveedores'),
-            'acceso_despacho'     => $request->boolean('acceso_despacho'),
-            'acceso_entregas'     => $request->boolean('acceso_entregas'),
-            'acceso_produccion'   => $request->boolean('acceso_produccion'),
-            'gestiona_produccion' => $request->boolean('gestiona_produccion'),
-            'acceso_reserva'      => $request->boolean('acceso_reserva'),
-            'acceso_nomina'       => $request->boolean('acceso_nomina'),
-            'acceso_finanzas'     => $request->boolean('acceso_finanzas'),
-            'acceso_compras'      => $request->boolean('acceso_compras'),
+            // Los módulos y su configuración los pone modulosAlCrear: los trae
+            // el rol, con lo que se le agregue o quite a esta persona.
             // Que responda por herramientas vale para cualquiera: el de los
             // taladros suele ser justo el que no entra al programa.
             'lleva_encargos'      => $request->boolean('lleva_encargos'),
             'encargo_revision_dias' => $data['encargo_revision_dias'] ?? null,
-            // Ver el módulo y hacer los checks son del programa: quien no
-            // entra no tiene dónde abrirlo. Y quien revisa necesita poder
-            // verlo, así que el acceso va implícito.
-            'acceso_encargos'     => ! $noUsaPrograma
-                && ($request->boolean('acceso_encargos') || $request->boolean('revisa_encargos')),
-            'revisa_encargos'     => ! $noUsaPrograma && $request->boolean('revisa_encargos'),
-            've_todas_ordenes'    => $request->boolean('ve_todas_ordenes'),
-            'puede_fv2_sin_iva'   => $request->boolean('puede_fv2_sin_iva'),
             'tienda_default_id'   => $independiente
                 ? Tienda::sedeIndependientes()?->id
                 : ($data['tienda_default_id'] ?? null),
             'activo'              => true,
-        ] + $this->modulosDeVentaAlCrear($request, $rolNuevo, $noUsaPrograma)
-          + $this->permisosEspecialesAlCrear($request, $esSupervisor, $noUsaPrograma));
+        ] + $this->modulosAlCrear($request, $rolNuevo, $noUsaPrograma));
 
         RangoDeUsuarios::anotar($request->user(), $usuario,
             $this->diferencias(array_map(fn () => null, $this->permisosDe($usuario)), array_filter($this->permisosDe($usuario))));
@@ -306,28 +274,19 @@ class UsuarioController extends Controller
     }
 
     /**
-     * Los módulos de venta de alguien nuevo: los de su rol, con lo que la
-     * pantalla le agregue o le quite (se guarda solo la diferencia, en
+     * Los módulos de alguien nuevo: los de su rol, con lo que la pantalla le
+     * agregue o le quite (se guarda solo la diferencia, en
      * `modulos_ajustados`). Si la pantalla no manda nada (app vieja), los del
-     * rol. Quien no usa el programa no vende.
+     * rol. Quien no usa el programa no lleva ninguno, y sin ajustes: el día
+     * que se le dé cuenta, arranca con los de su rol.
      */
-    private function modulosDeVentaAlCrear(Request $request, ?Rol $rol, bool $noUsaPrograma): array
+    private function modulosAlCrear(Request $request, ?Rol $rol, bool $noUsaPrograma): array
     {
-        if (! Esquema::columna('usuarios', 'acceso_ordenes')) {
-            return [];
-        }
-
         $delRol = ModulosDeVenta::delRol($rol, $rol?->rolEnElCodigo());
-        $pide = collect(array_keys(ModulosDeVenta::MODULOS))
-            ->filter(fn ($c) => $request->has($c))
-            ->mapWithKeys(fn ($c) => [$c => $noUsaPrograma ? false : $request->boolean($c)])
-            ->all();
-        if ($noUsaPrograma) {
-            $pide = array_fill_keys(array_keys(ModulosDeVenta::MODULOS), false);
-        }
-
-        $ajustes = ModulosDeVenta::ajustesPara($delRol, $pide);
-        $out = ModulosDeVenta::quedan($delRol, $ajustes);
+        $ajustes = $noUsaPrograma ? [] : ModulosDeVenta::ajustesPara($delRol, $this->modulosPedidos($request));
+        $out = $noUsaPrograma
+            ? array_fill_keys(ModulosDeVenta::columnas(), false)
+            : ModulosDeVenta::quedan($delRol, $ajustes);
         if (Esquema::columna('usuarios', 'modulos_ajustados')) {
             $out['modulos_ajustados'] = $ajustes ?: null;
         }
@@ -336,18 +295,26 @@ class UsuarioController extends Controller
     }
 
     /**
-     * Asignar fechas y editar catálogo (fase 6): el supervisor los trae; a
-     * los demás se los prende la pantalla. Quien no usa el programa, no.
+     * Los módulos que pide la pantalla, columna => bool (solo los que mandó).
+     * Traslado (fase 7): si no lo manda (app vieja), lo trae quien trae
+     * Surtir, como era antes. Quien hace las revisiones de Encargos tiene que
+     * poder abrir el módulo.
      */
-    private function permisosEspecialesAlCrear(Request $request, bool $esSupervisor, bool $noUsaPrograma): array
+    private function modulosPedidos(Request $request, bool $yaRevisa = false): array
     {
-        $out = [];
-        foreach (Usuario::PERMISOS_ESPECIALES as $c) {
-            if (! Esquema::columna('usuarios', $c)) continue;
-            $out[$c] = ! $noUsaPrograma && $request->boolean($c, $esSupervisor);
+        $pide = collect(ModulosDeVenta::columnas())
+            ->filter(fn ($c) => $request->has($c))
+            ->mapWithKeys(fn ($c) => [$c => $request->boolean($c)])
+            ->all();
+        if (! $request->route('id') && isset($pide['acceso_surtir']) && ! isset($pide['acceso_traslado'])
+            && Esquema::columna('usuarios', 'acceso_traslado')) {
+            $pide['acceso_traslado'] = $pide['acceso_surtir'];
+        }
+        if ($request->boolean('revisa_encargos', $yaRevisa) && Esquema::columna('usuarios', 'acceso_encargos')) {
+            $pide['acceso_encargos'] = true;
         }
 
-        return $out;
+        return $pide;
     }
 
     public function update(Request $request, $id)
@@ -401,6 +368,7 @@ class UsuarioController extends Controller
             'asigna_fechas'          => 'nullable|boolean',
             'edita_catalogo'         => 'nullable|boolean',
             've_todas_ordenes'    => 'nullable|boolean',
+            'ordenes_solo_suyas'  => 'nullable|boolean',
             'puede_fv2_sin_iva'   => 'nullable|boolean',
             'tienda_default_id'   => 'sometimes|nullable|exists:tiendas,id',
         ], [
@@ -451,13 +419,6 @@ class UsuarioController extends Controller
         if ($request->has('notif_stock')) {
             $data['notif_stock'] = $request->boolean('notif_stock');
         }
-        if ($request->has('facturacion')) {
-            // Ya no solo vendedores (fase 5): el contador que solo factura.
-            $data['facturacion'] = $request->boolean('facturacion');
-        }
-        if ($request->has('acceso_redes')) {
-            $data['acceso_redes'] = $request->boolean('acceso_redes');
-        }
         // ── Pasar de "no usa el programa" a que sí lo use, y al revés ──────
         if ($request->has('no_usa_programa')) {
             $ahoraNoUsa = $request->boolean('no_usa_programa');
@@ -496,9 +457,6 @@ class UsuarioController extends Controller
             unset($data['password']);
         }
 
-        if ($request->has('acceso_comisiones')) {
-            $data['acceso_comisiones'] = $request->boolean('acceso_comisiones');
-        }
         // "Reglas de comisión" mueve la plata de todos (dueño, 2026-10-27: un
         // permiso aparte). No lo puede dar cualquier supervisor —se lo daría a
         // sí mismo—: solo quien ya lo tiene. El primero, mientras nadie lo
@@ -516,102 +474,44 @@ class UsuarioController extends Controller
             }
             $data['acceso_reglas_comision'] = $request->boolean('acceso_reglas_comision');
         }
-        if ($request->has('acceso_telas')) {
-            $data['acceso_telas'] = $request->boolean('acceso_telas');
-        }
-        if ($request->has('recarga_telas')) {
-            $data['recarga_telas'] = $request->boolean('recarga_telas');
-        }
-        // Sin restricción de rol: es lo que se pidió, poder asignárselo a
-        // cualquiera.
-        if ($request->has('acceso_surtir')) {
-            $data['acceso_surtir'] = $request->boolean('acceso_surtir');
-        }
-        unset($data['acceso_traslado']);
-        if ($request->has('acceso_traslado') && Esquema::columna('usuarios', 'acceso_traslado')) {
-            $data['acceso_traslado'] = $request->boolean('acceso_traslado');
-        }
-        if ($request->has('acceso_costos')) {
-            $data['acceso_costos'] = $request->boolean('acceso_costos');
-        }
-        if ($request->has('acceso_proveedores')) {
-            $data['acceso_proveedores'] = $request->boolean('acceso_proveedores');
-        }
-        if ($request->has('acceso_despacho')) {
-            $data['acceso_despacho'] = $request->boolean('acceso_despacho');
-        }
-        if ($request->has('acceso_entregas')) {
-            $data['acceso_entregas'] = $request->boolean('acceso_entregas');
-        }
-        if ($request->has('gestiona_produccion')) {
-            $data['gestiona_produccion'] = $request->boolean('gestiona_produccion');
-        }
-        if ($request->has('acceso_produccion')) {
-            $data['acceso_produccion'] = $request->boolean('acceso_produccion');
-        }
-        if ($request->has('acceso_reserva')) {
-            $data['acceso_reserva'] = $request->boolean('acceso_reserva');
-        }
-        if ($request->has('acceso_nomina')) {
-            $data['acceso_nomina'] = $request->boolean('acceso_nomina');
-        }
-        if ($request->has('acceso_finanzas')) {
-            $data['acceso_finanzas'] = $request->boolean('acceso_finanzas');
-        }
-        if ($request->has('acceso_compras')) {
-            $data['acceso_compras'] = $request->boolean('acceso_compras');
-        }
-        // Permisos especiales (fase 6): solo si la columna existe.
-        foreach (Usuario::PERMISOS_ESPECIALES as $c) {
-            unset($data[$c]);
-            if ($request->has($c) && Esquema::columna('usuarios', $c)) {
-                $data[$c] = $request->boolean($c);
-            }
-        }
-        // Módulos de venta: lo que pide la pantalla se guarda como ajuste
-        // encima del rol (solo lo que difiere), y las columnas quedan con el
-        // resultado. Si cambió el rol y no mandan módulos, sigue al rol nuevo
-        // con los ajustes que ya tenía.
-        foreach (array_keys(ModulosDeVenta::MODULOS) as $c) {
+        // Los módulos que trae el rol: lo que pide la pantalla se guarda como
+        // ajuste encima del rol (solo lo que difiere), y las columnas quedan
+        // con el resultado. Si cambió el rol y no mandan módulos, sigue al rol
+        // nuevo con los ajustes que ya tenía.
+        foreach (array_keys(ModulosDeVenta::TODOS) as $c) {
             unset($data[$c]);
         }
-        if (Esquema::columna('usuarios', 'acceso_ordenes')) {
-            $rolFinal = isset($data['rol_id']) ? Rol::find($data['rol_id']) : $usuario->rolAsignado;
-            $rolTexto = $rolFinal?->rolEnElCodigo() ?? $usuario->rol;
-            $delRol   = ModulosDeVenta::delRol($rolFinal, $rolTexto);
-            $pedidosVenta = array_filter($pedidos, fn ($c) => ModulosDeVenta::es($c), ARRAY_FILTER_USE_KEY);
+        $pedidosModulos = $this->modulosPedidos($request, (bool) $usuario->revisa_encargos);
+        if ($data['no_usa_programa'] ?? $usuario->no_usa_programa) {
+            // Sin programa no hay módulos, ni ajustes que recordar: si mañana
+            // entra, arranca con los de su rol.
+            $data += array_fill_keys(ModulosDeVenta::columnas(), false);
             if (Esquema::columna('usuarios', 'modulos_ajustados')) {
-                $ajustes = $pedidosVenta
-                    ? ModulosDeVenta::ajustesPara($delRol, $pedidosVenta + ModulosDeVenta::quedan($delRol, $usuario->modulos_ajustados ?? []))
-                    : ($usuario->modulos_ajustados ?? []);
-                $data['modulos_ajustados'] = $ajustes ?: null;
-                $data += ModulosDeVenta::quedan($delRol, $ajustes);
-            } else {
-                $data += $pedidosVenta;
+                $data['modulos_ajustados'] = null;
             }
-            if (($data['no_usa_programa'] ?? $usuario->no_usa_programa)) {
-                foreach (array_keys(ModulosDeVenta::MODULOS) as $c) $data[$c] = false;
-            }
+        } elseif (Esquema::columna('usuarios', 'modulos_ajustados')) {
+            $rolFinal = isset($data['rol_id']) ? Rol::find($data['rol_id']) : $usuario->rolAsignado;
+            $delRol   = ModulosDeVenta::delRol($rolFinal, $rolFinal?->rolEnElCodigo() ?? $usuario->rol);
+            // Lo suyo de antes sale de sus columnas contra el rol que tenía.
+            $suyos    = ModulosDeVenta::ajustesDe($usuario, ModulosDeVenta::delRol($usuario->rolAsignado, $usuario->rol));
+            $ajustes  = $pedidosModulos
+                ? ModulosDeVenta::ajustesPara($delRol, $pedidosModulos + ModulosDeVenta::quedan($delRol, $suyos))
+                : $suyos;
+            $data['modulos_ajustados'] = $ajustes ?: null;
+            $data += ModulosDeVenta::quedan($delRol, $ajustes);
+        } else {
+            $data += $pedidosModulos;
         }
         if ($request->has('lleva_encargos')) {
             $data['lleva_encargos'] = $request->boolean('lleva_encargos');
         }
-        if ($request->has('acceso_encargos') || $request->has('revisa_encargos')) {
+        if ($request->has('revisa_encargos') || $request->has('acceso_encargos')) {
             // Se mira lo que va a quedar, no lo que era: si en este mismo
             // guardado se le está quitando el acceso al programa, no tiene
-            // sentido dejarle permisos sobre el módulo.
-            $noUsaraPrograma = $data['no_usa_programa'] ?? (bool) $usuario->no_usa_programa;
-
-            $revisa = $request->has('revisa_encargos')
-                ? $request->boolean('revisa_encargos')
-                : (bool) $usuario->revisa_encargos;
-            $ve = $request->has('acceso_encargos')
-                ? $request->boolean('acceso_encargos')
-                : (bool) $usuario->acceso_encargos;
-
-            $data['revisa_encargos'] = ! $noUsaraPrograma && $revisa;
-            // Quien hace los checks tiene que poder abrir el módulo.
-            $data['acceso_encargos'] = ! $noUsaraPrograma && ($ve || $data['revisa_encargos']);
+            // sentido dejarle permisos sobre el módulo. Ver el módulo
+            // (acceso_encargos) ya quedó arriba, en modulosPedidos.
+            $data['revisa_encargos'] = ! ($data['no_usa_programa'] ?? (bool) $usuario->no_usa_programa)
+                && $request->boolean('revisa_encargos', (bool) $usuario->revisa_encargos);
         }
         // Se respeta lo que ya es: quien no usa el programa nunca puede ser
         // apto para comisiones, porque no hace ventas.
@@ -626,12 +526,6 @@ class UsuarioController extends Controller
         if ($request->has('apto_produccion')) {
             // A quien no usa el programa no se le puede quitar: es del taller.
             $data['apto_produccion'] = $usuario->no_usa_programa || $request->boolean('apto_produccion');
-        }
-        if ($request->has('ve_todas_ordenes')) {
-            $data['ve_todas_ordenes'] = $request->boolean('ve_todas_ordenes');
-        }
-        if ($request->has('puede_fv2_sin_iva')) {
-            $data['puede_fv2_sin_iva'] = $request->boolean('puede_fv2_sin_iva');
         }
 
         if ($request->has('independiente')) {

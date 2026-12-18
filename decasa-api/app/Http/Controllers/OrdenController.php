@@ -231,7 +231,7 @@ class OrdenController extends Controller
 
         $clientes = \App\Models\Cliente::query()
             ->whereIn('id', Orden::query()
-                ->visiblesPara($request->user())
+                ->enSuModulo($request->user())
                 ->where('estado', '!=', 'cotizacion')
                 ->whereNotNull('cliente_id')
                 ->select('cliente_id'))
@@ -257,7 +257,7 @@ class OrdenController extends Controller
     {
         $base = fn () => Orden::query()
             ->where('estado', '!=', 'cotizacion')
-            ->visiblesPara($request->user());
+            ->enSuModulo($request->user());
 
         $ids = $base()->whereNotNull('vendedor_id')->distinct()->pluck('vendedor_id')
             ->merge($base()->whereNotNull('covendedor_id')->distinct()->pluck('covendedor_id'))
@@ -295,7 +295,7 @@ class OrdenController extends Controller
             ->where('estado', '!=', 'cotizacion');
 
         // Lo suyo, lo que le compartieron y lo que le abonaron a su tienda.
-        $query->visiblesPara($usuario);
+        $query->enSuModulo($usuario);
 
         if ($v = $request->query('estado')) {
             $query->where('estado', $v);
@@ -4013,7 +4013,10 @@ class OrdenController extends Controller
         // de entregar, puede dar por LISTA una orden suya de su tienda cuando
         // la mercancía ya le llegó del almacén. Es el paso previo a entregarla
         // él mismo, y sin esto dependía de que un supervisor lo hiciera.
-        if ($usuario->rol === 'vendedor') {
+        // La regla es para todo el que no sea supervisor: escrita como "si es
+        // vendedor", alguien del taller o un conductor cancelaba cualquier
+        // orden (2026-12-18).
+        if ($usuario->rol !== 'supervisor') {
             $esSuya = (int) $orden->vendedor_id === (int) $usuario->id
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'

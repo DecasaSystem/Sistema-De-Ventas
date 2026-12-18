@@ -25,7 +25,8 @@ class RolController extends Controller
     /** GET /api/roles?incluir_inactivos=1 */
     public function index(Request $request)
     {
-        $q = Rol::query()->orderBy('orden')->orderBy('nombre');
+        // Cuántos lo tienen: cambiarle los módulos a un rol les cambia a todos ellos.
+        $q = Rol::query()->withCount('usuarios')->orderBy('orden')->orderBy('nombre');
         if (! $request->boolean('incluir_inactivos')) {
             $q->where('activo', true);
         }
@@ -85,14 +86,27 @@ class RolController extends Controller
             'activo' => 'sometimes|boolean',
         ] + $this->reglasBanderas(sometimes: true) + $this->reglasModulos());
 
-        $cambianModulos = array_key_exists('modulos_venta', $data);
+        // Con el rol de ANTES: lo que cada uno tiene distinto es lo suyo.
+        $cambianModulos = array_key_exists('modulos_venta', $data) && Esquema::columna('usuarios', 'modulos_ajustados');
+        $delRolAntes    = ModulosDeVenta::delRol($rol, $rol->rolEnElCodigo());
+        $gente          = $cambianModulos ? Usuario::where('rol_id', $rol->id)->get() : collect();
+        $ajustes        = $gente->mapWithKeys(fn (Usuario $u) => [$u->id => ModulosDeVenta::ajustesDe($u, $delRolAntes)]);
         $rol->update(array_diff_key($data, ['modulos_venta' => 1]) + $this->soloModulos($data));
 
         // El rol manda en sus módulos: a todos los que lo tienen se les
         // vuelven a poner, respetando lo que a cada uno se le ajustó a mano.
-        if ($cambianModulos) {
-            Usuario::where('rol_id', $rol->id)->with('rolAsignado')->get()
-                ->each(fn (Usuario $u) => ModulosDeVenta::aplicar($u));
+        foreach ($gente as $u) {
+            $antes = $u->getAttributes();
+            $u->setRelation('rolAsignado', $rol);
+            $u->modulos_ajustados = $ajustes[$u->id] ?: null;
+            ModulosDeVenta::aplicar($u);
+            // Queda el rastro de a quién se le prendió o apagó algo por el rol.
+            $cambios = [];
+            foreach (ModulosDeVenta::columnas() as $c) {
+                $tenia = (bool) ($antes[$c] ?? false);
+                if ($tenia !== (bool) $u->$c) $cambios[$c] = [$tenia, (bool) $u->$c];
+            }
+            RangoDeUsuarios::anotar($request->user(), $u, $cambios);
         }
 
         return response()->json($rol->fresh());
@@ -150,12 +164,12 @@ class RolController extends Controller
         ];
     }
 
-    /** Los módulos de venta que trae el rol (ModulosDeVenta). */
+    /** Los módulos que trae el rol, con su configuración y los delicados (ModulosDeVenta::TODOS). */
     private function reglasModulos(): array
     {
         return [
             'modulos_venta'   => 'sometimes|nullable|array',
-            'modulos_venta.*' => ['string', Rule::in(array_keys(ModulosDeVenta::MODULOS))],
+            'modulos_venta.*' => ['string', Rule::in(array_keys(ModulosDeVenta::TODOS))],
         ];
     }
 

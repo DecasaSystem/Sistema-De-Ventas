@@ -47,7 +47,7 @@ class AvisarGastosPorVencer implements ShouldQueue, ShouldBeUnique
         $mensaje = $avisar->count() . ' gasto(s) por $' . number_format($total, 0, ',', '.') . ': ' . $lista
             . ($avisar->count() > 5 ? '…' : '');
 
-        $quienes = Usuario::where('activo', true)->where('rol', 'supervisor')->where('acceso_finanzas', true)->pluck('id');
+        $quienes = Usuario::where('activo', true)->where('acceso_finanzas', true)->pluck('id');
         foreach ($quienes as $id) {
             NotificacionService::crear('finanzas', $titulo, $mensaje, ['ruta' => 'finanzas', 'pestana' => 'gastos'], $id, $vencidos->isNotEmpty());
         }
