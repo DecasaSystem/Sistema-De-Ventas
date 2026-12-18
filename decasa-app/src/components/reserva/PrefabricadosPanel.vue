@@ -32,6 +32,7 @@ import { comprimirImagen } from '@/utils/comprimirImagen'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
 
 const toast = useToast()
 const auth  = useAuthStore()
@@ -77,12 +78,30 @@ async function cargar(mas = false) {
     resumen.value = data.resumen
     etapas.value  = data.etapas
   } catch (e) {
-    if (mio === pedido) toast.error(primerError(e) || 'No se pudieron cargar los prefabricados.')
+    if (mio === pedido) {
+      toast.error(primerError(e) || 'No se pudieron cargar los prefabricados.')
+      // Una página de más que falla no se vuelve a pedir sola (el marcador
+      // sigue a la vista y pediría sin fin); el próximo filtro la reabre.
+      if (mas) hayMas.value = false
+    }
   } finally {
     if (mio === pedido) { cargando.value = false; cargandoMas.value = false }
   }
 }
-function verMas() { pagina.value++; cargar(true) }
+function verMas() {
+  if (cargando.value || cargandoMas.value || !hayMas.value) return
+  pagina.value++
+  cargar(true)
+}
+
+// Al llegar al final se carga la siguiente página sola, como en Inventario y
+// Terminados (usuario, 2026-12-18; antes era un botón "Ver más").
+const finalLista = ref(null)
+useCargarAlFinal(finalLista, {
+  hayMas:    () => hayMas.value && !cargando.value,
+  cargando:  () => cargando.value || cargandoMas.value,
+  cargarMas: verMas,
+})
 
 let espera = null
 watch(busqueda, () => { clearTimeout(espera); espera = setTimeout(() => cargar(), 350) })
@@ -596,11 +615,10 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       </li>
     </ul>
 
-    <div v-if="hayMas" class="text-center">
-      <button type="button" @click="verMas" :disabled="cargandoMas"
-        class="inline-flex items-center gap-2 text-sm font-semibold text-purple-600 disabled:opacity-50">
-        <IconoS v-if="cargandoMas" class="w-4 h-4" /> Ver más
-      </button>
+    <!-- Marcador del final: al acercarse a la pantalla pide la página siguiente. -->
+    <div v-if="lista.length" ref="finalLista" class="py-4 text-center">
+      <div v-if="cargandoMas" class="flex items-center justify-center gap-2 text-sm text-gray-400"><IconoS class="w-4 h-4" />Cargando más...</div>
+      <div v-else-if="!hayMas" class="text-xs text-gray-300">{{ lista.length }} productos</div>
     </div>
 
     <!-- Hoja: agregar / quitar / contar -->

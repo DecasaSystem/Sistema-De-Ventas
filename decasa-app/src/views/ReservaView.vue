@@ -6,6 +6,7 @@ import {
   PhotoIcon, XMarkIcon, ArrowsUpDownIcon, ChevronDownIcon, CheckIcon,
 } from '@heroicons/vue/24/outline'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
+import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
 import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo, getReservaResumen } from '@/api/reserva'
 import { getVariantes, crearVariante } from '@/api/inventario'
 import { marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
@@ -92,7 +93,10 @@ const currentPage    = ref(1)
 const tieneMas       = ref(false)
 const loadingMore    = ref(false)
 const sentinel       = ref(null)
-let observer         = null
+// Cada pedido de la lista lleva su número: si cambian el filtro o la búsqueda
+// mientras llega una página, la respuesta vieja se bota (antes se podía pegar
+// la página 2 de la búsqueda anterior a la lista nueva).
+let pedidoLista      = 0
 
 // Modal agregar stock
 const mostrarEntrada  = ref(false)
@@ -402,15 +406,18 @@ async function cargarResumen() {
   }
 }
 
-// La plata la manda el servidor solo a supervisores; él la puede esconder con
-// el interruptor de aquí, aparte del de Inventario (usuario, 2026-11-17). Se
-// guarda en su cuenta: vale en el celular, en el computador y al recargar.
+// El interruptor esconde o muestra todo el resumen de arriba (cuántos hay,
+// apartado, disponible, la plata y el reparto por categoría). Lo tiene todo el
+// que entra a la Reserva, no solo el supervisor (usuario, 2026-12-18: "tiene
+// que estar para todas las personas que se les active el módulo, cualquier
+// rol"); antes solo salía con la plata y apagado dejaba los conteos. Va aparte
+// del de Inventario y se guarda en la cuenta: vale en el celular, en el
+// computador y al recargar. La plata la sigue mandando el servidor solo a
+// supervisores.
 const puedeVerPlata = computed(() => resumenReserva.value?.valor != null)
 const mostrarPlata  = computed(() => auth.usuario?.ver_valor_reserva !== false)
 const verPlata      = computed(() => puedeVerPlata.value && mostrarPlata.value)
-// Como en Inventario (usuario, 2026-11-30): con el interruptor apagado, el
-// desglose "Por categoría" de "Todas" también se esconde.
-const verDesgloseCategorias = computed(() => !puedeVerPlata.value || mostrarPlata.value)
+const verDesgloseCategorias = computed(() => mostrarPlata.value)
 const guardandoVerPlata = ref(false)
 async function alternarVerPlata() {
   if (guardandoVerPlata.value) return
@@ -439,12 +446,14 @@ function pesosCortos(v) {
 }
 
 async function cargarInventario(reset = false) {
+  const mio = ++pedidoLista
   if (reset) cargarResumen()
-  if (reset) loading.value = true
+  if (reset) { loading.value = true; loadingMore.value = false }
   try {
     const page = reset ? 1 : currentPage.value + 1
     const { data } = await getReservaInventario(busqueda.value.trim(), page, categoriaFiltro.value,
       { orden: ordenRes.value, existencia: existenciaRes.value })
+    if (mio !== pedidoLista) return // respuesta vieja: se bota
     if (reset) {
       inventario.value = data.data
       variantesReserva.value = {}
@@ -460,12 +469,16 @@ async function cargarInventario(reset = false) {
       cargarVarConfigsReserva(i)
     }))
   } catch {
-    if (reset) inventario.value = []
+    if (reset && mio === pedidoLista) inventario.value = []
+    // Si falló una página de más, se deja de pedir hasta el próximo cambio
+    // (el marcador sigue a la vista y pediría sin fin).
+    if (!reset && mio === pedidoLista) tieneMas.value = false
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
-  if (tieneMas.value) nextTick(setupObserver)
 }
 
 function abrirStockVariante(variante, productoId) {
@@ -606,13 +619,12 @@ function loadMore() {
   cargarInventario(false)
 }
 
-function setupObserver() {
-  if (observer) observer.disconnect()
-  observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && tieneMas.value && !loadingMore.value) loadMore()
-  }, { rootMargin: '200px' })
-  nextTick(() => { if (sentinel.value) observer.observe(sentinel.value) })
-}
+// Al llegar al final se carga la siguiente página sola, como en Inventario.
+useCargarAlFinal(sentinel, {
+  hayMas:    () => tieneMas.value && !loading.value,
+  cargando:  () => loadingMore.value || loading.value,
+  cargarMas: loadMore,
+})
 
 function openEntrada(item) {
   itemEntrada.value = item
@@ -854,15 +866,15 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
         <div class="flex items-start justify-between gap-2">
           <p class="text-sm font-semibold text-gray-800">
             {{ categoriaFiltro || 'Toda la fábrica' }}
-            <span class="font-normal text-gray-400">
+            <span v-if="mostrarPlata" class="font-normal text-gray-400">
               · {{ resumenReserva.productos_con_stock }} producto{{ resumenReserva.productos_con_stock === 1 ? '' : 's' }} con stock
             </span>
           </p>
-          <!-- Ver u ocultar la plata (solo supervisor; queda en su cuenta, aparte del de Inventario) -->
-          <label v-if="puedeVerPlata" class="flex items-center gap-1.5 flex-shrink-0 cursor-pointer select-none">
-            <span class="text-xs text-gray-500">Ver valor</span>
+          <!-- Ver u ocultar el resumen (todos; queda en su cuenta, aparte del de Inventario) -->
+          <label class="flex items-center gap-1.5 flex-shrink-0 cursor-pointer select-none">
+            <span class="text-xs text-gray-500">Ver resumen</span>
             <button
-              type="button" role="switch" :aria-checked="mostrarPlata" aria-label="Ver el valor en plata de la reserva"
+              type="button" role="switch" :aria-checked="mostrarPlata" aria-label="Ver el resumen de la reserva"
               :disabled="guardandoVerPlata" @click="alternarVerPlata"
               :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0 disabled:opacity-50',
                 mostrarPlata ? 'bg-blue-600' : 'bg-gray-300']"
@@ -872,7 +884,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
             </button>
           </label>
         </div>
-        <div class="grid grid-cols-3 gap-2 text-center mt-2">
+        <div v-if="mostrarPlata" class="grid grid-cols-3 gap-2 text-center mt-2">
           <div class="bg-gray-50 rounded-lg p-1.5">
             <p class="text-lg font-bold text-gray-800">{{ resumenReserva.cantidad_disponible }}</p>
             <p class="text-xs text-gray-400">En fábrica</p>

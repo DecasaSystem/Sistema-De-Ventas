@@ -1194,6 +1194,15 @@ escribiendo precios (Fase 1b).
   se guarda en su cuenta (`PATCH /auth/mi-inventario`, viaja en `/auth/me`), no en el aparato.
   Solo supervisores. La Reserva tiene su propio interruptor, aparte (mismo día, **subido a `main`**, migración `2026_11_17_000003_ver_valor_reserva_en_usuarios`, columna `ver_valor_reserva`, mismo PATCH con `ver_valor_reserva`). El Excel no se esconde. Revisado ese día que una unidad marcada como
   una versión suma el precio de esa versión y la sin marcar el general (test del sofá).
+  **2026-12-18 (usuario, sin subir, sin migración):** el interruptor de la Reserva ahora se llama "Ver
+  resumen", lo tiene **cualquier rol** que entre a la Reserva (antes solo salía con la plata, o sea al
+  supervisor) y apagado esconde **todo** lo de arriba (conteos, plata y por categoría), no solo la plata.
+  El servidor deja guardar `ver_valor_reserva` a cualquiera; `ver_valor` (Inventario) sigue solo de
+  supervisor. El resumen de Prefabricados no tiene interruptor. Mismo día: Reserva y Prefabricados cargan
+  la página siguiente solas al llegar al final (`composables/useCargarAlFinal.js`; Prefabricados tenía
+  botón "Ver más"). Trampa: el pane del navegador escondido no dispara `IntersectionObserver`; para
+  probar scroll infinito hay que mostrar el pane. Cambiar de pestaña en la Reserva remonta toda la vista
+  (`:key="route.fullPath"` en App.vue).
 - **Traslados: un supervisor también puede recibirlos** (dueño, 2026-11-07, **sin subir**, sin
   migración, rama `claude/traslado-modulo-inventario-f24b9e`). La Reserva como **destino** ya
   existía (2431961); como **origen no** (dueño: para eso está Surtir desde Reserva). Ahora quien
