@@ -71,7 +71,7 @@ const todosTabs = [
 ]
 
 const tabsVisibles = computed(() => {
-  if (auth.isSupervisor) return todosTabs
+  if (auth.puedeReportes) return todosTabs
   return todosTabs.filter(t => ['resumen', 'productos', 'cartera', 'produccion'].includes(t.id))
 })
 const tabActivo = ref('resumen')
@@ -331,8 +331,8 @@ async function cargarTodo() {
     const promises = [
       getPanel(p),
       getTendencia(p),
-      auth.isSupervisor ? getStatsVendedores(p) : Promise.resolve({ data: [] }),
-      auth.isSupervisor ? getStatsTiendas(p) : Promise.resolve({ data: [] }),
+      auth.puedeReportes ? getStatsVendedores(p) : Promise.resolve({ data: [] }),
+      auth.puedeReportes ? getStatsTiendas(p) : Promise.resolve({ data: [] }),
       getProductos({ ...p, limit: 10, tipo: ordenProductos.value }),
       getCartera(p),
       api.get('/reportes/retrasos', { params: tiendaFiltro.value ? { tienda_id: tiendaFiltro.value } : {} }),
@@ -709,7 +709,7 @@ onBeforeUnmount(() => {
         >Aplicar</button>
       </div>
       <!-- Tienda (solo supervisor) -->
-      <select v-if="auth.isSupervisor" v-model="tiendaFiltro" @change="cargarTodo"
+      <select v-if="auth.puedeReportes" v-model="tiendaFiltro" @change="cargarTodo"
         class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
         <option value="">Todas las tiendas</option>
         <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
@@ -811,7 +811,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- ══════ TAB: VENDEDORES ══════ -->
-      <div v-show="tabActivo === 'vendedores' && auth.isSupervisor" class="space-y-4">
+      <div v-show="tabActivo === 'vendedores' && auth.puedeReportes" class="space-y-4">
 
         <!-- Orden y filtros: mandan en la gráfica y en el ranking -->
         <div class="bg-white rounded-xl shadow-sm p-3 space-y-2">
@@ -933,7 +933,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- ══════ TAB: TIENDAS ══════ -->
-      <div v-show="tabActivo === 'tiendas' && auth.isSupervisor" class="space-y-4">
+      <div v-show="tabActivo === 'tiendas' && auth.puedeReportes" class="space-y-4">
 
         <!-- Esta pestaña es para comparar unas tiendas con otras, así que sale
              siempre completa. Si hay una tienda elegida arriba se dice, porque
@@ -1299,7 +1299,7 @@ onBeforeUnmount(() => {
       <!-- ══════ TAB: CARTERA ══════ -->
       <!-- La tienda elegida arriba manda: la lista y el Excel salen de ella. -->
       <div v-show="tabActivo === 'cartera'" class="space-y-3">
-        <SaldosAFavorLista v-if="auth.isSupervisor || auth.isFacturador" :tienda-id="tiendaFiltro" />
+        <SaldosAFavorLista v-if="auth.puedeReportes || auth.isFacturador" :tienda-id="tiendaFiltro" />
         <CarteraLista :ordenes="cartera" :tienda-id="tiendaFiltro" />
       </div>
 
@@ -1310,7 +1310,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- ══════ TAB: CANALES ══════ -->
-      <div v-show="tabActivo === 'canales' && auth.isSupervisor" class="space-y-4">
+      <div v-show="tabActivo === 'canales' && auth.puedeReportes" class="space-y-4">
 
         <div v-if="cargandoCanales" class="flex justify-center py-10">
           <IconoS class="w-6 h-6 text-blue-500" />
@@ -1385,7 +1385,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- ══════ TAB: CONDUCTORES ══════ -->
-      <div v-show="tabActivo === 'conductores' && auth.isSupervisor" class="space-y-3">
+      <div v-show="tabActivo === 'conductores' && auth.puedeReportes" class="space-y-3">
 
         <div v-if="cargandoConductores" class="flex justify-center py-10">
           <IconoS class="w-6 h-6 text-blue-500" />

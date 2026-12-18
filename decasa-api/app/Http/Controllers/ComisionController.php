@@ -4223,7 +4223,10 @@ class ComisionController extends Controller
         $titulos = [$titulo, "Día de pago ({$diaDePago}): comisiones de {$nombre}",
                     "Hoy se pagan las comisiones de {$nombre}"];
 
-        $supervisores = Usuario::where('rol', 'supervisor')->where('activo', true)
+        // A quien paga: los supervisores y a quien se le dio pagarlas.
+        $supervisores = Usuario::where('activo', true)
+            ->where(fn ($q) => $q->where('rol', 'supervisor')
+                ->when(\App\Support\Esquema::columna('usuarios', 'paga_comisiones'), fn ($q2) => $q2->orWhere('paga_comisiones', true)))
             ->where('acceso_comisiones', true)->get()
             ->reject(fn ($s) => \App\Models\Notificacion::where('usuario_id', $s->id)
                 ->where('tipo', 'comisiones')->whereIn('titulo', $titulos)->exists());

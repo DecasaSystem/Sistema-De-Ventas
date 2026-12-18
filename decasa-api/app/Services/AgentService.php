@@ -2635,7 +2635,7 @@ class AgentService
      */
     private function handleResumenFinanciero(array $args, Usuario $usuario): array
     {
-        if ($usuario->rol !== 'supervisor' || ! $usuario->acceso_finanzas) {
+        if (! PermisosAsistente::veFinanzas($usuario)) {
             return ['error' => 'No tienes acceso a Finanzas. Pídeselo a un supervisor con ese permiso.'];
         }
 
@@ -3216,7 +3216,7 @@ class AgentService
             'Finanzas'                   => ! PermisosAsistente::veFinanzas($usuario),
             'Costos (fichas técnicas)'   => ! PermisosAsistente::veCostos($usuario),
             'Interesados y Clientes de redes' => ! PermisosAsistente::veInteresados($usuario),
-            'Reportes de toda la empresa' => $usuario->rol !== 'supervisor',
+            'Reportes de toda la empresa' => ! $usuario->veReportes(),
         ]));
         $listaSinAcceso = $sinAcceso ? implode(', ', $sinAcceso) : 'ninguno';
 

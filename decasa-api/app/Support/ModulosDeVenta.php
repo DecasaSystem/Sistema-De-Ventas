@@ -32,8 +32,7 @@ final class ModulosDeVenta
      * y en la ficha varios ni salían si la persona no era vendedor.
      *
      * Van aparte de MODULOS porque no son ventas: sin la columna no vale "lo
-     * de antes" (comoAntes), vale apagado. Los delicados (Nómina, Costos,
-     * Finanzas…) no están: nunca vienen con el rol.
+     * de antes" (comoAntes), vale apagado.
      */
     public const DEL_DIA = [
         'acceso_produccion'  => 'Producción',
@@ -47,8 +46,42 @@ final class ModulosDeVenta
         'acceso_encargos'    => 'Encargos',
     ];
 
+    /**
+     * Lo demás que se da por persona y que desde el 2026-12-18 también puede
+     * traer un rol (usuario: "que yo cree otro rol, le ponga los módulos que
+     * yo quiera y lo configure como yo quiera, y se me cree tal cual"). Antes
+     * los delicados nunca venían con el rol; ahora los trae solo el rol al que
+     * el super admin se los ponga.
+     *
+     * No están: "Reglas de bonificación" (la da únicamente quien ya la tiene)
+     * ni la marca de super admin.
+     */
+    public const DELICADOS = [
+        'edita_catalogo'    => 'Editar el catálogo',
+        'acceso_despacho'   => 'Despacho',
+        'facturacion'       => 'Facturación electrónica',
+        'acceso_costos'     => 'Costos',
+        'acceso_comisiones' => 'Bonificaciones',
+        'paga_comisiones'   => 'Bonificaciones: pagar',
+        'acceso_nomina'     => 'Nómina',
+        'acceso_finanzas'   => 'Finanzas',
+        'acceso_reportes'   => 'Reportes',
+    ];
+
+    /** Permisos sueltos y la configuración de adentro de un módulo. */
+    public const CONFIGURACION = [
+        'acceso_entregas'     => 'Entrega directa',
+        'acceso_redes'        => 'Redes',
+        'asigna_fechas'       => 'Asignar fechas de entrega',
+        'puede_fv2_sin_iva'   => 'FV2 sin restar el IVA',
+        've_todas_ordenes'    => 'Ve todas las órdenes',
+        'ordenes_solo_suyas'  => 'Órdenes: solo las suyas',
+        'gestiona_produccion' => 'Producción: la maneja',
+        'revisa_encargos'     => 'Encargos: hace las revisiones',
+    ];
+
     /** Todo lo que puede venir con un rol. */
-    public const TODOS = self::MODULOS + self::DEL_DIA;
+    public const TODOS = self::MODULOS + self::DEL_DIA + self::DELICADOS + self::CONFIGURACION;
 
     /** Los roles que nunca los tuvieron en pantalla. */
     public const SIN_VENTAS_ANTES = ['conductor', 'despachador'];
@@ -86,7 +119,8 @@ final class ModulosDeVenta
                          'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores'],
         'supervisor' => ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
                          'acceso_caja', 'acceso_consultas_costo', 'acceso_estadisticas',
-                         'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores'],
+                         'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores',
+                         'asigna_fechas', 'edita_catalogo'],
     ];
 
     /** Las columnas que existen de verdad (las pruebas montan el esquema a mano). */
@@ -138,6 +172,19 @@ final class ModulosDeVenta
     }
 
     /**
+     * Lo que esta persona tiene distinto de lo que trae su rol, mirando sus
+     * columnas y no lo anotado: lo que se prendió por otro camino (Encargos →
+     * quién revisa) también es suyo y no se puede perder al recalcular.
+     */
+    public static function ajustesDe(\App\Models\Usuario $u, array $delRol): array
+    {
+        if ($u->no_usa_programa) return [];
+
+        return self::ajustesPara($delRol, collect(self::columnas())
+            ->mapWithKeys(fn ($c) => [$c => (bool) $u->getAttribute($c)])->all());
+    }
+
+    /**
      * Vuelve a poner las columnas de una persona según su rol y sus ajustes.
      * Las columnas son lo que lee todo el código (middleware, pantallas); el
      * rol y los ajustes son de dónde salen.
@@ -156,10 +203,10 @@ final class ModulosDeVenta
         }
         // Hacer las revisiones necesita el módulo abierto, y mandar en el
         // taller necesita verlo.
-        if ($u->revisa_encargos && ! $u->no_usa_programa && array_key_exists('acceso_encargos', $quedan)) {
+        if (($quedan['revisa_encargos'] ?? $u->revisa_encargos) && ! $u->no_usa_programa && array_key_exists('acceso_encargos', $quedan)) {
             $quedan['acceso_encargos'] = true;
         }
-        if (array_key_exists('acceso_produccion', $quedan) && ! $quedan['acceso_produccion'] && $u->gestiona_produccion) {
+        if (array_key_exists('acceso_produccion', $quedan) && ! $quedan['acceso_produccion'] && ($quedan['gestiona_produccion'] ?? $u->gestiona_produccion)) {
             $quedan['gestiona_produccion'] = false;
         }
 

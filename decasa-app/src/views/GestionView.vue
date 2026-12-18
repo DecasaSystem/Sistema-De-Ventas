@@ -7,7 +7,8 @@ import { getTiendasAdmin, crearTienda, actualizarTienda, eliminarTienda } from '
 import CerrarTiendaModal from '@/components/gestion/CerrarTiendaModal.vue'
 import { getRoles, crearRol, actualizarRol, eliminarRol } from '@/api/roles'
 import { useAuthStore } from '@/stores/auth'
-import { MODULOS_DE_VENTA, MODULOS_DEL_DIA, MODULOS_DEL_ROL, modulosDelRol } from '@/utils/modulosDeVenta'
+import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
+import { NOMBRE_DE_CAMPO, modulosDeArranque, modulosDelRol, modulosParaGuardar } from '@/utils/modulosDeVenta'
 import {
   Cog6ToothIcon,
   BuildingStorefrontIcon,
@@ -61,19 +62,18 @@ const roles         = ref([])
 const cargandoRoles = ref(true)
 const mostrarFormRol = ref(false)
 const editandoRol    = ref(null)
-const formRol         = ref({ nombre: '', arquetipo: 'vendedor', modulos_venta: modulosDelRol({ arquetipo: 'vendedor' }) })
+// `modulos`: campo => prendido, la misma forma de la ficha del trabajador.
+const formRol         = ref({ nombre: '', arquetipo: 'vendedor', modulos: modulosDeArranque({ arquetipo: 'vendedor' }) })
 // Rangos: con super admin, los roles los crea y los cambia solo él (el
 // servidor lo vuelve a mirar). Sin super admin, como antes.
 const auth = useAuthStore()
 const puedeTocarRoles = computed(() => !auth.usuario?.hay_super_admin || !!auth.usuario?.es_super_admin)
-const nombreModulo = (c) => MODULOS_DEL_ROL.find(m => m.campo === c)?.nombre ?? c
-function alternarModuloRol(c) {
-  const l = formRol.value.modulos_venta
-  formRol.value.modulos_venta = l.includes(c) ? l.filter(x => x !== c) : [...l, c]
-}
+const nombreModulo = (c) => NOMBRE_DE_CAMPO[c] ?? c
+const modulosDelFormRol = () => Object.entries(modulosParaGuardar(formRol.value.modulos, { arquetipo: formRol.value.arquetipo, paraRol: true }))
+  .filter(([c, v]) => v && c !== 'acceso_reglas_comision').map(([c]) => c)
 // En un rol nuevo, los módulos arrancan con los de su tipo.
 function alCambiarTipoDeRol() {
-  if (!editandoRol.value) formRol.value.modulos_venta = [...modulosDelRol({ arquetipo: formRol.value.arquetipo })]
+  if (!editandoRol.value) formRol.value.modulos = modulosDeArranque({ arquetipo: formRol.value.arquetipo })
 }
 const guardandoRol    = ref(false)
 
@@ -96,13 +96,13 @@ function etiquetaArquetipo(valor) {
 
 function abrirNuevoRol() {
   editandoRol.value = null
-  formRol.value = { nombre: '', arquetipo: 'vendedor', modulos_venta: modulosDelRol({ arquetipo: 'vendedor' }) }
+  formRol.value = { nombre: '', arquetipo: 'vendedor', modulos: modulosDeArranque({ arquetipo: 'vendedor' }) }
   mostrarFormRol.value = true
 }
 
 function abrirEditarRol(r) {
   editandoRol.value = r.id
-  formRol.value = { nombre: r.nombre, arquetipo: r.arquetipo, modulos_venta: [...modulosDelRol(r)] }
+  formRol.value = { nombre: r.nombre, arquetipo: r.arquetipo, modulos: modulosDeArranque(r) }
   mostrarFormRol.value = true
 }
 
@@ -111,14 +111,25 @@ async function guardarRol() {
     toast.error('El nombre es obligatorio')
     return
   }
+  const modulos = modulosDelFormRol()
+  // Cambiar lo que trae un rol les cambia a todos los que lo tienen.
+  const rol = roles.value.find(r => r.id === editandoRol.value)
+  const de = rol ? modulosDelRol(rol) : []
+  const da = modulos.filter(c => !de.includes(c)).map(nombreModulo)
+  const quita = de.filter(c => !modulos.includes(c)).map(nombreModulo)
+  if (rol?.usuarios_count > 0 && (da.length || quita.length)) {
+    const n = rol.usuarios_count
+    const detalle = [da.length && `Se prende: ${da.join(', ')}.`, quita.length && `Se apaga: ${quita.join(', ')}.`].filter(Boolean).join(' ')
+    if (!await confirmar(`¿Cambiar el rol "${rol.nombre}"? Lo ${n === 1 ? 'tiene 1 trabajador' : `tienen ${n} trabajadores`} y les cambia de una. ${detalle} Lo que le ajustaste a cada uno en su ficha no se toca.`, { boton: 'Cambiar', tono: 'aviso' })) return
+  }
   guardandoRol.value = true
   try {
     if (editandoRol.value) {
       // El arquetipo no se puede cambiar después de creado.
-      await actualizarRol(editandoRol.value, { nombre: formRol.value.nombre.trim(), modulos_venta: formRol.value.modulos_venta })
+      await actualizarRol(editandoRol.value, { nombre: formRol.value.nombre.trim(), modulos_venta: modulos })
       toast.success('Rol actualizado')
     } else {
-      await crearRol({ nombre: formRol.value.nombre.trim(), arquetipo: formRol.value.arquetipo, modulos_venta: formRol.value.modulos_venta })
+      await crearRol({ nombre: formRol.value.nombre.trim(), arquetipo: formRol.value.arquetipo, modulos_venta: modulos })
       toast.success('Rol creado')
     }
     mostrarFormRol.value = false
@@ -334,7 +345,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="font-semibold text-sm text-gray-800 truncate">{{ r.nombre }}</p>
-              <p class="text-xs text-gray-500 mt-0.5">{{ etiquetaArquetipo(r.arquetipo) }}</p>
+              <p class="text-xs text-gray-500 mt-0.5">
+                {{ etiquetaArquetipo(r.arquetipo) }}<template v-if="r.usuarios_count"> · {{ r.usuarios_count }} {{ r.usuarios_count === 1 ? 'trabajador' : 'trabajadores' }}</template>
+              </p>
               <p v-if="modulosDelRol(r).length" class="text-[11px] text-gray-400 mt-1">Trae: {{ modulosDelRol(r).map(nombreModulo).join(' · ') }}</p>
             </div>
             <div v-if="puedeTocarRoles" class="flex items-center gap-1 shrink-0">
@@ -391,7 +404,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                     :disabled="!!editandoRol"
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow disabled:bg-gray-50 disabled:text-gray-400"
                   >
-                    <option v-for="a in ARQUETIPOS" :key="a.valor" :value="a.valor">{{ a.etiqueta }}</option>
+                    <option v-for="a in ARQUETIPOS.filter(x => editandoRol || x.valor !== 'despachador')" :key="a.valor" :value="a.valor">{{ a.etiqueta }}</option>
                   </select>
                   <p class="text-[11px] text-gray-400 mt-1">
                     {{ editandoRol ? 'No se puede cambiar después de creado.' : 'Define el cálculo de bonificaciones, caja y demás — elige el que más se parezca al puesto real.' }}
@@ -399,18 +412,11 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                 </div>
                 <div>
                   <p class="block text-xs font-semibold text-gray-500 mb-1.5">Módulos que trae</p>
-                  <div v-for="g in [{ titulo: 'Ventas', modulos: MODULOS_DE_VENTA }, { titulo: 'Fábrica e inventario', modulos: MODULOS_DEL_DIA }]" :key="g.titulo" class="border border-gray-200 rounded-xl px-3 py-2 mb-2">
-                    <p class="text-xs text-gray-400 mb-0.5">{{ g.titulo }}</p>
-                    <label v-for="m in g.modulos" :key="m.campo" class="flex items-center gap-2.5 py-1 cursor-pointer">
-                      <input type="checkbox" :checked="formRol.modulos_venta.includes(m.campo)" @change="alternarModuloRol(m.campo)" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                      <span class="text-sm text-gray-700">{{ m.nombre }}</span>
-                    </label>
-                  </div>
-                  <p class="text-[11px] text-gray-400 mt-1">
-                    Le salen a todos los que tienen este rol. A cada persona se le puede agregar o quitar
-                    en su ficha; lo que no se le cambió sigue al rol. Lo delicado (Nómina, Costos,
-                    Bonificaciones…) no viene con el rol: se da persona por persona.
+                  <p class="text-xs text-gray-500 mb-2">
+                    Al crear un trabajador con este rol arranca con esto. En su ficha se le puede agregar o quitar
+                    lo que sea, solo a él.
                   </p>
+                  <ListaDeModulos :form="formRol.modulos" :rol="{ arquetipo: formRol.arquetipo }" para-rol />
                 </div>
               </div>
 

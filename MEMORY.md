@@ -53,12 +53,22 @@ supervisor pide aprobación para cambios de plata. **Una regla nueva se escribe 
 nunca "si es vendedor".** Por defecto mío (**falta confirmar**): quien no es vendedor pero vendió la orden
 (ebanista independiente, "apto para ventas") la sigue cobrando y editando.
 
-**Módulos por trabajador, lo que sigue** (`docs/analisis-modulos-por-trabajador.md`, pasos 3 y 5 sin
-hacer). Decidido por el usuario el 2026-12-18: el alcance en Órdenes se escoge al dar el módulo (sin
+**Módulos por trabajador, lo que sigue** (`docs/analisis-modulos-por-trabajador.md`, falta el resto del
+paso 3: tienda en Caja y Nueva orden, Inventario ver o cambiar). Decidido por el usuario el 2026-12-18: el alcance en Órdenes se escoge al dar el módulo (sin
 escoger: todas, solo mirar); quien las ve, ve **toda** la información (precios, pagos, cliente); quien no
 es vendedor ni supervisor no cobra ni edita; el **Operario trae** Producción, Telas, Reserva, Surtir,
-Compras, Proveedores, Encargos, Herramientas e Inventario, y el resto se le puede activar. Sin responder:
-Finanzas, Reportes y pagar Bonificaciones a quien no es supervisor, y si un supervisor normal sigue dando los delicados.
+Compras, Proveedores, Encargos, Herramientas e Inventario, y el resto se le puede activar.
+
+**Un rol guardado con lo que uno quiera** (usuario, 2026-12-18: "que yo cree otro rol, le ponga los módulos que yo
+quiera y lo configure, y luego lo elija y se me cree tal cual", **en `develop`, sin desplegar**, trae **migración**
+`2026_12_18_000003_el_rol_puede_traer_todo`: agrega `usuarios.acceso_reportes` y `paga_comisiones`, y anota como ajuste
+lo que cada uno ya tiene). **Cambia la decisión del 2026-11-19**: lo delicado ya puede venir con un rol. Finanzas,
+Reportes y pagar Bonificaciones se le pueden dar a quien no es supervisor, a los que él escoja; un supervisor normal
+sigue dando los delicados (con aviso al super admin). Por defecto mío (**falta confirmar**): cambiar las reglas de
+bonificación no viene con ningún rol; "También las paga" cubre además metas, equipos, abonos y anticipos, y puede
+pagarse lo suyo; Finanzas da todo el módulo, no solo mirar; editar un rol les cambia de una a todos los que lo tienen,
+menos lo ajustado a mano; la migración apaga Finanzas a quien no es supervisor (esa marca no le servía) para que no se
+le abra sola. **Un permiso nuevo por persona va en `ModulosDeVenta::TODOS`**, o no lo podrá traer un rol.
 
 **Cualquier módulo a cualquier trabajador** (usuario, 2026-12-18, pasos 2 y 4, **en `develop`, sin desplegar**, trae **migración**
 `2026_12_18_000001_el_rol_trae_mas_modulos`, no crea columnas). Una sola lista en crear y editar

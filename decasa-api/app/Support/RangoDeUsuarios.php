@@ -37,7 +37,7 @@ final class RangoDeUsuarios
         'acceso_compras', 'lleva_encargos', 'acceso_encargos', 'revisa_encargos',
         'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones', 'acceso_caja',
         'acceso_consultas_costo', 'acceso_estadisticas', 'asigna_fechas', 'edita_catalogo',
-        'acceso_traslado',
+        'acceso_traslado', 'acceso_reportes', 'paga_comisiones',
     ];
 
     /** Los delicados: cuando alguien que no es super admin los da, se le avisa al super admin. */
@@ -45,9 +45,11 @@ final class RangoDeUsuarios
         'facturacion'            => 'Facturación',
         'acceso_costos'          => 'Costos',
         'acceso_comisiones'      => 'Bonificaciones',
+        'paga_comisiones'        => 'Pagar bonificaciones',
         'acceso_reglas_comision' => 'Reglas de bonificación',
         'acceso_nomina'          => 'Nómina',
         'acceso_finanzas'        => 'Finanzas',
+        'acceso_reportes'        => 'Reportes',
         'acceso_compras'         => 'Compras',
         'acceso_despacho'        => 'Despacho',
         'edita_catalogo'         => 'Editar catálogo (precios)',

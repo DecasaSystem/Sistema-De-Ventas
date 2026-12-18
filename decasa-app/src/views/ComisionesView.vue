@@ -1882,6 +1882,7 @@ onMounted(() => {
       </h1>
       <div class="flex items-center gap-2 shrink-0">
         <button
+          v-if="auth.pagaComisiones"
           @click="abrirHojaMetas"
           class="flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 bg-white rounded-lg px-2.5 py-1.5 hover:bg-gray-50"
         >
@@ -1912,6 +1913,7 @@ onMounted(() => {
           <div v-if="menuMas"
                class="absolute right-0 mt-1 w-56 z-40 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
             <button
+              v-if="auth.pagaComisiones"
               @click="menuMas = false; recalcular()"
               :disabled="recalculando"
               class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-gray-700 hover:bg-gray-50 disabled:opacity-60"
@@ -2550,7 +2552,7 @@ onMounted(() => {
 
               <!-- Botón pagar todas las listas -->
               <button
-                v-if="r.listas > 0"
+                v-if="r.listas > 0 && auth.pagaComisiones"
                 @click="pagarTodasListas(r)"
                 :disabled="pagandoListas === claveFila(r)"
                 class="mt-3 w-full flex items-center justify-between bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl px-4 py-2.5 transition-colors"
@@ -2910,6 +2912,7 @@ onMounted(() => {
               <p v-for="(t, i) in cobrosDeMasTexto(p)" :key="'demas' + i" class="text-[11px] text-red-600 mt-1">{{ t }}</p>
 
               <button
+                v-if="auth.pagaComisiones"
                 @click="pagarPersona(p)"
                 :disabled="pagandoListas === clavePersona(p)"
                 class="mt-3 w-full flex items-center justify-between bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl px-4 py-2.5 transition-colors"
@@ -2924,7 +2927,7 @@ onMounted(() => {
               <!-- Pagar un mes y después el otro: solo el más viejo, que es
                    el único que se puede pagar sin saltarse ninguno. -->
               <button
-                v-if="mesesDe(p).length > 1"
+                v-if="mesesDe(p).length > 1 && auth.pagaComisiones"
                 type="button"
                 @click="pagarPersona(p, true)"
                 :disabled="pagandoListas === clavePersona(p) + '_mes'"
@@ -2939,7 +2942,7 @@ onMounted(() => {
                 Se paga primero {{ nombreMes(p.bloques[0].mes) }}. Queda un recibo por mes.
               </p>
               <button
-                v-if="auth.usuario?.rol === 'supervisor' && p.entregar > 0"
+                v-if="auth.pagaComisiones && p.entregar > 0"
                 type="button"
                 @click="abrirAbono(p)"
                 class="mt-2 w-full text-xs font-semibold text-green-700 hover:text-green-800 border border-green-200 rounded-lg py-2"
@@ -3136,7 +3139,7 @@ onMounted(() => {
               </span>
               <div class="flex items-center gap-2">
                 <button
-                  v-if="c.estado_calculado === 'lista' && !['independiente_5', 'bolson_restauraciones'].includes(c.forma_pago)"
+                  v-if="c.estado_calculado === 'lista' && auth.pagaComisiones && !['independiente_5', 'bolson_restauraciones'].includes(c.forma_pago)"
                   @click="pagar(c.id)"
                   :disabled="pagando === c.id"
                   class="flex items-center gap-1 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg px-3 py-1.5 transition-colors disabled:opacity-50"
@@ -3149,7 +3152,7 @@ onMounted(() => {
                   <span v-if="c.pagada_por">por {{ c.pagada_por?.nombre }}</span>
                 </span>
                 <button
-                  v-if="c.estado_calculado === 'pagada' && auth.usuario?.rol === 'supervisor'"
+                  v-if="c.estado_calculado === 'pagada' && auth.pagaComisiones"
                   @click="deshacerPago(c)"
                   :disabled="deshaciendo === c.id"
                   class="text-[11px] font-semibold text-red-600 hover:text-red-800 disabled:opacity-50"
@@ -3624,7 +3627,7 @@ onMounted(() => {
                     <p class="text-[11px] font-semibold text-gray-700 shrink-0">Se liquida</p>
                     <select
                       :value="m.periodicidad || 'mensual'"
-                      :disabled="guardandoPeriodicidad === m.tienda_id || auth.usuario?.rol !== 'supervisor'"
+                      :disabled="guardandoPeriodicidad === m.tienda_id || !auth.pagaComisiones"
                       @change="cambiarPeriodicidad(m, $event.target.value)"
                       class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-indigo-400 disabled:opacity-50"
                     >
@@ -3861,7 +3864,7 @@ onMounted(() => {
                 </p>
 
                 <!-- Activar / cambiar / apagar -->
-                <div v-if="auth.usuario?.rol === 'supervisor'" class="flex flex-wrap items-end gap-2 p-2.5 rounded-lg bg-gray-50">
+                <div v-if="auth.pagaComisiones" class="flex flex-wrap items-end gap-2 p-2.5 rounded-lg bg-gray-50">
                   <div class="flex-1 min-w-[140px]">
                     <p class="text-[11px] text-gray-400 mb-0.5">Vendedor</p>
                     <select v-model="formAnticipo.vendedor_id" class="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white">
@@ -3905,7 +3908,7 @@ onMounted(() => {
                       <p class="text-[11px] text-gray-400">Debe</p>
                       <p :class="['text-sm font-bold tabular-nums', a.debe > 0 ? 'text-red-600' : 'text-gray-400']">{{ cop(a.debe) }}</p>
                       <button
-                        v-if="auth.usuario?.rol === 'supervisor'"
+                        v-if="auth.pagaComisiones"
                         @click="editarConfigAnticipo(a)"
                         class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
                       >Cambiar</button>
@@ -3927,12 +3930,12 @@ onMounted(() => {
                           {{ m.tipo === 'anticipo' ? '+' : '−' }}{{ cop(m.monto) }}
                         </span>
                         <button
-                          v-if="m.es_abono && auth.usuario?.rol === 'supervisor'"
+                          v-if="m.es_abono && auth.pagaComisiones"
                           @click="quitarAbono(a, m)"
                           class="text-[11px] font-semibold text-red-600 hover:text-red-800"
                         >Quitar</button>
                         <button
-                          v-else-if="m.tipo === 'anticipo' && !m.es_cobro_de_mas && auth.usuario?.rol === 'supervisor'"
+                          v-else-if="m.tipo === 'anticipo' && !m.es_cobro_de_mas && auth.pagaComisiones"
                           @click="corregirAnticipoMes(a, m.mes, m.monto)"
                           class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
                         >Editar</button>
@@ -3940,7 +3943,7 @@ onMounted(() => {
                     </div>
                   </div>
                   <button
-                    v-if="auth.usuario?.rol === 'supervisor'"
+                    v-if="auth.pagaComisiones"
                     @click="corregirAnticipoMes(a, null, 0)"
                     class="mt-1.5 text-[11px] font-semibold text-gray-500 hover:text-gray-700"
                   >+ Anotar un mes distinto</button>

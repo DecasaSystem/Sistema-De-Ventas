@@ -64,6 +64,8 @@ class Usuario extends Authenticatable
         'acceso_nomina',
         // Ve Finanzas (además de ser supervisor): la utilidad de la empresa.
         'acceso_finanzas',
+        'acceso_reportes',
+        'paga_comisiones',
         'acceso_compras',
         // Vender como módulos (App\Support\ModulosDeVenta).
         'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
@@ -153,6 +155,8 @@ class Usuario extends Authenticatable
             'acceso_reserva'      => 'boolean',
             'acceso_nomina'       => 'boolean',
             'acceso_finanzas'     => 'boolean',
+            'acceso_reportes'     => 'boolean',
+            'paga_comisiones'     => 'boolean',
             'acceso_compras'      => 'boolean',
             'acceso_nueva_orden'     => 'boolean',
             'acceso_ordenes'         => 'boolean',
@@ -433,6 +437,7 @@ class Usuario extends Authenticatable
             || (bool) $this->acceso_costos
             || (bool) $this->acceso_comisiones
             || (bool) $this->acceso_finanzas
+            || (bool) $this->acceso_reportes
             || $this->gestionaProduccion()
             // Última: puede ir a la base a buscar qué pasos lleva.
             || $this->veProduccion();
@@ -455,6 +460,11 @@ class Usuario extends Authenticatable
 
     public function tienePermiso(string $columna): bool
     {
+        // Reportes y pagar bonificaciones: el supervisor siempre, como antes;
+        // a los demás se les da (usuario, 2026-12-18).
+        if (in_array($columna, ['acceso_reportes', 'paga_comisiones'], true) && $this->rol === 'supervisor') {
+            return true;
+        }
         if (ModulosDeVenta::es($columna) && ! array_key_exists($columna, $this->getAttributes())) {
             return ModulosDeVenta::comoAntes($this->rol);
         }
@@ -468,6 +478,12 @@ class Usuario extends Authenticatable
         }
 
         return (bool) $this->getAttribute($columna);
+    }
+
+    /** ¿Ve las cifras de toda la empresa (Reportes)? Sin esto, solo lo suyo. */
+    public function veReportes(): bool
+    {
+        return $this->tienePermiso('acceso_reportes');
     }
 
     /**

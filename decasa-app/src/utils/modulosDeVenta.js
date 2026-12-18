@@ -3,8 +3,9 @@
  * editar, sea cual sea su rol (usuario, 2026-12-18). Antes cada pantalla
  * escondía unos según el rol, y a un Operario solo se le podían dar algunos.
  *
- * Los de venta y los del día a día pueden venir con el rol: es lo mismo que
- * App\Support\ModulosDeVenta en el servidor. Los demás se dan por persona.
+ * Cualquiera puede venir con el rol, con su configuración: la lista es la misma
+ * de App\Support\ModulosDeVenta en el servidor. Solo "Cambia las reglas" se da
+ * siempre persona por persona.
  */
 export const MODULOS_DE_VENTA = [
   { campo: 'acceso_nueva_orden',     nombre: 'Nueva orden',     ayuda: 'Crear órdenes de venta.' },
@@ -29,15 +30,12 @@ export const MODULOS_DEL_DIA = [
   { campo: 'acceso_encargos',    nombre: 'Encargos',         ayuda: 'Ver quién responde por qué herramienta. Solo mirar.' },
 ]
 
-/** Todo lo que puede venir con un rol. */
-export const MODULOS_DEL_ROL = [...MODULOS_DE_VENTA, ...MODULOS_DEL_DIA]
-
 /**
  * La lista completa de la ficha, por grupos. Cada módulo se da solo, sin
  * depender de otro; lo de adentro (`dentro`) es configuración de ese módulo y
  * sale al prenderlo. `nota(ctx)` avisa lo que cambia según quién es la
- * persona, y `bloqueo(ctx)` dice por qué no se le puede dar (solo lo que el
- * servidor de verdad no deja). ctx = { arquetipo, sinTienda }.
+ * persona, y `si(ctx)` dice a quién le aplica.
+ * ctx = { arquetipo, sinTienda, editando, paraRol }.
  */
 const conExtras = (lista, extras) => lista.map(m => ({ ...m, ...(extras[m.campo] ?? {}) }))
 const noEsSupervisor = (c) => c.arquetipo !== 'supervisor'
@@ -62,11 +60,11 @@ export const GRUPOS_DE_MODULOS = [
           }],
         },
         acceso_caja: {
-          nota: (c) => c.sinTienda ? 'No tiene tienda: la caja le sale en $0 y no deja registrar movimientos.' : '',
+          nota: (c) => c.sinTienda && !c.paraRol ? 'No tiene tienda: la caja le sale en $0 y no deja registrar movimientos.' : '',
         },
       }),
       { campo: 'acceso_entregas', nombre: 'Entrega directa', ayuda: 'Entregar sin conductor una orden: pide foto, comprobante y acta.',
-        nota: (c) => c.arquetipo === 'supervisor' ? '' : c.sinTienda ? 'No tiene tienda: no va a poder entregar ninguna.' : 'Solo las que vendió en su tienda.' },
+        nota: (c) => c.arquetipo === 'supervisor' ? '' : c.sinTienda && !c.paraRol ? 'No tiene tienda: no va a poder entregar ninguna.' : 'Solo las que vendió en su tienda.' },
       { campo: 'acceso_redes', nombre: 'Redes', ayuda: 'Las conversaciones de WhatsApp e Instagram. Incluye Métricas para el supervisor.' },
     ],
   },
@@ -86,7 +84,7 @@ export const GRUPOS_DE_MODULOS = [
   },
   {
     titulo: 'Delicados',
-    ayuda: 'Plata y datos de la empresa. Nunca vienen con el rol: se dan persona por persona.',
+    ayuda: 'Plata y datos de la empresa. Dalos solo a quien de verdad los necesite.',
     modulos: [
       { campo: 'edita_catalogo', nombre: 'Editar el catálogo', ayuda: 'Cambia precio, nombre y fotos de los productos en Inventario.' },
       { campo: 'acceso_despacho', nombre: 'Despacho', ayuda: 'Asignar conductores, armar rutas y ver el historial de entregas.' },
@@ -94,17 +92,18 @@ export const GRUPOS_DE_MODULOS = [
       { campo: 'acceso_costos', nombre: 'Costos', ayuda: 'Lo que cuesta fabricar: recetas, materiales y tarifas.' },
       {
         campo: 'acceso_comisiones', nombre: 'Bonificaciones', ayuda: 'Ver las bonificaciones de todos los vendedores.',
-        nota: (c) => noEsSupervisor(c) ? 'Solo para mirar: pagar, metas y anticipos son de un supervisor.' : 'También paga, pone metas y registra anticipos.',
+        nota: (c) => noEsSupervisor(c) ? '' : 'También paga, pone metas y registra anticipos.',
         dentro: [{
+          campo: 'paga_comisiones', nombre: 'También las paga', si: noEsSupervisor,
+          ayuda: 'Marca pagos (también los suyos, si tiene), registra abonos y anticipos, y cambia metas y equipos. Sin esto, solo mira.',
+        }, {
           campo: 'acceso_reglas_comision', nombre: 'Cambia las reglas', si: (c) => c.editando && !noEsSupervisor(c),
           ayuda: 'Porcentajes, día de pago y demás. Solo lo da o lo quita quien ya lo tiene.',
         }],
       },
       { campo: 'acceso_nomina', nombre: 'Nómina', ayuda: 'Sueldos, pagos, préstamos y prestaciones de todos los trabajadores.' },
-      {
-        campo: 'acceso_finanzas', nombre: 'Finanzas', ayuda: 'Cuánto gana o pierde la empresa, gastos y proyecciones.',
-        bloqueo: (c) => noEsSupervisor(c) ? 'Por ahora solo se le puede dar a un supervisor.' : '',
-      },
+      { campo: 'acceso_reportes', nombre: 'Reportes', si: noEsSupervisor, ayuda: 'Ventas, tiendas, vendedores, cartera y conductores de toda la empresa.' },
+      { campo: 'acceso_finanzas', nombre: 'Finanzas', ayuda: 'Cuánto gana o pierde la empresa. También registra gastos, cierra meses y cambia los ajustes.' },
     ],
   },
 ]
@@ -113,15 +112,22 @@ export const GRUPOS_DE_MODULOS = [
 export const CAMPOS_DE_MODULOS = GRUPOS_DE_MODULOS.flatMap(g =>
   g.modulos.flatMap(m => [m.campo, ...(m.dentro ?? []).map(d => d.campo)]))
 
+/** Todo lo que puede traer un rol (ModulosDeVenta::TODOS). */
+export const CAMPOS_DEL_ROL = CAMPOS_DE_MODULOS.filter(c => c !== 'acceso_reglas_comision')
+
+/** Cómo se llama cada uno, para escribirlos en una línea. */
+export const NOMBRE_DE_CAMPO = Object.fromEntries(GRUPOS_DE_MODULOS.flatMap(g =>
+  g.modulos.flatMap(m => [[m.campo, m.nombre], ...(m.dentro ?? []).map(d => [d.campo, `${m.nombre}: ${d.nombre.toLowerCase()}`])])))
+
 /**
  * Lo que se manda al servidor: cada interruptor como está, menos lo que no
- * aplica (lo bloqueado, lo de adentro de un módulo apagado, y todo si la
+ * aplica (lo que no es de su rol, lo de adentro de un módulo apagado, y todo si la
  * persona no usa el programa).
  */
 export function modulosParaGuardar(form, ctx) {
   const out = {}
   for (const m of GRUPOS_DE_MODULOS.flatMap(g => g.modulos)) {
-    out[m.campo] = !form.no_usa_programa && !!form[m.campo] && !m.bloqueo?.(ctx)
+    out[m.campo] = !form.no_usa_programa && !!form[m.campo] && (m.si?.(ctx) ?? true)
     for (const d of m.dentro ?? []) {
       out[d.campo] = out[m.campo] && !!form[d.campo] && (d.si?.(ctx) ?? true)
     }
@@ -141,6 +147,7 @@ const DEL_ARQUETIPO = {
   supervisor: [
     ...MODULOS_DE_VENTA.map(m => m.campo),
     'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores',
+    'asigna_fechas', 'edita_catalogo',
   ],
 }
 
@@ -154,5 +161,5 @@ export const modulosDelRol = (rol) =>
  */
 export const modulosDeArranque = (rol, ajustes = {}) => {
   const del = modulosDelRol(rol)
-  return Object.fromEntries(MODULOS_DEL_ROL.map(m => [m.campo, m.campo in ajustes ? !!ajustes[m.campo] : del.includes(m.campo)]))
+  return Object.fromEntries(CAMPOS_DEL_ROL.map(c => [c, c in ajustes ? !!ajustes[c] : del.includes(c)]))
 }

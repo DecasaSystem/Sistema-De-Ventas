@@ -64,8 +64,8 @@ class PermisosAsistente
         'guiar_en_la_app',
     ];
 
-    /** Lo de toda la empresa que en la app solo ve el supervisor (Reportes). */
-    private const SOLO_SUPERVISOR = [
+    /** Lo de toda la empresa: supervisor o quien tiene Reportes. */
+    private const DE_REPORTES = [
         'reporte_ventas',
         'reporte_vendedores',
     ];
@@ -79,8 +79,8 @@ class PermisosAsistente
 
         $lista = self::BASICAS;
 
-        if ($usuario->rol === 'supervisor') {
-            $lista = array_merge($lista, self::SOLO_SUPERVISOR);
+        if ($usuario->veReportes()) {
+            $lista = array_merge($lista, self::DE_REPORTES);
         }
         if (self::veComisiones($usuario)) {
             $lista[] = 'consultar_comisiones';
@@ -110,10 +110,10 @@ class PermisosAsistente
         return (bool) $usuario->acceso_comisiones;
     }
 
-    /** Igual que la ruta /finanzas: supervisor Y acceso_finanzas. */
+    /** Igual que la ruta /finanzas: la bandera, sea cual sea el rol. */
     public static function veFinanzas(Usuario $usuario): bool
     {
-        return $usuario->rol === 'supervisor' && (bool) $usuario->acceso_finanzas;
+        return (bool) $usuario->acceso_finanzas;
     }
 
     /** Costos de fabricación (fichas técnicas): la bandera, para nadie automático. */
@@ -122,10 +122,10 @@ class PermisosAsistente
         return (bool) $usuario->acceso_costos;
     }
 
-    /** Interesados / Clientes de redes: Reportes del supervisor o el módulo Redes. */
+    /** Interesados / Clientes de redes: Reportes o el módulo Redes. */
     public static function veInteresados(Usuario $usuario): bool
     {
-        return $usuario->rol === 'supervisor' || (bool) $usuario->acceso_redes;
+        return $usuario->veReportes() || (bool) $usuario->acceso_redes;
     }
 
     /** El mensaje que recibe el modelo cuando pide algo que no le toca. */

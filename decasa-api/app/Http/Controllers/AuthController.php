@@ -187,6 +187,8 @@ class AuthController extends Controller
             'acceso_reserva'     => (bool) $usuario->acceso_reserva,
             'acceso_nomina'      => (bool) $usuario->acceso_nomina,
             'acceso_finanzas'    => (bool) $usuario->acceso_finanzas,
+            'acceso_reportes'    => $usuario->veReportes(),
+            'paga_comisiones'    => $usuario->tienePermiso('paga_comisiones'),
             'acceso_compras'     => (bool) $usuario->acceso_compras,
             // Rangos: la pantalla muestra lo del super admin (Gestión → Roles,
             // la marca en la ficha). El servidor lo vuelve a mirar siempre.

@@ -1,7 +1,7 @@
 # Cualquier módulo a cualquier trabajador: qué pasa hoy y cómo lograrlo
 
-Análisis del 2026-12-18, sobre `develop`. Ese mismo día el dueño aprobó el paso 1 y después el 2; **hechos los pasos 1, 2 y 4
-(en `develop`, sin desplegar)**. Respondió las preguntas 1 a 5 (§7). Los apartados 1 a 4 cuentan cómo estaba antes.
+Análisis del 2026-12-18, sobre `develop`. Ese mismo día el dueño aprobó el paso 1 y después el 2; **hechos los pasos 1, 2, 4 y 5
+y lo de Órdenes del 3 (sin desplegar)**. Respondió todas las preguntas (§7). Los apartados 1 a 4 cuentan cómo estaba antes.
 
 Pedido: que cada rol traiga unos módulos prendidos, pero que el super admin pueda dar
 **cualquiera** a **cualquiera**; que sean independientes (Órdenes sin Nueva orden); y que algunos
@@ -151,9 +151,10 @@ Cada paso se puede subir solo. 💰 = toca plata o permisos delicados.
 
 **Paso 4. El rol trae más módulos de entrada** — **hecho con el paso 2**
 - Gestión → Roles deja escoger todos los del día a día, no solo los 7 de venta.
-- Los delicados siguen sin venir con el rol (decisión del 2026-11-19).
+- ~~Los delicados siguen sin venir con el rol~~ Cambiado por el dueño el mismo 2026-12-18: un rol puede traer
+  cualquier módulo con su configuración, y la persona sale tal cual.
 
-**Paso 5. Soltar lo que sigue amarrado al supervisor** 💰
+**Paso 5. Soltar lo que sigue amarrado al supervisor** 💰 — **hecho el 2026-12-18** (trae migración)
 - Finanzas, Reportes y pagar Bonificaciones, uno por uno y solo los que el dueño quiera.
 - Recomendación: dejar solo en supervisores aprobar cambios de plata (ya decidido), Trabajadores y
   Gestión.
@@ -162,7 +163,8 @@ Cada paso se puede subir solo. 💰 = toca plata o permisos delicados.
 
 **Respuestas (2026-12-18):** 1, como se recomienda. 2, ve toda la información. 3, no cobra ni edita.
 4, solo las ve; actúa en las de su tienda. 5, el Operario trae Producción, Telas, Reserva, Surtir,
-Compras, Proveedores, Encargos, Herramientas e Inventario; el resto se puede activar. Faltan 6 y 7.
+Compras, Proveedores, Encargos, Herramientas e Inventario; el resto se puede activar. 6, sí, a los que él
+escoja. 7, sí, un supervisor los puede seguir dando.
 
 1. **¿Qué ve en Órdenes alguien de taller sin tienda?** Recomendado: se escoge al darle el módulo;
    si no se escoge, todas en modo solo mirar.

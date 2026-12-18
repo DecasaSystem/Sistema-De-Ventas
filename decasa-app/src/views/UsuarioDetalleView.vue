@@ -13,7 +13,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { getUsuario, toggleActivo, resetPassword, updateUsuario } from '@/api/usuarios'
 import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
-import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosParaGuardar } from '@/utils/modulosDeVenta'
+import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosDelRol, modulosParaGuardar } from '@/utils/modulosDeVenta'
 import { useAuthStore } from '@/stores/auth'
 import { getTiendas } from '@/api/ordenes'
 import { getRoles } from '@/api/roles'
@@ -79,10 +79,12 @@ watch(() => [editForm.value.rol_id, editForm.value.no_usa_programa], ([rol, noUs
     return
   }
   Object.assign(editForm.value, modulosDeArranque(editRol.value, usuario.value.modulos_ajustados ?? {}))
-  // Quien deja de ser supervisor no se lleva puesto lo más delicado: si de
-  // verdad lo necesita, se le vuelve a prender aquí mismo.
+  // Quien deja de ser supervisor no se lleva puesto lo más delicado, salvo que
+  // el rol nuevo lo traiga: si lo necesita, se le vuelve a prender aquí mismo.
   if (editArquetipo.value !== 'supervisor') {
-    for (const c of ['acceso_comisiones', 'acceso_despacho', 'acceso_nomina', 'acceso_finanzas']) editForm.value[c] = false
+    for (const c of ['acceso_comisiones', 'acceso_despacho', 'acceso_nomina', 'acceso_finanzas']) {
+      if (!modulosDelRol(editRol.value).includes(c)) editForm.value[c] = false
+    }
   }
 })
 
@@ -452,13 +454,22 @@ onMounted(async () => {
             <p class="font-medium text-blue-700">Acceso habilitado</p>
           </div>
         </div>
-        <div v-if="usuario.acceso_finanzas && usuario.arquetipo === 'supervisor'" class="flex items-center gap-3">
+        <div v-if="usuario.acceso_finanzas" class="flex items-center gap-3">
           <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <span class="text-sm">📈</span>
           </div>
           <div>
             <p class="text-xs text-gray-400">Finanzas</p>
             <p class="font-medium text-blue-700">Acceso habilitado</p>
+          </div>
+        </div>
+        <div v-if="usuario.acceso_reportes && usuario.arquetipo !== 'supervisor'" class="flex items-center gap-3">
+          <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
+            <span class="text-sm">📊</span>
+          </div>
+          <div>
+            <p class="text-xs text-gray-400">Reportes</p>
+            <p class="font-medium text-blue-700">Ve los de toda la empresa</p>
           </div>
         </div>
         <div v-if="usuario.acceso_nomina" class="flex items-center gap-3">

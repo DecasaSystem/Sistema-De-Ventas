@@ -61,7 +61,7 @@ class Cartera
             $q->whereRaw("({$sqlTipo}) = ?", [$tipo]);
         }
 
-        if ($usuario->rol !== 'supervisor') {
+        if (! $usuario->veReportes()) {
             $q->where(function ($w) use ($usuario) {
                 $w->where('o.vendedor_id', $usuario->id)
                   ->orWhere('o.covendedor_id', $usuario->id);

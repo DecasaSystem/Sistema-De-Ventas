@@ -376,6 +376,14 @@ const navItems = computed(() => navSugerida.value.filter(sePuedeAbrir))
 // El orden en que salen de entrada, según el puesto (lo que nadie ha
 // personalizado). Qué sale lo deciden los permisos: navItems filtra con la
 // regla del router, así un vendedor sin Cotizaciones no la ve en la barra.
+//
+// Un conductor, o quien solo lleva Telas, tiene una barra corta y sin Inicio: si
+// además se le dio otro módulo (Reportes, Nómina…), Inicio es por donde llega.
+const inicioSiTieneMas = computed(() => {
+  const otros = Object.entries(auth.usuario ?? {}).some(([campo, v]) =>
+    v === true && campo !== 'acceso_telas' && /^(acceso_|facturacion$)/.test(campo))
+  return otros ? [{ name: 'dashboard', modulo: 'dashboard', label: 'Inicio', icon: HomeIcon }] : []
+})
 const navSugerida = computed(() => {
   if (auth.isSupervisor) {
     const items = [
@@ -412,12 +420,14 @@ const navSugerida = computed(() => {
   const otrosDeFabrica = auth.puedeProduccion || auth.puedeReserva || auth.puedeSurtir || auth.puedeCompras || auth.puedeEncargos
   if (auth.puedeUsarTelas && !auth.isSupervisor && !auth.puedeNuevaOrden && !auth.puedeOrdenes && !otrosDeFabrica) {
     return modulos.soloVisibles([
+      ...inicioSiTieneMas.value,
       { name: 'telas', modulo: 'telas', label: 'Telas', icon: SwatchIcon },
       ...navCopiasDeTelas.value,
     ])
   }
   if (auth.usuario?.rol === 'conductor') {
     return modulos.soloVisibles([
+      ...inicioSiTieneMas.value,
       { name: 'mis-entregas',        modulo: 'mis-entregas', label: 'Entregas',  icon: TruckIcon, badge: despacho.misEntregasPendientes },
       { name: 'mis-stats-conductor', modulo: 'mis-stats',    label: 'Estadíst.', icon: PresentationChartLineIcon },
     ])

@@ -196,9 +196,11 @@ export const useAuthStore = defineStore('auth', () => {
   const gestionaProduccion    = computed(() => !!usuario.value?.gestiona_produccion)
   const puedeReserva          = computed(() => !!usuario.value?.acceso_reserva)
   const puedeNomina           = computed(() => !!usuario.value?.acceso_nomina)
-  // Finanzas: supervisor Y la bandera. La utilidad de la empresa es lo más
-  // sensible del sistema; el backend vuelve a validar las dos cosas.
-  const puedeFinanzas         = computed(() => isSupervisor.value && !!usuario.value?.acceso_finanzas)
+  // Finanzas: va con su bandera, sea cual sea el rol (2026-12-18).
+  const puedeFinanzas         = computed(() => !!usuario.value?.acceso_finanzas)
+  // Reportes y pagar bonificaciones: el supervisor siempre; a los demás se les da.
+  const puedeReportes         = computed(() => isSupervisor.value || !!usuario.value?.acceso_reportes)
+  const pagaComisiones        = computed(() => tieneAccesoComisiones.value && (isSupervisor.value || !!usuario.value?.paga_comisiones))
   // Sin excepción para supervisor a propósito: es una bandera activable
   // persona por persona para cualquier rol, no atada a ser supervisor.
   const puedeCompras          = computed(() => !!usuario.value?.acceso_compras)
@@ -587,7 +589,7 @@ export const useAuthStore = defineStore('auth', () => {
     tieneAccesoPasos,
     isFacturador, puedeFacturarElectronica, esVendedorLimitado, tieneAccesoRedes, tieneAccesoComisiones, puedeReglasComision, puedeRecargarTelas, puedeUsarTelas, puedeSurtir,
     puedeCostos, puedeProveedores, puedeDespacho, puedeEntregar, puedeProduccion, gestionaProduccion, puedeReserva, puedeNomina, puedeFinanzas, puedeCompras,
-    puedeEncargos, revisaEncargos, llevaEncargos, veTodasOrdenes, soloVeSusOrdenes,
+    puedeEncargos, revisaEncargos, llevaEncargos, veTodasOrdenes, soloVeSusOrdenes, puedeReportes, pagaComisiones,
     puedeNuevaOrden, puedeOrdenes, puedeClientes, puedeCotizaciones, puedeCaja,
     puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeTrasladar,
     tienePerfilAlternativo, puedeAgregarPerfil, perfiles, perfilesRecordados, perfilesPorActivar, perfilAlternativo, perfilActivoIdx,

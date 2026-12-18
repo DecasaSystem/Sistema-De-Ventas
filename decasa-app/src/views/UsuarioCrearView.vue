@@ -49,13 +49,11 @@ const mostrarConfirm = ref(false)
 const rolSeleccionado = computed(() => roles.value.find(r => r.id === form.value.rol_id))
 const arquetipo = computed(() => rolSeleccionado.value?.arquetipo ?? '')
 // Al escoger el rol, los módulos arrancan con los suyos y lo demás apagado:
-// así nadie queda con algo marcado de un rol que se miró antes. El supervisor
-// arranca además con asignar fechas y editar el catálogo, como siempre.
+// así nadie queda con algo marcado de un rol que se miró antes.
 watch(rolSeleccionado, (r) => Object.assign(
   form.value,
   Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, false])),
   modulosDeArranque(r),
-  { asigna_fechas: r?.arquetipo === 'supervisor', edita_catalogo: r?.arquetipo === 'supervisor' },
 ))
 // Vendedores y supervisores ya venden y comparten: las marcas de "apto" son
 // para los demás (conductor, taller…).

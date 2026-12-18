@@ -1247,9 +1247,9 @@ Las cifras de costo salen del motor determinístico, nunca del modelo.
 - El chat es solo de supervisores y vendedores (la API ahora también lo exige).
 - A cada persona solo se le mandan al modelo las herramientas que puede usar, y
   `ejecutarTool` lo vuelve a revisar. Comisiones: `acceso_comisiones` (sin él, nada:
-  ni lo suyo ni las reglas). Finanzas: supervisor + `acceso_finanzas`. Fichas
-  técnicas: `acceso_costos`. Interesados: supervisor o `acceso_redes`. Reporte de
-  ventas/vendedores de la empresa: supervisor.
+  ni lo suyo ni las reglas). Finanzas: `acceso_finanzas`. Fichas
+  técnicas: `acceso_costos`. Interesados: Reportes o `acceso_redes`. Reporte de
+  ventas/vendedores de la empresa: Reportes (`Usuario::veReportes`).
 - El prompt se arma por partes: las reglas de un tema solo van si tiene el permiso, y
   le dice qué módulos no tiene para que no improvise.
 - Las órdenes salen con `Orden::visiblesPara` (antes: solo `vendedor_id`).
@@ -1558,8 +1558,8 @@ que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,
 `CategoriaGastoController`, servicios `app/Services/Finanzas/*`. Plan y decisiones:
-[`plan-gestion-financiera.md`](plan-gestion-financiera.md). Solo supervisores con
-`acceso_finanzas`.
+[`plan-gestion-financiera.md`](plan-gestion-financiera.md). Solo quien tiene
+`acceso_finanzas`, sea cual sea su rol (2026-12-18; antes además supervisor).
 
 - **No recalcula nada por su cuenta:** ventas y cobros con el criterio de Reportes
   (`FuenteVentas`, prueba "cuadra con Reportes"), nómina de `nomina_pagos` +
@@ -1744,7 +1744,7 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   `acceso_redes`, `acceso_comisiones`, `acceso_reglas_comision`, `recarga_telas`, `acceso_telas`,
   `acceso_surtir`, `acceso_costos`, `acceso_proveedores`, `acceso_despacho`,
   `acceso_entregas`, `acceso_produccion`, `gestiona_produccion`, `acceso_reserva`,
-  `acceso_nomina`, `acceso_finanzas` (además de ser supervisor), `acceso_compras`, `lleva_encargos`, `acceso_encargos`,
+  `acceso_nomina`, `acceso_finanzas`, `acceso_reportes`, `paga_comisiones` (estos dos el supervisor los tiene siempre), `acceso_compras`, `lleva_encargos`, `acceso_encargos`,
   `revisa_encargos`, `ve_todas_ordenes`, `ordenes_solo_suyas`, `puede_fv2_sin_iva`, `apto_comisiones`,
   `apto_produccion`, `no_usa_programa`, `notif_*`.
 - **Vender como módulos** (2026-11-19, `App\Support\ModulosDeVenta`, front
@@ -1775,10 +1775,20 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   aviso `permiso_delicado` al super admin.
 - **Cualquier módulo a cualquier trabajador** (2026-12-18): crear y editar usan la misma lista,
   `components/usuarios/ListaDeModulos.vue` (qué hay: `GRUPOS_DE_MODULOS` en `utils/modulosDeVenta.js`),
-  completa para todos los roles. Cada módulo se da solo; su configuración sale al prenderlo. Solo se
-  bloquea lo que el servidor no deja (Finanzas a quien no es supervisor) y dice por qué. El rol trae los
-  de venta y los del día a día (`ModulosDeVenta::TODOS` = `MODULOS` + `DEL_DIA`, misma columna
-  `roles.modulos_venta`); los delicados nunca. Quien no usa el programa no lleva módulos ni ajustes.
+  completa para todos los roles. Cada módulo se da solo; su configuración sale al prenderlo. Quien
+  no usa el programa no lleva módulos ni ajustes.
+- **Un rol guarda cualquier módulo con su configuración** (2026-12-18, Gestión → Roles, la misma lista de la
+  ficha con `para-rol`): `ModulosDeVenta::TODOS` = venta + día a día + delicados + configuración, en
+  `roles.modulos_venta`. Fuera de los roles solo quedan `acceso_reglas_comision` (la da quien la tiene) y la
+  marca de super admin. Al crear a alguien con ese rol sale tal cual; lo que se le cambie a la persona queda en
+  `modulos_ajustados`. Cambiar el rol les cambia de una a todos los que lo tienen menos lo ajustado (la
+  pantalla dice a cuántos y qué), y queda en `permisos_bitacora`. Lo ajustado se calcula contra las columnas de
+  la persona (`ajustesDe`), no contra lo anotado: Encargos escribe las suyas directo.
+- **Reportes, Finanzas y pagar Bonificaciones a quien no es supervisor** (2026-12-18): `permiso:acceso_reportes`
+  (reportes, estadísticas de la empresa, cartera y saldos a favor; sin él, cada uno ve lo suyo),
+  `permiso:acceso_finanzas` y `permiso:paga_comisiones` (pagar, deshacer, abonos, anticipos, metas, equipos,
+  reemplazos, fuera del pool, recalcular; además de `acceso_comisiones`). Siguen siendo solo de supervisor:
+  las reglas de bonificación, devolver plata, Trabajadores y Gestión.
 - **Módulos de venta por rol**: `roles.modulos_venta` (null = los de su tipo: Vendedor sin Caja,
   Supervisor todos; `ModulosDeVenta::DEL_ARQUETIPO`) y `usuarios.modulos_ajustados` (solo lo que
   a esa persona se le agregó o quitó). Las columnas `acceso_*` de venta siguen siendo lo que lee
