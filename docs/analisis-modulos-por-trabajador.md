@@ -1,7 +1,7 @@
 # Cualquier módulo a cualquier trabajador: qué pasa hoy y cómo lograrlo
 
 Análisis del 2026-12-18, sobre `develop`. Ese mismo día el dueño aprobó el paso 1 y después el 2; **hechos los pasos 1, 2, 4 y 5
-y lo de Órdenes del 3 (sin desplegar)**. Respondió todas las preguntas (§7). Los apartados 1 a 4 cuentan cómo estaba antes.
+y lo de Órdenes del 3 (en `main`, v1.1.0)**. Respondió todas las preguntas (§7). Los apartados 1 a 4 cuentan cómo estaba antes.
 
 Pedido: que cada rol traiga unos módulos prendidos, pero que el super admin pueda dar
 **cualquiera** a **cualquiera**; que sean independientes (Órdenes sin Nueva orden); y que algunos
@@ -128,13 +128,13 @@ Carga de trabajo cambian juntas. Trae una migración que solo agrega columnas.
 
 Cada paso se puede subir solo. 💰 = toca plata o permisos delicados.
 
-**Paso 1. Cerrar el hueco** 💰 — **hecho el 2026-12-18, en `develop` sin desplegar**
+**Paso 1. Cerrar el hueco** 💰 — **hecho el 2026-12-18, en `main` (v1.1.0)**
 - Quien no es vendedor ni supervisor no cobra, edita, cambia el estado ni cancela, salvo que se le dé
   ese permiso. Se mantiene lo que ya hacen Producción, Despacho, Facturación y los conductores.
 - La plata que cambie alguien que no es supervisor siempre espera aprobación.
 - El servidor revisa el permiso también al abrir una orden y en las cifras de Reportes y cartera.
 
-**Paso 2. Ficha nueva del trabajador** — **hecho el 2026-12-18, en `develop` sin desplegar** (trae migración)
+**Paso 2. Ficha nueva del trabajador** — **hecho el 2026-12-18, en `main` (v1.1.0)** (trae migración)
 - Una sola lista de módulos, igual para todos los roles, por grupos: día a día, taller, plata.
 - Cada uno dice "viene con el rol", "agregado" o "quitado". Los delicados van marcados.
 - Arregla la Reserva y los Proveedores que se prenden a escondidas.
@@ -143,7 +143,7 @@ Cada paso se puede subir solo. 💰 = toca plata o permisos delicados.
 - Lo que siga siendo solo de supervisor se ve apagado y dice por qué.
 
 **Paso 3. Configuración de cada módulo** 💰
-- Órdenes: todas o solo las suyas — **hecho el 2026-12-18, en `develop` sin desplegar** (trae migración). Lo demás de §5
+- Órdenes: todas o solo las suyas — **hecho el 2026-12-18, en `main` (v1.1.0)** (trae migración). Lo demás de §5
   quedó decidido sin casilla: ve toda la información y no cobra ni edita.
 - Caja y Nueva orden: de qué tienda.
 - Inventario: ver o cambiar, y en qué tienda.
