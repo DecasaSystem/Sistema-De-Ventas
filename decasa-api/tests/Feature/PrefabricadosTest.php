@@ -700,4 +700,51 @@ class PrefabricadosTest extends TestCase
         // El producto 1 está a la venta: se elimina en Inventario.
         $this->actingAs($this->usuario(['rol' => 'supervisor']))->deleteJson('/api/prefabricados/productos/1')->assertStatus(422);
     }
+
+    public function test_un_suelto_de_antes_se_edita_y_queda_con_su_producto_por_completar_sin_avisar(): void
+    {
+        $this->esquemaProductoCompleto();
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->crear($reserva, ['nombre' => 'Silla barrotes', 'producto_ids' => [], 'medida' => '45x50', 'cantidad_inicial' => 11])
+            ->assertCreated()->json('id');
+
+        $this->actingAs($this->usuario())->postJson("/api/prefabricados/{$id}/editar", ['nombre' => 'X'])->assertStatus(403);
+        $pid = $this->actingAs($reserva)->postJson("/api/prefabricados/{$id}/editar", [
+            'nombre' => 'Silla comedor espaldar barrotes', 'categoria' => 'Sillas', 'material' => 'Roble',
+        ])->assertOk()->json('producto_id');
+
+        $p = DB::table('productos')->find($pid);
+        $this->assertSame('Silla comedor espaldar barrotes', $p->nombre);
+        $this->assertSame('Sillas', $p->categoria);
+        $this->assertSame('Roble', $p->material);
+        $this->assertSame(0, (int) $p->activo);
+        $this->assertSame(1, (int) $p->por_completar);
+        $this->assertSame('Silla comedor espaldar barrotes', DB::table('prefabricados')->where('id', $id)->value('nombre'));
+        $this->assertSame(11, (int) DB::table('prefabricados')->where('id', $id)->value('cantidad'));
+        // Todavía no hay nada que vender: sin aviso.
+        $this->assertSame(0, DB::table('notificaciones')->count());
+
+        // Ya no es suelto: sale como tarjeta del producto, con su Editar normal.
+        $lista = $this->actingAs($reserva)->getJson('/api/prefabricados/productos')->assertOk();
+        $this->assertSame([], $lista->json('sueltos'));
+        $this->actingAs($reserva)->postJson("/api/prefabricados/{$id}/editar", ['nombre' => 'Otra'])->assertStatus(422);
+    }
+
+    public function test_un_suelto_que_no_se_uso_se_borra_y_uno_que_uso_el_taller_se_archiva(): void
+    {
+        $this->esquemaProductoCompleto();
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $a = $this->crear($reserva, ['nombre' => 'Silla A', 'producto_ids' => [], 'cantidad_inicial' => 3])->json('id');
+        $b = $this->crear($reserva, ['nombre' => 'Silla B', 'producto_ids' => [], 'cantidad_inicial' => 2])->json('id');
+        Schema::create('produccion', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('prefabricado_id')->nullable(); });
+        DB::table('produccion')->insert(['prefabricado_id' => $b]);
+
+        $this->actingAs($reserva)->deleteJson("/api/prefabricados/{$a}")->assertOk()->assertJsonPath('borrado', true);
+        $this->assertFalse(DB::table('prefabricados')->where('id', $a)->exists());
+        $this->assertSame(0, DB::table('prefabricado_movimientos')->where('prefabricado_id', $a)->count());
+
+        $this->actingAs($reserva)->deleteJson("/api/prefabricados/{$b}")->assertOk()->assertJsonPath('borrado', false);
+        $this->assertSame(0, (int) DB::table('prefabricados')->where('id', $b)->value('activo'));
+        $this->assertSame([], $this->actingAs($reserva)->getJson('/api/prefabricados/productos')->json('sueltos'));
+    }
 }
