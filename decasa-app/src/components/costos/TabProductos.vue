@@ -9,7 +9,7 @@
  */
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon, ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
-import * as XLSX from 'xlsx'
+import { descargarLibro } from '@/utils/exportarExcel'
 import { hoyBogota } from '@/utils/fechas'
 import { getRecetasProductos, vincularProducto } from '@/api/fichas'
 import { useToast } from '@/composables/useToast'
@@ -180,11 +180,11 @@ function descargarExcel() {
       'Desperdicio e indirectos': Math.round((f.costo_total - f.costo_materiales - f.costo_mano_obra) * 100) / 100,
       'Costo de fabricación': f.costo_total, 'Factor (venta ÷ costo)': '', 'Margen %': '', 'Nivel': '', 'Estado': 'Sin producto', 'Unidades distintas': f.unidad_distinta || '' })
   }
-  const hoja = XLSX.utils.json_to_sheet(filas)
-  hoja['!cols'] = [{ wch: 16 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 14 }, { wch: 10 }]
-  const libro = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, hoja, 'Costos y márgenes')
-  XLSX.writeFile(libro, 'costos_productos_' + hoyBogota() + '.xlsx')
+  return descargarLibro([{
+    nombre: 'Costos y márgenes',
+    filas,
+    anchos: [{ wch: 16 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 14 }, { wch: 10 }],
+  }], 'costos_productos_' + hoyBogota() + '.xlsx')
 }
 </script>
 

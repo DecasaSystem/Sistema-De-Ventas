@@ -1,7 +1,7 @@
 <script setup>
 /** Catálogo de materiales: lo que se compra para fabricar, a qué precio y en cuántas fichas se usa. */
 import { ref, computed, onMounted } from 'vue'
-import * as XLSX from 'xlsx'
+import { descargarLibro } from '@/utils/exportarExcel'
 import { MagnifyingGlassIcon, PlusIcon, ArrowDownTrayIcon, TrashIcon, ChevronRightIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline'
 import { getMateriales } from '@/api/materiales'
 import { useAuthStore } from '@/stores/auth'
@@ -96,11 +96,11 @@ function exportarExcel() {
     'Color':           m.color ? significado(m.color) : '',
     'Descripción':     m.descripcion ?? '',
   }))
-  const hoja  = XLSX.utils.json_to_sheet(filas)
-  hoja['!cols'] = [{ wch: 40 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 40 }]
-  const libro = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, hoja, 'Materiales')
-  XLSX.writeFile(libro, 'materiales_decasa.xlsx')
+  return descargarLibro([{
+    nombre: 'Materiales',
+    filas,
+    anchos: [{ wch: 40 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 40 }],
+  }], 'materiales_decasa.xlsx')
 }
 
 onMounted(() => { cargar(); cargarLeyenda() })
