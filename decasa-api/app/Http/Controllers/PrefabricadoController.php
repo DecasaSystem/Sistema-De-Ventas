@@ -811,12 +811,12 @@ class PrefabricadoController extends Controller
     // categoría, material… en "Completar producto" y ahí se prende.
 
     /** El producto del prefabricado suelto; si no tiene, se crea pendiente. */
-    private function productoPendiente(Prefabricado $pre, $u): \App\Models\Producto
+    private function productoPendiente(Prefabricado $pre, $u, bool $avisar = true): \App\Models\Producto
     {
         $ya = $pre->productos()->first();
         if ($ya) return \App\Models\Producto::findOrFail($ya->id);
 
-        return DB::transaction(function () use ($pre, $u) {
+        return DB::transaction(function () use ($pre, $u, $avisar) {
             $prod = \App\Models\Producto::create(array_filter([
                 'nombre'        => $pre->nombre,
                 'precio_base'   => 0,
@@ -836,8 +836,9 @@ class PrefabricadoController extends Controller
             }
             $pre->productos()->sync([$prod->id]);
 
-            // Que alguien le ponga el precio: aviso a los supervisores.
-            try {
+            // Que alguien le ponga el precio: aviso a los supervisores. Al
+            // editarlo (sin unidades terminadas todavía) no se avisa.
+            if ($avisar) try {
                 \App\Services\NotificacionService::crear(
                     'producto_por_completar',
                     'Producto nuevo por completar',
@@ -861,6 +862,72 @@ class PrefabricadoController extends Controller
         return response()->json(['producto' => [
             'id' => $prod->id, 'nombre' => $prod->nombre, 'categoria' => $prod->categoria,
         ], 'prefabricado_id' => $pre->id]);
+    }
+
+    /**
+     * POST /prefabricados/{id}/editar — "Editar" en un suelto de antes (sin
+     * producto). Usuario, 2026-12-21: "no me aparece el de gestionar". Un
+     * suelto no tiene dónde guardar la categoría ni lo demás, así que al
+     * editarlo se le crea su producto por completar (el mismo camino de
+     * mandarlo a producción) con esos datos, y desde ahí es una tarjeta más con
+     * su Editar y su Eliminar. No avisa: todavía no hay nada que vender.
+     */
+    public function editarSuelto(Request $request, int $id)
+    {
+        $this->autorizar($request);
+        $pre = Prefabricado::where('activo', true)->findOrFail($id);
+        if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: edítalo desde su tarjeta.');
+
+        $d = $request->validate(self::REGLAS_DATOS_PRODUCTO);
+        $prod = DB::transaction(function () use ($pre, $d, $request) {
+            $prod = $this->productoPendiente($pre, $request->user(), false);
+            $cambios = $this->datosDelProducto($d);
+            if ($cambios) $prod->update($cambios);
+            // La fila lleva una copia del nombre y la foto del suelto.
+            $pre->update(array_filter([
+                'nombre'   => $cambios['nombre'] ?? null,
+                'foto_url' => $cambios['foto_url'] ?? null,
+            ]));
+            return $prod;
+        });
+
+        return response()->json(['producto_id' => $prod->id, 'nombre' => $prod->nombre, 'message' => 'Cambios guardados.']);
+    }
+
+    /**
+     * DELETE /prefabricados/{id} — "Eliminar" en un suelto de antes. Si el
+     * taller ya lo usó (una pieza salió de él o iba para él) se archiva, con
+     * su historia; si no, se borra con sus movimientos.
+     */
+    public function eliminarSuelto(Request $request, int $id)
+    {
+        $this->autorizar($request);
+        $pre = Prefabricado::findOrFail($id);
+        if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: elimínalo desde su tarjeta.');
+
+        $usado = false;
+        if (\Illuminate\Support\Facades\Schema::hasTable('produccion')) {
+            foreach (['prefabricado_id', 'para_prefabricado_id'] as $col) {
+                if (\App\Support\Esquema::columna('produccion', $col)
+                    && DB::table('produccion')->where($col, $pre->id)->exists()) {
+                    $usado = true;
+                }
+            }
+        }
+
+        DB::transaction(function () use ($pre, $usado) {
+            if ($usado) {
+                $pre->update(['activo' => false]);
+                return;
+            }
+            DB::table('prefabricado_movimientos')->where('prefabricado_id', $pre->id)->delete();
+            $pre->delete();
+        });
+
+        return response()->json([
+            'borrado' => ! $usado,
+            'message' => $usado ? "\"{$pre->nombre}\" ya se usó en el taller: quedó archivado." : "\"{$pre->nombre}\" eliminado.",
+        ]);
     }
 
     /** POST /prefabricados/{id}/terminar { cantidad, motivo? } — un suelto pasa a Terminados. */

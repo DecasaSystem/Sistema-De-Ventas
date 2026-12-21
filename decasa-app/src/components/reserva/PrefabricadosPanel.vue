@@ -31,6 +31,7 @@ import {
   getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados, minimoPrefabricado,
   moverPrefabricado, getMovimientosPrefabricado, asegurarProductoPrefabricado, terminarPrefabricadoSuelto,
   crearProductoPrefabricado, getDatosProductoPrefabricado, editarDatosProductoPrefabricado, eliminarProductoPrefabricado,
+  editarPrefabricadoSuelto, eliminarPrefabricadoSuelto,
 } from '@/api/prefabricados'
 import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -439,6 +440,22 @@ async function abrirEditar(p) {
     nuevoCargando.value = false
   }
 }
+// Un suelto de antes (sin producto) también se edita: al guardar se le crea
+// su producto por completar con estos datos (usuario, 2026-12-21: "no me
+// aparece el de gestionar").
+function abrirEditarSuelto(x) {
+  nuevoEditando.value = { ...x, suelto: true, por_completar: true, filas: [{ cantidad: x.cantidad }] }
+  nuevo.value = {
+    nombre: x.nombre ?? '', categoria: '', medidas: x.medida ?? '', material: '', descripcion: x.notas ?? '',
+    personalizable: false, es_tapizado: TAPIZADAS.test(x.nombre ?? ''),
+  }
+  nuevoCatNueva.value = false
+  nuevoFoto.value = null
+  nuevoVista.value = x.foto_url ? cloudinaryOpt(x.foto_url, 200) : ''
+  nuevoError.value = ''
+  nuevoCargando.value = false
+  nuevoAbierto.value = true
+}
 function escogerCategoriaNuevo(e) {
   const v = e.target.value
   if (v === '__nueva__') { nuevoCatNueva.value = true; nuevo.value.categoria = '' }
@@ -473,7 +490,7 @@ async function eliminarEditando() {
   if (!await confirmar(texto, { boton: 'Eliminar', tono: 'peligro' })) return
   eliminando.value = true
   try {
-    const { data } = await eliminarProductoPrefabricado(p.id)
+    const { data } = p.suelto ? await eliminarPrefabricadoSuelto(p.id) : await eliminarProductoPrefabricado(p.id)
     toast.success(data.message ?? 'Eliminado.')
     nuevoAbierto.value = false
     cargar()
@@ -512,7 +529,8 @@ async function guardarNuevo() {
       ...(foto_url ? { foto_url } : {}),
     }
     if (editando) {
-      await editarDatosProductoPrefabricado(editando.id, datos)
+      if (editando.suelto) await editarPrefabricadoSuelto(editando.id, datos)
+      else await editarDatosProductoPrefabricado(editando.id, datos)
       toast.success('Cambios guardados.')
     } else {
       const { data } = await crearProductoPrefabricado({
@@ -607,9 +625,14 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
               <p class="font-medium text-sm text-gray-800 line-clamp-2">{{ x.nombre }}</p>
               <p class="text-xs text-gray-400">Sin producto en el inventario</p>
             </div>
-            <button type="button" @click="abrirHistorial(x, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1 flex-shrink-0">
-              <ArchiveBoxIcon class="w-4 h-4" /> Historial
-            </button>
+            <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
+              <button type="button" @click="abrirEditarSuelto(x)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
+                <PencilSquareIcon class="w-4 h-4" /> Editar
+              </button>
+              <button type="button" @click="abrirHistorial(x, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1">
+                <ArchiveBoxIcon class="w-4 h-4" /> Historial
+              </button>
+            </div>
           </div>
           <div class="flex items-center gap-3 rounded-lg bg-gray-50 px-3 py-2">
             <div class="text-center flex-shrink-0">
