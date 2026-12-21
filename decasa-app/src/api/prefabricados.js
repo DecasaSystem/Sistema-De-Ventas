@@ -50,3 +50,6 @@ export const getDatosProductoPrefabricado = (productoId) => api.get(`/prefabrica
 export const editarDatosProductoPrefabricado = (productoId, data) => api.patch(`/prefabricados/productos/${productoId}/datos`, data)
 // Eliminar un producto creado en Prefabricados (por completar). Si ya se usó, se archiva.
 export const eliminarProductoPrefabricado = (productoId) => api.delete(`/prefabricados/productos/${productoId}`)
+// Un suelto de antes (sin producto): editarlo le crea su producto por completar con esos datos.
+export const editarPrefabricadoSuelto   = (id, data) => api.post(`/prefabricados/${id}/editar`, data)
+export const eliminarPrefabricadoSuelto = (id)       => api.delete(`/prefabricados/${id}`)

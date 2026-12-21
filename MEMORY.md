@@ -944,7 +944,10 @@ escribiendo precios (Fase 1b).
   (cambia lo que dice Elena). **Eliminar** en la misma hoja (`DELETE /prefabricados/productos/{id}`), solo lo por completar:
   si nunca se usó (órdenes, taller, movimientos, surtidos, traslados, stock) se borra con sus prefabricados; si ya se usó,
   se archiva como en Inventario. Uno a la venta se elimina desde Inventario. Por defecto mío (**falta confirmar**): lo
-  elimina quien ve Prefabricados. Los sueltos viejos siguen como estaban.
+  elimina quien ve Prefabricados. **Los sueltos de antes** (sin producto) también tienen Editar (usuario, mismo día: "no me
+  aparece el de gestionar"): al guardar se les crea su producto por completar con esos datos (`POST /prefabricados/{id}/editar`,
+  sin aviso) y pasan a ser una tarjeta normal; Eliminar (`DELETE /prefabricados/{id}`) los borra o, si el taller ya los
+  usó, los archiva.
   **Categorías de pasos del taller** (usuario, 2026-12-21, **sin subir**, sin migración: "cada paso lo selecciono y lo
   pongo en producción o en restauración, pueden ir a las dos"; "prefabricados no es otra categoría: se selecciona alguna
   categoría o los pasos uno por uno"). Producción → Procesos: pestaña Categorías (nombre libre, sus pasos, si es de muebles
