@@ -187,6 +187,16 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         return $p ? $p['bloques'] : [];
     }
 
+    /** El bloque del mes que toca y lo que trae de antes. */
+    private static function bloqueDe(array $r, int $vendedor, string $mes): ?array
+    {
+        return collect(self::bloques($r, $vendedor))->firstWhere('mes', $mes);
+    }
+
+    /**
+     * Usuario, 2026-12-21: un mes ya pagado no se vuelve a abrir. Lo que
+     * cumple después va en el pago que le toca, marcado con su mes.
+     */
     public function test_cinco_directo_agosto_sin_la_mitad_se_paga_cuando_la_completa(): void
     {
         $this->orden(self::NORTE, self::PAOLA, '2026-08-05', 2_380_000, 2_380_000); // lista en sep
@@ -200,29 +210,31 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         // Octubre: sigue sin la mitad, no sale nada.
         $this->assertSame([], self::bloques($this->el('2026-10-21'), self::PAOLA));
 
-        // 10 de noviembre completa la mitad.
+        // 10 de noviembre completa la mitad: el pago del 20 de octubre ya
+        // pasó, así que espera al del 20 de noviembre (el de octubre).
         $this->pago($tarde, 1_500_000, '2026-11-10');
-        // Al otro día ya sale en Listas como agosto atrasado.
-        $r = $this->el('2026-11-11');
-        $this->assertSame('2026-08', self::bloques($r, self::PAOLA)[0]['mes'] ?? null);
+        $this->assertSame([], self::bloques($this->el('2026-11-11'), self::PAOLA));
 
-        // Y sigue ahí hasta que se pague (aquí, el 20 de diciembre).
-        $r = $this->el('2026-12-21');
+        $r = $this->el('2026-11-21');
         $b = self::bloques($r, self::PAOLA);
-
         $this->assertCount(1, $b);
-        $this->assertSame('2026-08', $b[0]['mes']);
-        $this->assertEquals(200_000, $b[0]['lista']); // 4.760.000 ÷ 1,19 × 5 %
-        $this->assertTrue($b[0]['atrasada']);
+        $this->assertSame('2026-10', $b[0]['mes']);          // el pago que toca, no agosto
+        $this->assertFalse($b[0]['atrasada']);
+        $this->assertEquals(200_000, $b[0]['lista']);         // 4.760.000 ÷ 1,19 × 5 %
+        $this->assertSame('2026-08', $b[0]['de_antes'][0]['mes']);
+        $this->assertSame('2026-08', $b[0]['ordenes_listas'][0]['de_mes']);
 
-        $this->pagar(self::PAOLA, '2026-08', self::NORTE);
-        $this->assertSame([], self::bloques($this->el('2026-12-22'), self::PAOLA));
+        // Se paga con el mes que toca, sin que agosto lo frene.
+        $this->pagar(self::PAOLA, '2026-10', self::NORTE);
+        $this->assertSame([], self::bloques($this->el('2026-11-22'), self::PAOLA));
+        $this->assertEquals(300_000, (float) Comision::where('vendedor_id', self::PAOLA)->where('estado', 'pagada')->sum('monto_comision'));
     }
 
     /**
      * Usuario, 2026-12-18: una de octubre que no se pudo pagar el 20 de
      * noviembre y el cliente termina de pagar el 18 de noviembre se paga ese
-     * mismo 20 de noviembre; si termina el 25, se paga el 20 de diciembre.
+     * mismo 20 de noviembre; si termina el 25, se paga el 20 de diciembre,
+     * dentro del pago de noviembre (octubre ya se pagó).
      */
     public function test_la_que_completa_antes_del_20_se_paga_ese_mismo_20(): void
     {
@@ -237,12 +249,52 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         $this->assertEquals(100_000, $b[0]['lista']); // solo la que completó el 18
         $this->pagar(self::PAOLA, '2026-10', self::NORTE);
 
-        // La otra completa el 25: sale para el pago del 20 de diciembre.
+        // La otra completa el 25: sale para el pago del 20 de diciembre, en noviembre.
         $this->pago($despues, 2_380_000, '2026-11-25');
         $r = $this->el('2026-12-20');
         $b = self::bloques($r, self::PAOLA);
         $this->assertSame('2026-12-20', $r['dia_de_pago']);
-        $this->assertSame('2026-10', $b[0]['mes']);
+        $this->assertCount(1, $b);
+        $this->assertSame('2026-11', $b[0]['mes']);
+        $this->assertEquals(200_000, $b[0]['lista']);
+        $this->assertSame('2026-10', $b[0]['de_antes'][0]['mes']);
+    }
+
+    /**
+     * El caso de la R-1132 (usuario, 2026-12-21): octubre de El Edén ya se
+     * pagó, la orden de octubre se completa el 12 de diciembre y noviembre se
+     * paga tarde, el 21. Va dentro de noviembre; octubre no reabre ni frena.
+     * Lo que se completa después del 20 espera al pago de enero.
+     */
+    public function test_mes_pagado_no_se_reabre_y_lo_de_despues_del_20_espera(): void
+    {
+        $this->orden(self::NORTE, self::PAOLA, '2026-10-02', 2_380_000, 2_380_000);
+        $r1132 = $this->orden(self::NORTE, self::PAOLA, '2026-10-22', 2_380_000, 0);
+        $tarde = $this->orden(self::NORTE, self::PAOLA, '2026-10-23', 4_760_000, 0);
+        $this->orden(self::NORTE, self::PAOLA, '2026-11-03', 2_380_000, 2_380_000);
+
+        $this->el('2026-11-21');
+        $this->pagar(self::PAOLA, '2026-10', self::NORTE);        // octubre: solo la primera
+
+        $this->pago($r1132, 2_380_000, '2026-12-12');             // antes del 20
+        $this->pago($tarde, 2_380_000, '2026-12-21');             // después del 20
+
+        $r = $this->el('2026-12-21');
+        $b = self::bloques($r, self::PAOLA);
+        $this->assertCount(1, $b);                                // nada de "octubre"
+        $nov = self::bloqueDe($r, self::PAOLA, '2026-11');
+        $this->assertEquals(200_000, $nov['lista']);              // noviembre 100.000 + R-1132 100.000
+        $this->assertCount(1, $nov['de_antes']);
+        $this->assertEquals(100_000, $nov['de_antes'][0]['lista']);
+
+        $this->pagar(self::PAOLA, '2026-11', self::NORTE);
+        $this->assertNotNull(Comision::where('orden_id', $r1132->id)->where('estado', 'pagada')->first());
+        $this->assertNull(Comision::where('orden_id', $tarde->id)->where('estado', 'pagada')->first());
+
+        // La que se completó el 21 no sale hasta el pago del 20 de enero.
+        $this->assertSame([], self::bloques($this->el('2026-12-22'), self::PAOLA));
+        $b = self::bloques($this->el('2027-01-20'), self::PAOLA);
+        $this->assertSame('2026-12', $b[0]['mes']);
         $this->assertEquals(200_000, $b[0]['lista']);
     }
 
@@ -261,10 +313,12 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         $b = self::bloques($r, self::JUAN);
 
         // Con ella: 13,57M − 10M = 3,57M → 150.000; ya se pagaron 50.000.
+        // Va en el pago de noviembre, que es el que toca.
         $this->assertCount(1, $b);
-        $this->assertSame('2026-08', $b[0]['mes']);
+        $this->assertSame('2026-11', $b[0]['mes']);
         $this->assertEquals(100_000, $b[0]['lista']);
-        $this->pagar(self::JUAN, '2026-08', self::EDEN);
+        $this->assertSame('2026-08', $b[0]['de_antes'][0]['mes']);
+        $this->pagar(self::JUAN, '2026-11', self::EDEN);
         $this->assertEquals(150_000, (float) Comision::where('vendedor_id', self::JUAN)->where('estado', 'pagada')->sum('monto_comision'));
     }
 
@@ -273,7 +327,7 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         $this->orden(self::EDEN, self::JUAN, '2026-08-05', 8_000_000, 8_000_000);
         $tarde = $this->orden(self::EDEN, self::JUAN, '2026-08-10', 3_190_000, 0);
 
-        // Agosto no llegó a la meta: nada que pagar.
+        // Agosto no llegó a la meta: nada que pagar (y nada pagado: no se cerró).
         $this->assertSame([], self::bloques($this->el('2026-09-21'), self::JUAN));
 
         $this->pago($tarde, 1_600_000, '2026-11-10');
