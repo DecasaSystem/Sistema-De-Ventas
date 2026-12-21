@@ -932,6 +932,27 @@ escribiendo precios (Fase 1b).
 
   Trampa: `produccion.prefabricado_id` = a qué fila ENTRÓ (la pantalla lo usa para "En prefabricados");
   `para_prefabricado_id` = a cuál VA. No juntarlos.
+  **"Nuevo" crea el producto, sin precio ni tiendas, y se edita después** (usuario, 2026-12-21, **sin subir**, sin
+  migración: "al crearlo no me aparece para poner la categoría" y luego "son cosas que aún no están listas… el precio no
+  lo veo necesario y la tienda tampoco porque está en la fábrica"; "que se pueda cambiar después como Gestionar"). "Nuevo"
+  pide nombre, categoría, foto (cámara o galería), medidas, material, descripción, personalizable y tapizado, más medida,
+  paso y cuántos hay; `POST /prefabricados/producto-nuevo` crea el producto **siempre apagado y por completar** (solo en la
+  fábrica) con su stock prefabricado. El aviso `producto_por_completar` sale al **pasar a Terminados** (o al entrar del
+  taller a la Reserva), no al crearlo. Botón **Editar** en cada tarjeta (`PATCH /prefabricados/productos/{id}/datos`):
+  nombre, categoría, foto y lo demás, sin precio; también renombra las filas de prefabricados. Por defecto mío (**falta
+  confirmar**): uno por completar lo edita quien ve Prefabricados; uno ya a la venta, solo supervisor o `edita_catalogo`
+  (cambia lo que dice Elena). **Eliminar** en la misma hoja (`DELETE /prefabricados/productos/{id}`), solo lo por completar:
+  si nunca se usó (órdenes, taller, movimientos, surtidos, traslados, stock) se borra con sus prefabricados; si ya se usó,
+  se archiva como en Inventario. Uno a la venta se elimina desde Inventario. Por defecto mío (**falta confirmar**): lo
+  elimina quien ve Prefabricados. Los sueltos viejos siguen como estaban.
+  **Categorías de pasos del taller** (usuario, 2026-12-21, **sin subir**, sin migración: "cada paso lo selecciono y lo
+  pongo en producción o en restauración, pueden ir a las dos"; "prefabricados no es otra categoría: se selecciona alguna
+  categoría o los pasos uno por uno"). Producción → Procesos: pestaña Categorías (nombre libre, sus pasos, si es de muebles
+  nuevos o restauraciones), cada paso con sus categorías y filtro en la pestaña Procesos, y pestaña Prefabricados (solo
+  super admin) con categorías completas y/o pasos sueltos. `configuracion.grupos_procesos` y `pasos_prefabricados`.
+  Detalle en `docs/PROYECTO.md` §6.8. Por defecto mío (**falta confirmar**, el usuario no contestó): una categoría
+  escogida en Prefabricados la sigue (paso nuevo en ella también sale); las categorías las arma el supervisor; si nadie
+  es super admin, Prefabricados lo ajusta un supervisor; el servidor solo filtra lo que se ofrece.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la
@@ -1990,6 +2011,13 @@ Decisiones del dueño del 2026-10-08:
   (`DashboardView` CATALOGO) y el menú (`App.vue`). Gestión no se apaga ("Siempre"; el servidor la deja prendida).
   **Para un módulo nuevo:** una migración que inserte su fila en `modulos` + `modulo: 'clave'` en el Inicio y en
   `NAV_EXTRAS`; si su icono no está en `constants/iconos.js`, agregarlo.
+
+- **Un módulo tiene una sola clave y un solo nombre para todos los roles** (usuario, 2026-12-21, **sin subir**, trae
+  **migración** `2026_12_21_000001_reserva_es_un_solo_modulo`). La Reserva salía como "Fábrica" (clave `fabrica`) a
+  quien no es supervisor y como "Reserva" al supervisor: eran dos filas en Gestión → Módulos para la misma pantalla.
+  Ahora todo usa `reserva`; la migración junta las filas (si alguna estaba prendida, queda prendida; respeta el nombre
+  que puso la empresa) y quita la de `fabrica`. No volver a darle a un rol otra clave para la misma pantalla: si un rol
+  lo ve en otro orden, se repite el acceso con la misma clave (como en `DashboardView` CATALOGO).
 
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones

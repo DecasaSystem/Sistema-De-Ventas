@@ -22,6 +22,7 @@ class CachesDePeticion
 {
     public static function olvidarTodo(): void
     {
+        \App\Models\TipoProceso::olvidarCache();
         \App\Models\TiendaAsesor::olvidarCache();
         \App\Http\Controllers\FichaTecnicaController::olvidarEsquema();
         \App\Models\TiendaReemplazo::olvidarCache();

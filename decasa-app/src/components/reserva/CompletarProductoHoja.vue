@@ -10,13 +10,13 @@
  * ofrece a $0). Al guardar se prende y queda en las tiendas escogidas.
  */
 import { ref, computed, watch } from 'vue'
-import { XMarkIcon, PhotoIcon } from '@heroicons/vue/24/outline'
+import { XMarkIcon, PhotoIcon, CameraIcon } from '@heroicons/vue/24/outline'
 import IconoS from '@/components/common/IconoS.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
 import api from '@/api'
 import { getTiendas } from '@/api/tiendas'
-import { completarProductoPrefabricado } from '@/api/prefabricados'
-import { comprimirImagen } from '@/utils/comprimirImagen'
+import { completarProductoPrefabricado, getDatosProductoPrefabricado } from '@/api/prefabricados'
+import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 
@@ -52,6 +52,24 @@ watch(() => props.show, async (v) => {
   fotoFile.value = null
   fotoVista.value = p.foto_url ?? ''
   error.value = ''
+  // Lo que ya se escribió al crearlo en Prefabricados (categoría, precio,
+  // material, descripción…): que no se pierda al completarlo (2026-12-21).
+  getDatosProductoPrefabricado(p.id).then(({ data }) => {
+    if (!props.show || props.producto?.id !== p.id) return
+    form.value = {
+      ...form.value,
+      nombre: data.nombre ?? form.value.nombre,
+      categoria: data.categoria ?? form.value.categoria,
+      precio_base: Number(data.precio_base) > 0 ? Number(data.precio_base) : form.value.precio_base,
+      medidas: data.medidas ?? form.value.medidas,
+      material: data.material ?? form.value.material,
+      descripcion: data.descripcion ?? form.value.descripcion,
+      personalizable: !!data.personalizable,
+      es_tapizado: !!data.es_tapizado || form.value.es_tapizado,
+    }
+    if (!fotoFile.value && data.foto_url) fotoVista.value = data.foto_url
+    if (form.value.categoria && categorias.value.length && !categorias.value.includes(form.value.categoria)) categoriaNueva.value = true
+  }).catch(() => {})
   try {
     const [c, t] = await Promise.all([api.get('/productos/categorias', { silencioso: true }), getTiendas()])
     categorias.value = (c.data ?? []).filter(Boolean)
@@ -71,12 +89,13 @@ function escogerCategoria(e) {
   }
 }
 
-function escogerFoto(e) {
+async function escogerFoto(e) {
   const f = e.target.files?.[0]
   e.target.value = ''
   if (!f) return
-  fotoFile.value = f
   fotoVista.value = URL.createObjectURL(f)
+  // Copiada a memoria ya: la de la cámara Android la puede borrar antes de guardar.
+  fotoFile.value = await comprimirAlTomar(f)
 }
 
 const todasTiendas = computed(() => tiendas.value.length && tiendasSel.value.length === tiendas.value.length)
@@ -137,10 +156,20 @@ async function guardar() {
               <img v-if="fotoVista" :src="fotoFile ? fotoVista : cloudinaryOpt(fotoVista, 200)" alt="" class="w-full h-full object-cover" data-sin-visor />
               <PhotoIcon v-else class="w-7 h-7 text-gray-300" />
             </div>
-            <label class="text-sm font-semibold text-blue-600 cursor-pointer">
-              {{ fotoVista ? 'Cambiar foto' : 'Agregar foto' }}
-              <input type="file" accept="image/*" class="hidden" @change="escogerFoto" />
-            </label>
+            <!-- Con la cámara ahí mismo o de la galería (usuario, 2026-12-21). -->
+            <div class="min-w-0 space-y-1.5">
+              <p class="text-xs text-gray-500">{{ fotoVista ? 'Cambiar la foto' : 'Foto del producto' }}</p>
+              <div class="flex flex-wrap gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">
+                  <CameraIcon class="w-4 h-4" /> Tomar foto
+                  <input type="file" accept="image/*" capture="environment" class="hidden" @change="escogerFoto" />
+                </label>
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 text-xs font-semibold cursor-pointer">
+                  <PhotoIcon class="w-4 h-4" /> Galería
+                  <input type="file" accept="image/*" class="hidden" @change="escogerFoto" />
+                </label>
+              </div>
+            </div>
           </div>
 
           <div>

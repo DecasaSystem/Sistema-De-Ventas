@@ -11,6 +11,8 @@ import { useToast } from '@/composables/useToast'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import IconoS from '@/components/common/IconoS.vue'
 import EncargadosProceso from '@/components/produccion/EncargadosProceso.vue'
+import CategoriasProcesos from '@/components/produccion/CategoriasProcesos.vue'
+import PasosPrefabricados from '@/components/produccion/PasosPrefabricados.vue'
 import { XMarkIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { confirmar } from '@/composables/useConfirmar'
 
@@ -18,14 +20,17 @@ const props = defineProps({ show: Boolean })
 const emit  = defineEmits(['close', 'cambiado'])
 
 const toast = useToast()
-const { tipos, trabajadores, colores, separaRestauraciones, cargar, clasesDeColor } = useTiposProceso()
+const { tipos, trabajadores, colores, separaRestauraciones, grupos, puedeAjustarPrefabricados, cargar, clasesDeColor } = useTiposProceso()
 
 const cargando = ref(false)
 const guardando = ref(null)   // id o 'nuevo'
 const nuevo = ref(null)
+// Pestaña: los procesos o sus categorías (2026-12-21).
+const pestana = ref('procesos')
 
 watch(() => props.show, async (abierto) => {
   if (!abierto) return
+  pestana.value = 'procesos'
   cargando.value = true
   // Con inactivos: aquí es donde se vuelven a encender
   try { await recargar() } finally { cargando.value = false }
@@ -66,9 +71,42 @@ async function alternarSeparacion() {
   } finally { cambiandoAjuste.value = false }
 }
 
-const ordenados = computed(() =>
-  [...tipos.value].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre, 'es'))
-)
+// Filtro por categoría: '' = todos, '__sin__' = los que no están en ninguna.
+const verCategoria = ref('')
+const ordenados = computed(() => {
+  const todos = [...tipos.value].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre, 'es'))
+  if (!verCategoria.value) return todos
+  if (verCategoria.value === '__sin__') {
+    const con = new Set(grupos.value.flatMap(g => g.pasos ?? []))
+    return todos.filter(t => !con.has(t.clave))
+  }
+  const g = grupos.value.find(x => x.id === verCategoria.value)
+  return todos.filter(t => g?.pasos?.includes(t.clave))
+})
+const sinCategoria = computed(() => {
+  const con = new Set(grupos.value.flatMap(g => g.pasos ?? []))
+  return tipos.value.filter(t => !con.has(t.clave)).length
+})
+
+// Meter o sacar un paso de una categoría desde el mismo paso (usuario,
+// 2026-12-21: "cada paso lo selecciono y miro en qué categoría lo pongo").
+// Se guarda de una vez, la lista entera, como en la pestaña Categorías.
+const moviendo = ref(null)
+async function alternarCategoria(t, g) {
+  moviendo.value = t.clave + g.id
+  const lista = grupos.value.map(x => ({
+    id: x.id, nombre: x.nombre, usos: x.usos ?? [],
+    pasos: x.id !== g.id ? (x.pasos ?? [])
+      : ((x.pasos ?? []).includes(t.clave) ? x.pasos.filter(c => c !== t.clave) : [...(x.pasos ?? []), t.clave]),
+  }))
+  try {
+    await api.patch('/tipos-proceso/grupos', { grupos: lista })
+    await recargar()
+    emit('cambiado')
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo cambiar la categoría.')
+  } finally { moviendo.value = null }
+}
 
 function empezarNuevo() {
   nuevo.value = { nombre: '', descripcion: '', color: 'slate', trabajador_ids: [], _lineas: {} }
@@ -212,6 +250,17 @@ async function quitar(t) {
             <div v-if="cargando" class="flex justify-center py-8"><IconoS class="w-8 h-8" /></div>
 
             <template v-else>
+              <div class="flex bg-gray-100 rounded-xl p-1">
+                <button v-for="p in [['procesos', 'Procesos'], ['categorias', 'Categorías'], ...(puedeAjustarPrefabricados ? [['prefabricados', 'Prefabricados']] : [])]" :key="p[0]" type="button" @click="pestana = p[0]"
+                  :class="['flex-1 py-1.5 rounded-lg text-sm font-semibold', pestana === p[0] ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+                  {{ p[1] }}
+                </button>
+              </div>
+
+              <CategoriasProcesos v-if="pestana === 'categorias'" @cambiado="emit('cambiado')" />
+              <PasosPrefabricados v-else-if="pestana === 'prefabricados'" @cambiado="emit('cambiado')" />
+
+              <template v-else>
               <!-- Restauraciones aparte: un interruptor, no una estructura
                    nueva. Esto puede cambiar, y volver atrás cuesta un clic. -->
               <div class="rounded-xl border border-gray-200 p-3">
@@ -239,6 +288,19 @@ async function quitar(t) {
                   viéndolo todo, como antes.
                 </p>
               </div>
+
+              <!-- Ver los pasos por categoría -->
+              <div v-if="grupos.length" class="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+                <button v-for="o in [{ id: '', nombre: 'Todos' }, ...grupos, { id: '__sin__', nombre: `Sin categoría (${sinCategoria})` }]" :key="o.id"
+                  type="button" @click="verCategoria = o.id"
+                  :class="['shrink-0 px-3 py-1 rounded-full text-xs font-semibold border', verCategoria === o.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300']">
+                  {{ o.nombre }}
+                </button>
+              </div>
+              <p v-else class="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-2.5 py-1.5">
+                Para ordenar los pasos (Producción, Restauración…), crea las categorías en la pestaña <b>Categorías</b>.
+              </p>
+              <p v-if="!ordenados.length" class="text-xs text-gray-400 text-center py-4">No hay pasos aquí.</p>
 
               <div
                 v-for="t in ordenados"
@@ -298,6 +360,18 @@ async function quitar(t) {
                   </div>
                 </div>
 
+                <!-- En qué categorías está este paso: se cambia aquí mismo -->
+                <div v-if="grupos.length">
+                  <label class="block text-[11px] text-gray-500 mb-1">Categorías</label>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button v-for="g in grupos" :key="g.id" type="button" @click="alternarCategoria(t, g)" :disabled="!!moviendo"
+                      :class="['px-3 py-1 rounded-full text-xs font-semibold border disabled:opacity-60',
+                        (g.pasos ?? []).includes(t.clave) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300']">
+                      {{ (g.pasos ?? []).includes(t.clave) ? '✓ ' : '' }}{{ g.nombre }}
+                    </button>
+                  </div>
+                </div>
+
                 <div class="flex items-center gap-3 pt-0.5">
                   <label class="flex items-center gap-2 text-xs text-gray-600">
                     <input type="checkbox" v-model="t.activo" /> Se puede asignar
@@ -353,6 +427,7 @@ async function quitar(t) {
                 lo siguen. Un proceso que ya se usó no se borra — se desactiva y
                 deja de ofrecerse, pero el trabajo hecho se conserva.
               </p>
+              </template>
             </template>
           </div>
         </div>
