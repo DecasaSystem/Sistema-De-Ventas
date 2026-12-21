@@ -47,13 +47,13 @@ class ReglasComision
         // ── Porcentajes ──────────────────────────────────────────────────
         'pct_pool' => [
             'tipo' => 'fraccion', 'defecto' => ComisionController::PORCENTAJE_DIRECTO, 'alcances' => ['general', 'tienda'],
-            'nombre' => 'Porcentaje del pool',
+            'nombre' => 'Porcentaje de la bonificación de la tienda',
             'explica' => 'Lo que el equipo se reparte de lo vendido por encima de la meta.',
         ],
         'pct_individual' => [
             'tipo' => 'fraccion', 'defecto' => ComisionController::PORCENTAJE_DIRECTO, 'alcances' => ['general', 'tienda', 'usuario'],
             'nombre' => 'Porcentaje individual',
-            'explica' => 'Lo que cobra de sus ventas quien no reparte pool: tienda sin meta, tienda que no comparte, o alguien de fuera del equipo.',
+            'explica' => 'Lo que cobra de sus ventas quien no reparte la bonificación de la tienda: tienda sin meta, tienda que no comparte, o alguien de fuera del equipo.',
         ],
         'pct_restauracion' => [
             'tipo' => 'fraccion', 'defecto' => ComisionController::PORCENTAJE_DIRECTO, 'alcances' => ['general', 'tienda', 'usuario'],
@@ -70,7 +70,7 @@ class ReglasComision
         'iva_en_venta' => [
             'tipo' => 'si_no', 'defecto' => true, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Quitar el IVA a las ventas',
-            'explica' => 'Antes de sacar el porcentaje de una venta (y del pool) se le quita el IVA.',
+            'explica' => 'Antes de sacar el porcentaje de una venta (y de la bonificación de la tienda) se le quita el IVA.',
         ],
         // Una FV2 es venta sin IVA: no hay IVA que quitarle (usuario,
         // 2026-11-25: "a ningún FV2, ni de vendedores ni de nadie"). El
@@ -80,7 +80,7 @@ class ReglasComision
             'tipo' => 'si_no', 'defecto' => true, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Quitar el IVA a las FV2',
             'explica' => 'Con "No", la FV2 se bonifica entera: en el 5 % de quien la vendió, de quien la comparte, '
-                . 'del almacén y dentro del pool de la tienda. Con "Sí" se le quita como a cualquier venta '
+                . 'del almacén y dentro de la bonificación de la tienda. Con "Sí" se le quita como a cualquier venta '
                 . '(salvo la que se marcó a mano "no se resta el IVA").',
         ],
         'iva_en_restauracion' => [
@@ -115,7 +115,7 @@ class ReglasComision
         'meta_req_pagado_pct' => [
             'tipo' => 'fraccion', 'defecto' => 0.5, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Lo que el cliente tiene que haber pagado para sumar a la meta',
-            'explica' => 'Una venta suma a la meta y al pool de la tienda cuando el cliente pagó esta parte. En 0 cuenta todo lo vendido.',
+            'explica' => 'Una venta suma a la meta y a la bonificación de la tienda cuando el cliente pagó esta parte. En 0 cuenta todo lo vendido.',
         ],
         'dia_pago' => [
             'tipo' => 'entero', 'defecto' => 20, 'alcances' => ['general', 'tienda'],
@@ -134,22 +134,22 @@ class ReglasComision
         // trimestre nunca queda partido y nada se paga dos veces.
         'periodicidad' => [
             'tipo' => 'opcion', 'defecto' => 'de_la_tienda', 'alcances' => ['general', 'tienda'],
-            'nombre' => 'Cada cuánto se liquida el pool',
+            'nombre' => 'Cada cuánto se liquida la bonificación de la tienda',
             'explica' => 'Cada mes o por trimestre (los tres meses juntos, se paga al cerrar). Empieza siempre el primer mes de un trimestre: enero, abril, julio u octubre.',
             'opciones' => [
                 'de_la_tienda' => ['nombre' => 'Lo que dice la tienda',
                     'explica' => 'Lo que está escogido en Bonificaciones → Metas ("Se liquida").'],
                 'mensual'      => ['nombre' => 'Cada mes',
-                    'explica' => 'Cada mes con su meta y su pool; se paga el día de pago del mes siguiente.'],
+                    'explica' => 'Cada mes con su meta y su bonificación de la tienda; se paga el día de pago del mes siguiente.'],
                 'trimestral'   => ['nombre' => 'Por trimestre',
-                    'explica' => 'Los tres meses del trimestre suman en un solo pool; se paga al cerrar el trimestre.'],
+                    'explica' => 'Los tres meses del trimestre suman en una sola bonificación de la tienda; se paga al cerrar el trimestre.'],
             ],
         ],
 
         // ── Repartos ─────────────────────────────────────────────────────
         'reparto_pool' => [
             'tipo' => 'opcion', 'defecto' => 'dias', 'alcances' => ['general', 'tienda'],
-            'nombre' => 'Cómo se reparte el pool',
+            'nombre' => 'Cómo se reparte la bonificación de la tienda',
             'explica' => 'Entre los del equipo de la tienda (con quien llegó a cubrir).',
             'opciones' => [
                 'dias'    => ['nombre' => 'Por días',
@@ -169,10 +169,10 @@ class ReglasComision
             'nombre' => 'Cómo cobra quien llega a reemplazar',
             'explica' => 'Solo los reemplazos (quien cubre a alguien del equipo). Un traslado entra siempre al equipo por días.',
             'opciones' => [
-                'dias'       => ['nombre' => 'Entra al pool por días',
-                    'explica' => 'Se lleva la parte del pool de los días que cubrió, y quien faltó pierde esos días. Sus ventas suman a la meta.'],
+                'dias'       => ['nombre' => 'Entra a la bonificación de la tienda por días',
+                    'explica' => 'Se lleva la parte de la bonificación de la tienda de los días que cubrió, y quien faltó pierde esos días. Sus ventas suman a la meta.'],
                 'sus_ventas' => ['nombre' => 'Un porcentaje de lo que vendió',
-                    'explica' => 'Cobra el "Porcentaje de quien reemplaza" sobre lo que vendió en esa tienda esos días. Esas ventas no suman a la meta ni al pool, '
+                    'explica' => 'Cobra el "Porcentaje de quien reemplaza" sobre lo que vendió en esa tienda esos días. Esas ventas no suman a la meta ni a la bonificación de la tienda, '
                         . 'y quien faltó igual pierde esos días: su parte se reparte entre los que estaban.'],
             ],
         ],
@@ -194,8 +194,8 @@ class ReglasComision
         'restauracion_suma_meta' => [
             'tipo' => 'si_no', 'defecto' => false, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Las restauraciones cuentan como ventas',
-            'explica' => 'Encendido, en esa tienda una restauración es una venta más: suma a la meta, entra al pool '
-                . '(sin IVA, como toda venta del pool) y ya no se paga aparte con su porcentaje ni se reparte por días. '
+            'explica' => 'Encendido, en esa tienda una restauración es una venta más: suma a la meta, entra a la bonificación de la tienda '
+                . '(sin IVA, como toda venta de la bonificación de la tienda) y ya no se paga aparte con su porcentaje ni se reparte por días. '
                 . 'Al bolsón de los independientes entra igual que siempre.',
         ],
         // Decisión del dueño, 2026-11-04: "si las restauraciones ayudan a llegar
@@ -204,15 +204,15 @@ class ReglasComision
         'restauracion_ayuda_meta' => [
             'tipo' => 'si_no', 'defecto' => false, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Las restauraciones ayudan a llegar a la meta',
-            'explica' => 'Solo tiendas mensuales con meta. Si las ventas solas llegan a la meta, todo como siempre: pool de las ventas y '
+            'explica' => 'Solo tiendas mensuales con meta. Si las ventas solas llegan a la meta, todo como siempre: la bonificación de la tienda sale de las ventas y '
                 . 'las restauraciones aparte, sin quitarles el IVA. Si las ventas no llegan pero con las restauraciones sí, ese mes '
-                . 'las restauraciones cuentan como ventas: entran al pool (con el IVA quitado) y no se pagan aparte. Si ni con ellas '
+                . 'las restauraciones cuentan como ventas: entran a la bonificación de la tienda (con el IVA quitado) y no se pagan aparte. Si ni con ellas '
                 . 'llega, no se paga nada, tampoco las restauraciones.',
         ],
         'arrastra_deuda_trimestre' => [
             'tipo' => 'si_no', 'defecto' => true, 'alcances' => ['general', 'tienda'],
             'nombre' => 'La deuda del trimestre pasa al siguiente',
-            'explica' => 'En las tiendas trimestrales: si un trimestre no llega a la meta, lo que faltó se descuenta del pool del siguiente. Apagado, cada trimestre arranca de cero. Rige el último mes del trimestre que empieza.',
+            'explica' => 'En las tiendas trimestrales: si un trimestre no llega a la meta, lo que faltó se descuenta de la bonificación del trimestre siguiente. Apagado, cada trimestre arranca de cero. Rige el último mes del trimestre que empieza.',
         ],
         // Pool por tramos y bono (pieza 8, dueño 2026-10-27): los tramos suman
         // (cada uno paga su % sobre lo que cae en él, sin saltos), el bono va
@@ -221,11 +221,11 @@ class ReglasComision
         // puede volver ventas. Ver docs/plan-comisiones-personalizables.md §10.
         'formula_pool' => [
             'tipo' => 'opcion', 'defecto' => 'excedente', 'alcances' => ['general', 'tienda'],
-            'nombre' => 'Cómo se saca el pool',
+            'nombre' => 'Cómo se saca la bonificación de la tienda',
             'explica' => 'Solo en tiendas mensuales: las trimestrales siguen con el porcentaje de siempre sobre lo que pasa de la meta.',
             'opciones' => [
                 'excedente' => ['nombre' => 'Un porcentaje sobre lo que pasa de la meta',
-                    'explica' => 'El "Porcentaje del pool" sobre todo lo vendido por encima de la meta.'],
+                    'explica' => 'El "Porcentaje de la bonificación de la tienda" sobre todo lo vendido por encima de la meta.'],
                 'tramos'    => ['nombre' => 'Por tramos',
                     'explica' => 'Cada tramo paga su porcentaje sobre lo que cae en él (regla de abajo). Sin meta cumplida, $0.'],
             ],
@@ -233,15 +233,15 @@ class ReglasComision
         'tramos_pool' => [
             'tipo' => 'tramos', 'defecto' => [['desde' => 1.0, 'pct' => ComisionController::PORCENTAJE_DIRECTO]],
             'alcances' => ['general', 'tienda'],
-            'nombre' => 'Tramos del pool',
+            'nombre' => 'Tramos de la bonificación de la tienda',
             'explica' => 'Solo con "Por tramos". Desde qué parte de la meta empieza cada tramo y qué porcentaje paga. '
-                . 'El primero empieza en el 100 % (por debajo de la meta no hay pool).',
+                . 'El primero empieza en el 100 % (por debajo de la meta no hay bonificación de la tienda).',
         ],
         'bono_meta' => [
             'tipo' => 'pesos', 'defecto' => 0, 'alcances' => ['general', 'tienda'],
             'nombre' => 'Bono al llegar a la meta',
-            'explica' => 'Un monto fijo para el equipo, encima del pool, el mes que la tienda llega a la meta. '
-                . 'Se reparte como el pool. En $0 no hay bono. Solo en tiendas mensuales.',
+            'explica' => 'Un monto fijo para el equipo, encima de la bonificación de la tienda, el mes que la tienda llega a la meta. '
+                . 'Se reparte como la bonificación de la tienda. En $0 no hay bono. Solo en tiendas mensuales.',
         ],
         'compartida_parte_vendedor' => [
             'tipo' => 'fraccion', 'defecto' => 0.5, 'alcances' => ['general', 'tienda', 'usuario'],
@@ -347,7 +347,7 @@ class ReglasComision
         'iva'             => ['titulo' => 'IVA',                       'claves' => ['iva_divisor', 'iva_en_venta', 'iva_en_fv2', 'iva_en_restauracion']],
         'datafono'        => ['titulo' => 'Datáfono',                  'claves' => ['franquicia_pct', 'franquicia_metodos']],
         'cobro'           => ['titulo' => 'Cuándo se cobra',           'claves' => ['req_pagado_pct', 'req_pagado_restauracion', 'meta_req_pagado_pct', 'dia_pago', 'meses_espera', 'periodicidad']],
-        'pool'            => ['titulo' => 'Pool de la tienda',         'claves' => ['reparto_pool', 'reparto_reemplazo', 'pct_reemplazo', 'restauracion_espera_meta', 'restauracion_ayuda_meta', 'restauracion_suma_meta', 'arrastra_deuda_trimestre', 'formula_pool', 'tramos_pool', 'bono_meta']],
+        'pool'            => ['titulo' => 'Bonificación de la tienda',         'claves' => ['reparto_pool', 'reparto_reemplazo', 'pct_reemplazo', 'restauracion_espera_meta', 'restauracion_ayuda_meta', 'restauracion_suma_meta', 'arrastra_deuda_trimestre', 'formula_pool', 'tramos_pool', 'bono_meta']],
         'repartos'        => ['titulo' => 'Repartos',                  'claves' => ['compartida_parte_vendedor', 'restauracion_se_reparte', 'reparto_restauracion', 'parte_autor_restauracion']],
         'independientes'  => ['titulo' => 'Independientes y almacenes', 'claves' => ['indep_pct_venta', 'indep_pct_bolson', 'bolson_modo', 'entra_al_bolson', 'bolson_incluye_almacenes', 'almacen_pct', 'almacen_fraccion_meta', 'restauracion_compartida_persona', 'pct_restauracion_compartida_persona']],
     ];

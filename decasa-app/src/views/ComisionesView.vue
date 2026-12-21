@@ -832,7 +832,7 @@ function toastPago(nombre, data) {
 const FORMAS_PAGO = {
   restauracion_5: {
     etiqueta: 'Restauración',
-    resumen:  (r) => `${num(r.pct_restauracion)}% del valor. No pasa por el pool ni le suma a la meta.`,
+    resumen:  (r) => `${num(r.pct_restauracion)}% del valor. No pasa por la bonificación de la tienda ni le suma a la meta.`,
     clase:    'bg-purple-100 text-purple-700',
   },
   restauracion_equipo: {
@@ -843,8 +843,8 @@ const FORMAS_PAGO = {
     clase:    'bg-purple-100 text-purple-700',
   },
   fuera_del_pool: {
-    etiqueta: 'Fuera del pool',
-    resumen:  () => 'Un supervisor la sacó del pool (con motivo, en el detalle de la orden): no suma a la meta ni al pool y no paga bonificación.',
+    etiqueta: 'Fuera de la bonificación de la tienda',
+    resumen:  () => 'Un supervisor la sacó de la bonificación de la tienda (con motivo, en el detalle de la orden): no suma a la meta ni a la bonificación de la tienda y no paga bonificación.',
     clase:    'bg-amber-100 text-amber-700',
   },
   rest_compartida: {
@@ -854,17 +854,17 @@ const FORMAS_PAGO = {
   },
   sin_meta_5: {
     etiqueta: 'Individual',
-    resumen:  (r) => `Sin meta no hay pool: cobra el ${num(r.pct_individual)}% de lo suyo, sin dividir.`,
+    resumen:  (r) => `Sin meta no hay bonificación de la tienda: cobra el ${num(r.pct_individual)}% de lo suyo, sin dividir.`,
     clase:    'bg-sky-100 text-sky-700',
   },
   reemplazo_ventas: {
     etiqueta: 'Reemplazo',
-    resumen:  (r) => `La vendió cubriendo a alguien en esta tienda: cobra el ${num(r.pct_reemplazo)}% de lo que vendió esos días. Esa venta no suma a la meta ni al pool de la tienda.`,
+    resumen:  (r) => `La vendió cubriendo a alguien en esta tienda: cobra el ${num(r.pct_reemplazo)}% de lo que vendió esos días. Esa venta no suma a la meta ni a la bonificación de la tienda.`,
     clase:    'bg-sky-100 text-sky-700',
   },
   pool: {
-    etiqueta: 'Pool',
-    resumen:  (r) => `Su parte del pool de la tienda, igual que la de todos. Cuentan las ventas de la tienda cuyo cliente ya pagó ${laParte(r.meta_req_pagado_pct)}.`,
+    etiqueta: 'Bonificación de la tienda',
+    resumen:  (r) => `Su parte de la bonificación de la tienda, igual que la de todos. Cuentan las ventas de la tienda cuyo cliente ya pagó ${laParte(r.meta_req_pagado_pct)}.`,
     clase:    'bg-gray-100 text-gray-600',
   },
   abono_almacen: {
@@ -886,7 +886,7 @@ const FORMAS_PAGO = {
   },
   parte_pool: {
     etiqueta: 'Parte del equipo',
-    resumen:  () => 'Su parte del pool, igual que la de todos. Va aquí porque no tiene una venta propia por la cual pagársela: no vendió, o esas ya se le pagaron y el pool creció después.',
+    resumen:  () => 'Su parte de la bonificación de la tienda, igual que la de todos. Va aquí porque no tiene una venta propia por la cual pagársela: no vendió, o esas ya se le pagaron y la bonificación de la tienda creció después.',
     clase:    'bg-amber-100 text-amber-700',
   },
 }
@@ -933,7 +933,7 @@ function parteDelEquipo(c) {
   const todos = Number(c.partes_dias) || 0
   const suyos = Number(c.parte_dias) || 0
   if (todos <= 0) {
-    return c.divisor_asesores > 1 ? `÷ ${c.divisor_asesores} asesores` : 'Todo el pool'
+    return c.divisor_asesores > 1 ? `÷ ${c.divisor_asesores} asesores` : 'Toda la bonificación de la tienda'
   }
   const pct = Math.round(suyos / todos * 1000) / 10
   const de  = c.periodicidad === 'trimestral' ? 'del trimestre' : 'del mes'
@@ -1004,7 +1004,7 @@ async function guardarMeta(tiendaId) {
 /** Si la tienda liquida el pool cada mes o cada trimestre: queda guardado en la tienda. */
 const guardandoPeriodicidad = ref(null)
 async function cambiarPeriodicidad(meta, periodicidad) {
-  if (!await confirmar(`¿${meta.nombre} pasa a liquidar el pool ${periodicidad === 'trimestral' ? 'cada TRIMESTRE' : 'cada MES'}?`, { boton: 'Cambiar', tono: 'aviso' })) {
+  if (!await confirmar(`¿${meta.nombre} pasa a liquidar la bonificación de la tienda ${periodicidad === 'trimestral' ? 'cada TRIMESTRE' : 'cada MES'}?`, { boton: 'Cambiar', tono: 'aviso' })) {
     await cargarMetas()
     return
   }
@@ -1127,7 +1127,7 @@ const ACCIONES_BITACORA = {
   deshacer_pago: 'Deshizo un pago', recalcular: 'Recalculó',
   anticipo_config: 'Cambió el anticipo de bonificación', anticipo_mes: 'Corrigió el anticipo de un mes',
   abono: 'Registró un abono de bonificación', abono_quitado: 'Quitó un abono de bonificación',
-  fuera_del_pool: 'Sacó una orden del pool', vuelve_al_pool: 'Devolvió una orden al pool',
+  fuera_del_pool: 'Sacó una orden de la bonificación de la tienda', vuelve_al_pool: 'Devolvió una orden a la bonificación de la tienda',
   trimestre_liquidado: 'Se liquidó el trimestre',
 }
 async function abrirBitacora() {
@@ -2763,7 +2763,7 @@ onMounted(() => {
                         <template v-if="b.se_descuenta > 0"> · <span class="text-red-600">{{ textoDescuentoBloque(b) }}</span></template>
                       </p>
                       <!-- De qué está hecho lo que se paga ese mes, sin abrirlo: la cifra de la
-                           derecha es el total; el pool solo es una parte (Manuela, sep 2026). -->
+                           derecha es el total; la bonificación de la tienda solo es una parte (Manuela, sep 2026). -->
                       <p v-if="desgloseDelBloque(b).length > 1" class="text-[11px] text-gray-500 mt-0.5">
                         {{ desgloseDelBloque(b).map(x => `${x.nombre} ${cop(x.monto)}`).join(' + ') }}
                       </p>
@@ -3251,7 +3251,7 @@ onMounted(() => {
             </div>
 
             <!-- Fuera del pool la cuenta es de una sola línea, y antes se
-                 mostraba el desglose del pool aunque no se hubiera pagado así. -->
+                 mostraba el desglose de la bonificación de la tienda aunque no se hubiera pagado así. -->
             <div v-if="!dependeDeLaMeta(c)" class="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-500 space-y-0.5">
               <p class="font-semibold text-gray-600 mb-1">Cálculo</p>
               <p>{{ formaPago(c).resumen }}</p>
@@ -3267,7 +3267,7 @@ onMounted(() => {
             <div v-else-if="c.periodicidad === 'trimestral'" class="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-500 space-y-0.5">
               <p class="font-semibold text-gray-600 mb-1">Cálculo (trimestre {{ c.trimestre }})</p>
               <p v-if="c.deficit_inicial > 0" class="text-red-500">Déficit arrastrado del trimestre anterior: − {{ cop(c.deficit_inicial) }}</p>
-              <p>Pool trimestral (después de déficit): {{ cop(c.comision_pool) }}</p>
+              <p>Bonificación trimestral de la tienda (después de déficit): {{ cop(c.comision_pool) }}</p>
               <p>{{ parteDelEquipo(c) }}: {{ cop(c.comision_asesor) }}</p>
               <p class="font-semibold text-green-700 border-t border-gray-100 pt-0.5 mt-0.5">Su parte este mes: {{ cop(c.comision_asesor) }}</p>
               <p>Ventas propias mes: {{ cop(c.total_vendedor_mes) }} ({{ c.total_vendedor_mes > 0 ? Math.round(c.valor_orden / c.total_vendedor_mes * 100) : 0 }}% esta orden)</p>
@@ -3280,10 +3280,10 @@ onMounted(() => {
               <p>Meta tienda: − {{ cop(c.meta_tienda) }}</p>
               <template v-if="poolDeSiempre(reglasDe(c))">
                 <p v-if="reglasDe(c).iva_en_venta">Sin IVA (÷{{ divisor(reglasDe(c).iva_divisor) }}): {{ cop(Math.max(0, (c.total_tienda_mes - c.meta_tienda) / reglasDe(c).iva_divisor)) }}</p>
-                <p>Pool {{ num(reglasDe(c).pct_pool) }}%: {{ cop(c.comision_pool) }}</p>
+                <p>Bonificación de la tienda {{ num(reglasDe(c).pct_pool) }}%: {{ cop(c.comision_pool) }}</p>
               </template>
               <!-- Por tramos o con bono: la cuenta completa está en "Toda la tienda". -->
-              <p v-else>Pool {{ cuentaPool(reglasDe(c)) }}: {{ cop(c.comision_pool) }}</p>
+              <p v-else>Bonificación de la tienda {{ cuentaPool(reglasDe(c)) }}: {{ cop(c.comision_pool) }}</p>
               <p>{{ parteDelEquipo(c) }}: {{ cop(c.comision_asesor) }}</p>
               <p class="font-semibold text-green-700 border-t border-gray-100 pt-0.5 mt-0.5">Bonificación asesor: {{ cop(c.comision_asesor) }}</p>
               <p>Ventas propias mes: {{ cop(c.total_vendedor_mes) }} ({{ c.total_vendedor_mes > 0 ? Math.round(c.valor_orden / c.total_vendedor_mes * 100) : 0 }}% esta orden)</p>
@@ -3654,7 +3654,7 @@ onMounted(() => {
                       </span>
                       <span class="block text-[11px] text-gray-500 leading-snug">
                         <template v-if="m.comisiones_compartidas">
-                          La bonificación es del equipo: el pool ({{ num(reglasDe(m).pct_pool) }}%) se parte entre todos, las restauraciones también,
+                          La bonificación es del equipo: la bonificación de la tienda ({{ num(reglasDe(m).pct_pool) }}%) se parte entre todos, las restauraciones también,
                           y quien no vendió cobra su parte igual.
                         </template>
                         <template v-else>
@@ -3730,7 +3730,7 @@ onMounted(() => {
                   </div>
 
                   <!-- ── Reemplazos ────────────────────────────────────────────────
-                       Quien va a cubrir reparte el pool por los días que estuvo, y a
+                       Quien va a cubrir reparte la bonificación de la tienda por los días que estuvo, y a
                        quien cubre se le descuentan esos mismos días. -->
                   <div class="mt-3 pt-3 border-t border-gray-100">
                     <p class="text-[11px] text-gray-400 mb-1.5 font-medium uppercase tracking-wide">
@@ -3878,7 +3878,7 @@ onMounted(() => {
                       </p>
                       <p v-else class="text-[11px] text-gray-400 leading-snug">
                         Se cambió de tienda: desde ese día es uno más del equipo y el
-                        pool se parte entre más gente. Si además viene de otra tienda
+                        bonificación de la tienda se parte entre más gente. Si además viene de otra tienda
                         con meta, allá deja de contar esos mismos días.
                       </p>
 

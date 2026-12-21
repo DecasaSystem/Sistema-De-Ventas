@@ -137,7 +137,7 @@ const SECCIONES = [
   { id: 'atrasados',     titulo: 'Si se atrasa el pago',               icono: ClockIcon },
   { id: 'anticipos',     titulo: 'Anticipos de bonificación',              icono: ReceiptPercentIcon },
   { id: 'abonos',        titulo: 'Abonos: pagar una parte',            icono: BanknotesIcon },
-  { id: 'fuera',         titulo: 'Órdenes fuera del pool',             icono: ExclamationTriangleIcon },
+  { id: 'fuera',         titulo: 'Órdenes fuera de la bonificación de la tienda',             icono: ExclamationTriangleIcon },
   { id: 'preguntas',     titulo: 'Preguntas frecuentes',               icono: ExclamationTriangleIcon },
 ]
 
@@ -253,7 +253,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <p>Palabras que salen en toda la pantalla de Bonificaciones:</p>
           <dl class="space-y-2">
             <div><dt>Meta</dt><dd>Lo que una tienda tiene que vender en el mes. Se pone en Bonificaciones → Metas.</dd></div>
-            <div><dt>Pool</dt><dd>La plata que gana el equipo de una tienda cuando pasa la meta: {{ r.formula_pool === 'tramos' ? 'un porcentaje por tramos' : `el ${pct('pct_pool')}` }} de lo vendido por encima de la meta<template v-if="conIva">, sin IVA</template><template v-if="Number(r.bono_meta) > 0">, más un bono de {{ bonoTexto(r) }}</template>.</dd></div>
+            <div><dt>Bonificación de la tienda</dt><dd>La plata que gana el equipo de una tienda cuando pasa la meta: {{ r.formula_pool === 'tramos' ? 'un porcentaje por tramos' : `el ${pct('pct_pool')}` }} de lo vendido por encima de la meta<template v-if="conIva">, sin IVA</template><template v-if="Number(r.bono_meta) > 0">, más un bono de {{ bonoTexto(r) }}</template>.</dd></div>
             <div v-if="conIva"><dt>÷ {{ div }}</dt><dd>Los precios traen IVA. Antes de sacar el porcentaje de una <b>venta</b> se le quita el IVA (se divide entre {{ div }}). A una restauración {{ r.iva_en_restauracion ? 'también' : 'no' }} se le quita.</dd></div>
             <div v-if="mismoPago"><dt>El {{ pct('req_pagado_pct') }}</dt><dd>Una venta solo cuenta (para la meta y para cobrar) cuando el cliente ya pagó al menos {{ mitadCobro }} de la orden.</dd></div>
             <div v-else><dt>Lo pagado</dt><dd>Una venta suma a la meta cuando el cliente pagó {{ mitadMeta }} de la orden, y se cobra cuando pagó {{ mitadCobro }}.</dd></div>
@@ -275,7 +275,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <p>Busca tu caso y abre su tema para ver el detalle:</p>
           <div class="space-y-2">
             <button v-for="c in [
-                { caso: 'Trabajo en una tienda con meta y equipo (comparten)', como: porDias ? 'Parte del pool, igual para todos (por días)' : 'Parte del pool, en partes iguales', ir: 'meta' },
+                { caso: 'Trabajo en una tienda con meta y equipo (comparten)', como: porDias ? 'Parte de la bonificación de la tienda, igual para todos (por días)' : 'Parte de la bonificación de la tienda, en partes iguales', ir: 'meta' },
                 { caso: 'Mi tienda no tiene meta o no comparte, o soy supervisor de Tienda Virtual / Vía Jardines', como: `${pct('pct_individual')} de lo mío${conIva ? ', sin IVA' : ''}`, ir: 'individual' },
                 { caso: 'Vendí con un compañero', como: ej.parteVend === 0.5 ? 'Cada uno sobre la mitad' : 'Cada uno sobre su parte', ir: 'compartida' },
                 { caso: 'Hice una restauración', como: `${pct('pct_restauracion')} del valor${r.iva_en_restauracion ? ', sin IVA' : ', sin quitar IVA'}`, ir: 'restauracion' },
@@ -303,26 +303,26 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <p v-if="poolDeSiempre(r)">Por encima de la meta: $5.000.000 {{ pasos(5_000_000, 'pct_pool') }} <b>{{ cop(ej.pool5M) }}</b> de pool.</p>
             <template v-else>
               <p v-for="(l, i) in ej.ejPool.lineas" :key="i">{{ l.texto }} = {{ cop(l.monto) }}</p>
-              <p>Pool: <b>{{ cop(ej.pool5M) }}</b>.<template v-if="r.formula_pool === 'tramos'"> Con $50.000.000 serían {{ cop(ej.ejPool50.total) }}.</template></p>
+              <p>Bonificación de la tienda: <b>{{ cop(ej.pool5M) }}</b>.<template v-if="r.formula_pool === 'tramos'"> Con $50.000.000 serían {{ cop(ej.ejPool50.total) }}.</template></p>
             </template>
             <p>Tres personas en el equipo todo el mes: <b>{{ cop(ej.poolCU) }}</b> cada una.</p>
           </div>
-          <p v-if="!poolDeSiempre(r)" class="nota">Los tramos y el bono son solo de las tiendas que liquidan cada mes. En las trimestrales el pool es {{ cuenta('pct_pool') }} sobre lo que pasa de la meta.</p>
+          <p v-if="!poolDeSiempre(r)" class="nota">Los tramos y el bono son solo de las tiendas que liquidan cada mes. En las trimestrales la bonificación de la tienda es {{ cuenta('pct_pool') }} sobre lo que pasa de la meta.</p>
           <p><b>Todos cobran lo mismo</b> ({{ porDias ? 'según los días que estuvieron' : 'en partes iguales, sin mirar los días' }}), venda cada uno mucho, poco o nada. Quien no vendió nada ese mes también cobra su parte: sale en un renglón "parte del equipo".</p>
-          <p><b>Lo pagado se mira en la tienda, no en cada persona.</b> Para la meta y para el pool solo cuentan las ventas cuyo cliente ya pagó {{ mitadMeta }}, las venda quien las venda.</p>
+          <p><b>Lo pagado se mira en la tienda, no en cada persona.</b> Para la meta y para la bonificación de la tienda solo cuentan las ventas cuyo cliente ya pagó {{ mitadMeta }}, las venda quien las venda.</p>
           <div v-if="r.meta_req_pagado_pct === 0.5" class="ejemplo">
             <p class="ej-titulo">Ejemplo real</p>
-            <p>El Edén, agosto: vendió $49,5 millones, pero con el 50 % pagado solo $39,6 millones. La meta era $40 millones: <b>no llegó y el pool es $0</b>, aunque "vendió más que la meta".</p>
-            <p>Si después un cliente paga la mitad y la tienda pasa la meta, el pool aparece. Si alguien ya había cobrado, solo sale <b>la diferencia</b>.</p>
+            <p>El Edén, agosto: vendió $49,5 millones, pero con el 50 % pagado solo $39,6 millones. La meta era $40 millones: <b>no llegó y la bonificación de la tienda es $0</b>, aunque "vendió más que la meta".</p>
+            <p>Si después un cliente paga la mitad y la tienda pasa la meta, la bonificación de la tienda aparece. Si alguien ya había cobrado, solo sale <b>la diferencia</b>.</p>
           </div>
-          <p>Si la tienda no llega a la meta ese mes, el pool es <b>$0</b> y no hay nada que repartir (en las mensuales no se arrastra deuda; en las trimestrales sí, ver <a @click.prevent="ir('trimestral')" href="#">Tiendas trimestrales</a>).</p>
+          <p>Si la tienda no llega a la meta ese mes, la bonificación de la tienda es <b>$0</b> y no hay nada que repartir (en las mensuales no se arrastra deuda; en las trimestrales sí, ver <a @click.prevent="ir('trimestral')" href="#">Tiendas trimestrales</a>).</p>
           <p class="nota">A la meta le suma el valor que bonifica cada venta: sin lo que se llevó la franquicia de la tarjeta, y solo su parte si la venta es compartida. Las restauraciones no le suman (salvo en una tienda donde se cambió esa regla). {{ laParte(r.almacen_fraccion_meta, { espacio: true }).replace(/^./, c => c.toUpperCase()) }} de lo que comparte un independiente sí (ver <a @click.prevent="ir('almacen')" href="#">Independiente que comparte</a>).</p>
           <p class="nota">Quien vende en la tienda sin estar en su equipo (ni cubriendo a nadie) cobra el {{ pct('pct_individual') }} de lo suyo por fuera del pool. Sus ventas sí empujan la meta de la tienda.</p>
         </template>
 
         <!-- ── Individual ───────────────────────────────────────────────── -->
         <template v-else-if="s.id === 'individual'">
-          <p>Cada quien cobra sobre lo que vendió, sin pool ni reparto, cuando:</p>
+          <p>Cada quien cobra sobre lo que vendió, sin bonificación de la tienda ni reparto, cuando:</p>
           <ul>
             <li>Su tienda <b>no tiene meta</b> ese mes (por ejemplo, Tienda Virtual o Vía Jardines, donde casi todos son supervisores).</li>
             <li>Su tienda está marcada para que <b>cada quien cobre lo suyo</b> (no comparte), aunque tenga meta.</li>
@@ -347,7 +347,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <p v-else>Venta compartida de $10.000.000: a quien la registró le cuentan {{ cop(ej.compartidaVend) }} y al compañero {{ cop(ej.compartidaComp) }}.</p>
             <p v-if="ej.parteVend === 0.5">Si los dos cobran el {{ pct('pct_individual') }} directo: $5.000.000 {{ cuenta('pct_individual') }} = <b>{{ cop(ej.compVendCom) }}</b> cada uno.</p>
             <p v-else>Si los dos cobran el {{ pct('pct_individual') }} directo: <b>{{ cop(ej.compVendCom) }}</b> y <b>{{ cop(ej.compCompCom) }}</b>.</p>
-            <p>Si uno está en una tienda con pool, su parte suma a la meta de su tienda y cobra por el pool.</p>
+            <p>Si uno está en una tienda con meta, su parte suma a la meta de su tienda y cobra por la bonificación de la tienda.</p>
           </div>
           <p class="nota">Lo pagado se mide contra la orden entera, no contra la parte de cada uno: el cliente tiene que haber pagado {{ mitadCobro }} de los $10.000.000.</p>
           <p class="nota">La parte de cada uno puede ser otra en algunas tiendas o para algunas personas (Bonificaciones → Reglas).</p>
@@ -363,12 +363,12 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <li v-if="r.req_pagado_restauracion"><b>Espera el pago, igual que una venta:</b> queda lista {{ cuando }} si el cliente ya pagó {{ mitadCobro }} de la restauración. Si todavía no, queda pendiente hasta que lo pague.</li>
             <li v-else><b>No espera el pago del cliente:</b> queda lista {{ cuando }}.</li>
             <template v-if="r.restauracion_ayuda_meta">
-              <li><b>Si las ventas solas llegan a la meta:</b> la restauración va aparte, con su {{ pct('pct_restauracion') }} sin quitarle el IVA, y el pool sale solo de las ventas.</li>
-              <li><b>Si las ventas no llegan pero con las restauraciones sí:</b> ese mes las restauraciones cuentan como ventas: entran al pool con el IVA quitado y no se pagan aparte.</li>
+              <li><b>Si las ventas solas llegan a la meta:</b> la restauración va aparte, con su {{ pct('pct_restauracion') }} sin quitarle el IVA, y la bonificación de la tienda sale solo de las ventas.</li>
+              <li><b>Si las ventas no llegan pero con las restauraciones sí:</b> ese mes las restauraciones cuentan como ventas: entran a la bonificación de la tienda con el IVA quitado y no se pagan aparte.</li>
               <li><b>Si ni con ellas se llega:</b> no se paga nada, tampoco las restauraciones.</li>
             </template>
             <li v-else><b>No suma a la meta ni entra al pool.</b></li>
-            <li v-if="!r.restauracion_espera_meta && !r.restauracion_ayuda_meta"><b>Se paga aunque la tienda no llegue a la meta:</b> la meta frena el pool, no la restauración.</li>
+            <li v-if="!r.restauracion_espera_meta && !r.restauracion_ayuda_meta"><b>Se paga aunque la tienda no llegue a la meta:</b> la meta frena la bonificación de la tienda, no la restauración.</li>
             <li v-else-if="r.restauracion_espera_meta"><b>Espera la meta:</b> solo se paga si la tienda llegó a la meta de ese mes (o del trimestre).</li>
           </ul>
           <div class="ejemplo">
@@ -379,7 +379,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <p>Quien trabaja por su cuenta (tienda que no comparte, sin meta) cobra los {{ cop(ej.rest2M) }} completos.</p>
           </div>
           <p class="nota">Toda restauración también le suma al bolsón de los independientes (ver <a @click.prevent="ir('independiente')" href="#">Independientes</a>). Eso no le quita nada a la tienda: la tienda cobra su {{ pct('pct_restauracion') }} por su lado.</p>
-          <p class="nota">En una tienda donde se encendió "Las restauraciones cuentan como ventas", la restauración suma a la meta y entra al pool como una venta más, y ya no se paga aparte.</p>
+          <p class="nota">En una tienda donde se encendió "Las restauraciones cuentan como ventas", la restauración suma a la meta y entra a la bonificación de la tienda como una venta más, y ya no se paga aparte.</p>
           <p class="nota">Una orden cuenta como restauración cuando todos sus productos son restauración. Si mezcla venta y restauración, va como venta.</p>
         </template>
 
@@ -409,7 +409,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
         <template v-else-if="s.id === 'almacen'">
           <p>Cualquiera puede compartir una venta con otra tienda (la tienda le pasó el cliente o lo atendió): un independiente, un vendedor de tienda o un supervisor. Desde el 12 de noviembre de 2026 es <b>{{ laParte(r.almacen_fraccion_meta) }} para cada lado</b>, en la meta y en la bonificación; nada se paga dos veces:</p>
           <ul>
-            <li>A la <b>meta y a las ventas de la otra tienda le suma {{ laParte(r.almacen_fraccion_meta, { espacio: true }) }}</b> de la venta. Si la tienda tiene meta, esa mitad la paga su pool, como cualquier venta suya.</li>
+            <li>A la <b>meta y a las ventas de la otra tienda le suma {{ laParte(r.almacen_fraccion_meta, { espacio: true }) }}</b> de la venta. Si la tienda tiene meta, esa mitad la paga su bonificación de la tienda, como cualquier venta suya.</li>
             <li>Si la tienda no tiene meta, o es una <b>restauración</b> (que no suma a la meta) de alguien de tienda, la tienda cobra el {{ pct('almacen_pct') }} sobre su mitad<template v-if="conIva"> (a la venta se le quita el IVA; a la restauración {{ r.iva_en_restauracion ? 'también' : 'no' }})</template>, repartido entre el equipo de ese día.</li>
             <li>Quien vendió cobra sobre <b>la otra mitad</b>: el independiente con su {{ pct('indep_pct_venta') }}; el de tienda, en su tienda como cualquier venta suya.</li>
             <li><b>Restauración de un independiente: caso aparte, no va 50/50.</b> Entra entera al bolsón (cada independiente cobra su {{ pct('indep_pct_bolson') }} del bolsón, por ejemplo Henry y Flavio) y el almacén cobra su {{ pct('almacen_pct') }} de la restauración entera, repartido entre su equipo.</li>
@@ -417,7 +417,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
             <p>Henry vende 0.000.000 compartido con Norte.</p>
-            <p>A la meta y a las ventas de Norte le suman {{ cop(ej.almacenMeta) }}: los paga su pool si pasa la meta. Henry: {{ pct('indep_pct_venta') }} de su mitad<template v-if="conIva"> ÷ {{ div }}</template> = <b>{{ cop(ej.indepMitad) }}</b>.</p>
+            <p>A la meta y a las ventas de Norte le suman {{ cop(ej.almacenMeta) }}: los paga su bonificación de la tienda si pasa la meta. Henry: {{ pct('indep_pct_venta') }} de su mitad<template v-if="conIva"> ÷ {{ div }}</template> = <b>{{ cop(ej.indepMitad) }}</b>.</p>
           </div>
           <p class="nota">Lo que un independiente compartió antes del 12 de noviembre de 2026 sigue con la regla de entonces: el almacén cobraba su {{ pct('almacen_pct') }} sobre la venta entera (en el ejemplo, {{ cop(ej.almacen) }}) además de la mitad en la meta, y el independiente su {{ pct('indep_pct_venta') }} sobre la venta entera.</p>
         </template>
@@ -446,7 +446,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
               <p class="ej-titulo">Ejemplo</p>
               <p>FV2 de $10.000.000 → {{ pct('pct_individual') }} = <b>{{ cop(ej.fv2) }}</b> (en vez de {{ cop(ej.indiv10M) }}).</p>
             </div>
-            <p>En una tienda con meta, la FV2 suma a la meta con lo que vale, como cualquier venta. En el pool, a las ventas normales se les quita el IVA y a la FV2 no.</p>
+            <p>En una tienda con meta, la FV2 suma a la meta con lo que vale, como cualquier venta. En la bonificación de la tienda, a las ventas normales se les quita el IVA y a la FV2 no.</p>
             <p class="nota">Así desde octubre de 2026. Lo que ya se había pagado antes se queda como se pagó.</p>
           </template>
           <template v-else>
@@ -455,7 +455,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
               <p class="ej-titulo">Ejemplo</p>
               <p>FV2 de $10.000.000 sin restar IVA → {{ pct('pct_individual') }} = <b>{{ cop(ej.fv2) }}</b> (en vez de {{ cop(ej.indiv10M) }}).</p>
             </div>
-            <p class="nota">La marca solo le sirve a quien vendió la orden y solo en el porcentaje directo. Si la venta va por el pool de una tienda, se mezcla con las demás y no cambia nada. Al covendedor o al almacén que ayudó se les paga con la regla de siempre.</p>
+            <p class="nota">La marca solo le sirve a quien vendió la orden y solo en el porcentaje directo. Si la venta va por la bonificación de una tienda, se mezcla con las demás y no cambia nada. Al covendedor o al almacén que ayudó se les paga con la regla de siempre.</p>
           </template>
         </template>
 
@@ -471,7 +471,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <li>Se cobra {{ cuando }} al cierre<template v-if="r.meses_espera === 1">: lo de jul–sep, el {{ dia }} de octubre</template>. Solo cuentan las ventas hechas dentro del trimestre; las de octubre son del trimestre nuevo.</li>
             <li>Si el trimestre <b>llegó a la meta</b>, hasta el día en que se paga siguen contando los abonos que completen {{ mitadMeta }} de una venta del trimestre, igual que en las tiendas mensuales. En cuanto se le paga a alguien, queda fijo.</li>
             <li>Si <b>no llegó a la meta</b>, el día de pago queda fijo<template v-if="r.arrastra_deuda_trimestre">: esa deuda pasa tal cual al trimestre siguiente</template>.</li>
-            <li>El pool del trimestre se reparte {{ porDias ? 'por los días que estuvo cada quien en los 3 meses' : 'en partes iguales entre el equipo' }}.</li>
+            <li>La bonificación del trimestre se reparte {{ porDias ? 'por los días que estuvo cada quien en los 3 meses' : 'en partes iguales entre el equipo' }}.</li>
           </ul>
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo (meta $40 millones)</p>
@@ -496,21 +496,21 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
         <template v-else-if="s.id === 'equipo'">
           <p>Entre quiénes se reparte lo de una tienda lo dice el <b>equipo</b> de cada tienda, en Bonificaciones → Metas. Se arrastra de mes a mes hasta que alguien lo cambie. Tener la tienda como sede en el perfil no mete a nadie en el reparto.</p>
           <template v-if="porVentas">
-            <p><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega <b>no entra al pool</b>: cobra el {{ pct('pct_reemplazo') }} de lo que vendió en esa tienda esos días{{ conIva ? `, sin IVA (÷ ${div})` : '' }}, con el mismo pago del cliente y el mismo día de pago. Esas ventas no suman a la meta ni al pool de la tienda, para no pagarlas dos veces.</p>
+            <p><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega <b>no entra a la bonificación de la tienda</b>: cobra el {{ pct('pct_reemplazo') }} de lo que vendió en esa tienda esos días{{ conIva ? `, sin IVA (÷ ${div})` : '' }}, con el mismo pago del cliente y el mismo día de pago. Esas ventas no suman a la meta ni a la bonificación de la tienda, para no pagarlas dos veces.</p>
             <p>El cubierto pierde esos días y su parte se reparte entre los que sí estaban.</p>
             <div class="ejemplo">
               <p class="ej-titulo">Ejemplo</p>
-              <p>Pool de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre y vende {{ cop(10000000) }} esos días.</p>
+              <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre y vende {{ cop(10000000) }} esos días.</p>
               <p v-if="porDias">Días: Marta 30, NN 30, Paola 15 (total 75). Marta y NN: <b>{{ cop(ej.pool5M * 30 / 75) }}</b> cada una; Paola: <b>{{ cop(ej.pool5M * 15 / 75) }}</b>.</p>
               <p v-else>Son 3 en el reparto: <b>{{ cop(ej.pool5M / 3) }}</b> cada una.</p>
               <p>Manuela: {{ cop(10000000) }} {{ pasos(10000000, 'pct_reemplazo') }} <b>{{ cop(sinIva(10000000) * r.pct_reemplazo) }}</b>.</p>
             </div>
           </template>
-          <p v-else-if="porDias"><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega ocupa su puesto. El pool se reparte por días: el que cubre pesa los días que cubrió y el cubierto pierde esos mismos días.</p>
-          <p v-else><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega entra al reparto. El pool va en partes iguales: cada uno de los que estuvieron ese mes se lleva lo mismo, sin mirar los días.</p>
+          <p v-else-if="porDias"><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega ocupa su puesto. La bonificación de la tienda se reparte por días: el que cubre pesa los días que cubrió y el cubierto pierde esos mismos días.</p>
+          <p v-else><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega entra al reparto. La bonificación de la tienda va en partes iguales: cada uno de los que estuvieron ese mes se lleva lo mismo, sin mirar los días.</p>
           <div v-if="!porVentas" class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
-            <p>Pool de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre.</p>
+            <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre.</p>
             <template v-if="porDias">
               <p>Días: Marta 30, NN 30, Paola 15, Manuela 15 (total 90).</p>
               <p>Marta y NN: <b>{{ cop(ej.pool5M * 30 / 90) }}</b> cada una. Paola y Manuela: <b>{{ cop(ej.pool5M * 15 / 90) }}</b> cada una.</p>
@@ -541,7 +541,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
               </div>
             </div>
           </div>
-          <p class="nota">Estas tres condiciones del pool (el pago del cliente, el día de pago y la meta) son reglas del negocio y no cambian.</p>
+          <p class="nota">Estas tres condiciones de la bonificación de la tienda (el pago del cliente, el día de pago y la meta) son reglas del negocio y no cambian.</p>
         </template>
 
         <!-- ── Pago ─────────────────────────────────────────────────────── -->
@@ -561,9 +561,9 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
         <template v-else-if="s.id === 'leer'">
           <p>En <b>Listas</b>, cada mes de cada persona se abre y dice <b>de dónde sale</b> lo que se le paga:</p>
           <ul>
-            <li>El pool de la tienda con su cuenta, su parte por los días que estuvo, y si es poco, por qué (pocos días, un traslado, un reemplazo).</li>
+            <li>La bonificación de la tienda con su cuenta, su parte por los días que estuvo, y si es poco, por qué (pocos días, un traslado, un reemplazo).</li>
             <li>En una tienda trimestral, cada mes del trimestre con lo que pasó o le faltó a la meta, y por qué un mes cobra aunque solo no haya llegado.</li>
-            <li>Por qué cobra individual (la tienda no reparte, no tiene meta o no era de su equipo), restauraciones, lo sacado del pool y su motivo.</li>
+            <li>Por qué cobra individual (la tienda no reparte, no tiene meta o no era de su equipo), restauraciones, lo sacado de la bonificación de la tienda y su motivo.</li>
             <li>Cada orden que todavía no entra y cuánto le falta para {{ mitadCobro }}, o si ya pagó pero la tienda no llegó a la meta.</li>
             <li>Lo que vendió en una tienda donde no hubo bonificación, con el porqué; abajo, todas las <b>tiendas sin bonificación</b> en ese pago.</li>
           </ul>
@@ -626,18 +626,18 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <p class="ej-titulo">Ejemplo</p>
             <p>Agosto: bonificación de {{ cop(ej.indiv10M) }} y anticipo de $200.000 → faltan {{ cop(ej.anticipoFalta) }}. Se le dan $100.000 de abono → en Listas quedan <b>{{ cop(ej.anticipoFalta - 100_000) }}</b> por entregar. Al pagar: {{ cop(ej.indiv10M) }} − $200.000 − $100.000 = {{ cop(ej.anticipoFalta - 100_000) }}.</p>
           </div>
-          <p class="nota">El abono no cambia cuánto gana nadie: la bonificación del mes, el pool de la tienda y la parte de cada compañero se calculan igual. Solo cambia lo que se entrega el día del pago. En Finanzas cuenta como plata que salió el día en que se dio.</p>
+          <p class="nota">El abono no cambia cuánto gana nadie: la bonificación del mes, la bonificación de la tienda y la parte de cada compañero se calculan igual. Solo cambia lo que se entrega el día del pago. En Finanzas cuenta como plata que salió el día en que se dio.</p>
         </template>
 
         <!-- ── Fuera del pool ───────────────────────────────────────────── -->
         <template v-else-if="s.id === 'fuera'">
-          <p>A veces una venta hecha en la tienda no debe armar el pool del equipo: por ejemplo, la vendió alguien de fuera del equipo y ya se le pagó aparte, o es una FV2 de la gerencia.</p>
+          <p>A veces una venta hecha en la tienda no debe armar la bonificación del equipo: por ejemplo, la vendió alguien de fuera del equipo y ya se le pagó aparte, o es una FV2 de la gerencia.</p>
           <ul>
-            <li>En el <b>detalle de la orden</b>, en el recuadro <b>Bonificación</b>, un supervisor con acceso a bonificaciones pulsa <b>No sumar al pool</b> y escribe el motivo.</li>
-            <li>Esa orden <b>no cuenta para la meta</b>, <b>no entra al pool</b> y <b>no paga bonificación</b> a nadie (ni a quien la vendió, ni al reparto del equipo).</li>
+            <li>En el <b>detalle de la orden</b>, en el recuadro <b>Bonificación</b>, un supervisor con acceso a bonificaciones pulsa <b>No sumar a la bonificación de la tienda</b> y escribe el motivo.</li>
+            <li>Esa orden <b>no cuenta para la meta</b>, <b>no entra a la bonificación de la tienda</b> y <b>no paga bonificación</b> a nadie (ni a quien la vendió, ni al reparto del equipo).</li>
             <li>Sigue siendo una venta para todo lo demás: reportes, caja, cartera, inventario y entrega.</li>
-            <li>Como el pool es de toda la tienda, cambia lo de todos los del mes: el sistema recalcula solo en unos minutos.</li>
-            <li>Se puede deshacer con <b>Volver a sumarla al pool</b>. Si alguna bonificación de esa orden ya se pagó, no se puede cambiar: primero se deshace ese pago.</li>
+            <li>Como la bonificación es de toda la tienda, cambia lo de todos los del mes: el sistema recalcula solo en unos minutos.</li>
+            <li>Se puede deshacer con <b>Volver a sumarla a la bonificación de la tienda</b>. Si alguna bonificación de esa orden ya se pagó, no se puede cambiar: primero se deshace ese pago.</li>
             <li>Queda en el historial de Bonificaciones quién lo hizo y por qué.</li>
           </ul>
           <p class="nota">Es por orden, no una regla de la tienda: las demás ventas y las demás tiendas se calculan igual que siempre.</p>
@@ -664,7 +664,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             </div>
             <div>
               <dt>Se canceló una orden que ya me pagaron.</dt>
-              <dd>Lo pagado no se borra, pero lo que se cobró de más se descuenta del próximo pago, como un anticipo. En una tienda con meta esa venta ayudó a armar el pool de todo el equipo: se rehace la cuenta del mes sin ella y a cada uno se le descuenta lo que cobró de más según sus días (si sin ella no se llegaba a la meta, es el pool entero). En el 5 % directo es lo que se pagó por esa orden. Si el próximo pago no alcanza, sigue debiendo el resto; nunca queda un pago negativo. Te llega un aviso y queda escrito en la orden. Lo mismo si la orden no se cancela pero baja de valor (se quitó o se cambió un producto): la meta cuenta lo que vale hoy y se descuenta la diferencia. Si sube, la diferencia se paga aparte en el próximo pago (en una tienda con meta, a todo el equipo, porque el pool creció; a un independiente, su porcentaje de lo que subió). En Listas y en el Excel sale cada descuento con su motivo. En las tiendas trimestrales no aplica: el trimestre queda fijo al pagarse.</dd>
+              <dd>Lo pagado no se borra, pero lo que se cobró de más se descuenta del próximo pago, como un anticipo. En una tienda con meta esa venta ayudó a armar la bonificación de todo el equipo: se rehace la cuenta del mes sin ella y a cada uno se le descuenta lo que cobró de más según sus días (si sin ella no se llegaba a la meta, es la bonificación de la tienda entero). En el 5 % directo es lo que se pagó por esa orden. Si el próximo pago no alcanza, sigue debiendo el resto; nunca queda un pago negativo. Te llega un aviso y queda escrito en la orden. Lo mismo si la orden no se cancela pero baja de valor (se quitó o se cambió un producto): la meta cuenta lo que vale hoy y se descuenta la diferencia. Si sube, la diferencia se paga aparte en el próximo pago (en una tienda con meta, a todo el equipo, porque la bonificación de la tienda creció; a un independiente, su porcentaje de lo que subió). En Listas y en el Excel sale cada descuento con su motivo. En las tiendas trimestrales no aplica: el trimestre queda fijo al pagarse.</dd>
             </div>
             <div>
               <dt>Mi mes todavía no se ha pagado y a un cliente le devolvieron plata o le cancelaron la orden.</dt>

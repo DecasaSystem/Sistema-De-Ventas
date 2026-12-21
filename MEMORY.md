@@ -32,6 +32,13 @@ del trabajo. Reglas para mantenerlo en [`AGENT.md` §8](AGENT.md#8-cómo-mantene
   Un texto nuevo del módulo se escribe con "bonificación". Ojo: Nómina ya tenía sus propias
   "bonificaciones" (por producción del taller); son otra cosa. En este archivo y en los docs
   técnicos se sigue diciendo "comisiones".
+- **En pantalla tampoco se dice "pool": se dice "bonificación de la tienda"** (usuario, 2026-12-21,
+  **sin subir**, sin migración: "una palabra que entiendan todos"). Cambió en Bonificaciones, Ayuda, Reglas
+  (nombres y explicaciones de `ReglasComision`), Listas, detalle de la orden ("No sumar a la bonificación de
+  la tienda"), notas que manda `ComisionController` y el prompt del asistente. Donde no cabe o se repetiría:
+  "Bonificación" a secas o "bonificación del trimestre". El código, las llaves (`pool`, `parte_pool`,
+  `forma_pago`), las reglas (`pct_pool`, `reparto_pool`) y los comentarios siguen con "pool". Un texto nuevo
+  del módulo se escribe con "bonificación de la tienda".
 
 ## 2. Reglas de negocio confirmadas (no "arreglarlas")
 
@@ -256,7 +263,7 @@ de independientes vendido antes de esa fecha.
   que ayudan, va la cifra del servidor sin fórmula). La cédula viaja como `cliente_cedula`.
 - Mismo pedido: **en los Excel no se dice "pool"**, se dice "bonificación de la tienda" (también en
   `explicarListas.js` y `reglasComision.js`, así que las explicaciones de Listas en pantalla cambiaron igual;
-  el resto de la pantalla sigue diciendo "pool"). Por defecto mío (**falta confirmar**): las hojas nuestras se
+  desde el 2026-12-21 el resto de la pantalla también, ver §1). Por defecto mío (**falta confirmar**): las hojas nuestras se
   dejaron todas, después de las de ellos; el orden es el de junio (tiendas, restauraciones, freelance, CUADRO).
 
 ### Venta sin la mitad pagada en un mes ya pagado (revisado 2026-11-25, sin cambios)

@@ -148,7 +148,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
       <!-- La cuenta del pool -->
       <div v-if="p" class="space-y-0.5">
         <p class="text-[11px] font-semibold text-gray-500 uppercase">
-          Cuenta del pool{{ esTrimestral ? ' (va por trimestre)' : '' }}
+          Cuenta de la bonificación de la tienda{{ esTrimestral ? ' (va por trimestre)' : '' }}
         </p>
         <template v-if="!esTrimestral">
           <div class="flex justify-between">
@@ -175,7 +175,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
               <span class="text-gray-700 tabular-nums">{{ cop(l.monto) }}</span>
             </div>
             <div class="flex justify-between border-t border-indigo-100 pt-0.5">
-              <span class="font-semibold text-gray-700">Pool</span>
+              <span class="font-semibold text-gray-700">Bonificación de la tienda</span>
               <span class="text-gray-700 tabular-nums font-semibold">{{ cop(p.pool) }}</span>
             </div>
             <p v-if="cuentaEspecial.siguiente" class="text-[11px] text-blue-700">
@@ -240,7 +240,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
               </div>
               <template v-if="tri.pool_pagado > 0">
                 <div class="flex justify-between border-t border-indigo-100 pt-0.5">
-                  <span class="font-semibold text-gray-700">Pool que se reparte <span class="font-normal text-gray-400">(saldo {{ cuentaPool }})</span></span>
+                  <span class="font-semibold text-gray-700">Bonificación que se reparte <span class="font-normal text-gray-400">(saldo {{ cuentaPool }})</span></span>
                   <span class="font-semibold text-gray-800 tabular-nums">{{ cop(tri.pool_pagado) }}</span>
                 </div>
               </template>
@@ -275,7 +275,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
           </p>
         </template>
         <div v-else class="flex justify-between">
-          <span class="text-gray-600">Pool del trimestre</span>
+          <span class="text-gray-600">Bonificación del trimestre</span>
           <span class="text-gray-700 tabular-nums font-semibold">{{ cop(p.pool) }}</span>
         </div>
         <!-- El reparto real: por los días que estuvo cada quien -->
@@ -290,7 +290,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
             </span>
             <span class="text-gray-700 tabular-nums">{{ cop(r.parte) }}</span>
           </div>
-          <p class="text-[11px] text-gray-400">{{ iguales ? 'Pool ÷ los del equipo: lo mismo para todos, sin mirar los días.' : 'Pool × días de cada uno ÷ días de todos.' }}</p>
+          <p class="text-[11px] text-gray-400">{{ iguales ? 'Bonificación ÷ los del equipo: lo mismo para todos, sin mirar los días.' : 'Bonificación × días de cada uno ÷ días de todos.' }}</p>
         </div>
         <div v-else-if="p.integrantes > 0" class="flex justify-between">
           <span class="text-gray-400">÷ {{ p.integrantes }} integrantes{{ iguales ? '' : ' (por días si hubo reemplazos)' }}</span>
@@ -380,7 +380,7 @@ const totalFiltrado = computed(() => ordenesFiltradas.value.reduce((s, o) => s +
         <span class="text-gray-500 tabular-nums">{{ cop(resumen.comision_lista) }}</span>
       </div>
       <p class="text-[11px] text-gray-400 leading-snug">
-        Suma de todos los de la tienda: pool, restauraciones y lo que abonan los independientes.
+        Suma de todos los de la tienda: bonificación de la tienda, restauraciones y lo que abonan los independientes.
         Cada orden se cuenta una sola vez.
       </p>
     </div>

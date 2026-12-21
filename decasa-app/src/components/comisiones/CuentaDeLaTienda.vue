@@ -50,7 +50,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
       <div class="px-2.5 py-1.5 border-t border-gray-100 text-[11px] text-gray-500 space-y-0.5">
         <p>"Cuenta" es lo vendido con la mitad pagada; el saldo va sumando (cuenta − meta) mes a mes.</p>
         <p v-if="Number(q.deficit_inicial) > 0">Deuda que traía del trimestre anterior: {{ cop(q.deuda_en_ventas) }} en ventas.</p>
-        <p class="font-semibold text-gray-700">Pool del trimestre: {{ cop(q.pool_pagado) }}</p>
+        <p class="font-semibold text-gray-700">Bonificación del trimestre: {{ cop(q.pool_pagado) }}</p>
       </div>
     </template>
 
@@ -66,14 +66,14 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
           <p class="text-[11px] font-semibold text-gray-800">{{ cop(pool.ventas_cuentan) }}</p>
         </div>
         <div>
-          <p class="text-[11px] text-gray-400">Pool</p>
+          <p class="text-[11px] text-gray-400">Bonificación</p>
           <p :class="['text-[11px] font-semibold', pool.meta_cumplida ? 'text-green-700' : 'text-red-600']">{{ cop(pool.pool) }}</p>
         </div>
       </div>
       <div v-if="pool.reparto?.length" class="border-t border-gray-100 px-2.5 py-1.5">
         <p class="text-[11px] text-gray-400 mb-0.5">
-          {{ pool.reparto_modo === 'iguales' ? 'El pool se reparte en partes iguales' : `El pool se reparte por días (${pool.dias_total} días de todo el equipo)` }}
-          · <span class="text-gray-500">solo el pool: lo que se paga es el total del mes</span>
+          {{ pool.reparto_modo === 'iguales' ? 'La bonificación de la tienda se reparte en partes iguales' : `La bonificación de la tienda se reparte por días (${pool.dias_total} días de todo el equipo)` }}
+          · <span class="text-gray-500">solo la bonificación de la tienda: lo que se paga es el total del mes</span>
         </p>
         <div
           v-for="x in pool.reparto"
