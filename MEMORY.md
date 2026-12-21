@@ -45,7 +45,7 @@ ni independientes (lo de ellos es solo suyo). Implementado 2026-10-03 en
 tests en `VerOrdenesCompartidasTest`. El usuario lo ha pedido "siempre": nunca
 limitar a un vendedor a solo lo suyo.
 
-**Ver no es tocar** (usuario, 2026-12-18, **en `develop`, sin desplegar**, sin migración). Las reglas decían "si no es
+**Ver no es tocar** (usuario, 2026-12-18, **en `main` desde el 2026-12-18, v1.1.0**, sin migración). Las reglas decían "si no es
 vendedor, puede todo": un Operario con Órdenes cobraba, editaba y cancelaba ventas de cualquier tienda.
 Ahora todo lo toca solo el supervisor. Los demás: lo que vendieron; el vendedor, además, lo de su tienda.
 "Ve todas las órdenes" es **solo mirar** (antes dejaba cobrar y editar las ajenas). Quien no es
@@ -60,7 +60,7 @@ es vendedor ni supervisor no cobra ni edita; el **Operario trae** Producción, T
 Compras, Proveedores, Encargos, Herramientas e Inventario, y el resto se le puede activar.
 
 **Un rol guardado con lo que uno quiera** (usuario, 2026-12-18: "que yo cree otro rol, le ponga los módulos que yo
-quiera y lo configure, y luego lo elija y se me cree tal cual", **en `develop`, sin desplegar**, trae **migración**
+quiera y lo configure, y luego lo elija y se me cree tal cual", **en `main` desde el 2026-12-18, v1.1.0**, trae **migración**
 `2026_12_18_000003_el_rol_puede_traer_todo`: agrega `usuarios.acceso_reportes` y `paga_comisiones`, y anota como ajuste
 lo que cada uno ya tiene). **Cambia la decisión del 2026-11-19**: lo delicado ya puede venir con un rol. Finanzas,
 Reportes y pagar Bonificaciones se le pueden dar a quien no es supervisor, a los que él escoja; un supervisor normal
@@ -70,7 +70,7 @@ pagarse lo suyo; Finanzas da todo el módulo, no solo mirar; editar un rol les c
 menos lo ajustado a mano; la migración apaga Finanzas a quien no es supervisor (esa marca no le servía) para que no se
 le abra sola. **Un permiso nuevo por persona va en `ModulosDeVenta::TODOS`**, o no lo podrá traer un rol.
 
-**Cualquier módulo a cualquier trabajador** (usuario, 2026-12-18, pasos 2 y 4, **en `develop`, sin desplegar**, trae **migración**
+**Cualquier módulo a cualquier trabajador** (usuario, 2026-12-18, pasos 2 y 4, **en `main` desde el 2026-12-18, v1.1.0**, trae **migración**
 `2026_12_18_000001_el_rol_trae_mas_modulos`, no crea columnas). Una sola lista en crear y editar
 (`ListaDeModulos.vue` + `utils/modulosDeVenta.js`); el rol también trae Producción, Telas, Reserva, Surtir,
 Traslado, Compras, Proveedores y Encargos (`ModulosDeVenta::DEL_DIA`); Gestión → Roles los deja escoger. **Un
@@ -83,7 +83,7 @@ revisiones; no trae Traslado; Compras puede venir con el rol aunque esté en la 
 la pidió para el Operario); quien deja de ser supervisor pierde Bonificaciones, Despacho, Nómina y Finanzas
 salvo que se le vuelvan a prender. Tests en `ElRolTraeSusModulosTest`.
 
-**Órdenes: todas o "Solo las suyas"** (usuario, 2026-12-18, **en `develop`, sin desplegar**, trae **migración**
+**Órdenes: todas o "Solo las suyas"** (usuario, 2026-12-18, **en `main` desde el 2026-12-18, v1.1.0**, trae **migración**
 `2026_12_18_000002_ordenes_solo_suyas_en_usuarios`, solo agrega la columna). Se escoge al dar Órdenes a quien no es
 vendedor ni supervisor; sin escoger, todas para mirar. Al vendedor no se le ofrece: su mínimo es lo suyo y lo de su
 tienda. La lista de Órdenes usa `Orden::enSuModulo()` (no `visiblesPara`): quien además tiene Producción, Despacho u
@@ -932,6 +932,27 @@ escribiendo precios (Fase 1b).
 
   Trampa: `produccion.prefabricado_id` = a qué fila ENTRÓ (la pantalla lo usa para "En prefabricados");
   `para_prefabricado_id` = a cuál VA. No juntarlos.
+  **"Nuevo" crea el producto, sin precio ni tiendas, y se edita después** (usuario, 2026-12-21, **sin subir**, sin
+  migración: "al crearlo no me aparece para poner la categoría" y luego "son cosas que aún no están listas… el precio no
+  lo veo necesario y la tienda tampoco porque está en la fábrica"; "que se pueda cambiar después como Gestionar"). "Nuevo"
+  pide nombre, categoría, foto (cámara o galería), medidas, material, descripción, personalizable y tapizado, más medida,
+  paso y cuántos hay; `POST /prefabricados/producto-nuevo` crea el producto **siempre apagado y por completar** (solo en la
+  fábrica) con su stock prefabricado. El aviso `producto_por_completar` sale al **pasar a Terminados** (o al entrar del
+  taller a la Reserva), no al crearlo. Botón **Editar** en cada tarjeta (`PATCH /prefabricados/productos/{id}/datos`):
+  nombre, categoría, foto y lo demás, sin precio; también renombra las filas de prefabricados. Por defecto mío (**falta
+  confirmar**): uno por completar lo edita quien ve Prefabricados; uno ya a la venta, solo supervisor o `edita_catalogo`
+  (cambia lo que dice Elena). **Eliminar** en la misma hoja (`DELETE /prefabricados/productos/{id}`), solo lo por completar:
+  si nunca se usó (órdenes, taller, movimientos, surtidos, traslados, stock) se borra con sus prefabricados; si ya se usó,
+  se archiva como en Inventario. Uno a la venta se elimina desde Inventario. Por defecto mío (**falta confirmar**): lo
+  elimina quien ve Prefabricados. Los sueltos viejos siguen como estaban.
+  **Categorías de pasos del taller** (usuario, 2026-12-21, **sin subir**, sin migración: "cada paso lo selecciono y lo
+  pongo en producción o en restauración, pueden ir a las dos"; "prefabricados no es otra categoría: se selecciona alguna
+  categoría o los pasos uno por uno"). Producción → Procesos: pestaña Categorías (nombre libre, sus pasos, si es de muebles
+  nuevos o restauraciones), cada paso con sus categorías y filtro en la pestaña Procesos, y pestaña Prefabricados (solo
+  super admin) con categorías completas y/o pasos sueltos. `configuracion.grupos_procesos` y `pasos_prefabricados`.
+  Detalle en `docs/PROYECTO.md` §6.8. Por defecto mío (**falta confirmar**, el usuario no contestó): una categoría
+  escogida en Prefabricados la sigue (paso nuevo en ella también sale); las categorías las arma el supervisor; si nadie
+  es super admin, Prefabricados lo ajusta un supervisor; el servidor solo filtra lo que se ofrece.
 - **Reserva de Fábrica con la vista de Inventario** (2026-10-16, commit 42b4b69 subido a su
   rama, **no a `main`**, rama
   `claude/reserva-vista-inventario-209f05`, sin migración). Pedido del usuario: que la
@@ -1240,7 +1261,7 @@ escribiendo precios (Fase 1b).
   se guarda en su cuenta (`PATCH /auth/mi-inventario`, viaja en `/auth/me`), no en el aparato.
   Solo supervisores. La Reserva tiene su propio interruptor, aparte (mismo día, **subido a `main`**, migración `2026_11_17_000003_ver_valor_reserva_en_usuarios`, columna `ver_valor_reserva`, mismo PATCH con `ver_valor_reserva`). El Excel no se esconde. Revisado ese día que una unidad marcada como
   una versión suma el precio de esa versión y la sin marcar el general (test del sofá).
-  **2026-12-18 (usuario, sin subir, sin migración):** el interruptor de la Reserva ahora se llama "Ver
+  **2026-12-18 (usuario, en `main` ese día, v1.1.0, sin migración):** el interruptor de la Reserva ahora se llama "Ver
   resumen", lo tiene **cualquier rol** que entre a la Reserva (antes solo salía con la plata, o sea al
   supervisor) y apagado esconde **todo** lo de arriba (conteos, plata y por categoría), no solo la plata.
   El servidor deja guardar `ver_valor_reserva` a cualquiera; `ver_valor` (Inventario) sigue solo de
@@ -1990,6 +2011,13 @@ Decisiones del dueño del 2026-10-08:
   (`DashboardView` CATALOGO) y el menú (`App.vue`). Gestión no se apaga ("Siempre"; el servidor la deja prendida).
   **Para un módulo nuevo:** una migración que inserte su fila en `modulos` + `modulo: 'clave'` en el Inicio y en
   `NAV_EXTRAS`; si su icono no está en `constants/iconos.js`, agregarlo.
+
+- **Un módulo tiene una sola clave y un solo nombre para todos los roles** (usuario, 2026-12-21, **sin subir**, trae
+  **migración** `2026_12_21_000001_reserva_es_un_solo_modulo`). La Reserva salía como "Fábrica" (clave `fabrica`) a
+  quien no es supervisor y como "Reserva" al supervisor: eran dos filas en Gestión → Módulos para la misma pantalla.
+  Ahora todo usa `reserva`; la migración junta las filas (si alguna estaba prendida, queda prendida; respeta el nombre
+  que puso la empresa) y quita la de `fabrica`. No volver a darle a un rol otra clave para la misma pantalla: si un rol
+  lo ve en otro orden, se repite el acceso con la misma clave (como en `DashboardView` CATALOGO).
 
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones

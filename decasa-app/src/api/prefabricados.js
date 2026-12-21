@@ -40,3 +40,13 @@ export const asegurarProductoPrefabricado = (id) => api.post(`/prefabricados/${i
 export const terminarPrefabricadoSuelto   = (id, data) => api.post(`/prefabricados/${id}/terminar`, data)
 // Lo de "Agregar producto" de Inventario; lo prende y lo deja en las tiendas.
 export const completarProductoPrefabricado = (productoId, data) => api.post(`/prefabricados/productos/${productoId}/completar`, data)
+
+// "Nuevo" crea el producto con los datos que pide Inventario (sin precio ni
+// tiendas: queda por completar) y su stock prefabricado (2026-12-21).
+export const crearProductoPrefabricado = (data) => api.post('/prefabricados/producto-nuevo', data)
+// Lo que ya tiene un producto por completar, para la hoja "Completar producto".
+export const getDatosProductoPrefabricado = (productoId) => api.get(`/prefabricados/productos/${productoId}/datos`)
+// Cambiar nombre, categoría, foto… después de creado (sin precio).
+export const editarDatosProductoPrefabricado = (productoId, data) => api.patch(`/prefabricados/productos/${productoId}/datos`, data)
+// Eliminar un producto creado en Prefabricados (por completar). Si ya se usó, se archiva.
+export const eliminarProductoPrefabricado = (productoId) => api.delete(`/prefabricados/productos/${productoId}`)
