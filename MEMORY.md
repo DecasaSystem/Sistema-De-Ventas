@@ -405,6 +405,17 @@ escribiendo precios (Fase 1b).
 
 ## 3. Trabajo abierto / a medias
 
+- **Profesionalizar el sistema como ERP** (usuario, 2026-12-21: "dale empieza, vamos a mejorar todo lo que
+  se pueda… si tienen preguntas me las haces cuando lo necesites"). Plan y hallazgos en
+  `docs/auditoria-erp-2026-12-21.md` (la tabla "Avance" dice qué va hecho). Se va por fases y sin reescribir
+  en bloque; lo que toca plata se pregunta antes. **Hecho el 2026-12-21 y subido a `develop`** (no a `main`): tiempo real solo desde el
+  dominio de la app, respaldo cifrado opcional (`RESPALDO_CLAVE`), sin la librería `xlsx`, y la **bitácora de
+  auditoría** (trae **migración** `2026_12_21_000004_crear_auditoria`, solo crea tabla; ver `docs/PROYECTO.md`
+  §7). **El CI (`.github/workflows/ci.yml`) quedó sin subir:** GitHub rechaza crear archivos de
+  `.github/workflows` con la llave de este equipo (le falta el permiso `workflow`); el commit está en la rama
+  `claude/erp-audit-professionalization-9a2d2e`. Por defecto mío (**falta confirmar**): la bitácora la ve solo el super admin (supervisores si no hay
+  ninguno); `Comision` no se audita. Lo siguiente del plan: kardex único de inventario (§3.1 de la auditoría).
+
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en
