@@ -2061,6 +2061,10 @@ Decisiones del dueño del 2026-10-08:
   pagados"…) y su color. La hoja propia de pagar de Bonificaciones (`pedirConfirmacion`) se dejó como estaba.
   Trampa: en `ReglasComisionView` ya existía una variable `confirmar` (se importa como `pedirConfirmar`).
   Visto en el navegador con servidor falso (390 px, claro y oscuro); las 72 pantallas no se abrieron una por una.
+  **2026-12-21 (usuario, sin subir):** "Borrar todas" de la campana salía con la pregunta DETRÁS del panel (hoja en
+  z-[90], panel de avisos en z-[110]). La hoja ahora va en **z-[180]**: encima de avisos (110), personalizar barra y
+  recortar video (120) y visor de fotos (150); solo toasts y la carga (200) van más arriba. **Un panel nuevo que
+  pueda llamar `confirmar()` va por debajo de 180.**
 
 - **"?" en el PDF o la imagen de la orden** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración). Los PDF en
   Helvetica (orden, cotización, entregas, ruta, surtido, nómina) solo tienen Windows-1252: el menos de los

@@ -31,10 +31,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', alTeclear, true))
 </script>
 
 <template>
+  <!-- La pregunta va siempre encima de lo que la pidió: panel de avisos (110), personalizar
+       barra y recortar video (120), visor de fotos (150). Solo los toasts y la carga (200)
+       van más arriba. Con z-[90] "Borrar todas" de la campana salía detrás del panel. -->
   <Teleport to="body">
     <Transition enter-active-class="transition-opacity duration-150" enter-from-class="opacity-0"
                 leave-active-class="transition-opacity duration-100" leave-to-class="opacity-0">
-      <div v-if="pedido" class="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/40"
+      <div v-if="pedido" class="fixed inset-0 z-[180] flex items-end sm:items-center justify-center bg-black/40"
            @click.self="responder(false)">
         <div role="alertdialog" aria-modal="true" aria-labelledby="hoja-confirmar-titulo"
              class="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-xl">
