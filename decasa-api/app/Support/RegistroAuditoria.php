@@ -32,6 +32,9 @@ class RegistroAuditoria
 
     private static ?bool $hayTabla = null;
 
+    /** La conexión de lo pendiente (para no arrastrarlo a otra prueba o trabajo). */
+    private static ?int $conexion = null;
+
     /** Campos que no vale la pena anotar en ningún modelo. */
     private const SIEMPRE_FUERA = ['updated_at'];
 
@@ -68,6 +71,7 @@ class RegistroAuditoria
             }
 
             self::$pendientes[] = [$nivel, $fila];
+            self::$conexion = spl_object_id(DB::connection());
             if (! self::$programado) {
                 self::$programado = true;
                 DB::afterCommit(fn () => self::guardarPendientes());
@@ -87,6 +91,19 @@ class RegistroAuditoria
         if ($filas) {
             self::escribir($filas);
         }
+    }
+
+    /**
+     * Una transacción de adentro se confirmó: lo suyo pasa a ser de la de
+     * afuera. Sin esto, si después otra de adentro (al mismo nivel) se
+     * deshacía, se llevaba también lo de la que sí se confirmó.
+     */
+    public static function alConfirmar(int $nivelQueQueda): void
+    {
+        foreach (self::$pendientes as &$p) {
+            if ($p[0] > $nivelQueQueda) $p[0] = $nivelQueQueda;
+        }
+        unset($p);
     }
 
     /**
@@ -117,12 +134,26 @@ class RegistroAuditoria
         }
     }
 
-    /** Para `CachesDePeticion`: entre pruebas o trabajos no se arrastra nada. */
+    /**
+     * Para `CachesDePeticion`: entre pruebas o trabajos no se arrastra nada.
+     *
+     * Lo pendiente de una transacción abierta NO se suelta: `olvidarTodo()` se
+     * llama también a mitad de una petición (Bonificaciones lo hace para sacar
+     * sus fotos) y antes se llevaba lo que faltaba escribir. Solo se suelta si
+     * no hay transacción o si es otra conexión (otra prueba, otro trabajo).
+     */
     public static function olvidar(): void
     {
+        self::$hayTabla = null;
+
+        $mismaConexion = self::$conexion !== null && self::$conexion === spl_object_id(DB::connection());
+        if ($mismaConexion && DB::transactionLevel() > 0) {
+            return;
+        }
+
         self::$pendientes = [];
         self::$programado = false;
-        self::$hayTabla   = null;
+        self::$conexion   = null;
     }
 
     /**

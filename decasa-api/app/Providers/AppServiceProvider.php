@@ -49,6 +49,12 @@ class AppServiceProvider extends ServiceProvider
         // deshace no pasó, así que no se escribe (ver RegistroAuditoria).
         Event::listen(TransactionRolledBack::class, function (TransactionRolledBack $e) {
             RegistroAuditoria::alDeshacer($e->connection->transactionLevel());
+            \App\Support\RegistroKardex::alDeshacer($e->connection->transactionLevel());
+        });
+        // Y lo de una transacción de adentro que se confirmó pasa a la de afuera.
+        Event::listen(\Illuminate\Database\Events\TransactionCommitted::class, function ($e) {
+            RegistroAuditoria::alConfirmar($e->connection->transactionLevel());
+            \App\Support\RegistroKardex::alConfirmar($e->connection->transactionLevel());
         });
 
         Mail::extend('brevo', function (array $config) {

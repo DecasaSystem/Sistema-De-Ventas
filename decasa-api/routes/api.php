@@ -659,6 +659,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/inventario/desglose-variantes',           [InventarioController::class, 'desgloseVariantes']);
     Route::get('/inventario/resumen-categoria',            [InventarioController::class, 'resumenCategoria']);
     Route::get('/inventario/{productoId}/movimientos',     [InventarioController::class, 'movimientos'])->whereNumber('productoId');
+    // Kardex: cada entrada, salida y apartado con su saldo y su documento (RegistroKardex).
+    Route::get('/inventario/{productoId}/kardex',          [\App\Http\Controllers\KardexController::class, 'producto'])->whereNumber('productoId');
     Route::get('/inventario/{productoId}/reservas',        [InventarioController::class, 'reservas'])->whereNumber('productoId');
     // Auditoría de todo el catálogo: el controlador exige supervisor (ve
     // reservas de cualquier tienda, no solo la propia).

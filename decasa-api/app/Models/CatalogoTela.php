@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LlevaKardex;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -14,6 +15,18 @@ use Illuminate\Database\Eloquent\Model;
  */
 class CatalogoTela extends Model
 {
+    // Todo cambio de saldo queda en el kardex (App\Support\RegistroKardex).
+    use LlevaKardex;
+
+    public static function kardexDefinicion(): array
+    {
+        return [
+            'nivel'  => 'tela',
+            'llave'  => ['id' => 'tela_id'],
+            'campos' => ['metros_disponibles' => 'disponible', 'metros_reservados' => 'reservada'],
+        ];
+    }
+
     protected $table = 'catalogo_telas';
 
     protected $fillable = ['marca', 'tipo', 'color', 'referencia', 'textura', 'foto_url', 'activo', 'metros_disponibles', 'metros_reservados'];

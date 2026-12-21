@@ -78,9 +78,8 @@ class CatalogoTelaController extends Controller
 
         $metros = (float) ($data['metros_iniciales'] ?? 0);
         if ($metros > 0) {
-            \Illuminate\Support\Facades\DB::table('catalogo_telas')
-                ->where('id', $tela->id)
-                ->increment('metros_disponibles', $metros);
+            // Por el modelo (no DB::table): así la carga queda en el kardex.
+            CatalogoTela::where('id', $tela->id)->increment('metros_disponibles', $metros);
             $tela = $tela->fresh();
         }
 

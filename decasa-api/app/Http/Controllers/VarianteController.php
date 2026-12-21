@@ -508,21 +508,20 @@ class VarianteController extends Controller
                 if (! $c->cantidad_disponible && ! $c->cantidad_reservada) continue;
                 $donde = ['variante_id' => $nuevaId, 'config_id' => $c->config_id, 'tienda_id' => $c->tienda_id];
                 $existe = DB::table('inventario_variante_combinaciones')->where($donde)->lockForUpdate()->first();
+                // Por el modelo (no DB::table) para que el paso quede en el kardex.
                 if ($existe) {
-                    DB::table('inventario_variante_combinaciones')->where('id', $existe->id)->update([
+                    \App\Models\InventarioVarianteCombinacion::where('id', $existe->id)->update([
                         'cantidad_disponible' => $existe->cantidad_disponible + $c->cantidad_disponible,
                         'cantidad_reservada'  => $existe->cantidad_reservada + $c->cantidad_reservada,
-                        'updated_at'          => now(),
                     ]);
                 } else {
-                    DB::table('inventario_variante_combinaciones')->insert($donde + [
+                    \App\Models\InventarioVarianteCombinacion::create($donde + [
                         'cantidad_disponible' => $c->cantidad_disponible,
                         'cantidad_reservada'  => $c->cantidad_reservada,
-                        'created_at' => now(), 'updated_at' => now(),
                     ]);
                 }
-                DB::table('inventario_variante_combinaciones')->where('id', $c->id)
-                    ->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'updated_at' => now()]);
+                \App\Models\InventarioVarianteCombinacion::where('id', $c->id)
+                    ->update(['cantidad_disponible' => 0, 'cantidad_reservada' => 0]);
                 $tiendas[] = (int) $c->tienda_id;
             }
         }

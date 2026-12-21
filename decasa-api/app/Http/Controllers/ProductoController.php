@@ -455,7 +455,8 @@ class ProductoController extends Controller
             }
 
             foreach ($plan as $p) {
-                DB::table($p['tabla'])->where('id', $p['id'])->update($p['cambios']);
+                // Por el modelo (no DB::table): así la conversión queda en el kardex.
+                \App\Support\RegistroKardex::consulta($p['tabla'])->where('id', $p['id'])->update($p['cambios']);
 
                 // El historial tiene que cuadrar con el número nuevo.
                 if ($p['tabla'] === 'inventario' && $p['antes'] !== $p['despues']) {

@@ -132,6 +132,35 @@ class BitacoraAuditoriaTest extends TestCase
         $this->assertSame(['Afuera'], Auditoria::get()->map(fn ($a) => $a->cambios['nombre'][1])->all());
     }
 
+    /** `olvidarTodo()` a mitad de una transacción (Bonificaciones lo hace) no pierde nada. */
+    public function test_limpiar_las_memorias_a_mitad_de_la_transaccion_no_pierde_nada(): void
+    {
+        DB::transaction(function () {
+            Cliente::create(['nombre' => 'Antes']);
+            \App\Support\CachesDePeticion::olvidarTodo();
+            Cliente::create(['nombre' => 'Después']);
+        });
+
+        $this->assertSame(['Antes', 'Después'], Auditoria::orderBy('id')->get()->map(fn ($a) => $a->cambios['nombre'][1])->all());
+    }
+
+    /** Una de adentro confirmada y otra al mismo nivel deshecha: la primera queda. */
+    public function test_lo_de_adentro_confirmado_queda_aunque_otra_de_adentro_se_deshaga(): void
+    {
+        DB::transaction(function () {
+            DB::transaction(fn () => Cliente::create(['nombre' => 'Confirmado']));
+            try {
+                DB::transaction(function () {
+                    Cliente::create(['nombre' => 'Deshecho']);
+                    throw new \RuntimeException('falla');
+                });
+            } catch (\RuntimeException) {
+            }
+        });
+
+        $this->assertSame(['Confirmado'], Auditoria::get()->map(fn ($a) => $a->cambios['nombre'][1])->all());
+    }
+
     public function test_sin_anotar_no_deja_rastro(): void
     {
         RegistroAuditoria::sinAnotar(fn () => Cliente::create(['nombre' => 'Migración']));

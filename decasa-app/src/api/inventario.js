@@ -58,6 +58,11 @@ export const addStockVariante = (data) => api.post('/inventario/variantes/entrad
 export const getMovimientos = (productoId, tiendaId = null) =>
   api.get(`/inventario/${productoId}/movimientos`, { params: { tienda_id: tiendaId } })
 
+// Kardex: cada entrada, salida, apartado y soltado con el saldo que dejó.
+// nivel: producto | variante (tela) | medida | combinacion; campo: disponible | reservada.
+export const getKardex = (productoId, params = {}) =>
+  api.get(`/inventario/${productoId}/kardex`, { params })
+
 // Quién tiene reservado cada unidad: orden, tienda, vendedor y cliente.
 // Sin tiendaId salen las de cualquier tienda (para el total de "todas").
 export const getReservas = (productoId, tiendaId = null) =>

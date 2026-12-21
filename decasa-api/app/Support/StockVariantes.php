@@ -95,6 +95,8 @@ class StockVariantes
      * vender sin decir el color, lo más probable es que saliera del montón
      * más grande, y así se toca el menor número de filas.
      */
+    // Los recortes van por RegistroKardex::consulta (el modelo, no DB::table):
+    // así quedan en el kardex.
     private static function recortarEje(string $tabla, $filas, int $base, int $baseRes): array
     {
         $ajustes = [];
@@ -115,8 +117,7 @@ class StockVariantes
             if ($tiene <= 0) continue;
 
             $quita = min($tiene, $exceso);
-            DB::table($tabla)->where('id', $fila->id)
-                ->update(['cantidad_disponible' => $tiene - $quita]);
+            RegistroKardex::consulta($tabla)->where('id', $fila->id)->update(['cantidad_disponible' => $tiene - $quita]);
 
             $fila->cantidad_disponible = $tiene - $quita;
             $exceso -= $quita;
@@ -136,8 +137,7 @@ class StockVariantes
                 $excesoRes -= $quita;
             }
             if ($nuevo !== $res) {
-                DB::table($tabla)->where('id', $fila->id)
-                    ->update(['cantidad_reservada' => $nuevo]);
+                RegistroKardex::consulta($tabla)->where('id', $fila->id)->update(['cantidad_reservada' => $nuevo]);
                 $ajustes[] = ['tabla' => $tabla, 'id' => $fila->id, 'reservado_menos' => $res - $nuevo];
             }
         }
@@ -171,7 +171,8 @@ class StockVariantes
 
                 $quita = min($tiene, $exceso);
                 $queda = $tiene - $quita;
-                DB::table('inventario_variante_combinaciones')->where('id', $fila->id)->update([
+                // Por el modelo (no DB::table) para que el recorte quede en el kardex.
+                \App\Models\InventarioVarianteCombinacion::where('id', $fila->id)->update([
                     'cantidad_disponible' => $queda,
                     'cantidad_reservada'  => min((int) $fila->cantidad_reservada, $queda),
                 ]);

@@ -63,5 +63,6 @@ class CachesDePeticion
         \App\Services\BonificacionCobradaDeMas::olvidarPendientes();
         // Lo mismo con lo que esperaba entrar a la bitácora de auditoría.
         \App\Support\RegistroAuditoria::olvidar();
+        \App\Support\RegistroKardex::olvidar();
     }
 }
