@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 class ProductoVarianteConfig extends Model
 {
+    use Auditable;
+
     protected $table    = 'producto_variante_configs';
     // piezas_por_juego: el juego de esta opción trae otro número de piezas
     // que el del producto (null = el del producto). Se cambia por

@@ -82,7 +82,25 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => ['*'],
+                // Desde qué páginas se puede abrir el tiempo real (auditoría ERP
+                // 2026-12-21). Antes era '*': cualquier página de internet podía
+                // conectarse con la llave de la app (los canales ya son privados,
+                // pero no hay por qué dejar la puerta abierta). Reverb compara solo
+                // el host de la cabecera Origin, con comodines (`*.vercel.app`).
+                //
+                // Por defecto: los mismos sitios que CORS deja llamar a la API (así
+                // un dominio nuevo de la app sirve en los dos lados con una sola
+                // variable) y la máquina local para desarrollo. Se puede fijar
+                // aparte con REVERB_ALLOWED_ORIGINS (hosts separados por coma), y
+                // REVERB_ALLOWED_ORIGINS=* vuelve a lo de antes si algo falla.
+                'allowed_origins' => array_values(array_filter(array_map(
+                    fn ($o) => str_contains($o, '://') ? (string) parse_url($o, PHP_URL_HOST) : $o,
+                    array_map('trim', explode(',', (string) env(
+                        'REVERB_ALLOWED_ORIGINS',
+                        env('CORS_ALLOWED_ORIGINS', 'https://sistema-de-ventas-olive.vercel.app')
+                            . ',localhost,127.0.0.1'
+                    )))
+                ))),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),

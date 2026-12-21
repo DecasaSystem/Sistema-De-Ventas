@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class Material extends Model
 {
+    use Auditable;
+
     protected $table = 'materiales';
 
     protected $fillable = [

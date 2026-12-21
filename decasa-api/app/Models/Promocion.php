@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -26,6 +27,8 @@ use Illuminate\Support\Carbon;
  */
 class Promocion extends Model
 {
+    use Auditable;
+
     protected $table = 'promociones';
 
     public const TIPOS = ['porcentaje', 'monto', 'precio'];

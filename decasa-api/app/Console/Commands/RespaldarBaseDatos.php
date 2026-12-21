@@ -198,10 +198,19 @@ class RespaldarBaseDatos extends Command
 
     /**
      * El .sql dentro de un .zip, en memoria. Devuelve [bytes, nombre del zip].
-     * Se descomprime con doble clic en cualquier computador.
+     *
+     * Con `RESPALDO_CLAVE` (config `app.respaldo_clave`) el .sql va cifrado con
+     * AES-256 (auditoría ERP 2026-12-21): la copia trae cédulas, teléfonos y
+     * direcciones de todos los clientes y viaja por correo; sin clave, quien
+     * tenga acceso al buzón (o a un reenvío) se lleva la base entera. El
+     * Explorador de Windows no abre zips con AES: se abren con 7-Zip o WinRAR,
+     * que piden la clave. Sin clave sale como siempre (doble clic y listo).
      */
-    private function enZip(string $sql): array
+    private function enZip(string $sql, ?string $clave = null): array
     {
+        $clave ??= config('app.respaldo_clave');
+        $clave  = is_string($clave) && $clave !== '' ? $clave : null;
+
         $base = 'decasa_' . now()->format('Y-m-d_Hi');
         $tmp  = tempnam(sys_get_temp_dir(), 'respaldo');
 
@@ -211,6 +220,16 @@ class RespaldarBaseDatos extends Command
         }
         $zip->addFromString($base . '.sql', $sql);
         $zip->setCompressionName($base . '.sql', \ZipArchive::CM_DEFLATE, 9);
+        if ($clave !== null) {
+            // Si el PHP del servidor no sabe cifrar, mejor fallar (y avisar por
+            // correo) que mandar en claro algo que se creía cifrado.
+            if (! \ZipArchive::isEncryptionMethodSupported(\ZipArchive::EM_AES_256)
+                || ! $zip->setEncryptionName($base . '.sql', \ZipArchive::EM_AES_256, $clave)) {
+                $zip->close();
+                @unlink($tmp);
+                throw new \RuntimeException('este servidor no puede cifrar el zip con AES-256');
+            }
+        }
         $zip->close();
 
         $bytes = file_get_contents($tmp);
@@ -227,6 +246,10 @@ class RespaldarBaseDatos extends Command
              . 'Filas: ' . number_format($resumen['filas']) . "\n"
              . 'Tamaño: ' . $this->enMegas(strlen($gz)) . ' (' . $this->enMegas(strlen($sql)) . " sin comprimir)\n"
              . 'Tardó: ' . round(microtime(true) - $inicio, 1) . " segundos\n\n"
+             . (filled(config('app.respaldo_clave'))
+                 ? "El .zip va CIFRADO con la clave de respaldo (la variable RESPALDO_CLAVE del\n"
+                   . "servidor). Ábrelo con 7-Zip o WinRAR: el Explorador de Windows no lo abre.\n"
+                 : "")
              . "Para restaurarla hace falta descomprimir el .zip y cargar el .sql en una base\n"
              . "vacía. Guarda este correo: si un día se pierde el servidor, esto es lo único\n"
              . "que queda.\n\n"

@@ -3,7 +3,7 @@
  * en Excel (para hacer cuentas) o impresa (para pegarla en el taller). Todo sale de la ficha
  * ya cargada: no se vuelve a calcular nada, las cifras son las del servidor.
  */
-import * as XLSX from 'xlsx'
+import { descargarLibro } from '@/utils/exportarExcel'
 
 const num = (v) => Math.round((Number(v) || 0) * 100) / 100
 const pesos = (v) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
@@ -50,11 +50,11 @@ export function excelReceta(ficha, precioVenta = null) {
     filas.push(['', '', 'Factor (venta ÷ costo)', '', '', '', Number(ficha.costo_total) > 0 ? num(precioVenta / ficha.costo_total) : ''])
   }
 
-  const hoja = XLSX.utils.aoa_to_sheet(filas)
-  hoja['!cols'] = [{ wch: 16 }, { wch: 13 }, { wch: 40 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 14 }, { wch: 12 }]
-  const libro = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, hoja, 'Receta')
-  XLSX.writeFile(libro, `receta_${nombreArchivo(ficha)}.xlsx`)
+  return descargarLibro([{
+    nombre: 'Receta',
+    celdas: filas,
+    anchos: [{ wch: 16 }, { wch: 13 }, { wch: 40 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 14 }, { wch: 12 }],
+  }], `receta_${nombreArchivo(ficha)}.xlsx`)
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))

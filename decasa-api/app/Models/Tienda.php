@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 class Tienda extends Model
 {
+    use Auditable;
+
     const UPDATED_AT = null;
 
     protected $fillable = ['nombre', 'ciudad', 'direccion', 'telefono', 'activa', 'cerrada_en', 'es_fabrica',

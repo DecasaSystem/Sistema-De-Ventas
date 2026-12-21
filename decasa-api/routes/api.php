@@ -174,6 +174,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // Fecha prometida sugerida por lo que tarda el taller (PlantillasTaller).
     Route::get('/calendario/fecha-sugerida', [\App\Http\Controllers\CalendarioController::class, 'fechaSugerida']);
 
+    // Bitácora de auditoría (auditoría ERP 2026-12-21): solo lectura, la regla de
+    // quién la ve está en el controlador (super admin; supervisores si no hay ninguno).
+    Route::get('/auditoria', [\App\Http\Controllers\AuditoriaController::class, 'index']);
+
     Route::middleware('role:supervisor')->group(function () {
         Route::patch('/modulos',            [PersonalizacionController::class, 'guardarModulos']);
         Route::post('/modulos',             [PersonalizacionController::class, 'crearModulo']);
