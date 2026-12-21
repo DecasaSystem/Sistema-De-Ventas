@@ -1410,6 +1410,12 @@ escribiendo precios (Fase 1b).
   pasa a 12 mm); LA FAYYETE se queda a $73.000. No se juntan: chapilla natural/pino natural, TELA PP/cambre,
   rieles de 35 ($9.000/$32.000), tablas de pino 0,12/TPINO/nacional/IMPOR (pendiente), patas cónicas/
   talladas, dilatadores. Resultado: `Downloads/Materiales repetidos - lo que cambia 2026-12-14.xlsx`.
+  **Segunda pasada** (`Downloads/Materiales repetidos - segunda pasada 2026-12-14.xlsx`): el 2026-12-21 el usuario
+  juntó él mismo en la app los 4 "probables" (#502, #392, #140, #43). Ese día pidió corregir los 26 nombres de la
+  hoja 3 (VISAGRAS → BISAGRAS, espacios dobles…): migración `2026_12_21_000003_corregir_nombres_de_materiales`,
+  **sin subir**. Solo cambia nombres: no toca precios ni costos (probado en una copia de producción).
+  Siguen sin decidir: CARPINFLEX (#164), que se usa en 102 recetas; los renglones "TRIPLEX PINO DE 12 M.M",
+  escritos a mano y a $100.000; los dilatadores en $0; y los grupos "Revisar".
 - **Colores en materiales** (2026-11-10, **subido a `main`** ese día, trae **migración**
   `2026_11_11_000001_color_en_materiales`, solo agrega `materiales.color`). Pedido del usuario:
   marcar materiales con un color que signifique algo ("falta actualizar el precio") y que se vea
