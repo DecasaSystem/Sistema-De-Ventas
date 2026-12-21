@@ -470,6 +470,26 @@ function nombreMes(mes) {
   return `${MESES_LARGOS[m - 1]} ${a}`
 }
 
+/** "oct": para las marcas chicas. */
+function mesCorto(mes) {
+  if (!mes) return ''
+  return MESES_LARGOS[Number(mes.split('-')[1]) - 1].slice(0, 3)
+}
+
+/**
+ * Lo que una persona trae de meses ya pagados o atrasados, por mes. Un mes ya
+ * pagado no se reabre: lo suyo que quedó listo después viene dentro del bloque
+ * del mes que toca (`de_antes`; usuario, 2026-12-21, R-1132).
+ */
+function loQueTrae(p) {
+  const porMes = new Map()
+  for (const b of p.bloques) {
+    for (const d of b.de_antes ?? []) porMes.set(d.mes, (porMes.get(d.mes) || 0) + (Number(d.lista) || 0))
+    if (b.atrasada) porMes.set(b.mes, (porMes.get(b.mes) || 0) + (Number(b.entregar) || 0))
+  }
+  return [...porMes.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([mes, monto]) => ({ mes, monto }))
+}
+
 /**
  * Una parte del nombre del cliente para las listas en el celular: las dos
  * primeras palabras, y en mayúscula solo la inicial (muchos vienen escritos
@@ -666,7 +686,8 @@ function bloquesDelMesMasViejo(p) {
 function textoPagoPersona(p, bloques = p.bloques) {
   const lineas = bloques.map(b =>
     `• ${nombreMes(b.mes)}${variasTiendas(p) ? ` (${b.tienda_nombre})` : ''}${b.atrasada ? ' (atrasada)' : ''}: ${cop(b.lista)}`
-    + (b.se_descuenta > 0 ? ` ${textoDescuentoBloque(b)} = ${cop(b.entregar)}` : ''))
+    + (b.se_descuenta > 0 ? ` ${textoDescuentoBloque(b)} = ${cop(b.entregar)}` : '')
+    + (b.de_antes ?? []).map(d => `\n   incluye ${cop(d.lista)} que viene de ${nombreMes(d.mes)}`).join(''))
   const soloUnaParte = bloques.length < p.bloques.length
   const entregar = soloUnaParte ? bloques.reduce((s, b) => s + (Number(b.entregar) || 0), 0) : p.entregar
   return lineas.join('\n')
@@ -925,13 +946,14 @@ function dependeDeLaMeta(c) {
 }
 
 async function pagarTodasListas(r) {
-  const total = totalListasVendedor(r)
+  const total = totalListasVendedor(r) + traidoQueSePagaCon(r)
   const d = Math.min(Number(r?.anticipos?.debe) || 0, total)
   const ok = await pedirConfirmacion({
     titulo: `Pagar ${r.listas} ${r.listas > 1 ? 'bonificaciones' : 'bonificación'}`,
     persona: r.vendedor_nombre,
     monto: total - d,
-    texto: textoPago(r, total).replace(/^(A entregar|Total): .*$/m, ''),
+    texto: textoPago(r, total).replace(/^(A entregar|Total): .*$/m, '')
+      + (traidoQueSePagaCon(r) > 0 ? `\nIncluye ${cop(traidoQueSePagaCon(r))} de meses anteriores que ya se pagaron.` : ''),
   })
   if (!ok) return
   pagandoListas.value = claveFila(r)
@@ -1342,7 +1364,18 @@ const muestraLoDeAntes = computed(() => {
 const bloquesDeAntes = computed(() => {
   if (!muestraLoDeAntes.value) return []
   return (fuenteLoDeAntes.value?.personas ?? [])
-    .flatMap(p => p.bloques.map(b => ({ ...b, vendedor_id: b.vendedor_id ?? p.vendedor_id, vendedor_nombre: b.vendedor_nombre ?? p.vendedor_nombre })))
+    .flatMap(p => p.bloques.flatMap(b => {
+      const quien = { vendedor_id: b.vendedor_id ?? p.vendedor_id, vendedor_nombre: b.vendedor_nombre ?? p.vendedor_nombre }
+      // Lo de un mes ya pagado viene dentro del bloque del mes que toca.
+      const traidos = (b.de_antes ?? []).map(d => ({
+        ...b, ...quien, mes: d.mes, lista: d.lista, se_cobra_el: d.se_cobra_el, de_antes: [], traido: true,
+        ordenes_listas: (b.ordenes_listas ?? []).filter(o => o.de_mes === d.mes),
+      }))
+      const propio = { ...b, ...quien,
+        lista: (Number(b.lista) || 0) - (b.de_antes ?? []).reduce((s, d) => s + (Number(d.lista) || 0), 0),
+        ordenes_listas: (b.ordenes_listas ?? []).filter(o => !o.de_mes) }
+      return [propio, ...traidos]
+    }))
     .filter(b => b.mes < mesActual.value && Number(b.lista) > 0)
     .sort((a, b) => a.mes.localeCompare(b.mes))
 })
@@ -1354,6 +1387,16 @@ function deAntesDe(r) {
   return bloquesDeAntes.value.filter(b => mismaTarjeta(r, b))
 }
 const totalDeAntes = bloques => bloques.reduce((s, b) => s + (Number(b.lista) || 0), 0)
+
+/**
+ * Lo de meses ya pagados que se paga al pulsar Pagar en el mes que toca: el
+ * servidor lo paga con ese mes (no los meses que nunca se pagaron, que siguen
+ * yendo primero, desde Listas).
+ */
+function traidoQueSePagaCon(r) {
+  if (mesActual.value !== fuenteLoDeAntes.value?.mes_que_toca) return 0
+  return totalDeAntes(deAntesDe(r).filter(b => b.traido))
+}
 
 /** Quien tiene algo de antes pero nada en este mes: sin esto no saldría en ninguna tarjeta. */
 const soloDeAntes = computed(() => {
@@ -2560,7 +2603,7 @@ onMounted(() => {
                 <span class="text-xs font-semibold">
                   {{ pagandoListas === claveFila(r) ? 'Pagando…' : `Pagar ${r.listas} ${r.listas > 1 ? 'bonificaciones listas' : 'bonificación lista'}` }}
                 </span>
-                <span class="text-sm font-bold">{{ cop(totalListasVendedor(r)) }}</span>
+                <span class="text-sm font-bold">{{ cop(totalListasVendedor(r) + traidoQueSePagaCon(r)) }}</span>
               </button>
               <p v-if="r.anticipos?.debe > 0" class="mt-1.5 text-[11px] text-gray-600">
                 Anticipos que debe: <strong class="text-red-600">{{ cop(r.anticipos.debe) }}</strong>
@@ -2688,11 +2731,11 @@ onMounted(() => {
                     <template v-if="mesesDe(p).length > 1"> · {{ mesesDe(p).length }} meses por pagar</template>
                   </p>
                   <!-- Lo que viene de un mes anterior, sin abrir los meses (usuario, 2026-12-18) -->
-                  <span v-if="p.bloques.some(b => b.atrasada)"
+                  <span v-if="loQueTrae(p).length"
                         class="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
                     <ExclamationCircleIcon class="w-3.5 h-3.5" />
-                    Trae {{ cop(p.bloques.filter(b => b.atrasada).reduce((s, b) => s + (Number(b.entregar) || 0), 0)) }} de
-                    {{ [...new Set(p.bloques.filter(b => b.atrasada).map(b => nombreMes(b.mes)))].join(' y ') }}
+                    Trae {{ cop(loQueTrae(p).reduce((s, t) => s + t.monto, 0)) }} de
+                    {{ loQueTrae(p).map(t => nombreMes(t.mes)).join(' y ') }}
                   </span>
                 </div>
                 <div class="text-right shrink-0">
@@ -2774,11 +2817,11 @@ onMounted(() => {
                           </span>
                         </div>
                         <div
-                          v-if="b.atrasada || o.sin_descontar_iva || (o.forma_pago && o.forma_pago !== 'pool') || o.es_compartida || Number(o.costo_datafono) > 0"
+                          v-if="b.atrasada || o.de_mes || o.sin_descontar_iva || (o.forma_pago && o.forma_pago !== 'pool') || o.es_compartida || Number(o.costo_datafono) > 0"
                           class="flex flex-wrap gap-1 mt-1"
                         >
-                          <span v-if="b.atrasada"
-                                class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-700">De antes · {{ nombreMes(b.mes) }}</span>
+                          <span v-if="o.de_mes || b.atrasada"
+                                class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-700">Viene de {{ mesCorto(o.de_mes || b.mes) }}</span>
                           <span
                             v-if="o.sin_descontar_iva"
                             class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700"

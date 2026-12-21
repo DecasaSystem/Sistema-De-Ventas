@@ -2843,7 +2843,27 @@ class ComisionController extends Controller
             return $frenado;
         }
 
-        return $this->pagarMesDe((int) $data['vendedor_id'], $data['mes'], isset($data['tienda_id']) ? (int) $data['tienda_id'] : null, $usuario);
+        $tiendaId = isset($data['tienda_id']) ? (int) $data['tienda_id'] : null;
+
+        // Lo de meses ya pagados que va con este pago se paga antes, igual que
+        // en pagar-meses, y se suma a lo que se devuelve.
+        $antes = ['pagadas' => 0, 'monto' => 0.0, 'anticipos_descontados' => 0.0, 'neto' => 0.0];
+        foreach ($this->loDeAntesQueVaCon((int) $data['vendedor_id'], [['mes' => $data['mes'], 'tienda_id' => $tiendaId]]) as $m) {
+            $r = $this->pagarMesDe((int) $data['vendedor_id'], $m['mes'], $m['tienda_id'], $usuario, $m['esperan']);
+            if ($r->getStatusCode() >= 400) return $r;
+            foreach ($antes as $k => $v) $antes[$k] = $v + (float) ($r->getData(true)[$k] ?? 0);
+        }
+
+        $resp = $this->pagarMesDe((int) $data['vendedor_id'], $data['mes'], $tiendaId, $usuario);
+        if ($antes['pagadas'] === 0 || $resp->getStatusCode() >= 400) {
+            return $resp;
+        }
+        $datos = $resp->getData(true);
+        foreach ($antes as $k => $v) {
+            if (isset($datos[$k])) $datos[$k] = $datos[$k] + $v;
+        }
+
+        return response()->json($datos);
     }
 
     /**
@@ -2851,9 +2871,9 @@ class ComisionController extends Controller
      * Es lo que hace "Pagar todo" de un mes, y lo que repite pagar-meses mes
      * por mes, del más viejo al más nuevo.
      */
-    private function pagarMesDe(int $vendedorId, string $mes, ?int $tiendaId, Usuario $usuario)
+    private function pagarMesDe(int $vendedorId, string $mes, ?int $tiendaId, Usuario $usuario, array $omitir = [])
     {
-        $data = ['vendedor_id' => $vendedorId, 'mes' => $mes, 'tienda_id' => $tiendaId];
+        $data = ['vendedor_id' => $vendedorId, 'mes' => $mes, 'tienda_id' => $tiendaId, 'omitir' => $omitir];
 
         // Un independiente cobra con otra cuenta (sus ventas + el bolsón):
         // pagándolo por aquí quedaba registrado otro monto del que se veía.
@@ -2878,6 +2898,9 @@ class ComisionController extends Controller
                 ->where('mes_venta', $data['mes'])
                 ->when($data['tienda_id'] ?? null, fn ($q, $t) => $q->where('tienda_id', $t))
                 ->where('estado', '!=', 'pagada')
+                // Lo de un mes ya pagado que quedó listo después del día de
+                // pago espera al pago siguiente.
+                ->when($data['omitir'], fn ($q, $ids) => $q->where(fn ($w) => $w->whereNull('orden_id')->orWhereNotIn('orden_id', $ids)))
                 ->lockForUpdate()
                 ->get()
                 ->each(function ($c) use ($metas, $totalesTienda, $totalesVendedor, $poolsTrimestrales, $hoy, $usuario, &$pagadas, &$total, &$idsPagados) {
@@ -3109,6 +3132,169 @@ class ComisionController extends Controller
         return $meses;
     }
 
+    /**
+     * El mes que toca pagar hoy: el del último día de pago menos la espera.
+     */
+    private static function mesQueTocaHoy(): string
+    {
+        $diaDePago = self::ultimoDiaDePago(self::hoy());
+
+        return $diaDePago->copy()->subMonthsNoOverflow((int) ReglasComision::valor('meses_espera', $diaDePago->format('Y-m')))->format('Y-m');
+    }
+
+    /**
+     * Si a la persona ya se le pagó ese mes (en esa tienda, si se dice).
+     *
+     * Un mes pagado no se vuelve a abrir (usuario, 2026-12-21, R-1132 de El
+     * Edén): lo de ese mes que cumple después va en el pago que le toca,
+     * marcado como "de octubre", no como un octubre atrasado. Antes Listas lo
+     * sacaba como bloque de octubre y, como se paga del más viejo al más nuevo,
+     * obligaba a pagar "octubre" otra vez antes que noviembre.
+     */
+    private static function mesYaPagado(int $vendedorId, string $mes, ?int $tiendaId): bool
+    {
+        return Comision::where('vendedor_id', $vendedorId)->where('mes_venta', $mes)
+            ->when($tiendaId, fn ($q, $t) => $q->where('tienda_id', $t))
+            ->where('estado', 'pagada')->exists();
+    }
+
+    /**
+     * El día en que quedó lista una bonificación de un mes ya pagado: el día en
+     * que el cliente completó lo que se pide pagado (la mitad), o su día de
+     * cobro si fue después. Sin orden (la diferencia de un pool), su día de cobro.
+     */
+    private static function diaEnQueQuedoLista(Comision $c): string
+    {
+        $disponible = $c->fecha_disponible ? Carbon::parse($c->fecha_disponible)->toDateString() : $c->mes_venta . '-01';
+        $orden = $c->orden;
+        if (! $orden || (float) $orden->valor_total <= 0) {
+            return $disponible;
+        }
+
+        $pide  = (float) ReglasComision::valor('req_pagado_pct', $c->mes_venta, (int) $c->tienda_id) * (float) $orden->valor_total;
+        $suma  = 0.0;
+        $cumplio = null;
+        foreach ($orden->pagos->sortBy(fn ($p) => [$p->created_at, $p->id]) as $p) {
+            $suma += (float) $p->monto;
+            if ($suma + 0.5 >= $pide) {
+                $cumplio ??= Carbon::parse($p->created_at)->setTimezone(StatsController::TZ_NEGOCIO)->toDateString();
+            } else {
+                $cumplio = null; // una devolución la bajó: cuenta cuando vuelve a cumplir
+            }
+        }
+
+        return max($disponible, $cumplio ?? $disponible);
+    }
+
+    /**
+     * Los meses ya pagados de una persona cuyo pendiente entra en el pago de
+     * $mesQueToca, por tienda: [['mes' => '2026-10', 'tienda_id' => 2], …].
+     *
+     * Entra lo que quedó listo hasta el día de pago de hoy: la R-1132 se
+     * terminó de pagar el 12 de diciembre y va con noviembre (pago del 20 de
+     * diciembre). Lo que quede listo después del 20 espera al pago siguiente,
+     * aunque noviembre se pague tarde (usuario, 2026-12-21).
+     *
+     * Se decide orden por orden: cada mes trae en `esperan` las órdenes que
+     * quedaron listas después y no se pagan todavía. Con $diferidos se
+     * devuelven aparte los meses en que todo espera.
+     */
+    private static function mesesPagadosQueEntranEnElPago(int $vendedorId, string $mesQueToca, ?array &$diferidos = null): array
+    {
+        $diaDePago = self::ultimoDiaDePago(self::hoy())->toDateString();
+        $entran = [];
+        $diferidos = [];
+
+        $filas = Comision::with('orden.pagos')->where('vendedor_id', $vendedorId)
+            ->where('mes_venta', '<', $mesQueToca)->where('estado', 'lista')->get();
+
+        foreach ($filas->groupBy(fn ($c) => $c->mes_venta . '_' . (int) $c->tienda_id) as $grupo) {
+            $c = $grupo->first();
+            if (! self::mesYaPagado($vendedorId, $c->mes_venta, (int) $c->tienda_id)) continue;
+            $clave = ['mes' => $c->mes_venta, 'tienda_id' => (int) $c->tienda_id];
+            $esperan = $grupo->filter(fn ($f) => $f->orden_id && self::diaEnQueQuedoLista($f) > $diaDePago);
+            if ($esperan->count() === $grupo->count()) {
+                $diferidos[] = $clave;
+            } else {
+                $entran[] = $clave + ['esperan' => $esperan->pluck('orden_id')->map(fn ($id) => (int) $id)->unique()->values()->all()];
+            }
+        }
+
+        usort($entran, fn ($a, $b) => [$a['mes'], $a['tienda_id']] <=> [$b['mes'], $b['tienda_id']]);
+
+        return $entran;
+    }
+
+    /**
+     * Pasa los bloques de meses ya pagados al bloque del mes que toca de la
+     * misma persona y tienda (si no tiene, se le abre uno de ese mes). Cada
+     * orden lleva `de_mes`, y el bloque `de_antes` con lo que trae de cada mes.
+     * Los que esperan al pago siguiente se quitan.
+     */
+    private function juntarMesesPagados(\Illuminate\Support\Collection $bloques, string $mesQueToca, Carbon $diaDePago): \Illuminate\Support\Collection
+    {
+        $viejos = $bloques->filter(fn ($b) => $b['mes'] < $mesQueToca);
+        if ($viejos->isEmpty()) return $bloques;
+
+        $quedan = $bloques->filter(fn ($b) => $b['mes'] >= $mesQueToca)->values();
+        $porPersona = [];
+        foreach ($viejos->pluck('vendedor_id')->unique() as $vid) {
+            $diferidos = [];
+            $entran = self::mesesPagadosQueEntranEnElPago((int) $vid, $mesQueToca, $diferidos);
+            $porPersona[$vid] = [
+                'entran'    => collect($entran)->mapWithKeys(fn ($m) => [$m['mes'] . '_' . $m['tienda_id'] => $m['esperan']])->all(),
+                'diferidos' => collect($diferidos)->map(fn ($m) => $m['mes'] . '_' . $m['tienda_id'])->all(),
+            ];
+        }
+
+        $seCobra = fn (int $tiendaId) => self::calcularFechaDisponible(Carbon::parse($mesQueToca . '-01'), $tiendaId);
+
+        foreach ($viejos->sortBy('mes') as $b) {
+            $clave = $b['mes'] . '_' . $b['tienda_id'];
+            $suyo  = $porPersona[$b['vendedor_id']];
+            if (in_array($clave, $suyo['diferidos'], true)) continue;          // espera al pago siguiente
+            if (! array_key_exists($clave, $suyo['entran'])) {                // mes nunca pagado: atrasado, como siempre
+                $quedan->push($b);
+                continue;
+            }
+
+            // Las órdenes que quedaron listas después del día de pago esperan
+            // al siguiente: se sacan del bloque con lo suyo.
+            $esperan = $suyo['entran'][$clave];
+            if ($esperan) {
+                $fuera = collect($b['ordenes_listas'] ?? [])->filter(fn ($o) => in_array((int) ($o['orden_id'] ?? 0), $esperan, true));
+                $b['lista'] = round($b['lista'] - $fuera->sum(fn ($o) => (float) ($o['monto_comision'] ?? 0)));
+                $b['ordenes_listas'] = collect($b['ordenes_listas'])->reject(fn ($o) => in_array((int) ($o['orden_id'] ?? 0), $esperan, true))->values()->all();
+                if ($b['lista'] <= 0) continue;
+            }
+
+            $i = $quedan->search(fn ($q) => $q['mes'] === $mesQueToca
+                && $q['vendedor_id'] === $b['vendedor_id'] && $q['tienda_id'] === $b['tienda_id']);
+            $destino = $i === false ? array_merge($b, [
+                'mes' => $mesQueToca, 'se_cobra_el' => $seCobra((int) $b['tienda_id']),
+                'atrasada' => $seCobra((int) $b['tienda_id']) < $diaDePago->toDateString(),
+                'lista' => 0.0, 'pendientes' => 0, 'ordenes_listas' => [], 'de_antes' => [],
+            ]) : $quedan[$i];
+
+            $destino['lista'] += $b['lista'];
+            $destino['debe'] = max((float) $destino['debe'], (float) $b['debe']);
+            $destino['ordenes_listas'] = array_merge($destino['ordenes_listas'] ?? [],
+                array_map(fn ($o) => $o + ['de_mes' => $b['mes']], $b['ordenes_listas'] ?? []));
+            $destino['de_antes'] = array_merge($destino['de_antes'] ?? [], [[
+                'mes' => $b['mes'], 'lista' => $b['lista'], 'se_cobra_el' => $b['se_cobra_el'],
+                'ordenes' => count($b['ordenes_listas'] ?? []),
+            ]]);
+
+            if ($i === false) {
+                $quedan->push($destino);
+            } else {
+                $quedan[$i] = $destino;
+            }
+        }
+
+        return $quedan->values();
+    }
+
     // GET /api/comisiones/por-pagar[?mes=YYYY-MM]
     public function porPagar(Request $request)
     {
@@ -3219,6 +3405,14 @@ class ComisionController extends Controller
                     'ordenes_listas'   => collect($t['ordenes'] ?? [])->where('estado', 'lista')->values()->all(),
                 ]);
             }
+        }
+
+        // Un mes ya pagado no se vuelve a abrir: lo suyo que quedó listo
+        // después va dentro del bloque del mes que toca, marcado con su mes
+        // (usuario, 2026-12-21). Lo que quedó listo después del día de pago
+        // espera al siguiente. Mirando un solo mes, se ve como siempre.
+        if (! $soloMes) {
+            $bloques = $this->juntarMesesPagados($bloques, $mesQueToca, $diaDePago);
         }
 
         // Los abonos que ya se le dieron de cada mes: van dentro de lo que se
@@ -3911,7 +4105,15 @@ class ComisionController extends Controller
         $vendedorId = (int) $data['vendedor_id'];
 
         $bloques = collect($data['bloques'])
-            ->map(fn ($b) => ['mes' => $b['mes'], 'tienda_id' => ! empty($b['tienda_id']) ? (int) $b['tienda_id'] : null])
+            ->map(fn ($b) => ['mes' => $b['mes'], 'tienda_id' => ! empty($b['tienda_id']) ? (int) $b['tienda_id'] : null]);
+
+        // El bloque del mes que toca trae lo de meses ya pagados (Listas lo
+        // muestra adentro, "de octubre"): se paga con él, antes, del más viejo
+        // al más nuevo. No se paga lo que quedó listo después del día de pago.
+        $bloques = $bloques->concat($this->loDeAntesQueVaCon($vendedorId, $bloques->all()));
+        $esperan = $bloques->mapWithKeys(fn ($b) => [$b['mes'] . '_' . ($b['tienda_id'] ?? 0) => $b['esperan'] ?? []]);
+
+        $bloques = $bloques
             ->unique(fn ($b) => $b['mes'] . '_' . ($b['tienda_id'] ?? 0))
             ->sortBy(fn ($b) => $b['mes'] . '_' . str_pad((string) ($b['tienda_id'] ?? 0), 6, '0', STR_PAD_LEFT))
             ->values();
@@ -3925,7 +4127,7 @@ class ComisionController extends Controller
         $recibos = [];
 
         foreach ($bloques as $b) {
-            $resp  = $this->pagarMesDe($vendedorId, $b['mes'], $b['tienda_id'], $usuario);
+            $resp  = $this->pagarMesDe($vendedorId, $b['mes'], $b['tienda_id'], $usuario, $esperan[$b['mes'] . '_' . ($b['tienda_id'] ?? 0)] ?? []);
             $datos = $resp->getData(true);
 
             if ($resp->getStatusCode() >= 400) {
@@ -3957,6 +4159,21 @@ class ComisionController extends Controller
         ]);
     }
 
+    /**
+     * Los meses ya pagados que entran con el pago del mes que toca, si entre
+     * los bloques que se van a pagar está el mes que toca de esa tienda.
+     */
+    private function loDeAntesQueVaCon(int $vendedorId, array $bloques): array
+    {
+        $mesQueToca = self::mesQueTocaHoy();
+        $tiendas = collect($bloques)->where('mes', $mesQueToca);
+        if ($tiendas->isEmpty()) return [];
+
+        return collect(self::mesesPagadosQueEntranEnElPago($vendedorId, $mesQueToca))
+            ->filter(fn ($m) => $tiendas->contains(fn ($t) => $t['tienda_id'] === null || (int) $t['tienda_id'] === $m['tienda_id']))
+            ->values()->all();
+    }
+
     /** "septiembre de 2026". */
     private static function nombreDelMes(string $mes): string
     {
@@ -3970,8 +4187,13 @@ class ComisionController extends Controller
      */
     private function mesesListosAntesDe(int $vendedorId, string $mes, array $excepto = []): array
     {
+        // Un mes que ya se le pagó (en esa tienda) no frena: lo suyo que quedó
+        // listo después va con el pago que toca, no como mes atrasado.
         $candidatos = Comision::where('vendedor_id', $vendedorId)->where('estado', 'lista')
-            ->where('mes_venta', '<', $mes)->distinct()->pluck('mes_venta')
+            ->where('mes_venta', '<', $mes)->get(['mes_venta', 'tienda_id'])
+            ->unique(fn ($c) => $c->mes_venta . '_' . (int) $c->tienda_id)
+            ->reject(fn ($c) => self::mesYaPagado($vendedorId, $c->mes_venta, (int) $c->tienda_id))
+            ->pluck('mes_venta')->unique()
             ->diff($excepto)->sort()->values();
 
         return $candidatos->filter(fn ($m) => $this->resumenDelMes($m)

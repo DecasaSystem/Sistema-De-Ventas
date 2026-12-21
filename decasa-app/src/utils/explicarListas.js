@@ -24,7 +24,12 @@ import { num, divisor, cuentaPool, cuentaVenta, laParte, partePagada, mediosConF
  */
 export function explicacionDelBloque(p, b, r, tienda = null, { excel = false } = {}) {
   const c = b.cuenta ?? {}
-  const ordenes = b.ordenes_listas ?? []
+  // Lo de un mes ya pagado viene dentro del bloque del mes que toca
+  // (`de_antes`, usuario 2026-12-21): la cuenta de este mes va sin eso y se
+  // explica aparte, al final.
+  const ordenes = (b.ordenes_listas ?? []).filter(o => !o.de_mes)
+  const deAntes = b.de_antes ?? []
+  const loDeAntes = deAntes.reduce((s, d) => s + n(d.lista), 0)
   const suma = formas => ordenes.filter(o => formas.includes(o.forma_pago)).reduce((s, o) => s + n(o.monto_comision), 0)
   const verHoja = excel ? ' Ver hoja "Por tienda".' : ''
   const lineas = []
@@ -92,8 +97,14 @@ export function explicacionDelBloque(p, b, r, tienda = null, { excel = false } =
   lineas.push(...otrasTexto(ordenes))
   lineas.push(...fueraDelPoolTexto(b))
 
-  lineas.push(`Listo para pagar de ${mesEnPalabras(b.mes)}: ${pesos(b.lista)}. `
+  lineas.push(`Listo para pagar de ${mesEnPalabras(b.mes)}: ${pesos(n(b.lista) - loDeAntes)}. `
     + (b.atrasada ? `ATRASADA: se debía pagar el ${fecha(b.se_cobra_el)}.` : `Se paga el ${fecha(b.se_cobra_el)}.`))
+  for (const d of deAntes) {
+    const refs = (b.ordenes_listas ?? []).filter(o => o.de_mes === d.mes).map(o => o.orden_referencia).filter(Boolean)
+    lineas.push(`Viene de ${mesEnPalabras(d.mes)}: ${pesos(d.lista)}${refs.length ? ` (${refs.join(', ')})` : ''}. `
+      + `Ese mes ya se le pagó y esto quedó listo después, así que no se vuelve a abrir ese mes: va en este pago.`)
+  }
+  if (deAntes.length) lineas.push(`En este pago: ${pesos(b.lista)}.`)
   lineas.push(...pendientesTexto(b, r))
   if (n(b.se_descuenta) > 0 || n(b.debe_al_corte) > 0) {
     lineas.push(`Anticipos: debía ${pesos(b.debe_al_corte)} a este corte`

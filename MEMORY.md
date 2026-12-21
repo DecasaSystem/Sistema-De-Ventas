@@ -262,7 +262,7 @@ de independientes vendido antes de esa fecha.
 ### Venta sin la mitad pagada en un mes ya pagado (revisado 2026-11-25, sin cambios)
 - Se queda en su mes. Cuando el cliente completa la mitad, el libro del pool la cuenta (mira todos los
   pagos, sin fecha de corte), el pool de ese mes crece y a cada uno se le abre la diferencia
-  (`crearPartesDePool` / portadores); sale en Listas como mes atrasado y se paga en el siguiente pago.
+  (`crearPartesDePool` / portadores); se paga en el siguiente pago (desde el 2026-12-21, dentro del mes que toca: ver abajo).
   También si sin ella no se había llegado a la meta. Trimestrales: el pool queda quieto al primer pago.
   Test `AuditoriaComisionesTest::test_si_el_pool_crece_despues_de_pagar_se_abre_otro_renglon_por_la_diferencia`.
 - **Cuándo se paga lo que cumple tarde** (usuario, 2026-12-18, sin cambio de código: ya funcionaba así). Sale en
@@ -271,11 +271,22 @@ de independientes vendido antes de esa fecha.
   termina el 25, el 20 de diciembre. Las normales siguen igual (vendida el 18 de diciembre → 20 de enero). Se
   propuso esperar siempre al 20 del mes siguiente a cuando cumple y el usuario dijo que no. Tests en
   `LoQueCumpleTardeSePagaDespuesTest`.
+- **Un mes ya pagado no se vuelve a abrir** (usuario, 2026-12-21, **sin subir**, sin migración). Caso: la R-1132
+  (octubre, El Edén) se completó el 12 dic; Listas la sacó como "octubre atrasado" y, como se paga del más viejo al
+  más nuevo, obligó a pagarle "octubre" a Sebastián el 21 dic antes que noviembre ($82.000, renglón 1038). Ahora:
+  si a la persona ya se le pagó ese mes en esa tienda, lo suyo que queda listo después va **dentro del bloque del mes
+  que toca** (`de_antes`, cada orden con `de_mes`, chip "Viene de oct") y se paga con él (`pagar-meses` /
+  `pagar-listas` lo agregan solos); ya no frena. Se decide **orden por orden** por el día en que el cliente completó
+  la mitad: hasta el día de pago entra en ese pago; después, espera al siguiente aunque el mes que toca se pague
+  tarde. Un mes que **nunca** se pagó sigue saliendo como atrasado. `ComisionController::mesesPagadosQueEntranEnElPago`.
+  Pendiente: deshacer en la app el pago del renglón 1038 de Sebastián **después** de subir esto (si se deshace antes,
+  vuelve a pedir octubre primero). Sin cubrir: los independientes (`pagarIndependiente` no omite órdenes que esperan).
 - **El Resumen dice lo de antes que entra en el mismo pago** (usuario, 2026-12-18, caso R-1132 de Flabio: octubre,
   pagada el 12 dic, no salía en noviembre). Miran Resumen antes del 20 para saber cuánto pagar, y Resumen va por mes
   de venta. En el mes que toca y en el del próximo pago, un bloque rojo aparte "También se paga en este pago" por
   persona, más un aviso arriba con el total. Sale de Listas (no calcula nada) y **no suma a las cifras del mes**
-  (decisión del usuario: aparte, no mezclado).
+  (decisión del usuario: aparte, no mezclado). El botón Pagar del mes que toca sí suma lo que viene de meses
+  ya pagados (el servidor lo paga con él).
 ### Trabajadores que no son de ventas ayudan a vender (usuario, 2026-11-25, **subido a `main`** ese día, trae **migración** `2026_11_26_000001_apto_para_compartir_ventas`, solo agrega columna)
 - "A veces los mismos trabajadores que no son vendedores ayudan a cerrar ventas o incluso las
   hacen." En la ficha: **Apto para ventas** (era "Apto para bonificaciones", `apto_comisiones`, que
