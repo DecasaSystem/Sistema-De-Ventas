@@ -224,6 +224,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/tipos-proceso',           [TipoProcesoController::class, 'index']);
     Route::post('/tipos-proceso',          [TipoProcesoController::class, 'store']);
     Route::patch('/tipos-proceso/ajustes', [TipoProcesoController::class, 'ajustes']);
+    Route::patch('/tipos-proceso/grupos',  [TipoProcesoController::class, 'grupos']);
+    Route::patch('/tipos-proceso/prefabricados', [TipoProcesoController::class, 'prefabricados']);
     Route::patch('/tipos-proceso/{id}',    [TipoProcesoController::class, 'update'])->whereNumber('id');
     Route::delete('/tipos-proceso/{id}',   [TipoProcesoController::class, 'destroy'])->whereNumber('id');
 
@@ -431,6 +433,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/prefabricados',                          [\App\Http\Controllers\PrefabricadoController::class, 'index']);
     Route::get('/prefabricados/para-producto',            [\App\Http\Controllers\PrefabricadoController::class, 'paraProducto']);
     Route::get('/prefabricados/productos',                [\App\Http\Controllers\PrefabricadoController::class, 'productos']);
+    // "Nuevo" crea el producto con lo que pide Inventario (2026-12-21).
+    Route::post('/prefabricados/producto-nuevo',          [\App\Http\Controllers\PrefabricadoController::class, 'crearProducto']);
+    Route::get('/prefabricados/productos/{productoId}/datos', [\App\Http\Controllers\PrefabricadoController::class, 'datosProducto'])->whereNumber('productoId');
+    Route::patch('/prefabricados/productos/{productoId}/datos', [\App\Http\Controllers\PrefabricadoController::class, 'editarDatosProducto'])->whereNumber('productoId');
+    Route::delete('/prefabricados/productos/{productoId}', [\App\Http\Controllers\PrefabricadoController::class, 'eliminarProducto'])->whereNumber('productoId');
     Route::post('/prefabricados/productos/{productoId}/stock', [\App\Http\Controllers\PrefabricadoController::class, 'stockProducto'])->whereNumber('productoId');
     Route::post('/prefabricados/productos/{productoId}/minimo', [\App\Http\Controllers\PrefabricadoController::class, 'minimoProducto'])->whereNumber('productoId');
     Route::post('/prefabricados/productos/{productoId}/terminar', [\App\Http\Controllers\PrefabricadoController::class, 'terminarProducto'])->whereNumber('productoId');

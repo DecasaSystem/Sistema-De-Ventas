@@ -15,6 +15,12 @@ const colores  = ref([])
 // ¿El taller lleva las restauraciones aparte de los muebles nuevos? Apagado,
 // la línea de cada trabajador no decide nada y la pantalla ni la muestra.
 const separaRestauraciones = ref(false)
+// Categorías de pasos (Producción → Procesos → Categorías, 2026-12-21): cada
+// una con sus pasos y si es de muebles nuevos (nuevo) o restauraciones.
+const grupos   = ref([])
+// Lo que se puede escoger en Prefabricados: { grupos: [ids], pasos: [claves] }.
+const prefabricados = ref({ grupos: [], pasos: [] })
+const puedeAjustarPrefabricados = ref(false)
 const cargados = ref(false)
 let enVuelo    = null
 
@@ -47,6 +53,9 @@ export function useTiposProceso() {
         trabajadores.value = data.trabajadores ?? []
         colores.value      = data.colores ?? []
         separaRestauraciones.value = !!data.separa_restauraciones
+        grupos.value = data.grupos ?? []
+        prefabricados.value = data.prefabricados ?? { grupos: [], pasos: [] }
+        puedeAjustarPrefabricados.value = !!data.puede_ajustar_prefabricados
         cargados.value = true
         return tipos.value
       })
@@ -70,5 +79,17 @@ export function useTiposProceso() {
     return CLASES[color] ?? CLASES.slate
   }
 
-  return { tipos, trabajadores, colores, separaRestauraciones, cargados, cargar, nombre, clases, clasesDeColor, CLASES }
+  /**
+   * Los pasos que se ofrecen en un tipo de pieza ('nuevo' o 'restauracion'):
+   * los de las categorías de ese tipo. Si ninguna se usa
+   * ahí, null = todos los pasos, como siempre (la misma regla que
+   * TipoProceso::pasosPara en el servidor).
+   */
+  function pasosPara(uso) {
+    const con = grupos.value.filter(g => (g.usos ?? []).includes(uso))
+    if (!con.length) return null
+    return new Set(con.flatMap(g => g.pasos ?? []))
+  }
+
+  return { tipos, trabajadores, colores, separaRestauraciones, grupos, prefabricados, puedeAjustarPrefabricados, cargados, cargar, nombre, clases, clasesDeColor, pasosPara, CLASES }
 }

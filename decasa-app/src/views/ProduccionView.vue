@@ -160,13 +160,20 @@ async function quitarPiezaDeLaOrden(p) {
 
 // Pasos de producción (para cuando se cambia a en_proceso)
 // Los procesos los mantiene el taller desde el boton "Procesos"
-const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso, clases: clasesProceso } = useTiposProceso()
-const PROCESOS_DISPONIBLES = computed(() =>
-  [...tiposProceso.value]
-    .filter(t => t.activo)
+const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso, clases: clasesProceso, pasosPara } = useTiposProceso()
+// Solo los pasos de las categorías de su tipo de pieza (Procesos → Categorías,
+// 2026-12-21): una restauración ve los de restaurar y lo nuevo los de fabricar.
+// Sin categorías para ese tipo, todos. Lo que la pieza ya tiene marcado se
+// sigue viendo aunque no esté en la categoría, para poder quitarlo.
+const PROCESOS_DISPONIBLES = computed(() => {
+  const esRest = !!produccionSeleccionada.value?.orden_item?.es_restauracion
+  const solo = pasosPara(esRest ? 'restauracion' : 'nuevo')
+  const marcados = new Set(pasosSeleccionados.value.map(p => p.tipo_proceso))
+  return [...tiposProceso.value]
+    .filter(t => t.activo && (!solo || solo.has(t.clave) || marcados.has(t.clave)))
     .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
     .map(t => ({ tipo: t.clave, label: t.nombre, desc: t.descripcion ?? '' }))
-)
+})
 const showProcesos = ref(false)
 const showProducir = ref(false)
 const pasosSeleccionados = ref([]) // [{tipo_proceso, orden}] en orden de selección

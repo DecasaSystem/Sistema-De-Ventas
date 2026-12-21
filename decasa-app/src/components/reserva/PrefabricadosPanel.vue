@@ -11,24 +11,28 @@
  * producción". Desde Producción también se sacan al arrancar una pieza
  * (UsarPrefabricado). No se venden ni se ven como plata.
  *
- * Los que no están en el inventario (un modelo viejo que no está en el
- * catálogo) se crean aquí con "Nuevo" y salen arriba. Al pasar a Terminados o
+ * Lo que no está en el inventario se crea con "Nuevo", que pide lo mismo que
+ * "Nuevo producto" de Inventario y crea el producto de una vez (2026-12-21).
+ * Los sueltos de antes (un modelo viejo que no está en el
+ * catálogo, sin producto) siguen saliendo arriba. Al pasar a Terminados o
  * a producción, el sistema les crea el producto apagado y "por completar";
  * con "Completar producto" se le pone precio y lo demás y queda a la venta.
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { MagnifyingGlassIcon, PlusIcon, XMarkIcon, PhotoIcon, ArchiveBoxIcon, CubeTransparentIcon } from '@heroicons/vue/24/outline'
+import { MagnifyingGlassIcon, PlusIcon, XMarkIcon, PhotoIcon, CameraIcon, ArchiveBoxIcon, CubeTransparentIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import IconoS from '@/components/common/IconoS.vue'
+import { confirmar } from '@/composables/useConfirmar'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
 import api from '@/api'
 import {
   getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados, minimoPrefabricado,
-  crearPrefabricado, moverPrefabricado, getMovimientosPrefabricado, asegurarProductoPrefabricado, terminarPrefabricadoSuelto,
+  moverPrefabricado, getMovimientosPrefabricado, asegurarProductoPrefabricado, terminarPrefabricadoSuelto,
+  crearProductoPrefabricado, getDatosProductoPrefabricado, editarDatosProductoPrefabricado, eliminarProductoPrefabricado,
 } from '@/api/prefabricados'
-import { comprimirImagen } from '@/utils/comprimirImagen'
+import { comprimirImagen, comprimirAlTomar } from '@/utils/comprimirImagen'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -372,50 +376,161 @@ async function mandarSueltoAProduccion(x) {
   }
 }
 
-// ── Nuevo (no está en el inventario) ────────────────────────────────────
+// ── Nuevo y Editar ──────────────────────────────────────────────────────
+// "Nuevo" pide los datos de "Nuevo producto" de Inventario (usuario,
+// 2026-12-21: "no me aparece para poner la categoría y todo eso") y crea el
+// producto de una vez, con su stock prefabricado. Sin precio ni tiendas (mismo
+// día: "son cosas que aún no están listas… está en la fábrica"): queda por
+// completar y el precio se pone con "Completar producto" cuando haya algo
+// terminado para vender. "Editar" (la misma hoja, sin lo del prefabricado)
+// cambia después nombre, categoría, foto y lo demás, como Gestionar de
+// Inventario.
+const TAPIZADAS = /sofa|sofá|silla|modular|butaco|poltrona/i
 const nuevoAbierto   = ref(false)
+const nuevoEditando  = ref(null)      // el producto que se edita; null = crear
 const nuevo          = ref({})
 const nuevoFoto      = ref(null)
 const nuevoVista     = ref('')
 const nuevoGuardando = ref(false)
+const nuevoCargando  = ref(false)
 const nuevoError     = ref('')
+const nuevoCatNueva  = ref(false)
 function abrirNuevo() {
-  nuevo.value = { nombre: busqueda.value.trim(), medida: '', etapa: '', cantidad: 1, notas: '' }
+  const nombre = busqueda.value.trim()
+  nuevoEditando.value = null
+  nuevo.value = {
+    nombre, categoria: categoria.value || '', medidas: '', material: '', descripcion: '',
+    personalizable: false, es_tapizado: TAPIZADAS.test(nombre) || TAPIZADAS.test(categoria.value || ''),
+    medida: '', etapa: '', cantidad: 1,
+  }
+  nuevoCatNueva.value = false
   nuevoFoto.value = null
   nuevoVista.value = ''
   nuevoError.value = ''
   nuevoAbierto.value = true
 }
-function escogerFotoNuevo(e) {
+// Uno que ya está a la venta cambia lo que Elena le dice al cliente: solo
+// supervisor o quien edita el catálogo (el servidor lo vuelve a revisar).
+const puedeEditar = (p) => p.por_completar || puedeCompletar.value
+async function abrirEditar(p) {
+  nuevoEditando.value = p
+  nuevo.value = {
+    nombre: p.nombre ?? '', categoria: p.categoria ?? '', medidas: '', material: '', descripcion: '',
+    personalizable: false, es_tapizado: false,
+  }
+  nuevoCatNueva.value = false
+  nuevoFoto.value = null
+  nuevoVista.value = p.foto_url ? cloudinaryOpt(p.foto_url, 200) : ''
+  nuevoError.value = ''
+  nuevoAbierto.value = true
+  nuevoCargando.value = true
+  try {
+    const { data } = await getDatosProductoPrefabricado(p.id)
+    if (nuevoEditando.value?.id !== p.id) return
+    nuevo.value = {
+      nombre: data.nombre ?? '', categoria: data.categoria ?? '', medidas: data.medidas ?? '',
+      material: data.material ?? '', descripcion: data.descripcion ?? '',
+      personalizable: !!data.personalizable, es_tapizado: !!data.es_tapizado,
+    }
+    if (nuevo.value.categoria && categorias.value.length && !categorias.value.includes(nuevo.value.categoria)) nuevoCatNueva.value = true
+  } catch (e) {
+    nuevoError.value = primerError(e) || 'No se pudieron cargar los datos del producto.'
+  } finally {
+    nuevoCargando.value = false
+  }
+}
+function escogerCategoriaNuevo(e) {
+  const v = e.target.value
+  if (v === '__nueva__') { nuevoCatNueva.value = true; nuevo.value.categoria = '' }
+  else {
+    nuevoCatNueva.value = false
+    nuevo.value.categoria = v
+    if (TAPIZADAS.test(v)) nuevo.value.es_tapizado = true
+  }
+}
+function alEscribirNombreNuevo() {
+  if (!nuevoEditando.value && TAPIZADAS.test(nuevo.value.nombre)) nuevo.value.es_tapizado = true
+}
+async function escogerFotoNuevo(e) {
   const f = e.target.files?.[0]
   e.target.value = ''
   if (!f) return
-  nuevoFoto.value = f
   nuevoVista.value = URL.createObjectURL(f)
+  // La foto de la cámara queda en una carpeta temporal que Android limpia: se
+  // copia a memoria ya, no al guardar (ver comprimirAlTomar).
+  nuevoFoto.value = await comprimirAlTomar(f)
 }
+// Eliminar lo creado aquí que todavía no se vende. Si ya se usó (órdenes,
+// taller, inventario), el servidor lo archiva en vez de borrarlo.
+const eliminando = ref(false)
+async function eliminarEditando() {
+  const p = nuevoEditando.value
+  if (!p) return
+  const unidades = (p.filas ?? []).reduce((s, f) => s + (Number(f.cantidad) || 0), 0)
+  const texto = `¿Eliminar "${p.nombre}"?\n\n`
+    + (unidades ? `También se borran sus ${unidades} prefabricado${unidades === 1 ? '' : 's'}. ` : '')
+    + 'Si ya se usó en una orden o en el taller, no se borra: queda archivado y deja de salir.'
+  if (!await confirmar(texto, { boton: 'Eliminar', tono: 'peligro' })) return
+  eliminando.value = true
+  try {
+    const { data } = await eliminarProductoPrefabricado(p.id)
+    toast.success(data.message ?? 'Eliminado.')
+    nuevoAbierto.value = false
+    cargar()
+  } catch (e) {
+    nuevoError.value = primerError(e) || 'No se pudo eliminar.'
+  } finally {
+    eliminando.value = false
+  }
+}
+
 async function guardarNuevo() {
   nuevoError.value = ''
-  if (!nuevo.value.nombre.trim()) { nuevoError.value = 'Escribe el nombre.'; return }
+  if (!String(nuevo.value.nombre ?? '').trim()) { nuevoError.value = 'Escribe el nombre.'; return }
+  const editando = nuevoEditando.value
   const c = Number(nuevo.value.cantidad)
-  if (!Number.isInteger(c) || c < 0) { nuevoError.value = 'Escribe una cantidad válida.'; return }
+  if (!editando && (!Number.isInteger(c) || c < 0)) { nuevoError.value = 'Escribe una cantidad válida.'; return }
+  if (nuevoCatNueva.value && !String(nuevo.value.categoria ?? '').trim()) { nuevoError.value = 'Escribe el nombre de la categoría nueva.'; return }
   nuevoGuardando.value = true
   try {
     let foto_url = null
     if (nuevoFoto.value) {
       const fd = new FormData()
-      fd.append('foto', await comprimirImagen(nuevoFoto.value), 'prefabricado.jpg')
+      fd.append('foto', await comprimirImagen(nuevoFoto.value), 'producto.jpg')
       const { data } = await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       foto_url = data.url
     }
-    await crearPrefabricado({
-      nombre: nuevo.value.nombre.trim(), medida: nuevo.value.medida.trim() || null, etapa: nuevo.value.etapa || null,
-      notas: nuevo.value.notas.trim() || null, foto_url, producto_ids: [], cantidad_inicial: c,
-    })
-    toast.success('Prefabricado creado.')
+    const n = nuevo.value
+    const datos = {
+      nombre: n.nombre.trim(),
+      categoria: String(n.categoria ?? '').trim() || null,
+      medidas: String(n.medidas ?? '').trim() || null,
+      material: String(n.material ?? '').trim() || null,
+      descripcion: String(n.descripcion ?? '').trim() || null,
+      personalizable: !!n.personalizable,
+      es_tapizado: !!n.es_tapizado,
+      ...(foto_url ? { foto_url } : {}),
+    }
+    if (editando) {
+      await editarDatosProductoPrefabricado(editando.id, datos)
+      toast.success('Cambios guardados.')
+    } else {
+      const { data } = await crearProductoPrefabricado({
+        ...datos,
+        medida: String(n.medida ?? '').trim() || null,
+        etapa: n.etapa || null,
+        cantidad_inicial: c,
+      })
+      toast.success(`"${data.nombre}" creado. Cuando esté listo para vender se le pone el precio.`)
+    }
     nuevoAbierto.value = false
     cargar()
+    // Una categoría nueva tiene que salir en las pastillas.
+    if (datos.categoria && !categorias.value.includes(datos.categoria)) {
+      api.get('/productos/categorias', { silencioso: true }).then(({ data }) => { categorias.value = data.filter(Boolean) }).catch(() => {})
+    }
   } catch (e) {
-    nuevoError.value = primerError(e) || 'No se pudo crear.'
+    nuevoError.value = primerError(e) || (editando ? 'No se pudo guardar.' : 'No se pudo crear.')
   } finally {
     nuevoGuardando.value = false
   }
@@ -552,9 +667,14 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             <p class="text-xs text-gray-400">{{ p.categoria }}</p>
             <span v-if="p.por_completar" class="inline-block mt-1 rounded-full bg-amber-100 text-amber-700 text-xs font-semibold px-2 py-0.5">Por completar · no se vende aún</span>
           </div>
-          <button type="button" @click="abrirHistorial(p)" class="text-gray-500 text-xs font-medium flex items-center gap-1 flex-shrink-0">
-            <ArchiveBoxIcon class="w-4 h-4" /> Historial
-          </button>
+          <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
+            <button v-if="puedeEditar(p)" type="button" @click="abrirEditar(p)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
+              <PencilSquareIcon class="w-4 h-4" /> Editar
+            </button>
+            <button type="button" @click="abrirHistorial(p)" class="text-gray-500 text-xs font-medium flex items-center gap-1">
+              <ArchiveBoxIcon class="w-4 h-4" /> Historial
+            </button>
+          </div>
         </div>
 
         <!-- Stock prefabricado -->
@@ -799,11 +919,13 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       <Transition name="fade">
         <div v-if="nuevoAbierto" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="nuevoAbierto = false">
           <div class="absolute inset-0 bg-black/40" @click="nuevoAbierto = false" />
-          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm max-h-[90vh] overflow-y-auto p-5 space-y-4">
+          <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto p-5 space-y-4">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
-                <h3 class="text-base font-bold text-gray-800">Nuevo prefabricado</h3>
-                <p class="text-xs text-gray-500 mt-0.5">Para lo que no está en el inventario. No hace falta crearlo en Inventario: cuando se termine, el sistema crea el producto con este nombre.</p>
+                <h3 class="text-base font-bold text-gray-800">{{ nuevoEditando ? 'Editar producto' : 'Nuevo producto' }}</h3>
+                <p class="text-xs text-gray-500 mt-0.5">{{ nuevoEditando
+                  ? 'Nombre, categoría, foto y lo demás. El precio se pone cuando esté listo para vender.'
+                  : 'Para lo que no está en el inventario. Todavía no se vende: el precio y las tiendas se ponen cuando haya algo terminado.' }}</p>
               </div>
               <button type="button" @click="nuevoAbierto = false" class="text-gray-400" aria-label="Cerrar"><XMarkIcon class="w-6 h-6" /></button>
             </div>
@@ -813,20 +935,79 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
                 <img v-if="nuevoVista" :src="nuevoVista" alt="" class="w-full h-full object-cover" data-sin-visor />
                 <PhotoIcon v-else class="w-6 h-6 text-gray-300" />
               </div>
-              <label class="text-sm font-semibold text-purple-600 cursor-pointer">
-                {{ nuevoVista ? 'Cambiar foto' : 'Agregar foto (opcional)' }}
-                <input type="file" accept="image/*" class="hidden" @change="escogerFotoNuevo" />
-              </label>
+              <!-- Tomarla ahí mismo con la cámara o escoger una que ya está en el
+                   celular (usuario, 2026-12-21: "poder tomar la foto desde ahí"). -->
+              <div class="min-w-0 space-y-1.5">
+                <p class="text-xs text-gray-500">{{ nuevoVista ? 'Cambiar la foto' : 'Foto (opcional)' }}</p>
+                <div class="flex flex-wrap gap-2">
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-semibold cursor-pointer">
+                    <CameraIcon class="w-4 h-4" /> Tomar foto
+                    <input type="file" accept="image/*" capture="environment" class="hidden" @change="escogerFotoNuevo" />
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 text-xs font-semibold cursor-pointer">
+                    <PhotoIcon class="w-4 h-4" /> Galería
+                    <input type="file" accept="image/*" class="hidden" @change="escogerFotoNuevo" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Lo mismo que "Nuevo producto" de Inventario -->
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-nombre">Nombre <span class="text-red-500">*</span></label>
+              <input id="nv-nombre" v-model="nuevo.nombre" @input="alEscribirNombreNuevo" type="text" maxlength="150" placeholder="Ej: Silla Toscana"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-nombre">Nombre</label>
-              <input id="nv-nombre" v-model="nuevo.nombre" type="text" maxlength="150" placeholder="Ej: Silla Toscana"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-cat">Categoría</label>
+              <select id="nv-cat" :value="nuevoCatNueva ? '__nueva__' : nuevo.categoria" @change="escogerCategoriaNuevo"
+                class="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="">Sin categoría</option>
+                <option v-for="c in categorias" :key="c" :value="c">{{ c }}</option>
+                <option value="__nueva__">＋ Nueva categoría…</option>
+              </select>
+              <input v-if="nuevoCatNueva" v-model="nuevo.categoria" type="text" maxlength="80" placeholder="Escribe la nueva categoría"
+                class="mt-1.5 w-full rounded-lg border border-purple-400 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
             </div>
+
             <div class="grid grid-cols-2 gap-3">
               <div class="min-w-0">
-                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-med">Medida <span class="font-normal text-gray-400">(opc.)</span></label>
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-medidas">Medidas</label>
+                <input id="nv-medidas" v-model="nuevo.medidas" type="text" maxlength="200" placeholder="Ej: 200x90x80 cm"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              </div>
+              <div class="min-w-0">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-mat">Material</label>
+                <input id="nv-mat" v-model="nuevo.material" type="text" maxlength="200" placeholder="Ej: Cuero, tela…"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-desc">Descripción</label>
+              <textarea id="nv-desc" v-model="nuevo.descripcion" rows="2" placeholder="Descripción del producto…"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none" />
+            </div>
+
+            <div class="space-y-2">
+              <label class="flex items-start gap-2 cursor-pointer select-none">
+                <input v-model="nuevo.personalizable" type="checkbox" class="mt-0.5 rounded w-4 h-4" />
+                <span class="text-sm text-gray-700">Producto personalizable <span class="text-gray-400">(permite specs al vender)</span></span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer select-none">
+                <input v-model="nuevo.es_tapizado" type="checkbox" class="mt-0.5 rounded w-4 h-4" />
+                <span class="text-sm text-gray-700">Lleva tapizado <span class="text-gray-400">(activa tela/color en inventario y surtir)</span></span>
+              </label>
+            </div>
+
+            <template v-if="!nuevoEditando">
+            <div class="border-t border-gray-100" />
+            <p class="text-sm font-semibold text-gray-800">Prefabricados que hay hoy</p>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div class="min-w-0">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-med">En qué medida <span class="font-normal text-gray-400">(opc.)</span></label>
                 <input id="nv-med" v-model="nuevo.medida" type="text" maxlength="50" placeholder="Ej: 1.40"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
               </div>
@@ -849,19 +1030,21 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
                 </button>
               </div>
             </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-notas">Notas <span class="font-normal text-gray-400">(opcional)</span></label>
-              <input id="nv-notas" v-model="nuevo.notas" type="text" maxlength="1000" placeholder="Ej: Modelo de 2019, patas torneadas"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
-            </div>
+            </template>
 
             <p v-if="nuevoError" class="text-xs text-red-600">{{ nuevoError }}</p>
+            <!-- Eliminar: solo lo creado aquí que todavía no se vende (2026-12-21) -->
+            <button v-if="nuevoEditando?.por_completar" type="button" @click="eliminarEditando" :disabled="nuevoGuardando || eliminando"
+              class="w-full flex items-center justify-center gap-1.5 rounded-lg border border-red-200 text-red-600 py-2 text-sm font-semibold hover:bg-red-50 disabled:opacity-50">
+              <IconoS v-if="eliminando" class="w-4 h-4" /><TrashIcon v-else class="w-4 h-4" />
+              {{ eliminando ? 'Eliminando…' : 'Eliminar producto' }}
+            </button>
             <div class="flex gap-3">
               <button type="button" @click="nuevoAbierto = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
               <button type="button" @click="guardarNuevo" :disabled="nuevoGuardando"
                 class="flex-1 bg-purple-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2">
                 <IconoS v-if="nuevoGuardando" class="w-4 h-4" />
-                {{ nuevoGuardando ? 'Creando…' : 'Crear' }}
+                {{ nuevoGuardando ? 'Guardando…' : (nuevoEditando ? 'Guardar' : 'Crear') }}
               </button>
             </div>
           </div>

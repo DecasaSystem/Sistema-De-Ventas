@@ -41,6 +41,9 @@ class PrefabricadosTest extends TestCase
             $t->string('linea')->default('ambas');
         });
         self::crearTablasPrefabricados();
+        if (! Schema::hasTable('configuracion')) {
+            Schema::create('configuracion', function (Blueprint $t) { $t->id(); $t->string('clave')->unique(); $t->text('valor')->nullable(); });
+        }
 
         DB::table('productos')->insert([
             ['id' => 1, 'nombre' => 'Silla Bali'],
@@ -458,5 +461,243 @@ class PrefabricadosTest extends TestCase
         $todos = $this->actingAs($sup)->getJson('/api/prefabricados/productos')->json('lista.data');
         $milan = collect($todos)->firstWhere('id', 2);
         $this->assertFalse($milan['filas'][0]['quieta']);
+    }
+
+    // ── "Nuevo" crea el producto como Inventario (usuario, 2026-12-21) ───────
+
+    /** Lo que hace falta para crear productos de verdad. Devuelve [fábrica, tienda]. */
+    private function esquemaProductoCompleto(): array
+    {
+        Schema::table('productos', function (Blueprint $t) {
+            $t->decimal('precio_base', 12, 2)->default(0); $t->boolean('es_tapizado')->default(false);
+            $t->boolean('tiene_tallas')->default(false); $t->boolean('personalizable')->default(false);
+            $t->text('descripcion')->nullable(); $t->string('medidas')->nullable(); $t->string('material')->nullable();
+            $t->boolean('por_completar')->default(false); $t->timestamps();
+        });
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('edita_catalogo')->default(false));
+        Schema::create('tiendas', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->boolean('es_fabrica')->default(false); $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('inventario', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+            $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0); $t->integer('stock_minimo')->default(0);
+        });
+        $this->tablaAvisos();
+
+        return [
+            DB::table('tiendas')->insertGetId(['nombre' => 'Fábrica', 'es_fabrica' => true]),
+            DB::table('tiendas')->insertGetId(['nombre' => 'El Edén']),
+        ];
+    }
+
+    private function datosNuevo(array $extra = []): array
+    {
+        return array_merge([
+            'nombre' => 'Silla Toscana', 'categoria' => 'Sillas',
+            'medidas' => '45x50x90', 'material' => 'Roble', 'descripcion' => 'Patas torneadas',
+            'es_tapizado' => true, 'personalizable' => false, 'foto_url' => 'https://res.cloudinary.com/x/silla.jpg',
+            'medida' => '1.40', 'etapa' => 'esqueleteria', 'cantidad_inicial' => 6,
+        ], $extra);
+    }
+
+    public function test_nuevo_crea_el_producto_con_sus_datos_sin_precio_ni_tiendas_y_su_stock_prefabricado(): void
+    {
+        [$fabrica, $tienda] = $this->esquemaProductoCompleto();
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+
+        // Aunque llegue precio o tiendas (una app vieja), no se usan: no está listo para vender.
+        $id = $this->actingAs($reserva)->postJson('/api/prefabricados/producto-nuevo',
+            $this->datosNuevo(['precio_base' => 450000, 'tiendas' => [$tienda]]))
+            ->assertCreated()->assertJsonPath('por_completar', true)->json('id');
+
+        $p = DB::table('productos')->find($id);
+        $this->assertSame('Sillas', $p->categoria);
+        $this->assertSame('Roble', $p->material);
+        $this->assertSame('Patas torneadas', $p->descripcion);
+        $this->assertSame('45x50x90', $p->medidas);
+        $this->assertSame(1, (int) $p->es_tapizado);
+        $this->assertSame(0.0, (float) $p->precio_base);
+        $this->assertSame(0, (int) $p->activo);            // Elena y el catálogo no lo ven
+        $this->assertSame(1, (int) $p->por_completar);
+        // Solo en la fábrica (Terminados de la Reserva), no en tiendas.
+        $this->assertTrue(DB::table('inventario')->where(['producto_id' => $id, 'tienda_id' => $fabrica])->exists());
+        $this->assertFalse(DB::table('inventario')->where(['producto_id' => $id, 'tienda_id' => $tienda])->exists());
+        // Crearlo no avisa: todavía no hay nada que vender.
+        $this->assertSame(0, DB::table('notificaciones')->count());
+
+        // El stock prefabricado queda en su tarjeta, no como suelto.
+        $lista = $this->actingAs($reserva)->getJson('/api/prefabricados/productos')->assertOk();
+        $this->assertSame([], $lista->json('sueltos'));
+        $fila = collect($lista->json('lista.data'))->firstWhere('id', $id)['filas'][0];
+        $this->assertSame(6, $fila['cantidad']);
+        $this->assertSame('1.40', $fila['medida']);
+        $this->assertSame('esqueleteria', $fila['etapa']);
+
+        // Quien no ve Prefabricados no crea nada.
+        $this->actingAs($this->usuario())->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->assertStatus(403);
+    }
+
+    public function test_al_pasar_a_terminados_un_producto_por_completar_avisa_que_le_falta_el_precio(): void
+    {
+        $this->esquemaProductoCompleto();
+        Schema::create('inventario_movimientos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->string('tipo'); $t->integer('cantidad'); $t->string('motivo')->nullable(); $t->timestamp('created_at')->nullable();
+        });
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->actingAs($reserva)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->json('id');
+
+        $this->actingAs($reserva)->postJson("/api/prefabricados/productos/{$id}/terminar", ['cantidad' => 2, 'medida' => '1.40'])->assertOk();
+
+        $this->assertSame(1, DB::table('notificaciones')->where('tipo', 'producto_por_completar')->count());
+    }
+
+    public function test_los_datos_se_cambian_despues_de_crearlo(): void
+    {
+        $this->esquemaProductoCompleto();
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->actingAs($reserva)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->json('id');
+
+        $this->actingAs($reserva)->getJson("/api/prefabricados/productos/{$id}/datos")
+            ->assertOk()->assertJsonPath('categoria', 'Sillas')->assertJsonPath('material', 'Roble');
+
+        $this->actingAs($reserva)->patchJson("/api/prefabricados/productos/{$id}/datos", [
+            'nombre' => 'Silla Toscana Alta', 'categoria' => 'Comedores', 'material' => '', 'es_tapizado' => false,
+        ])->assertOk()->assertJsonPath('nombre', 'Silla Toscana Alta');
+
+        $p = DB::table('productos')->find($id);
+        $this->assertSame('Comedores', $p->categoria);
+        $this->assertNull($p->material);
+        $this->assertSame(0, (int) $p->es_tapizado);
+        $this->assertSame('Patas torneadas', $p->descripcion, 'Lo que no se mandó no se toca.');
+        // Las filas de prefabricados siguen el nombre nuevo.
+        $this->assertSame('Silla Toscana Alta', DB::table('prefabricados')->value('nombre'));
+        $this->actingAs($reserva)->patchJson("/api/prefabricados/productos/{$id}/datos", ['nombre' => ''])->assertStatus(422);
+    }
+
+    public function test_uno_que_ya_esta_a_la_venta_solo_lo_cambia_supervisor_o_quien_edita_el_catalogo(): void
+    {
+        $this->esquemaProductoCompleto();
+        // El producto 1 (Silla Bali) es del catálogo y está a la venta.
+        $this->actingAs($this->usuario(['acceso_reserva' => true]))
+            ->patchJson('/api/prefabricados/productos/1/datos', ['categoria' => 'Otra'])->assertStatus(403);
+        $this->actingAs($this->usuario(['acceso_reserva' => true, 'edita_catalogo' => true]))
+            ->patchJson('/api/prefabricados/productos/1/datos', ['categoria' => 'Sillas'])->assertOk();
+        $this->actingAs($this->usuario(['rol' => 'supervisor']))
+            ->patchJson('/api/prefabricados/productos/1/datos', ['nombre' => 'Silla Bali 2'])->assertOk();
+        $this->assertSame('Silla Bali 2', DB::table('productos')->where('id', 1)->value('nombre'));
+    }
+
+    public function test_en_prefabricados_se_escogen_categorias_completas_o_pasos_sueltos(): void
+    {
+        $sup = $this->usuario(['rol' => 'supervisor']);
+        // Sin escoger nada: todos los pasos menos despacho, como siempre.
+        $claves = fn () => collect($this->actingAs($sup)->getJson('/api/prefabricados/productos')->json('etapas'))->pluck('clave')->all();
+        $this->assertSame(['ebanisteria', 'esqueleteria', 'tapizado'], $claves());
+
+        $grupos = $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [
+            ['nombre' => 'Producción',  'pasos' => ['ebanisteria', 'esqueleteria'], 'usos' => ['nuevo']],
+            ['nombre' => 'Restauración', 'pasos' => ['tapizado'], 'usos' => ['restauracion']],
+        ]])->assertOk()->json('grupos');
+        // Las categorías no cambian Prefabricados: es su propio ajuste.
+        $this->assertSame(['ebanisteria', 'esqueleteria', 'tapizado'], $claves());
+        $this->assertSame(['tapizado'], \App\Models\TipoProceso::pasosPara('restauracion'));
+        // "Prefabricados" ya no es un uso de una categoría.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [
+            ['nombre' => 'X', 'pasos' => [], 'usos' => ['prefabricado']],
+        ]])->assertStatus(422);
+
+        // Una categoría completa.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/prefabricados', ['grupos' => [$grupos[1]['id']], 'pasos' => []])->assertOk();
+        $this->assertSame(['tapizado'], $claves());
+        // Categoría + un paso suelto, en el orden del taller.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/prefabricados', ['grupos' => [$grupos[1]['id']], 'pasos' => ['ebanisteria']])->assertOk();
+        $this->assertSame(['ebanisteria', 'tapizado'], $claves());
+
+        // Sigue a la categoría: un paso que se le agrega después también sale.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [
+            $grupos[0],
+            ['id' => $grupos[1]['id'], 'nombre' => 'Restauración', 'pasos' => ['tapizado', 'esqueleteria'], 'usos' => ['restauracion']],
+        ]])->assertOk();
+        $this->assertSame(['ebanisteria', 'esqueleteria', 'tapizado'], $claves());
+
+        // Borrar la categoría la saca de Prefabricados; queda el paso suelto.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [$grupos[0]]])->assertOk();
+        $this->assertSame(['ebanisteria'], $claves());
+        $this->actingAs($sup)->getJson('/api/tipos-proceso')->assertOk()
+            ->assertJsonPath('prefabricados.grupos', [])->assertJsonPath('prefabricados.pasos', ['ebanisteria'])
+            ->assertJsonPath('puede_ajustar_prefabricados', true);
+
+        // Quien no es supervisor (ni super admin) no lo cambia.
+        $this->actingAs($this->usuario(['acceso_produccion' => true]))
+            ->patchJson('/api/tipos-proceso/prefabricados', ['grupos' => [], 'pasos' => []])->assertStatus(403);
+    }
+
+    public function test_con_un_super_admin_solo_el_ajusta_los_pasos_de_prefabricados(): void
+    {
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('es_super_admin')->default(false));
+        $sup   = $this->usuario(['rol' => 'supervisor']);
+        $super = $this->usuario(['rol' => 'supervisor', 'es_super_admin' => true]);
+
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/prefabricados', ['grupos' => [], 'pasos' => ['tapizado']])->assertStatus(403);
+        $this->actingAs($sup)->getJson('/api/tipos-proceso')->assertJsonPath('puede_ajustar_prefabricados', false);
+        \App\Support\RangoDeUsuarios::olvidar();
+        $this->actingAs($super)->patchJson('/api/tipos-proceso/prefabricados', ['grupos' => [], 'pasos' => ['tapizado']])->assertOk();
+        $this->assertSame(['tapizado'], \App\Models\TipoProceso::pasosPara('prefabricado'));
+    }
+
+
+    public function test_solo_un_supervisor_cambia_las_categorias_y_no_se_repiten_ni_usan_pasos_que_no_existen(): void
+    {
+        $this->actingAs($this->usuario(['acceso_produccion' => true]))
+            ->patchJson('/api/tipos-proceso/grupos', ['grupos' => []])->assertStatus(403);
+        $sup = $this->usuario(['rol' => 'supervisor']);
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [
+            ['nombre' => 'Fabricar', 'pasos' => ['no_existe'], 'usos' => []],
+        ]])->assertStatus(422);
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => [
+            ['nombre' => 'Fabricar', 'pasos' => [], 'usos' => []],
+            ['nombre' => 'fabricar', 'pasos' => [], 'usos' => []],
+        ]])->assertStatus(422);
+        // Borrarlas todas deja todo como antes.
+        $this->actingAs($sup)->patchJson('/api/tipos-proceso/grupos', ['grupos' => []])->assertOk();
+        $this->assertNull(\App\Models\TipoProceso::pasosPara('prefabricado'));
+    }
+
+    public function test_eliminar_un_producto_creado_en_prefabricados_que_no_se_uso_lo_borra_con_sus_filas(): void
+    {
+        [$fabrica] = $this->esquemaProductoCompleto();
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->actingAs($reserva)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->json('id');
+
+        $this->actingAs($this->usuario())->deleteJson("/api/prefabricados/productos/{$id}")->assertStatus(403);
+        $this->actingAs($reserva)->deleteJson("/api/prefabricados/productos/{$id}")->assertOk()->assertJsonPath('borrado', true);
+
+        $this->assertFalse(DB::table('productos')->where('id', $id)->exists());
+        $this->assertFalse(DB::table('inventario')->where('producto_id', $id)->exists());
+        $this->assertSame(0, DB::table('prefabricado_producto')->where('producto_id', $id)->count());
+        $this->assertSame(0, DB::table('prefabricados')->where('nombre', 'Silla Toscana')->count());
+        $this->assertSame(0, DB::table('prefabricado_movimientos')->count());
+    }
+
+    public function test_eliminar_uno_que_ya_se_uso_lo_archiva_y_uno_a_la_venta_no_se_elimina_aqui(): void
+    {
+        $this->esquemaProductoCompleto();
+        Schema::create('orden_items', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('producto_id')->nullable(); });
+        $reserva = $this->usuario(['acceso_reserva' => true]);
+        $id = $this->actingAs($reserva)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->json('id');
+        DB::table('orden_items')->insert(['producto_id' => $id]);
+
+        $this->actingAs($reserva)->deleteJson("/api/prefabricados/productos/{$id}")->assertOk()->assertJsonPath('borrado', false);
+        $p = DB::table('productos')->find($id);
+        $this->assertSame(0, (int) $p->activo);
+        $this->assertSame(0, (int) $p->por_completar);
+        $this->assertSame(0, (int) DB::table('prefabricados')->where('nombre', 'Silla Toscana')->value('activo'));
+        // Ya no sale en la lista.
+        $lista = $this->actingAs($reserva)->getJson('/api/prefabricados/productos')->json('lista.data');
+        $this->assertNull(collect($lista)->firstWhere('id', $id));
+
+        // El producto 1 está a la venta: se elimina en Inventario.
+        $this->actingAs($this->usuario(['rol' => 'supervisor']))->deleteJson('/api/prefabricados/productos/1')->assertStatus(422);
     }
 }

@@ -165,6 +165,250 @@ class PrefabricadoController extends Controller
         return response()->json($this->fila($pre->load('productos:id,nombre,foto_url,categoria')), 201);
     }
 
+    /**
+     * POST /prefabricados/producto-nuevo
+     *
+     * "Nuevo" de Prefabricados crea el producto con los datos que pide
+     * Inventario (categoría, medidas, material, foto, descripción,
+     * personalizable, tapizado) y le pone ahí mismo el stock prefabricado
+     * (usuario, 2026-12-21: "al crearlo no me aparece para poner la categoría y
+     * todo eso como se crea en el módulo de inventario"). Antes "Nuevo" dejaba
+     * un prefabricado suelto, sin producto, y los datos se pedían después.
+     *
+     * Sin precio ni tiendas (usuario, mismo día: "son cosas que aún no están
+     * listas… el precio no lo veo necesario y la tienda tampoco porque está en
+     * la fábrica"): siempre queda apagado y "por completar". Elena y el
+     * catálogo no lo ven. El precio y las tiendas se ponen con "Completar
+     * producto" cuando ya hay algo terminado para vender; el aviso a los
+     * supervisores sale entonces (al pasar a Terminados), no al crearlo.
+     *
+     * Queda en la fábrica (fila de inventario en 0) para que salga en
+     * Terminados de la Reserva.
+     */
+    public function crearProducto(Request $request)
+    {
+        $this->autorizar($request);
+        $u = $request->user();
+
+        $d = $request->validate([
+            'nombre'           => 'required|string|max:150',
+            // Lo del prefabricado: en qué medida (1.40), hasta qué paso y cuántos hay.
+            'medida'           => 'nullable|string|max:50',
+            'etapa'            => 'nullable|string|max:40',
+            'cantidad_inicial' => 'nullable|integer|min:0|max:100000',
+        ] + self::REGLAS_DATOS_PRODUCTO);
+        if (! empty($d['etapa']) && ! TipoProceso::where('clave', $d['etapa'])->exists()) {
+            abort(422, 'Ese paso del taller no existe.');
+        }
+
+        $prod = DB::transaction(function () use ($d, $u) {
+            $conPend = \App\Support\Esquema::columna('productos', 'por_completar');
+            $prod = \App\Models\Producto::create(array_filter($this->datosDelProducto($d) + [
+                'precio_base'   => 0,
+                'activo'        => false,
+                'por_completar' => $conPend ? true : null,
+            ], fn ($v) => $v !== null));
+
+            $fab = \App\Models\Tienda::where('es_fabrica', true)->value('id');
+            if ($fab) {
+                \App\Models\Inventario::firstOrCreate(
+                    ['producto_id' => $prod->id, 'tienda_id' => $fab],
+                    ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]
+                );
+            }
+
+            $fila = Prefabricado::filaParaProducto($prod->id, $d['medida'] ?? null, $u->id);
+            if (! empty($d['etapa'])) $fila->update(['etapa' => $d['etapa']]);
+            $inicial = (int) ($d['cantidad_inicial'] ?? 0);
+            if ($inicial > 0) {
+                MovimientoPrefabricado::mover($fila->id, 'entrada', $inicial, 'Conteo inicial', $u->id);
+            }
+
+            return $prod;
+        });
+
+        return response()->json([
+            'id' => $prod->id, 'nombre' => $prod->nombre, 'categoria' => $prod->categoria, 'por_completar' => true,
+        ], 201);
+    }
+
+    /** Lo que se pide del producto al crearlo y al editarlo desde Prefabricados (sin precio ni tiendas). */
+    private const REGLAS_DATOS_PRODUCTO = [
+        'nombre'         => 'sometimes|required|string|max:150',
+        'categoria'      => 'nullable|string|max:80',
+        'personalizable' => 'nullable|boolean',
+        'es_tapizado'    => 'nullable|boolean',
+        'descripcion'    => 'nullable|string',
+        'foto_url'       => 'nullable|string|max:255',
+        'medidas'        => 'nullable|string|max:200',
+        'material'       => 'nullable|string|max:200',
+    ];
+
+    /** Las columnas del producto con lo que llegó (solo lo que vino en la petición). */
+    private function datosDelProducto(array $d): array
+    {
+        $txt = fn ($k) => array_key_exists($k, $d) ? (trim((string) $d[$k]) ?: null) : null;
+        $out = [];
+        if (array_key_exists('nombre', $d))         $out['nombre']         = trim($d['nombre']);
+        if (array_key_exists('categoria', $d))      $out['categoria']      = $txt('categoria');
+        if (array_key_exists('personalizable', $d)) $out['personalizable'] = (bool) $d['personalizable'];
+        if (array_key_exists('es_tapizado', $d))    $out['es_tapizado']    = (bool) $d['es_tapizado'];
+        if (array_key_exists('descripcion', $d))    $out['descripcion']    = $txt('descripcion');
+        if (array_key_exists('foto_url', $d) && $d['foto_url']) $out['foto_url'] = $d['foto_url'];
+        if (array_key_exists('medidas', $d))        $out['medidas']        = $txt('medidas');
+        if (array_key_exists('material', $d))       $out['material']       = $txt('material');
+
+        return $out;
+    }
+
+    /**
+     * PATCH /prefabricados/productos/{productoId}/datos
+     *
+     * Cambiar después de creado el nombre, la categoría, la foto y lo demás
+     * (usuario, 2026-12-21: "que también se pueda cambiar después de crearlo
+     * como Gestionar de Inventario"). Sin precio: eso va en "Completar
+     * producto" o en Inventario.
+     *
+     * Un producto por completar (no se vende todavía) lo cambia quien ve
+     * Prefabricados. Uno que ya está a la venta cambia lo que Elena y el
+     * catálogo le dicen al cliente: solo supervisor o quien edita el catálogo,
+     * como en Inventario.
+     */
+    public function editarDatosProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        $u = $request->user();
+        $prod = \App\Models\Producto::findOrFail($productoId);
+        $porCompletar = (bool) ($prod->por_completar ?? false);
+        if (! $porCompletar && $u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo')) {
+            abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien edita el catálogo.');
+        }
+
+        $d = $request->validate(self::REGLAS_DATOS_PRODUCTO);
+        $cambios = $this->datosDelProducto($d);
+        if (! $cambios) return response()->json($prod->only(['id', 'nombre', 'categoria', 'foto_url']));
+
+        DB::transaction(function () use ($prod, $cambios) {
+            $nombreViejo = $prod->nombre;
+            $prod->update($cambios);
+            // Las filas de prefabricados llevan una copia del nombre del producto:
+            // que no se quede con el viejo.
+            if (isset($cambios['nombre']) && $cambios['nombre'] !== $nombreViejo) {
+                Prefabricado::whereHas('productos', fn ($p) => $p->where('productos.id', $prod->id))
+                    ->where('nombre', $nombreViejo)
+                    ->update(['nombre' => $cambios['nombre']]);
+            }
+        });
+
+        return response()->json($prod->fresh()->only([
+            'id', 'nombre', 'categoria', 'personalizable', 'es_tapizado', 'descripcion', 'foto_url', 'medidas', 'material',
+        ]));
+    }
+
+    /**
+     * DELETE /prefabricados/productos/{productoId}
+     *
+     * Eliminar desde "Editar" un producto creado en Prefabricados (usuario,
+     * 2026-12-21: "que también esté la opción de eliminarlo"). Solo los que
+     * todavía no se venden (por completar): uno a la venta se elimina en
+     * Inventario, que es donde se ve lo que eso le cambia a Elena y al catálogo.
+     *
+     * - Nunca se usó (ni en órdenes, ni en el taller, ni con movimientos de
+     *   inventario, surtidos o traslados): se borra de verdad, con sus filas de
+     *   prefabricados. Fue un error al crearlo y no deja historia.
+     * - Ya se usó: se archiva como en Inventario (apagado y fuera de "por
+     *   completar"), con sus prefabricados apagados. La historia se conserva.
+     */
+    public function eliminarProducto(Request $request, int $productoId)
+    {
+        $this->autorizar($request);
+        $prod = \App\Models\Producto::findOrFail($productoId);
+        if (! ($prod->por_completar ?? false)) {
+            abort(422, 'Este producto ya está a la venta: se elimina desde Inventario.');
+        }
+
+        $usado = false;
+        foreach (['orden_items', 'produccion', 'inventario_movimientos', 'surtido_items', 'traslado_items'] as $tabla) {
+            if (\Illuminate\Support\Facades\Schema::hasTable($tabla)
+                && DB::table($tabla)->where('producto_id', $prod->id)->exists()) {
+                $usado = true;
+                break;
+            }
+        }
+        if (! $usado && \Illuminate\Support\Facades\Schema::hasTable('inventario')) {
+            $usado = DB::table('inventario')->where('producto_id', $prod->id)
+                ->where(fn ($q) => $q->where('cantidad_disponible', '>', 0)->orWhere('cantidad_reservada', '>', 0))
+                ->exists();
+        }
+
+        // Las filas de prefabricados de este producto (las que no comparte con otro).
+        $filas = DB::table('prefabricado_producto')->where('producto_id', $prod->id)->pluck('prefabricado_id');
+        $propias = $filas->filter(fn ($id) => DB::table('prefabricado_producto')
+            ->where('prefabricado_id', $id)->where('producto_id', '!=', $prod->id)->doesntExist())->values();
+
+        DB::transaction(function () use ($prod, $usado, $propias) {
+            if ($usado) {
+                $prod->update(array_filter([
+                    'activo'        => false,
+                    'por_completar' => \App\Support\Esquema::columna('productos', 'por_completar') ? false : null,
+                ], fn ($v) => $v !== null));
+                Prefabricado::whereIn('id', $propias)->update(['activo' => false]);
+                return;
+            }
+            DB::table('prefabricado_movimientos')->whereIn('prefabricado_id', $propias)->delete();
+            DB::table('prefabricado_producto')->where('producto_id', $prod->id)->delete();
+            Prefabricado::whereIn('id', $propias)->delete();
+            if (\Illuminate\Support\Facades\Schema::hasTable('inventario')) {
+                DB::table('inventario')->where('producto_id', $prod->id)->delete();
+            }
+            $prod->delete();
+        });
+
+        return response()->json([
+            'borrado' => ! $usado,
+            'message' => $usado
+                ? "\"{$prod->nombre}\" ya se había usado: quedó archivado y ya no sale."
+                : "\"{$prod->nombre}\" eliminado.",
+        ]);
+    }
+
+    /**
+     * Un producto por completar que ya tiene unidades terminadas: que un
+     * supervisor le ponga precio y tiendas para venderlo.
+     */
+    public static function avisarPorCompletar(int $productoId, string $nombre): void
+    {
+        try {
+            \App\Services\NotificacionService::crear(
+                'producto_por_completar',
+                'Producto nuevo por completar',
+                "\"{$nombre}\" ya tiene unidades terminadas en la Reserva y le falta precio y tiendas para venderlo. Complétalo en la Reserva.",
+                ['producto_id' => $productoId],
+                null,
+            );
+        } catch (\Throwable) {}
+    }
+
+    /**
+     * GET /prefabricados/productos/{productoId}/datos — lo que ya tiene un
+     * producto por completar, para que "Completar producto" arranque con eso
+     * (y no borre la categoría, el material o la descripción que se pusieron al
+     * crearlo). `/productos/{id}` no sirve: solo da los activos.
+     */
+    public function datosProducto(Request $request, int $productoId)
+    {
+        $u = $request->user();
+        if ($u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo') && ! $u->vePrefabricados()) {
+            abort(403);
+        }
+        $p = \App\Models\Producto::findOrFail($productoId);
+
+        return response()->json($p->only([
+            'id', 'nombre', 'categoria', 'precio_base', 'personalizable', 'es_tapizado',
+            'descripcion', 'foto_url', 'medidas', 'material',
+        ]));
+    }
+
     /** PATCH /prefabricados/{id} — nombre, etapa, medida, foto, productos, mínimo. La cantidad no. */
     public function update(Request $request, int $id)
     {
@@ -511,6 +755,12 @@ class PrefabricadoController extends Controller
 
         $this->terminarFila($fila, $productoId, (int) $d['cantidad'], trim((string) ($d['motivo'] ?? '')), $u);
 
+        // Creado en Prefabricados sin precio: ya hay algo terminado para vender.
+        if (\App\Support\Esquema::columna('productos', 'por_completar')
+            && DB::table('productos')->where('id', $productoId)->value('por_completar')) {
+            self::avisarPorCompletar($productoId, $producto->nombre);
+        }
+
         return response()->json(['ok' => true]);
     }
 
@@ -744,11 +994,18 @@ class PrefabricadoController extends Controller
         return $data;
     }
 
-    /** Los pasos del taller para escoger "hasta dónde llega" (sin despacho). */
+    /**
+     * Los pasos del taller para escoger "hasta dónde llega" (sin despacho).
+     * Si en Producción → Procesos hay una categoría para Prefabricados, solo
+     * los de esa categoría (2026-12-21); si no, todos.
+     */
     private function etapas(): array
     {
+        $solo = TipoProceso::pasosPara(TipoProceso::USO_PREFABRICADO);
+
         return TipoProceso::where('activo', true)
             ->where('clave', '!=', 'despacho')
+            ->when($solo !== null, fn ($q) => $q->whereIn('clave', $solo))
             ->orderBy('orden')
             ->get(['clave', 'nombre'])
             ->map(fn ($t) => ['clave' => $t->clave, 'nombre' => $t->nombre])

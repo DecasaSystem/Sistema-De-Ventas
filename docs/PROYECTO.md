@@ -556,6 +556,7 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   atajo por si no se mandó a producción: `POST /prefabricados/productos/{id}/terminar` saca de la medida y
   suma al stock del producto en la fábrica con su movimiento de inventario; la tela/medida se reparte en la
   Reserva; solo supervisor o `acceso_reserva`).
+  **"Nuevo" crea el producto** (2026-12-21): pide los datos de "Nuevo producto" de Inventario sin precio ni tiendas (categoría, medidas, material, foto con cámara o galería, descripción, personalizable, tapizado) más medida, paso y cuántos hay; `POST /prefabricados/producto-nuevo` lo crea apagado y por completar, solo en la fábrica, con su fila de stock prefabricado. El aviso para completarlo sale al pasar a Terminados o al entrar del taller. **Editar** en la tarjeta (`PATCH /prefabricados/productos/{id}/datos`) cambia nombre, categoría, foto y lo demás (uno ya a la venta: supervisor o `edita_catalogo`); ahí mismo **Eliminar** (`DELETE /prefabricados/productos/{id}`, solo por completar) lo borra si nunca se usó o lo archiva si ya se usó. Lo de abajo es como era antes y sigue valiendo para los sueltos viejos.
   **Lo que no está en el inventario** (2026-12-12): "Nuevo" crea un prefabricado suelto (`POST /prefabricados` sin
   `producto_ids`), que sale arriba (`sueltos` en `GET /prefabricados/productos`) con Agregar/Quitar/Contar,
   Historial, "Mandar a producción" (`POST /prefabricados/{id}/producto`) y "Pasar a terminados"
@@ -613,6 +614,21 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   `pendiente, en_proceso, completado`.
 - Encargados por proceso (`proceso_trabajadores`), opcionalmente separados por
   **línea** (restauración vs mueble nuevo).
+- **Categorías de pasos** (2026-12-21, Procesos → Categorías, supervisor):
+  grupos con nombre libre (ej. Producción, Restauración) con sus pasos (un paso
+  puede estar en varios); cada una dice si es de muebles nuevos, de restauraciones
+  o solo para ordenar. En la pestaña Procesos cada paso trae sus categorías para
+  marcarlas ahí y hay filtro por categoría (y "Sin categoría"). Al arrancar una
+  pieza salen los pasos de su tipo; en Producir, los de muebles nuevos. Sin
+  categoría de un tipo, salen todos. `configuracion.grupos_procesos` (JSON),
+  `PATCH /tipos-proceso/grupos`, `TipoProceso::pasosPara($uso)`.
+- **Pasos de Prefabricados** (pestaña Prefabricados, super admin; si nadie es
+  super admin, supervisor): no es una categoría. Se escogen categorías completas
+  (siguen a la categoría) y/o pasos sueltos para "hasta qué paso llega"; nada
+  escogido = todos. `configuracion.pasos_prefabricados` (`{grupos, pasos}`),
+  `PATCH /tipos-proceso/prefabricados`. Borrar una categoría la saca de ahí.
+  Lo que una pieza ya tiene marcado se sigue viendo; el servidor solo filtra lo
+  que se ofrece.
 - "**Mis pasos**" (`EbanistaView`): cada trabajador ve y completa sus pasos,
   apunta participantes con horas y calificación (hoja de vida del taller).
   La calificación (tiempo, estrellas, opinión) se puede apagar en Gestión → Ajustes

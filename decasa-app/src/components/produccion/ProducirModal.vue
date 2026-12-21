@@ -25,15 +25,20 @@ const emit  = defineEmits(['close', 'creada'])
 const toast = useToast()
 // Las listas de material, patas… y los pasos de cada mueble salen de Gestión → Ajustes.
 const ajustesSistema = useAjustesSistema()
-const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso } = useTiposProceso()
+const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso, pasosPara } = useTiposProceso()
 cargarTipos()
 
-const PROCESOS = computed(() =>
-  [...tiposProceso.value]
-    .filter(t => t.activo && t.clave !== 'despacho')
+// Producir es siempre un mueble nuevo: los pasos de las categorías de
+// "Muebles nuevos" (Procesos → Categorías, 2026-12-21), o todos si no hay.
+// Los ya marcados (de la plantilla o del prefabricado) se siguen viendo.
+const PROCESOS = computed(() => {
+  const solo = pasosPara('nuevo')
+  const marcados = new Set(pasosSel.value.map(p => p.tipo_proceso))
+  return [...tiposProceso.value]
+    .filter(t => t.activo && t.clave !== 'despacho' && (!solo || solo.has(t.clave) || marcados.has(t.clave)))
     .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
     .map(t => ({ tipo: t.clave, label: t.nombre, desc: t.descripcion ?? '' }))
-)
+})
 
 const fabricaId = ref(null)
 getReservaInfo().then(({ data }) => { fabricaId.value = data.id }).catch(() => {})

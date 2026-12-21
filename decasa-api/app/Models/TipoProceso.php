@@ -69,6 +69,101 @@ class TipoProceso extends Model
     {
         self::$cacheNombres = null;
         self::$cacheSepara  = null;
+        self::$cacheGrupos  = null;
+        self::$cachePrefab  = null;
+    }
+
+    /**
+     * Categorías de pasos (usuario, 2026-12-21: "algunos pasos son para
+     * restaurar muebles y otros para hacerlos… crear tipo categorías y
+     * seleccionar los pasos para meterlos en esas categorías").
+     *
+     * Las crea el supervisor con el nombre que quiera ("Producción",
+     * "Restauración") y mete cada paso en una o varias. Cada categoría dice
+     * si es la de muebles nuevos, la de restauraciones, las dos o ninguna
+     * (solo para ordenar). Si ninguna categoría es de un tipo de pieza, ahí
+     * salen todos los pasos, como siempre: nada cambia hasta que se armen.
+     *
+     * Vive en `configuracion` (JSON) y no en tablas: es una lista corta que
+     * solo maneja el supervisor, como las listas de fabricación.
+     */
+    public const USO_NUEVO        = 'nuevo';
+    public const USO_RESTAURACION = 'restauracion';
+    public const USOS = [self::USO_NUEVO, self::USO_RESTAURACION];
+    /** Prefabricados NO es una categoría: es su propio ajuste (ver pasosDePrefabricados). */
+    public const USO_PREFABRICADO = 'prefabricado';
+
+    private static ?array $cacheGrupos = null;
+    private static ?array $cachePrefab = null;
+
+    /** @return array<int, array{id:string, nombre:string, pasos:array<string>, usos:array<string>}> */
+    public static function grupos(): array
+    {
+        if (self::$cacheGrupos !== null) return self::$cacheGrupos;
+        $crudo = DB::table('configuracion')->where('clave', 'grupos_procesos')->value('valor');
+        $lista = json_decode((string) $crudo, true);
+
+        return self::$cacheGrupos = is_array($lista) ? array_values($lista) : [];
+    }
+
+    public static function guardarGrupos(array $grupos): void
+    {
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => 'grupos_procesos'],
+            ['valor' => json_encode(array_values($grupos), JSON_UNESCAPED_UNICODE)],
+        );
+        self::$cacheGrupos = array_values($grupos);
+    }
+
+    /**
+     * Qué pasos se pueden escoger en Prefabricados (usuario, 2026-12-21: "no
+     * es otra categoría: se selecciona alguna categoría o los pasos uno por
+     * uno"). Lo arma el super admin: categorías completas (traen todos sus
+     * pasos y siguen a la categoría: un paso que se le agregue después
+     * también sale) y/o pasos sueltos.
+     *
+     * @return array{grupos: array<string>, pasos: array<string>}
+     */
+    public static function ajustePrefabricados(): array
+    {
+        if (self::$cachePrefab !== null) return self::$cachePrefab;
+        $crudo = DB::table('configuracion')->where('clave', 'pasos_prefabricados')->value('valor');
+        $d = json_decode((string) $crudo, true);
+
+        return self::$cachePrefab = [
+            'grupos' => array_values((array) ($d['grupos'] ?? [])),
+            'pasos'  => array_values((array) ($d['pasos'] ?? [])),
+        ];
+    }
+
+    public static function guardarAjustePrefabricados(array $grupos, array $pasos): void
+    {
+        $d = ['grupos' => array_values(array_unique($grupos)), 'pasos' => array_values(array_unique($pasos))];
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => 'pasos_prefabricados'],
+            ['valor' => json_encode($d, JSON_UNESCAPED_UNICODE)],
+        );
+        self::$cachePrefab = $d;
+    }
+
+    /**
+     * Las claves de los pasos que se ofrecen en un sitio ('nuevo',
+     * 'restauracion' o 'prefabricado'), o null = todos los pasos, como antes.
+     */
+    public static function pasosPara(string $uso): ?array
+    {
+        if ($uso === self::USO_PREFABRICADO) {
+            $a = self::ajustePrefabricados();
+            if (! $a['grupos'] && ! $a['pasos']) return null;
+            $deGrupos = array_filter(self::grupos(), fn ($g) => in_array($g['id'] ?? null, $a['grupos'], true));
+
+            return array_values(array_unique(array_merge($a['pasos'], ...array_map(fn ($g) => $g['pasos'] ?? [], array_values($deGrupos)))));
+        }
+
+        $con = array_filter(self::grupos(), fn ($g) => in_array($uso, $g['usos'] ?? [], true));
+        if (! $con) return null;
+
+        return array_values(array_unique(array_merge(...array_map(fn ($g) => $g['pasos'] ?? [], array_values($con)))));
     }
 
     /**

@@ -790,6 +790,13 @@ class ProduccionController extends Controller
             ['produccion_id' => $produccion->id],
         );
 
+        // Un producto creado en Prefabricados todavía no tiene precio (2026-12-21):
+        // ya hay unidades para vender, que alguien lo complete.
+        if (\App\Support\Esquema::columna('productos', 'por_completar')
+            && \Illuminate\Support\Facades\DB::table('productos')->where('id', $produccion->producto_id)->value('por_completar')) {
+            PrefabricadoController::avisarPorCompletar((int) $produccion->producto_id, $productoNombre);
+        }
+
         event(new ProduccionActualizada($produccion->id, null, 'en_reserva'));
     }
 
