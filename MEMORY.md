@@ -1410,6 +1410,12 @@ escribiendo precios (Fase 1b).
   pasa a 12 mm); LA FAYYETE se queda a $73.000. No se juntan: chapilla natural/pino natural, TELA PP/cambre,
   rieles de 35 ($9.000/$32.000), tablas de pino 0,12/TPINO/nacional/IMPOR (pendiente), patas cónicas/
   talladas, dilatadores. Resultado: `Downloads/Materiales repetidos - lo que cambia 2026-12-14.xlsx`.
+  **Segunda pasada** (`Downloads/Materiales repetidos - segunda pasada 2026-12-14.xlsx`): el 2026-12-21 el usuario
+  juntó él mismo en la app los 4 "probables" (#502, #392, #140, #43). Ese día pidió corregir los 26 nombres de la
+  hoja 3 (VISAGRAS → BISAGRAS, espacios dobles…): migración `2026_12_21_000003_corregir_nombres_de_materiales`,
+  **sin subir**. Solo cambia nombres: no toca precios ni costos (probado en una copia de producción).
+  Siguen sin decidir: CARPINFLEX (#164), que se usa en 102 recetas; los renglones "TRIPLEX PINO DE 12 M.M",
+  escritos a mano y a $100.000; los dilatadores en $0; y los grupos "Revisar".
 - **Colores en materiales** (2026-11-10, **subido a `main`** ese día, trae **migración**
   `2026_11_11_000001_color_en_materiales`, solo agrega `materiales.color`). Pedido del usuario:
   marcar materiales con un color que signifique algo ("falta actualizar el precio") y que se vea
@@ -2055,6 +2061,10 @@ Decisiones del dueño del 2026-10-08:
   pagados"…) y su color. La hoja propia de pagar de Bonificaciones (`pedirConfirmacion`) se dejó como estaba.
   Trampa: en `ReglasComisionView` ya existía una variable `confirmar` (se importa como `pedirConfirmar`).
   Visto en el navegador con servidor falso (390 px, claro y oscuro); las 72 pantallas no se abrieron una por una.
+  **2026-12-21 (usuario, sin subir):** "Borrar todas" de la campana salía con la pregunta DETRÁS del panel (hoja en
+  z-[90], panel de avisos en z-[110]). La hoja ahora va en **z-[180]**: encima de avisos (110), personalizar barra y
+  recortar video (120) y visor de fotos (150); solo toasts y la carga (200) van más arriba. **Un panel nuevo que
+  pueda llamar `confirmar()` va por debajo de 180.**
 
 - **"?" en el PDF o la imagen de la orden** (usuario, 2026-12-03, **subido a `main`** ese día, sin migración). Los PDF en
   Helvetica (orden, cotización, entregas, ruta, surtido, nómina) solo tienen Windows-1252: el menos de los
