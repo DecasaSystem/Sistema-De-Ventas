@@ -32,7 +32,6 @@ import {
   CubeIcon,
   ArrowPathIcon,
   UserCircleIcon,
-  BuildingOffice2Icon,
   SwatchIcon,
   BanknotesIcon,
   PresentationChartBarIcon,
@@ -89,7 +88,8 @@ const accesosCopiasDeTelas = computed(() => modulos.instancias('telas').map(m =>
 // acceso aunque tuvieran el permiso. Ahora es un solo catálogo, en el orden en
 // que salen, y cada acceso dice cuándo se ve. Lo único que sigue mirando el
 // rango es lo de administrar (Trabajadores, Gestión: supervisor) y
-// dos nombres que el supervisor ve distinto (Reserva / Fábrica, Surtir).
+// el orden en que el supervisor ve Reserva, Surtir y Traslado (el nombre es
+// el mismo para todos: usuario, 2026-12-21).
 // Cada `ve` es la misma regla del guard de la ruta (router/index.js).
 const sup = () => auth.isSupervisor
 const CATALOGO = () => [
@@ -102,7 +102,7 @@ const CATALOGO = () => [
   { modulo: 'inventario',   label: 'Inventario',   icon: ArchiveBoxIcon,            to: { name: 'inventario' },   ve: () => true, badge: surtidos.pendientesCount },
   { modulo: 'telas',        label: 'Telas',        icon: SwatchIcon,                to: { name: 'telas' },        ve: () => auth.puedeRecargarTelas || auth.puedeUsarTelas },
   ...accesosCopiasDeTelas.value.map(a => ({ ...a, ve: () => auth.puedeRecargarTelas || auth.puedeUsarTelas })),
-  { modulo: 'fabrica',      label: 'Fábrica',      icon: BuildingOffice2Icon,       to: { name: 'reserva' },      ve: () => !sup() && auth.puedeReserva },
+  { modulo: 'reserva',      label: 'Reserva',      icon: CubeIcon,                  to: { name: 'reserva' },      ve: () => !sup() && auth.puedeReserva },
   { modulo: 'traslado',     label: 'Traslado',     icon: ArrowPathIcon,             to: { name: 'surtir', query: { tab: 'traslado' } }, ve: () => !sup() && auth.puedeTrasladar },
   // Surtir desde la fábrica, aparte de Traslado (fase 7): a quien no es
   // supervisor también, si se le da (el de la fábrica).
