@@ -4,8 +4,11 @@ namespace App\Providers;
 
 use App\Models\PersonalAccessToken;
 use App\Support\CachesDePeticion;
+use App\Support\RegistroAuditoria;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -41,6 +44,12 @@ class AppServiceProvider extends ServiceProvider
         // El trabajador de la cola vive horas: que un trabajo no herede lo que
         // el anterior dejó guardado (ver CachesDePeticion).
         Queue::before(fn () => CachesDePeticion::olvidarTodo());
+
+        // Bitácora de auditoría: lo anotado dentro de una transacción que se
+        // deshace no pasó, así que no se escribe (ver RegistroAuditoria).
+        Event::listen(TransactionRolledBack::class, function (TransactionRolledBack $e) {
+            RegistroAuditoria::alDeshacer($e->connection->transactionLevel());
+        });
 
         Mail::extend('brevo', function (array $config) {
             $factory = new BrevoTransportFactory();

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -19,6 +20,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class NominaSueldo extends Model
 {
+    use Auditable;
+
     /**
      * Auxilio de transporte mensual que trae un sueldo nuevo. Es el valor
      * nacional 2026; cambia por decreto cada año y se edita desde la pantalla

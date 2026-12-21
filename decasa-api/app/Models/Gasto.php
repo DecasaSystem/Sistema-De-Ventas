@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -16,6 +17,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class Gasto extends Model
 {
+    use Auditable;
+
     protected $table = 'gastos';
 
     public const PAGADO  = 'pagado';

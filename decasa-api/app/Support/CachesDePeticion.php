@@ -61,5 +61,7 @@ class CachesDePeticion
         \App\Support\TiposNotificacion::olvidarCache();
         // Si una transacción se deshizo, su foto quedó esperando para siempre.
         \App\Services\BonificacionCobradaDeMas::olvidarPendientes();
+        // Lo mismo con lo que esperaba entrar a la bitácora de auditoría.
+        \App\Support\RegistroAuditoria::olvidar();
     }
 }

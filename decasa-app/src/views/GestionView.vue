@@ -26,6 +26,7 @@ import HerramientasPanel from '@/components/gestion/HerramientasPanel.vue'
 import CatalogosPanel from '@/components/gestion/CatalogosPanel.vue'
 import DocumentosPanel from '@/components/gestion/DocumentosPanel.vue'
 import AjustesPanel from '@/components/gestion/AjustesPanel.vue'
+import AuditoriaPanel from '@/components/gestion/AuditoriaPanel.vue'
 import EditorHorario from '@/components/gestion/EditorHorario.vue'
 import { copiaHorario, horarioParaGuardar, horarioValido } from '@/utils/horario'
 import { confirmar } from '@/composables/useConfirmar'
@@ -47,6 +48,9 @@ const TABS = [
   { valor: 'catalogos',    label: 'Catálogos' },
   { valor: 'documentos',   label: 'Docs.' },
   { valor: 'ajustes',      label: 'Ajustes' },
+  // Bitácora de auditoría (2026-12-21): quién cambió qué. La regla de quién
+  // la ve la pone el servidor (super admin, o supervisores si no hay ninguno).
+  { valor: 'auditoria',    label: 'Auditoría' },
 ]
 
 // ── Roles (puestos de trabajo) ────────────────────────────────────────────
@@ -295,11 +299,12 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
     </div>
 
     <!-- Tabs -->
-    <div class="flex gap-1 mb-4 bg-gray-100 rounded-xl p-1">
+    <!-- Con 8 pestañas no caben a 390 px: la fila se desliza de lado. -->
+    <div class="flex gap-1 mb-4 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button
         v-for="t in TABS" :key="t.valor"
         @click="tab = t.valor"
-        :class="['flex-1 text-xs sm:text-sm font-semibold rounded-lg py-2 transition-colors',
+        :class="['flex-1 shrink-0 whitespace-nowrap px-2 text-xs sm:text-sm font-semibold rounded-lg py-2 transition-colors',
           tab === t.valor ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
       >
         {{ t.label }}
@@ -321,6 +326,9 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
 
     <!-- Interruptores: cómo trabaja el sistema -->
     <AjustesPanel v-if="tab === 'ajustes'" />
+
+    <!-- Bitácora de auditoría: quién creó, cambió o borró qué -->
+    <AuditoriaPanel v-if="tab === 'auditoria'" />
 
     <template v-if="tab === 'roles'">
       <div class="flex items-center justify-between mb-3">

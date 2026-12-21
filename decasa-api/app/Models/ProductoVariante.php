@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 class ProductoVariante extends Model
 {
+    use Auditable;
+
     protected $table = 'producto_variantes';
 
     protected $fillable = ['producto_id', 'marca', 'marca_tela', 'nombre_color', 'medida', 'precio_variante', 'foto_url', 'activo'];

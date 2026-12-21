@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use App\Services\CicloNomina;
 use Illuminate\Database\Eloquent\Model;
 
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class NominaPago extends Model
 {
+    use Auditable;
+
     protected $table = 'nomina_pagos';
 
     protected $fillable = [
