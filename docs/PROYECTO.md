@@ -507,6 +507,43 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   (solo por compatibilidad; nadie las lee) y ya no borran la promoción en cascada: borrar
   un producto quita solo sus filas.
 
+**Kardex (libro único del stock, 2026-12-21).** Tabla `kardex` (migración
+`2026_12_21_000005_crear_kardex`, que la arranca con el saldo de ese momento como
+`saldo_inicial`). Cada cambio de saldo de `inventario`, `inventario_variantes`,
+`inventario_variante_configs`, `inventario_variante_combinaciones` y los metros de
+`catalogo_telas` es un renglón: nivel, llave (producto/variante/medida/tienda/tela), campo
+(`disponible`/`reservada`), tipo (entrada, salida, apartado, soltado, saldo_inicial,
+descuadre), cantidad con signo, saldo, documento (sale de la dirección: `ordenes/{id}` →
+orden #id), motivo (el de `inventario_movimientos` de la misma transacción), quién y desde
+dónde. `inventario_movimientos` sigue igual (lo usa el historial y las entregas sin
+descontar).
+
+- **Nadie tiene que acordarse de anotarlo.** Los modelos del stock llevan el trait
+  `LlevaKardex`: lo que se hace sobre el registro (`$inv->increment`, `save`, `create`,
+  `delete`) lo anotan sus eventos; lo que se hace por consulta
+  (`Inventario::where(...)->increment/update/delete`) lo anota `Support\ConsultaConKardex`.
+  Sumar o restar a una fila nombrada por su llave completa no lee nada de más; un `update`
+  con el valor nuevo, un `delete` o un `where` por id leen antes las filas (una consulta).
+- **Lo que NO ve:** `DB::table('inventario')->…`. Para escoger la tabla en una variable:
+  `RegistroKardex::consulta($tabla)` (el modelo si es del stock, sin tocar `updated_at`).
+  Un código nuevo que mueva stock va por el modelo, nunca por `DB::table`.
+- **Revisión cada noche** (`kardex:conciliar`, 2:30 a. m.): la suma del libro tiene que dar
+  el saldo guardado; lo que no da se anota como `descuadre` (y queda a la vista).
+  `--solo-revisar` solo lo lista.
+- **Pantalla:** Inventario → historial del producto → pestaña *Kardex*
+  (`GET /inventario/{producto}/kardex?nivel=&campo=&tienda_id=`, `KardexController`):
+  saldo corrido, documento, quién, y si el libro cuadra. Misma regla de tiendas que el
+  historial (su tienda; el supervisor escoge).
+- Igual que la bitácora: dentro de una transacción va en un solo INSERT al confirmar, lo
+  deshecho se descarta, y `CachesDePeticion::olvidarTodo()` a mitad de una transacción no
+  se lleva lo pendiente.
+- **Probar que un cambio no deja huecos:** `KARDEX_VERIFICAR=<archivo>` al correr PHPUnit
+  arranca el libro antes de la primera petición de cada prueba y al final escribe en el
+  archivo lo que no cuadró (ver `tests/TestCase.php`). Lo que la prueba siembra a mano
+  entre peticiones sale como falso descuadre; las clases con `Event::fake()` también.
+  Prefabricados (`prefabricado_movimientos`) y los insumos de los módulos llevan su propio
+  registro y no entran aquí.
+
 ### 6.6 Surtidos, traslados y Reserva de Fábrica
 - **Surtido** (`SurtidoController`): fábrica → tiendas. Lo crea quien tenga
   `acceso_surtir`; lo validan vendedores de la tienda destino (aceptar/rechazar).

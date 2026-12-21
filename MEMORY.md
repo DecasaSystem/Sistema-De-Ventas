@@ -421,7 +421,17 @@ escribiendo precios (Fase 1b).
   §7). **El CI (`.github/workflows/ci.yml`) quedó sin subir:** GitHub rechaza crear archivos de
   `.github/workflows` con la llave de este equipo (le falta el permiso `workflow`); el commit está en la rama
   `claude/erp-audit-professionalization-9a2d2e`. Por defecto mío (**falta confirmar**): la bitácora la ve solo el super admin (supervisores si no hay
-  ninguno); `Comision` no se audita. Lo siguiente del plan: kardex único de inventario (§3.1 de la auditoría).
+  ninguno); `Comision` no se audita.
+  **Kardex** (usuario, 2026-12-21: "sí, sigue con el kardex", **sin subir**, trae **migración**
+  `2026_12_21_000005_crear_kardex`: crea la tabla y anota el saldo de ese momento). Se captura en los modelos del
+  stock (trait `LlevaKardex` + `ConsultaConKardex`), no sitio por sitio; detalle en `docs/PROYECTO.md` §6.5.
+  **Trampa:** `DB::table('inventario'…)` no queda en el libro; usar el modelo o `RegistroKardex::consulta($tabla)`
+  (se pasaron así 5 sitios que lo usaban: metros de tela, recorte de variantes, juegos ↔ piezas, reemplazo de
+  tela). La revisión de la noche anota lo que se escape como "descuadre". Al subir, lo que la versión vieja mueva
+  entre la migración y el arranque de la nueva sale como descuadre esa noche (esperable). Por defecto mío (**falta
+  confirmar**): el kardex no lleva costo todavía (no hay costo por unidad confiable); prefabricados no entran (tienen
+  su propio registro). Arreglado de paso en la bitácora y el kardex: `olvidarTodo()` a mitad de una transacción
+  (Bonificaciones lo hace) se llevaba lo pendiente. Lo siguiente del plan: permisos en una tabla y Policies (§3.2).
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
@@ -1896,6 +1906,7 @@ escribiendo precios (Fase 1b).
   `proximos`** (botón Pagar) y Gastos no tiene foto, por lo mismo. La foto vive en el
   servidor, nunca en el aparato. Si se agrega otra pantalla pesada: `conFoto()` en
   FinanzasController + `getFoto()` en la pantalla.
+- **La suite completa moría a la mitad** (2026-12-21, "Maximum execution time of 120 seconds" o "Premature end of PHP process" en una prueba cualquiera): un PDF o correo deja `set_time_limit(120)` y en un solo proceso ese reloj mataba lo que corriera dos minutos después (pasaba solo con la máquina ocupada). Desde ese día `TestCase::tearDown` pone `set_time_limit(0)` en cada prueba. Suite ese día: 1.777 pruebas, 0 fallos.
 - Trampa SQLite: Eloquent guarda las fechas como `Y-m-d H:i:s`; comparar columnas de fecha con `whereDate`, no con `where(fecha, "<=", "Y-m-d")`.
 - **Trampa (2026-10-10): Finanzas daba 502 en producción** recién subido. Los pagos de nómina de
   antes de la migración no traen el costo congelado y `CostoEmpleador::dePago` buscaba trabajador y
