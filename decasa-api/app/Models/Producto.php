@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class Producto extends Model
 {
+    use Auditable;
+
     const UPDATED_AT = null;
 
     protected $fillable = [

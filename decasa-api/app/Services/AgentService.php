@@ -107,7 +107,7 @@ class AgentService
                         'type' => 'object',
                         'properties' => [
                             'nombre_vendedor' => ['type' => 'string', 'description' => 'Nombre o parte del nombre del vendedor. Si el usuario pregunta por lo suyo ("¿cuánto llevo?"), omítelo: se usa el propio usuario.'],
-                            'nombre_tienda'   => ['type' => 'string', 'description' => 'Nombre parcial de la tienda, para ver el avance de su meta y el pool.'],
+                            'nombre_tienda'   => ['type' => 'string', 'description' => 'Nombre parcial de la tienda, para ver el avance de su meta y su bonificación de la tienda.'],
                             'mes'             => ['type' => 'string', 'description' => 'Mes en formato YYYY-MM. Por defecto el mes en curso.'],
                         ],
                     ],
@@ -3408,7 +3408,7 @@ EOT;
         // Por tramos o con bono (pieza 8): solo en las mensuales.
         $cuentaPool = \App\Http\Controllers\ComisionController::cuentaDelPoolTexto($mes, null);
         $soloMensual = ($r('formula_pool') === 'tramos' || (float) $r('bono_meta') > 0)
-            ? ' En las tiendas trimestrales el pool es el de siempre: ' . $iva . $pct('pct_pool') . ' sobre lo que pasa de la meta.'
+            ? ' En las tiendas trimestrales la bonificación de la tienda es la de siempre: ' . $iva . $pct('pct_pool') . ' sobre lo que pasa de la meta.'
             : '';
         $pctRest    = $pct('pct_restauracion');
         $pctIndiv   = $pct('pct_individual');
@@ -3426,12 +3426,12 @@ EOT;
         $texto = <<<EOT
 BONIFICACIONES — para cifras usa SIEMPRE consultar_comisiones. Nunca calcules una bonificación a mano ni inventes montos. Estas reglas son para explicar el POR QUÉ:
 - Para cobrar hacen falta las tres: (1) el cliente pagó al menos el {$pagado} de la orden, (2) llegó {$cuando} (o el pago del trimestre en las trimestrales), (3) la tienda llegó a la meta (si tiene meta).
-- Restauración → {$pctRest} del valor completo ({$restIva}), para quien la hizo. No pasa por el pool, no suma a la meta, pero {$restEspera}.
+- Restauración → {$pctRest} del valor completo ({$restIva}), para quien la hizo. No pasa por la bonificación de la tienda, no suma a la meta, pero {$restEspera}.
 - Venta de alguien SIN meta (Vía Jardines, Tienda Virtual, independientes) → valor {$iva}{$pctIndiv}, individual.
-- Venta de alguien CON meta (Decasa Norte, Vía El Edén, Pereira…) → pool de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, el pool es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
+- Venta de alguien CON meta (Decasa Norte, Vía El Edén, Pereira…) → bonificación de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, la bonificación de la tienda es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
 - Venta compartida entre dos vendedores: quien la registró bonifica sobre el {$compartida} y el compañero sobre el resto.
 - {$metodos}: la franquicia del {$franquicia} no se bonifica.
-- Un supervisor puede marcar una orden "fuera del pool" (no suma a meta ni pool y no paga bonificación), con motivo.
+- Un supervisor puede marcar una orden "fuera de la bonificación de la tienda" (no suma a la meta ni a la bonificación de la tienda y no paga bonificación), con motivo.
 - A qué tienda le cuenta una venta: lo FÍSICO es de la tienda donde se hizo la orden; lo DIGITAL (WhatsApp, Instagram, página) es de la tienda del vendedor cuando vendió.
 - Trimestrales (Pereira): se suman los tres meses antes de comparar con la meta; los abonos que completan la mitad cuentan hasta el día en que se paga el trimestre; {$deuda}.
 - Anticipos de bonificación: se restan al pagar; lo que no alcance se descuenta del siguiente pago. Un "abono" es una parte de una bonificación ya lista que se dio antes de pagarla toda. Si se juntan meses atrasados se pagan del más viejo al más nuevo.

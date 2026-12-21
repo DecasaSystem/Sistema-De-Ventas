@@ -3614,9 +3614,9 @@ onMounted(() => { cargarTipos(); cargarOrden() })
 
         <template v-if="orden.fuera_del_pool">
           <div class="border border-amber-200 rounded-lg p-3 space-y-1">
-            <p class="text-xs font-semibold text-amber-700">No suma al pool</p>
+            <p class="text-xs font-semibold text-amber-700">No suma a la bonificación de la tienda</p>
             <p class="text-xs text-gray-700">
-              No cuenta para la meta ni para el pool de la tienda y no paga bonificación. Sigue siendo una venta para todo lo demás.
+              No cuenta para la meta ni para la bonificación de la tienda y no paga bonificación. Sigue siendo una venta para todo lo demás.
             </p>
             <p v-if="orden.fuera_del_pool_motivo" class="text-xs text-gray-600">
               Motivo: <span class="font-medium">{{ orden.fuera_del_pool_motivo }}</span>
@@ -3628,12 +3628,12 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             @click="cambiarFueraDelPool(false)"
             :disabled="guardandoPool"
             class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >{{ guardandoPool ? 'Guardando…' : 'Volver a sumarla al pool' }}</button>
+          >{{ guardandoPool ? 'Guardando…' : 'Volver a sumarla a la bonificación de la tienda' }}</button>
         </template>
 
         <template v-else>
           <p class="text-xs text-gray-500">
-            Suma a la meta y al pool de la tienda como cualquier venta. Si no debe contar (por ejemplo, la vendió alguien de
+            Suma a la meta y a la bonificación de la tienda como cualquier venta. Si no debe contar (por ejemplo, la vendió alguien de
             fuera del equipo y ya se le pagó aparte), sácala del pool.
           </p>
           <div v-if="formPool" class="space-y-2">
@@ -3651,7 +3651,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 @click="cambiarFueraDelPool(true)"
                 :disabled="guardandoPool || !motivoPool.trim()"
                 class="flex-1 text-xs font-semibold py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              >{{ guardandoPool ? 'Guardando…' : 'No sumar al pool' }}</button>
+              >{{ guardandoPool ? 'Guardando…' : 'No sumar a la bonificación de la tienda' }}</button>
             </div>
           </div>
           <button
@@ -3659,7 +3659,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             type="button"
             @click="formPool = true"
             class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-          >No sumar al pool…</button>
+          >No sumar a la bonificación de la tienda…</button>
         </template>
       </div>
 

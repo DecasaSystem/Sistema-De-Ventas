@@ -507,6 +507,43 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
   (solo por compatibilidad; nadie las lee) y ya no borran la promoción en cascada: borrar
   un producto quita solo sus filas.
 
+**Kardex (libro único del stock, 2026-12-21).** Tabla `kardex` (migración
+`2026_12_21_000005_crear_kardex`, que la arranca con el saldo de ese momento como
+`saldo_inicial`). Cada cambio de saldo de `inventario`, `inventario_variantes`,
+`inventario_variante_configs`, `inventario_variante_combinaciones` y los metros de
+`catalogo_telas` es un renglón: nivel, llave (producto/variante/medida/tienda/tela), campo
+(`disponible`/`reservada`), tipo (entrada, salida, apartado, soltado, saldo_inicial,
+descuadre), cantidad con signo, saldo, documento (sale de la dirección: `ordenes/{id}` →
+orden #id), motivo (el de `inventario_movimientos` de la misma transacción), quién y desde
+dónde. `inventario_movimientos` sigue igual (lo usa el historial y las entregas sin
+descontar).
+
+- **Nadie tiene que acordarse de anotarlo.** Los modelos del stock llevan el trait
+  `LlevaKardex`: lo que se hace sobre el registro (`$inv->increment`, `save`, `create`,
+  `delete`) lo anotan sus eventos; lo que se hace por consulta
+  (`Inventario::where(...)->increment/update/delete`) lo anota `Support\ConsultaConKardex`.
+  Sumar o restar a una fila nombrada por su llave completa no lee nada de más; un `update`
+  con el valor nuevo, un `delete` o un `where` por id leen antes las filas (una consulta).
+- **Lo que NO ve:** `DB::table('inventario')->…`. Para escoger la tabla en una variable:
+  `RegistroKardex::consulta($tabla)` (el modelo si es del stock, sin tocar `updated_at`).
+  Un código nuevo que mueva stock va por el modelo, nunca por `DB::table`.
+- **Revisión cada noche** (`kardex:conciliar`, 2:30 a. m.): la suma del libro tiene que dar
+  el saldo guardado; lo que no da se anota como `descuadre` (y queda a la vista).
+  `--solo-revisar` solo lo lista.
+- **Pantalla:** Inventario → historial del producto → pestaña *Kardex*
+  (`GET /inventario/{producto}/kardex?nivel=&campo=&tienda_id=`, `KardexController`):
+  saldo corrido, documento, quién, y si el libro cuadra. Misma regla de tiendas que el
+  historial (su tienda; el supervisor escoge).
+- Igual que la bitácora: dentro de una transacción va en un solo INSERT al confirmar, lo
+  deshecho se descarta, y `CachesDePeticion::olvidarTodo()` a mitad de una transacción no
+  se lleva lo pendiente.
+- **Probar que un cambio no deja huecos:** `KARDEX_VERIFICAR=<archivo>` al correr PHPUnit
+  arranca el libro antes de la primera petición de cada prueba y al final escribe en el
+  archivo lo que no cuadró (ver `tests/TestCase.php`). Lo que la prueba siembra a mano
+  entre peticiones sale como falso descuadre; las clases con `Event::fake()` también.
+  Prefabricados (`prefabricado_movimientos`) y los insumos de los módulos llevan su propio
+  registro y no entran aquí.
+
 ### 6.6 Surtidos, traslados y Reserva de Fábrica
 - **Surtido** (`SurtidoController`): fábrica → tiendas. Lo crea quien tenga
   `acceso_surtir`; lo validan vendedores de la tienda destino (aceptar/rechazar).
@@ -1816,6 +1853,28 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
 - Independiente solo puede ser arquetipo vendedor o supervisor.
 - Trabajador de fábrica: `no_usa_programa = true`, sin email/contraseña, no entra.
 
+### Bitácora de auditoría (2026-12-21)
+
+Tabla `auditoria` (migración `2026_12_21_000004_crear_auditoria`), pantalla Gestión → Auditoría
+(`AuditoriaPanel.vue`, `GET /api/auditoria`, `AuditoriaController`). Cada creación, cambio y
+borrado de los modelos con el trait `Models\Concerns\Auditable` queda con quién, cuándo, origen
+(web / cola / consola), ruta, IP y `{campo: [antes, después]}`. Modelos: Orden, OrdenItem, Pago,
+Cliente, Producto, ProductoVariante, ProductoVarianteConfig, Promocion, Material, Usuario, Rol,
+Tienda, MetaTienda, Gasto, NominaSueldo, NominaPago, CajaMovimiento (lista y nombres en
+`AuditoriaController::MODELOS`).
+
+- **Una sola puerta:** `Support\RegistroAuditoria`. Fuera de una transacción escribe de una vez;
+  dentro, junta los renglones y los escribe en un solo INSERT al confirmar (cada consulta cuesta
+  ~200 ms). Lo de una transacción o punto intermedio que se deshace se descarta (escucha de
+  `TransactionRolledBack` en `AppServiceProvider`). Si la bitácora falla, solo se anota en el log.
+- Solo ve lo que pasa por Eloquent; lo que se cambia con `DB::table()->update` o `increment` no.
+- Contraseñas y tokens: "(oculto) → (cambió)", nunca el valor. Textos de más de 1.000 caracteres
+  se recortan. `updated_at` no se anota. Un modelo deja campos por fuera con `camposSinAuditar()`.
+- Para algo masivo que no debe quedar (migración de datos): `RegistroAuditoria::sinAnotar(fn)`.
+- La ve el super admin; mientras nadie lo sea, los supervisores. Solo lectura.
+- Para auditar otro modelo: `use Auditable;` y su nombre en `AuditoriaController::MODELOS`.
+  `Comision` quedó por fuera a propósito (se reescribe mucho al recalcular).
+
 ---
 
 ## 8. Tiempo real, notificaciones y tareas programadas
@@ -1923,6 +1982,9 @@ Estados importantes:
 - `tests/Unit` (6): nómina (auxilio, seguridad social, incapacidad), `RangoFechas`, tiempos de paso, variantes.
 - Cómo correr y fallos preexistentes: `MEMORY.md` §4.
 - No hay tests de frontend; la verificación es `npx vite build` + revisión visual.
+- **CI** (`.github/workflows/ci.yml`, 2026-12-21): en cada push a `develop`, `main`,
+  `release/*`, `hotfix/*`, `feature/*` y en cada PR corre la suite completa de PHPUnit y
+  `vite build`, más `composer audit` y `npm audit` como aviso (no frenan). No despliega nada.
 
 ---
 
@@ -1933,6 +1995,13 @@ Estados importantes:
   proxy `/app` → Reverb `:8080`. `entrypoint.sh`: `migrate --force`, cachés de
   config/rutas/vistas/eventos, y en bucle con reinicio: `queue:work`,
   `reverb:start`, `schedule:run` cada 60 s. Variables secretas en el panel de Render.
+- **Tiempo real solo desde la app** (2026-12-21): `config/reverb.php` acepta conexiones solo
+  desde los hosts de `REVERB_ALLOWED_ORIGINS` o, sin ella, los de `CORS_ALLOWED_ORIGINS` +
+  localhost (antes `*`). `REVERB_ALLOWED_ORIGINS=*` vuelve a lo de antes.
+- **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
+  va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). Sin la variable,
+  sale como antes. Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
+  claro creyendo que va cifrado).
 - **Frontend → Vercel** (`decasa-app/vercel.json`): reescribe `/api/*` y
   `/storage/*` al backend; el resto a `index.html` (SPA). Despliega por push a
   `main` o con el CLI desde la raíz.
@@ -1946,6 +2015,7 @@ Estados importantes:
 | Documento | Estado |
 |---|---|
 | `docs/flujo-de-ramas-git.md` | Vigente |
+| `docs/auditoria-erp-2026-12-21.md` | Auditoría contra ERP profesionales: hallazgos por módulo, integraciones y hoja de ruta por fases (sin implementar; tiene preguntas para el dueño en §8) |
 | `docs/plan-cotizador-ia.md` | Fases 1–7 implementadas; pendiente Fase 1b (restauración) |
 | `docs/plan-entregas-parciales.md` | Fases A–D implementadas |
 | `docs/plan-garantias-posventa.md` | Implementado y subido 2026-10-09 |

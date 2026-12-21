@@ -37,6 +37,16 @@ services:
         value: "8080"
       - key: REVERB_SCHEME
         value: http
+      # Desde qué páginas se abre el tiempo real (auditoría ERP 2026-12-21).
+      # Sin la variable: los mismos sitios de CORS_ALLOWED_ORIGINS (la app en
+      # Vercel). Si el tiempo real dejara de conectar tras un cambio de dominio,
+      # poner aquí el host nuevo, o "*" para volver a lo de antes.
+      - key: REVERB_ALLOWED_ORIGINS
+        sync: false
+      # Clave con la que va cifrado el .zip del respaldo diario por correo.
+      # Se define en el panel de Render, nunca aquí. Sin ella sale sin cifrar.
+      - key: RESPALDO_CLAVE
+        sync: false
       # Los logs van a stderr, que es lo que Render captura y muestra en su
       # pestaña de Logs. Con el 'stack' por defecto acababan en
       # storage/logs/laravel.log DENTRO del contenedor: nadie los podía leer y

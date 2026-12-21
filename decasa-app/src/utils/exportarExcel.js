@@ -1,5 +1,18 @@
 import { hoyBogota } from '@/utils/fechas'
-import * as XLSX from 'xlsx'
+
+/*
+ * Excel sencillos (una tabla por hoja), con exceljs.
+ *
+ * Antes iban con la librería `xlsx` 0.18.5 (SheetJS): dejó de publicarse en npm
+ * y esa versión trae avisos de seguridad conocidos (auditoría ERP 2026-12-21).
+ * exceljs ya la usaban los Excel de Bonificaciones; ahora es la única. Se carga
+ * al exportar (import dinámico), no en el paquete inicial de la app.
+ *
+ * Las funciones devuelven una promesa; quien las llama sin `await` sigue
+ * funcionando igual (la descarga sale cuando el libro está listo).
+ */
+
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 /**
  * Genera y descarga un archivo .xlsx a partir de un arreglo de objetos.
@@ -10,19 +23,13 @@ import * as XLSX from 'xlsx'
  * @param {Object}   opts
  * @param {string}   opts.nombreArchivo     Nombre base del archivo (sin extensión ni fecha).
  * @param {string}  [opts.hoja='Datos']     Nombre de la hoja.
- * @param {number[]} [opts.anchos]          Anchos de columna (wch). Si se omite, se autocalculan.
+ * @param {number[]} [opts.anchos]          Anchos de columna ({ wch }). Si se omite, se autocalculan.
  */
 export function exportarExcel(filas, { nombreArchivo, hoja = 'Datos', anchos } = {}) {
-  const datos = (filas && filas.length) ? filas : [{ '(sin datos)': '' }]
-
-  const worksheet = XLSX.utils.json_to_sheet(datos)
-  const libro     = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, worksheet, hoja.slice(0, 31))
-
-  worksheet['!cols'] = anchos ?? autoAnchos(datos)
-
-  const fecha = hoyBogota()
-  XLSX.writeFile(libro, `${nombreArchivo}_${fecha}.xlsx`)
+  return descargarLibro(
+    [{ nombre: hoja, filas, anchos }],
+    `${nombreArchivo}_${hoyBogota()}.xlsx`,
+  )
 }
 
 /**
@@ -33,18 +40,78 @@ export function exportarExcel(filas, { nombreArchivo, hoja = 'Datos', anchos } =
  * @param {string} opts.nombreArchivo   Nombre base (sin extensión ni fecha).
  */
 export function exportarExcelHojas(hojas, { nombreArchivo } = {}) {
-  const libro  = XLSX.utils.book_new()
+  return descargarLibro(hojas, `${nombreArchivo}_${hoyBogota()}.xlsx`)
+}
+
+/**
+ * Arma el libro y lo descarga con el nombre exacto que se le da.
+ *
+ * Cada hoja trae `filas` (objetos: las claves son los encabezados, en el
+ * orden en que aparecen) o `celdas` (arreglo de arreglos, tal cual), y
+ * `anchos` opcional en el formato de siempre ([{ wch: 20 }, …]).
+ */
+export async function descargarLibro(hojas, archivo) {
+  const libro  = await armarLibroSimple(hojas)
+  const buffer = await libro.xlsx.writeBuffer()
+  const url    = URL.createObjectURL(new Blob([buffer], { type: MIME_XLSX }))
+  const a      = document.createElement('a')
+  a.href     = url
+  a.download = archivo
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+/** El libro sin descargarlo (para probarlo o para agregarle algo). */
+export async function armarLibroSimple(hojas) {
+  const modulo  = await import('exceljs')
+  const ExcelJS = modulo.default ?? modulo
+  const libro   = new ExcelJS.Workbook()
+  libro.creator = 'Decasa'
+  libro.created = new Date()
+
   const usados = new Set()
+  for (const { nombre, filas, celdas, anchos } of hojas) {
+    const hoja = libro.addWorksheet(nombreHojaValido(nombre, usados))
 
-  for (const { nombre, filas, anchos } of hojas) {
-    const datos = (filas && filas.length) ? filas : [{ '(sin datos)': '' }]
-    const hoja  = XLSX.utils.json_to_sheet(datos)
-    hoja['!cols'] = anchos ?? autoAnchos(datos)
-    XLSX.utils.book_append_sheet(libro, hoja, nombreHojaValido(nombre, usados))
+    let matriz
+    if (celdas) {
+      matriz = celdas
+    } else {
+      const datos   = (filas && filas.length) ? filas : [{ '(sin datos)': '' }]
+      const claves  = clavesEnOrden(datos)
+      matriz = [claves, ...datos.map(f => claves.map(c => f[c]))]
+      anchosDe(hoja, anchos ?? autoAnchos(datos, claves))
+    }
+    for (const fila of matriz) hoja.addRow((fila ?? []).map(celda))
+    if (celdas && anchos) anchosDe(hoja, anchos)
   }
+  return libro
+}
 
-  const fecha = hoyBogota()
-  XLSX.writeFile(libro, `${nombreArchivo}_${fecha}.xlsx`)
+/**
+ * Lo que va en una celda: números y textos tal cual; null/undefined vacío.
+ * Un objeto suelto (no fecha) se escribe como texto para no romper el libro.
+ */
+function celda(v) {
+  if (v === null || v === undefined) return null
+  if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' || v instanceof Date) return v
+  return String(v)
+}
+
+/** Todas las claves de las filas, en el orden en que aparecen (como hacía xlsx). */
+function clavesEnOrden(filas) {
+  const vistas = new Set()
+  for (const f of filas) for (const k of Object.keys(f ?? {})) vistas.add(k)
+  return [...vistas]
+}
+
+function anchosDe(hoja, anchos) {
+  anchos.forEach((a, i) => {
+    const w = typeof a === 'number' ? a : a?.wch
+    if (w) hoja.getColumn(i + 1).width = w
+  })
 }
 
 /**
@@ -70,8 +137,7 @@ function nombreHojaValido(nombre, usados) {
 }
 
 /** Calcula el ancho de cada columna según el contenido más largo. */
-function autoAnchos(filas) {
-  const claves = Object.keys(filas[0] ?? {})
+function autoAnchos(filas, claves = clavesEnOrden(filas)) {
   return claves.map(clave => {
     const maxLen = filas.reduce((max, fila) => {
       const val = fila[clave] == null ? '' : String(fila[clave])

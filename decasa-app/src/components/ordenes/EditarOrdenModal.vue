@@ -1336,7 +1336,7 @@ function solicitudEnviada() {
               </label>
               <p class="text-[11px] text-amber-800">
                 La bonificación del 5 % de quien la vendió se saca sobre el valor completo (sin ÷ 1,19).
-                Solo cambia en independientes y tiendas sin meta: en una tienda con meta la venta entra al pool igual.
+                Solo cambia en independientes y tiendas sin meta: en una tienda con meta la venta entra a la bonificación de la tienda igual.
                 Finanzas la cuenta como venta sin IVA. Lo ya pagado no se mueve, salvo al independiente,
                 al que la diferencia le sale en el próximo pago.
               </p>

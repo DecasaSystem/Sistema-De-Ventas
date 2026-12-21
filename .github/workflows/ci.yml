@@ -1,0 +1,84 @@
+# Revisión automática de cada subida (auditoría ERP 2026-12-21, Fase 0).
+#
+# Corre en GitHub, no despliega nada: Render y Vercel siguen desplegando solo
+# lo que llega a `main`. Sirve para enterarse ANTES de unir a `main` si una
+# subida a `develop` rompió una prueba o la compilación de la app.
+#
+# - backend: la suite completa de PHPUnit (SQLite en memoria, no necesita .env
+#   ni la base de producción) y el aviso de dependencias con fallas de seguridad.
+# - frontend: `vite build` y el aviso de dependencias de npm.
+#
+# Los avisos de dependencias no frenan la subida (continue-on-error): salen en
+# el resumen para decidir con calma; una prueba o un build roto sí la marcan.
+name: CI
+
+on:
+  push:
+    branches: [develop, main, 'release/**', 'hotfix/**', 'feature/**']
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (pruebas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: decasa-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          # Las mismas que instala el Dockerfile, más SQLite para las pruebas.
+          extensions: gd, bcmath, zip, pcntl, pdo_sqlite, sqlite3, intl, mbstring
+          coverage: none
+
+      - name: Caché de Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('decasa-api/composer.lock') }}
+
+      - name: Instalar dependencias
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Pruebas
+        run: php -d memory_limit=1G vendor/bin/phpunit
+
+      - name: Dependencias con avisos de seguridad
+        continue-on-error: true
+        run: composer audit --locked
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: decasa-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: decasa-app/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Compilar
+        run: npx vite build
+
+      - name: Dependencias con avisos de seguridad
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high

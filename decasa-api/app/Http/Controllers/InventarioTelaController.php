@@ -113,8 +113,8 @@ class InventarioTelaController extends Controller
             return response()->json(['message' => 'Tela no encontrada.'], 404);
         }
 
-        DB::table('catalogo_telas')
-            ->where('id', $data['id'])
+        // Por el modelo (no DB::table): así la recarga queda en el kardex.
+        \App\Models\CatalogoTela::where('id', $data['id'])
             ->increment('metros_disponibles', round((float) $data['metros'], 2));
 
         $cat    = DB::table('catalogo_telas')->where('id', $data['id'])->first();
@@ -153,8 +153,7 @@ class InventarioTelaController extends Controller
             return response()->json(['message' => "Solo hay {$libres} m disponibles de esta tela."], 422);
         }
 
-        DB::table('catalogo_telas')
-            ->where('id', $data['id'])
+        \App\Models\CatalogoTela::where('id', $data['id'])
             ->decrement('metros_disponibles', $data['metros']);
 
         $cat = DB::table('catalogo_telas')->where('id', $data['id'])->first();

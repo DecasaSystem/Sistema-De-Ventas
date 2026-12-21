@@ -63,6 +63,11 @@ return [
     // desde donde se pidió el enlace.
     'frontend_url' => env('FRONTEND_URL'),
 
+    // Clave con la que va cifrado el .zip de la copia de seguridad diaria
+    // (`respaldo:base`). Sin clave sale como antes, sin cifrar. Ver el
+    // comentario de RespaldarBaseDatos::enZip.
+    'respaldo_clave' => env('RESPALDO_CLAVE'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

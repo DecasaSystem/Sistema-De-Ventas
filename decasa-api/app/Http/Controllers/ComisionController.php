@@ -791,16 +791,16 @@ class ComisionController extends Controller
         $pctRest = self::pctTexto(ReglasComision::numero('pct_restauracion', $mes, $tiendaRegla, $vendedorId));
         $restIva = ReglasComision::si('iva_en_restauracion', $mes, $tiendaRegla) ? 'sin IVA' : 'sin quitarle el IVA';
         $explica = [
-            'restauracion_5' => "restauración: {$pctRest} del valor ({$restIva}), aparte del pool y sin depender de la meta",
+            'restauracion_5' => "restauración: {$pctRest} del valor ({$restIva}), aparte de la bonificación de la tienda y sin depender de la meta",
             'restauracion_equipo' => ReglasComision::valor('reparto_restauracion', $mes, $tiendaRegla) === 'autor_primero'
                 ? "restauración de la tienda: de ese {$pctRest}, quien la hizo se lleva su parte y el resto se parte entre los demás que estaban ese día"
                 : "restauración de la tienda: ese {$pctRest} se parte entre quienes estaban ese día",
-            'sin_meta_5'     => 'no reparte pool: valor ' . self::cuentaDeVenta('pct_individual', $mes, $tiendaRegla, $vendedorId) . ', sin dividir con nadie',
+            'sin_meta_5'     => 'no reparte la bonificación de la tienda: valor ' . self::cuentaDeVenta('pct_individual', $mes, $tiendaRegla, $vendedorId) . ', sin dividir con nadie',
             'reemplazo_ventas' => 'la vendió cubriendo a alguien en esa tienda: valor ' . self::cuentaDeVenta('pct_reemplazo', $mes, $tiendaRegla, $vendedorId)
-                . '; no suma a la meta ni al pool de la tienda',
+                . '; no suma a la meta ni a la bonificación de la tienda',
             'pool'           => ReglasComision::valor('reparto_pool', $mes, $tiendaRegla) === 'iguales'
-                ? 'por el pool de la tienda, en partes iguales entre el equipo'
-                : 'por el pool de la tienda, según los días que estuvo cada quien',
+                ? 'por la bonificación de la tienda, en partes iguales entre el equipo'
+                : 'por la bonificación de la tienda, según los días que estuvo cada quien',
             'abono_almacen'  => 'su parte del ' . self::pctTexto(ReglasComision::numero('almacen_pct', $mes, $tiendaRegla))
                 . ' de una venta que alguien compartió con su tienda',
         ];
@@ -914,7 +914,7 @@ class ComisionController extends Controller
                 'tienda' => $tienda?->nombre, 'mes' => $mes,
                 'tiene_meta' => false,
                 'vendio' => $ventas,
-                'nota' => 'Esta tienda no tiene meta, así que no hay pool: cada quien cobra lo suyo '
+                'nota' => 'Esta tienda no tiene meta, así que no hay bonificación de la tienda: cada quien cobra lo suyo '
                         . self::cuentaDeVenta('pct_individual', $mes, $tiendaId) . '.',
             ];
         }
@@ -985,13 +985,13 @@ class ComisionController extends Controller
                 'dias'   => (int) round($this->diasDe($mes, $tiendaId)[$vid] ?? 0),
                 'parte'  => $suma > 0 ? round($pool * $peso / $suma) : 0,
             ])->values()->all(),
-            'nota' => 'El pool es (lo que tiene el '
+            'nota' => 'La bonificación de la tienda es (lo que tiene el '
                     . self::pctTexto(ReglasComision::numero('meta_req_pagado_pct', $mes, $tiendaId)) . ' pagado − la meta) '
                     . self::cuentaDelPoolTexto($mes, $tiendaId) . ', repartido entre el equipo '
                     . (ReglasComision::valor('reparto_pool', $mes, $tiendaId) === 'iguales'
                         ? 'en partes iguales.' : 'según los días que estuvo cada quien.')
                     . (ReglasComision::si('restauracion_suma_meta', $mes, $tiendaId)
-                        ? ' En esta tienda las restauraciones cuentan como ventas: suman a la meta y entran al pool.'
+                        ? ' En esta tienda las restauraciones cuentan como ventas: suman a la meta y entran a la bonificación de la tienda.'
                         : ' Las restauraciones no entran aquí.'),
         ];
     }
@@ -1398,7 +1398,7 @@ class ComisionController extends Controller
             return response()->json(['error' => 'Sin acceso'], 403);
         }
         if (! \App\Support\Esquema::columna('ordenes', 'fuera_del_pool')) {
-            return response()->json(['message' => 'Falta correr la migración de órdenes fuera del pool.'], 503);
+            return response()->json(['message' => 'Falta correr la migración de órdenes fuera de la bonificación de la tienda.'], 503);
         }
 
         $data = $request->validate([

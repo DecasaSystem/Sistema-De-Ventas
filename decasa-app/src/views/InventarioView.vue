@@ -33,7 +33,7 @@ import PromocionesModal from '@/components/inventario/PromocionesModal.vue'
 import CategoriasModal from '@/components/inventario/CategoriasModal.vue'
 import TipoQuitarDelProducto from '@/components/inventario/TipoQuitarDelProducto.vue'
 import { exportarExcelHojas } from '@/utils/exportarExcel'
-import { getInventario, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
+import { getInventario, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getKardex, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
 import SurtidosPendientesPanel from '@/components/inventario/SurtidosPendientesPanel.vue'
 import ModalVariantes from '@/components/inventario/ModalVariantes.vue'
 import { getTrasladosPendientes, aceptarTraslado, rechazarTraslado } from '@/api/traslados'
@@ -855,7 +855,61 @@ function verFoto(producto) {
   abrirFoto([producto?.foto_url, producto?.foto_url_2], { nombre: producto?.nombre, detalle: producto?.categoria })
 }
 
+// ── Kardex (auditoría ERP 2026-12-21) ─────────────────────────────────────────
+// El libro del stock: cada entrada, salida y apartado con el saldo que dejó, el
+// documento y quién. Va en la misma hoja del historial, en su propia pestaña.
+const vistaHistorial = ref('movimientos')
+const kardex = ref({ data: [], cuadra: true, total: 0 })
+const kardexCargando = ref(false)
+const kardexFiltro = ref({ nivel: 'producto', campo: 'disponible' })
+const NIVELES_KARDEX = [
+  { valor: 'producto', label: 'Producto' },
+  { valor: 'variante', label: 'Telas' },
+  { valor: 'medida', label: 'Medidas' },
+]
+const TIPO_KARDEX = {
+  saldo_inicial: { label: 'Saldo inicial', clase: 'bg-gray-100 text-gray-600' },
+  entrada:   { label: 'Entrada',   clase: 'bg-green-100 text-green-700' },
+  salida:    { label: 'Salida',    clase: 'bg-red-100 text-red-700' },
+  apartado:  { label: 'Apartado',  clase: 'bg-amber-100 text-amber-700' },
+  soltado:   { label: 'Soltado',   clase: 'bg-blue-100 text-blue-700' },
+  descuadre: { label: 'Descuadre', clase: 'bg-red-100 text-red-700' },
+}
+const DOCUMENTO_KARDEX = {
+  orden: 'Orden', cotizacion: 'Cotización', surtido: 'Surtido', traslado: 'Traslado', devolucion: 'Devolución',
+  garantia: 'Garantía', entrega: 'Entrega', despacho: 'Despacho', ruta: 'Ruta', produccion: 'Producción',
+  prefabricado: 'Prefabricado', producto: 'Producto', variante: 'Variante', reserva: 'Reserva', inventario: 'Inventario',
+}
+
+async function cargarKardex() {
+  if (!itemHistorial.value) return
+  kardexCargando.value = true
+  try {
+    const tid = esVistaGlobal.value ? null : tiendaId.value
+    const { data } = await getKardex(itemHistorial.value.producto_id, { tienda_id: tid, ...kardexFiltro.value })
+    kardex.value = data
+  } catch {
+    kardex.value = { data: [], cuadra: true, total: 0 }
+  } finally {
+    kardexCargando.value = false
+  }
+}
+
+function verKardex() {
+  vistaHistorial.value = 'kardex'
+  cargarKardex()
+}
+
+function cantidadKardex(n) {
+  const v = Number(n)
+  const txt = Number.isInteger(v) ? String(Math.abs(v)) : Math.abs(v).toFixed(2)
+  return (v > 0 ? '+' : v < 0 ? '−' : '') + txt
+}
+
 async function abrirHistorial(item) {
+  vistaHistorial.value = 'movimientos'
+  kardex.value = { data: [], cuadra: true, total: 0 }
+  kardexFiltro.value = { nivel: 'producto', campo: 'disponible' }
   itemHistorial.value = { producto_id: item.producto_id, producto_nombre: item.producto?.nombre }
   movimientos.value = []
   movimientosLoading.value = true
@@ -4403,7 +4457,80 @@ onMounted(async () => {
             </div>
             <button @click="mostrarHistorial = false" class="text-gray-400 text-2xl leading-none">&times;</button>
           </div>
-          <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
+          <div class="px-5 pt-3 flex-shrink-0">
+            <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+              <button type="button" @click="vistaHistorial = 'movimientos'"
+                :class="['flex-1 text-xs font-semibold rounded-lg py-1.5', vistaHistorial === 'movimientos' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
+                Movimientos
+              </button>
+              <button type="button" @click="verKardex"
+                :class="['flex-1 text-xs font-semibold rounded-lg py-1.5', vistaHistorial === 'kardex' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
+                Kardex
+              </button>
+            </div>
+          </div>
+
+          <!-- Kardex: el libro del stock con el saldo que dejó cada movimiento -->
+          <div v-if="vistaHistorial === 'kardex'" class="overflow-y-auto flex-1 px-5 py-3 space-y-3">
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="n in NIVELES_KARDEX" :key="n.valor" type="button"
+                @click="kardexFiltro.nivel = n.valor; cargarKardex()"
+                :class="['rounded-full text-xs font-semibold px-3 py-1', kardexFiltro.nivel === n.valor ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']">
+                {{ n.label }}
+              </button>
+              <span class="w-px bg-gray-200 mx-1" />
+              <button type="button" @click="kardexFiltro.campo = 'disponible'; cargarKardex()"
+                :class="['rounded-full text-xs font-semibold px-3 py-1', kardexFiltro.campo === 'disponible' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']">
+                Unidades
+              </button>
+              <button type="button" @click="kardexFiltro.campo = 'reservada'; cargarKardex()"
+                :class="['rounded-full text-xs font-semibold px-3 py-1', kardexFiltro.campo === 'reservada' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']">
+                Apartadas
+              </button>
+            </div>
+
+            <div v-if="kardexCargando" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
+            <template v-else>
+              <p v-if="!kardex.cuadra" class="text-xs font-semibold text-red-700 bg-red-50 rounded-lg px-3 py-2">
+                El saldo guardado no coincide con la suma del libro: hubo un cambio que no quedó anotado. Esta noche se anota como "Descuadre".
+              </p>
+              <p v-else-if="kardex.data.length" class="text-xs text-gray-500">
+                El libro cuadra con el saldo guardado.
+                <span v-if="kardex.total > kardex.data.length">Se ven los últimos {{ kardex.data.length }} de {{ kardex.total }}.</span>
+              </p>
+
+              <div v-if="!kardex.data.length" class="text-sm text-gray-400 text-center py-8">Sin movimientos en el libro</div>
+              <div v-for="k in kardex.data" :key="k.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">
+                <span class="mt-0.5 text-xs font-bold px-2 py-0.5 rounded-full shrink-0" :class="TIPO_KARDEX[k.tipo]?.clase">
+                  {{ TIPO_KARDEX[k.tipo]?.label ?? k.tipo }}
+                </span>
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm text-gray-800">
+                    <span :class="['font-semibold', k.cantidad < 0 ? 'text-red-600' : 'text-green-700']">{{ cantidadKardex(k.cantidad) }}</span>
+                    <span class="text-gray-400"> · queda </span>
+                    <span class="font-semibold">{{ cantidadKardex(k.saldo).replace('+', '') }}</span>
+                  </p>
+                  <p v-if="k.detalle || (esVistaGlobal && k.tienda)" class="text-xs text-gray-600 truncate">
+                    {{ [esVistaGlobal ? k.tienda : null, k.detalle].filter(Boolean).join(' · ') }}
+                  </p>
+                  <p class="text-xs text-gray-500 break-words">
+                    <button v-if="k.documento_tipo === 'orden' && k.documento_id" type="button"
+                      @click="mostrarHistorial = false; router.push({ name: 'orden-detalle', params: { id: k.documento_id } })"
+                      class="font-semibold text-blue-600 underline">{{ k.documento_ref || 'Orden' }}</button>
+                    <span v-else-if="k.documento_tipo">{{ DOCUMENTO_KARDEX[k.documento_tipo] ?? k.documento_tipo }}{{ k.documento_id ? ' #' + k.documento_id : '' }}</span>
+                    <span v-if="k.motivo">{{ k.documento_tipo ? ' · ' : '' }}{{ k.motivo }}</span>
+                  </p>
+                  <p class="text-xs text-gray-400">
+                    {{ new Date(k.fecha).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }}
+                    <span v-if="k.usuario"> · {{ k.usuario }}</span>
+                    <span v-else-if="k.origen !== 'web'"> · automático</span>
+                  </p>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div v-else class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
             <div v-if="movimientosLoading" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="movimientos.length === 0" class="text-sm text-gray-400 text-center py-8">Sin movimientos registrados</div>
             <div v-else v-for="m in movimientos" :key="m.id" class="flex items-start gap-3 py-2 border-b border-gray-50 last:border-0">

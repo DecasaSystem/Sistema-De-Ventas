@@ -28,6 +28,57 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
+     * Verificación del kardex con todas las pruebas (opcional).
+     *
+     * Con `KARDEX_VERIFICAR=<archivo>` cada prueba arranca el libro justo antes
+     * de su primera petición (con el saldo de ese momento: lo que la prueba
+     * sembró a mano no cuenta) y al terminar revisa que la suma del libro dé el
+     * saldo de cada fila. Lo que no cuadra se escribe en el archivo, una línea
+     * por prueba: así una sola corrida de la suite dice qué camino del stock no
+     * quedó anotado. Sin la variable no hace nada.
+     */
+    private bool $kardexArrancado = false;
+
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        // Las pruebas del kardex traen su propio libro: no se les toca.
+        if (getenv('KARDEX_VERIFICAR') && ! $this->kardexArrancado && ! \Illuminate\Support\Facades\Schema::hasTable('kardex')) {
+            $this->kardexArrancado = true;
+            \Illuminate\Support\Facades\Schema::dropIfExists('kardex');
+            (require base_path('database/migrations/2026_12_21_000005_crear_kardex.php'))->up();
+            \App\Support\RegistroKardex::olvidar();
+            \App\Support\Esquema::olvidar();
+        }
+
+        return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+    }
+
+    protected function tearDown(): void
+    {
+        // Los PDF y algunos correos ponen set_time_limit(120). La suite completa
+        // corre en un solo proceso: ese reloj seguía corriendo y mataba la
+        // prueba que estuviera andando dos minutos después ("Maximum execution
+        // time of 120 seconds exceeded"). Cada prueba lo deja sin límite.
+        set_time_limit(0);
+
+        if ($this->kardexArrancado && ($archivo = getenv('KARDEX_VERIFICAR'))) {
+            try {
+                $descuadres = (new \App\Console\Commands\ConciliarKardex)->descuadres();
+                if ($descuadres) {
+                    file_put_contents($archivo, json_encode([
+                        'prueba' => static::class . '::' . $this->name(),
+                        'descuadres' => $descuadres,
+                    ], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND);
+                }
+            } catch (\Throwable $e) {
+                file_put_contents($archivo, json_encode(['prueba' => static::class . '::' . $this->name(), 'error' => $e->getMessage()]) . "\n", FILE_APPEND);
+            }
+        }
+
+        parent::tearDown();
+    }
+
+    /**
      * Le completa al esquema armado a mano lo que trajo "entregas por producto".
      *
      * Las pruebas montan sus tablas a mano y la mayoría lo hizo antes de que

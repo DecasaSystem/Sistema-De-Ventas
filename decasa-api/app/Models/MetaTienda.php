@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 
 class MetaTienda extends Model
 {
+    use Auditable;
+
     protected $table = 'metas_tienda';
 
     protected $fillable = ['tienda_id', 'mes', 'meta', 'divisor_asesores'];

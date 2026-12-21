@@ -8,6 +8,17 @@ class InventarioMovimiento extends Model
 {
     protected $table = 'inventario_movimientos';
 
+    /**
+     * El motivo que se escribe aquí ("Entrega orden #12…") lo toma el kardex
+     * para los cambios de saldo de la misma transacción (RegistroKardex).
+     */
+    protected static function booted(): void
+    {
+        static::created(fn (self $m) => \App\Support\RegistroKardex::motivoDelMovimiento(
+            $m->producto_id, $m->variante_id, $m->tienda_id, $m->motivo
+        ));
+    }
+
     const UPDATED_AT = null;
 
     protected $fillable = [

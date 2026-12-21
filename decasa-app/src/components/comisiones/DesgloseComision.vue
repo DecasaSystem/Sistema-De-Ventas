@@ -41,7 +41,7 @@ const Medios = computed(() => medios.value.charAt(0).toUpperCase() + medios.valu
 
 /** Orden fijo: cada origen tiene su color, pase lo que pase. */
 const ORIGENES = [
-  { clave: 'pool',             label: 'Su parte del pool',     color: '#2a78d6' },
+  { clave: 'pool',             label: 'Su parte de la bonificación de la tienda',     color: '#2a78d6' },
   { clave: 'parte_equipo',     label: 'Su parte del equipo',   color: '#eb6834' },
   // Sin el "(5%)": en una tienda ese 5% se parte entre los que estaban, así
   // que lo que le queda a cada uno no es el 5% del valor.

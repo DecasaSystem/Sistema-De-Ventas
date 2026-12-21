@@ -220,6 +220,15 @@ Schedule::command('respaldo:base')
     ->withoutOverlapping()
     ->emailOutputOnFailure(config('mail.from.address'));
 
+// Kardex: la suma del libro tiene que dar el saldo guardado de cada fila del
+// stock. Lo que no cuadra se anota como "descuadre" (ConciliarKardex). Antes
+// del respaldo, para que el respaldo ya lo traiga.
+Schedule::command('kardex:conciliar')
+    ->dailyAt('02:30')
+    ->timezone('America/Bogota')
+    ->name('kardex-conciliar')
+    ->withoutOverlapping();
+
 // ── Comando manual (útil en desarrollo y soporte) ─────────────────────────────
 // Uso: php artisan produccion:revisar-retrasos
 

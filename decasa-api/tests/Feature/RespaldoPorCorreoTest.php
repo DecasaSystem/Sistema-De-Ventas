@@ -40,4 +40,46 @@ class RespaldoPorCorreoTest extends TestCase
         $zip->close();
         @unlink($tmp);
     }
+
+    /**
+     * Con RESPALDO_CLAVE el .sql va cifrado (auditoría ERP 2026-12-21): sin la
+     * clave no se lee, con la clave sale idéntico.
+     */
+    public function test_con_clave_el_sql_va_cifrado_y_solo_se_lee_con_ella(): void
+    {
+        $sql = "-- Copia de seguridad de Decasa\nINSERT INTO `clientes` VALUES ('1094000000', 'Ana');\n";
+
+        $enZip = (new \ReflectionMethod(RespaldarBaseDatos::class, 'enZip'))->getClosure(new RespaldarBaseDatos());
+        [$bytes] = $enZip($sql, 'clave-de-prueba');
+
+        $this->assertStringNotContainsString('1094000000', $bytes, 'la cédula no se ve en el archivo');
+
+        $tmp = tempnam(sys_get_temp_dir(), 'z');
+        file_put_contents($tmp, $bytes);
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($tmp));
+        $this->assertSame(\ZipArchive::EM_AES_256, $zip->statIndex(0)['encryption_method']);
+        $this->assertFalse($zip->getFromIndex(0), 'sin clave no se puede leer');
+        $zip->setPassword('clave-de-prueba');
+        $this->assertSame($sql, $zip->getFromIndex(0), 'con la clave sale idéntico');
+        $zip->close();
+        @unlink($tmp);
+    }
+
+    public function test_sin_clave_sale_como_siempre(): void
+    {
+        config(['app.respaldo_clave' => null]);
+
+        $enZip = (new \ReflectionMethod(RespaldarBaseDatos::class, 'enZip'))->getClosure(new RespaldarBaseDatos());
+        [$bytes] = $enZip("SELECT 1;\n");
+
+        $tmp = tempnam(sys_get_temp_dir(), 'z');
+        file_put_contents($tmp, $bytes);
+        $zip = new \ZipArchive();
+        $zip->open($tmp);
+        $this->assertSame(\ZipArchive::EM_NONE, $zip->statIndex(0)['encryption_method']);
+        $zip->close();
+        @unlink($tmp);
+    }
 }

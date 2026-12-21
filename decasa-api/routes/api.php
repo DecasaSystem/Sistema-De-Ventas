@@ -174,6 +174,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // Fecha prometida sugerida por lo que tarda el taller (PlantillasTaller).
     Route::get('/calendario/fecha-sugerida', [\App\Http\Controllers\CalendarioController::class, 'fechaSugerida']);
 
+    // Bitácora de auditoría (auditoría ERP 2026-12-21): solo lectura, la regla de
+    // quién la ve está en el controlador (super admin; supervisores si no hay ninguno).
+    Route::get('/auditoria', [\App\Http\Controllers\AuditoriaController::class, 'index']);
+
     Route::middleware('role:supervisor')->group(function () {
         Route::patch('/modulos',            [PersonalizacionController::class, 'guardarModulos']);
         Route::post('/modulos',             [PersonalizacionController::class, 'crearModulo']);
@@ -655,6 +659,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/inventario/desglose-variantes',           [InventarioController::class, 'desgloseVariantes']);
     Route::get('/inventario/resumen-categoria',            [InventarioController::class, 'resumenCategoria']);
     Route::get('/inventario/{productoId}/movimientos',     [InventarioController::class, 'movimientos'])->whereNumber('productoId');
+    // Kardex: cada entrada, salida y apartado con su saldo y su documento (RegistroKardex).
+    Route::get('/inventario/{productoId}/kardex',          [\App\Http\Controllers\KardexController::class, 'producto'])->whereNumber('productoId');
     Route::get('/inventario/{productoId}/reservas',        [InventarioController::class, 'reservas'])->whereNumber('productoId');
     // Auditoría de todo el catálogo: el controlador exige supervisor (ve
     // reservas de cualquier tienda, no solo la propia).

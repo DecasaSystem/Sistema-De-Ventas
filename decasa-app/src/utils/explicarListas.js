@@ -212,7 +212,7 @@ export function desgloseDelBloque(b) {
     ]
   } else {
     partes = [
-      { nombre: 'Pool', monto: suma(['pool', 'parte_pool']) },
+      { nombre: 'Bonificación de la tienda', monto: suma(['pool', 'parte_pool']) },
       { nombre: 'Restauraciones', monto: suma(['restauracion_5', 'restauracion_equipo']) },
       { nombre: 'Ventas compartidas con la tienda', monto: suma(['abono_almacen']) },
       { nombre: 'Restauraciones compartidas con un independiente', monto: suma(['rest_compartida']) },
