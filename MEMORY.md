@@ -437,15 +437,22 @@ escribiendo precios (Fase 1b).
   `EstadosOrden` (PASOS del sistema y A_MANO de la persona) y vigilante en `Orden::updating`; detalle en
   `docs/PROYECTO.md` §6.1. No cambió ningún paso que el sistema ya hacía. Por defecto mío (**falta confirmar**): en
   producción un paso raro solo se anota en el log (`[estado-orden]`) y no frena; se vuelve estricto cuando el log
-  lleve semanas limpio. **Producción y surtidos, igual** (usuario, 2026-12-22, **sin subir**, sin migración):
-  `EstadosProduccion`, `EstadosSurtido`, `EstadosSurtidoTienda` sobre la base `TablaDeEstados`. Sin decidir: el
+  lleve semanas limpio. **Producción y surtidos, igual** (usuario, 2026-12-22, sin migración):
+  `EstadosProduccion`, `EstadosSurtido`, `EstadosSurtidoTienda` sobre la base `TablaDeEstados` (**subido a `develop`** ese día). Sin decidir: el
   cambio a mano de una pieza (`PATCH /produccion/{id}`) deja ir de cualquier estado a cualquiera (de Cancelado a
-  Listo). **Arreglado** (usuario, mismo día: "Yes, fix it", sin subir, sin migración): una pieza para la Reserva que
+  Listo). **Arreglado** (usuario, mismo día: "Yes, fix it", **subido a `develop`** ese día, sin migración): una pieza para la Reserva que
   termina su último paso va de "en proceso" a "en la Reserva" y no descontaba la tela apartada (el gancho de
   `Produccion` solo descuenta en listo/entregado; la prueba lo tapaba pasando antes por "listo"). Ahora
   `depositarEnReserva` la descuenta. Las piezas ya depositadas antes siguen con su tela apartada (`tela_reservas`
   vivas con `produccion_id` de una pieza `en_reserva` sin `prefabricado_id`): no se revisó producción (falta
-  permiso); si hay, se corrigen con una migración de datos. Lo siguiente: permisos en una tabla (§3.2).
+  permiso); si hay, se corrigen con una migración de datos.
+  **Permisos en una tabla** (usuario, 2026-12-22: "sigue con los permisos en una tabla", **sin subir**, sin migración):
+  `App\Support\Permisos`, acciones con su regla registradas como Gates; `$u->puede('accion')` y `auth.puede()` en la app.
+  Detalle en `docs/PROYECTO.md` §7. No cambió quién puede qué (`PermisosTest`). Decidido por mí (**falta confirmar**):
+  no se crearon tablas en la base, porque los módulos por rol y por persona ya se guardan (`roles.modulos_venta`,
+  `usuarios.modulos_ajustados`) y las reglas de las acciones no se cambian desde la app (aprobar cambios de plata
+  sigue siendo solo de supervisores). Si un día se quiere escoger por rol quién hace cada acción, sería el paso
+  siguiente sobre esta tabla. Lo siguiente del plan: motor de precios en el servidor (§4.1).
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración

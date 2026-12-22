@@ -1818,6 +1818,26 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
 
 ## 7. Usuarios, roles y permisos
 
+- **Tabla de acciones (2026-12-22): `App\Support\Permisos`.** Cada acción tiene clave
+  (`produccion.manejar`, `cambios_plata.aprobar`, `orden.cobrar`…), lo que ve la gente, quién
+  la hace en palabras y, si aplica, sobre qué registro (`Orden`). Cada módulo por persona es
+  además la acción `modulo.<columna>` (lee `tienePermiso`). Se pregunta con
+  `$usuario->puede('produccion.manejar')` / `puede('orden.cobrar', $orden)`; cada acción está
+  registrada como Gate (`$u->can(...)`, `Gate::allows(...)`). Una clave que no existe revienta.
+  La sesión (`/auth/me`, login) manda `permisos` = las acciones sin registro que tiene la
+  persona, y la app pregunta `auth.puede('telas.recargar', respaldo)` (el respaldo es la regla
+  de antes para una sesión guardada sin la lista).
+  - **No cambió quién puede qué:** cada regla es la que estaba copiada en su sitio;
+    `PermisosTest` las compara con las expresiones de antes en ~1.200 combinaciones de rol y
+    marcas. 39 sitios ya preguntan a la tabla (Producción, Carga de trabajo, Procesos, Roles,
+    Auditoría, Devoluciones, Garantías, Facturación, Telas, Prefabricados, valor del
+    inventario, saldo a favor, reasignar vendedor, cambios de plata).
+  - **Los módulos por persona no se movieron:** qué trae cada rol y lo que se agrega o quita
+    sigue en `ModulosDeVenta` / `roles.modulos_venta` / `usuarios.modulos_ajustados`.
+  - **Una regla de "quién puede" nueva va en la tabla**, nunca otra comparación de rol suelta.
+    Quedan ~110 comparaciones de rol por pasar; muchas no son permisos sino alcance de datos
+    ("el vendedor ve su tienda"), que se quedan donde están.
+
 - `usuarios.rol` (string) — sincronizado vía `rol_id` con `Rol::rolEnElCodigo()`: en
   los roles de fábrica (`Rol::CLAVES_DE_FABRICA`: vendedor, supervisor, conductor,
   ebanista, despachador, costurero) es su clave; en los que crea la empresa

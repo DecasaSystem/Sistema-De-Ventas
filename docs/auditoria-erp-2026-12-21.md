@@ -30,8 +30,9 @@ decidir**, no como un error: en este proyecto casi siempre es una decisión del 
 | 2026-12-21 | Kardex: libro único del stock con saldo, documento y quién; revisión cada noche; pestaña en Inventario (§3.1, pasos 1, 3 y 4) | En `develop`; trae migración (crea tabla y anota el saldo de hoy) |
 | 2026-12-21 | Arreglo en la bitácora y el kardex: no perder lo pendiente si a mitad de la transacción se limpian las memorias o se deshace otra sub-transacción | En `develop` |
 | 2026-12-22 | Estados de la orden en una sola tabla (`EstadosOrden`) con vigilante en el modelo: en las pruebas frena, en producción avisa en el log (§3.5, órdenes) | En `develop`; sin migración |
-| 2026-12-22 | Estados del taller (`EstadosProduccion`) y de los surtidos (`EstadosSurtido`, `EstadosSurtidoTienda`) con el mismo vigilante (§3.5) | Hecho, sin subir; sin migración |
-| 2026-12-22 | Arreglo: la tela de una pieza para la Reserva no se descontaba al entrar a la Reserva (hallado al armar `EstadosProduccion`) | Hecho, sin subir; sin migración |
+| 2026-12-22 | Estados del taller (`EstadosProduccion`) y de los surtidos (`EstadosSurtido`, `EstadosSurtidoTienda`) con el mismo vigilante (§3.5) | En `develop`; sin migración |
+| 2026-12-22 | Arreglo: la tela de una pieza para la Reserva no se descontaba al entrar a la Reserva (hallado al armar `EstadosProduccion`) | En `develop`; sin migración |
+| 2026-12-22 | Permisos en una tabla: `App\Support\Permisos` (acciones con su regla, registradas como Gates, `$u->puede()`, `auth.puede()` en la app); 39 sitios pasados, sin cambiar quién puede qué (§3.2) | Hecho, sin subir; sin migración |
 | — | Mudanza a Virginia, separar procesos, Redis, Sentry, cerrar Aiven | Lo hace el usuario en los paneles (Render, Aiven) |
 
 ---
