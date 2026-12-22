@@ -5,7 +5,7 @@ siempre en este repositorio. Léelo completo antes de tocar código.
 
 - Contexto vivo (decisiones, reglas de negocio, estado del trabajo): [`MEMORY.md`](MEMORY.md)
 - Documentación completa módulo por módulo: [`docs/PROYECTO.md`](docs/PROYECTO.md)
-- Plan del cotizador IA (las "Fase N" que citan los comentarios del código): [`docs/plan-cotizador-ia.md`](docs/plan-cotizador-ia.md)
+- **El único plan** (lo que falta y lo que decide el dueño): [`docs/PLAN.md`](docs/PLAN.md). Ver §8.
 - Qué leen y llaman los agentes de WhatsApp/Instagram de este sistema: [`docs/contrato-agentes.md`](docs/contrato-agentes.md)
 - Herramientas para agentes (skills, mapa de código, revisión de seguridad): §9
 
@@ -78,8 +78,8 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
 
 ## 3. Flujo de trabajo obligatorio
 
-1. **Entender antes de cambiar.** Lee `MEMORY.md` y la sección del módulo en
-   `docs/PROYECTO.md`. Busca el comentario del método que vas a tocar: casi
+1. **Entender antes de cambiar.** Lee `MEMORY.md`, la sección del módulo en
+   `docs/PROYECTO.md` y lo que diga `docs/PLAN.md` de ese módulo. Busca el comentario del método que vas a tocar: casi
    todos explican *por qué* son así (bugs reales que corrigieron).
 2. **Ramas y despliegue** (decidido por el usuario el 2026-12-15; comandos en
    `docs/flujo-de-ramas-git.md`). Solo hay dos ramas fijas: `main` = producción y
@@ -160,7 +160,7 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   convierten a base64 (`ConvierteImagenesPdf`, solo dominios permitidos).
 - **IA:** OpenAI (`gpt-4o`, `text-embedding-3-small`). **La IA arma la receta,
   el código calcula el precio** — nunca dejes que el modelo escriba cifras de costo
-  (ver `docs/plan-cotizador-ia.md`).
+  (ver `docs/PROYECTO.md §6.11`).
 
 ## 5. Convenciones del frontend (`decasa-app`)
 
@@ -247,6 +247,12 @@ Detalle completo en [`docs/PROYECTO.md`](docs/PROYECTO.md).
   de ahí (decisiones, razones, estado).
 - Si cambias un módulo de forma importante, actualiza también su sección en
   `docs/PROYECTO.md`.
+
+**Un solo plan: `docs/PLAN.md`** (usuario, 2026-12-22). Ahí está todo lo que falta y lo que
+tiene que decidir el dueño. No se crean otros `plan-*.md` ni análisis sueltos en `docs/`: un
+pedido grande nuevo se agrega a `PLAN.md` como sección. Cada vez que se termina algo, se
+**borra de `PLAN.md`** y se cuenta en `PROYECTO.md` (cómo funciona) y en `MEMORY.md` (decisión
+y estado). Una pregunta que el dueño contesta sale de `PLAN.md` §6 y va a `MEMORY.md` §2.
 
 ---
 

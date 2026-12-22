@@ -10,7 +10,7 @@ use Laravel\Sanctum\PersonalAccessToken as TokenDeSanctum;
  * Sanctum anota `last_used_at` CADA vez que alguien llama a la API: un UPDATE
  * a la base antes de responder, en todas las pantallas, todas las veces. Con
  * la base lejos del servidor eso eran ~200 ms por llamada (medido, ver
- * docs/plan-rendimiento.md), y el dato no lo lee nada del programa: la sesión
+ * MEMORY.md §4, rendimiento), y el dato no lo lee nada del programa: la sesión
  * vence por `created_at` / `expires_at`, no por el último uso.
  *
  * Se sigue anotando, pero como mucho una vez cada MINUTOS_ENTRE_ANOTACIONES:

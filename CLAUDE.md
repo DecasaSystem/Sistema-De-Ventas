@@ -6,6 +6,7 @@ Claude Code carga este archivo solo al empezar. Las instrucciones viven en:
 @MEMORY.md
 
 Documentación completa del proyecto: `docs/PROYECTO.md` (léela cuando vayas a tocar un módulo).
+Lo que falta por hacer, en un solo plan: `docs/PLAN.md` (se actualiza cada vez que se termina algo).
 
 ## graphify
 

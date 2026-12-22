@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Permisos especiales (docs/metodologia-de-trabajo-por-rol.md, fase 6).
+ * Permisos especiales (docs/PROYECTO.md §7, fase 6).
  *
  * - `asigna_fechas`: poner la fecha de entrega de cada producto de una orden
  *   (el usuario: "a veces los vendedores asignan la fecha que cuadran con el

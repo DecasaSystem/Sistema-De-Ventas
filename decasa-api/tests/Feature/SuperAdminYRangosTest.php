@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Super admin, rangos y módulos por rol (docs/metodologia-de-trabajo-por-rol.md,
+ * Super admin, rangos y módulos por rol (docs/PROYECTO.md §7,
  * fase 3). Decisiones del usuario del 2026-11-19:
  *  - el super admin le cambia todo a todos; es una marca encima de su rol;
  *  - un supervisor le pone y quita módulos a los que no son supervisores, y

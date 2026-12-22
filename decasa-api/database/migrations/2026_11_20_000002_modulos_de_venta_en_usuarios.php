@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Vender como módulos (docs/metodologia-de-trabajo-por-rol.md, fase 2).
+ * Vender como módulos (docs/PROYECTO.md §7, fase 2).
  *
  * Siete interruptores por persona. Se prenden a todos los que hoy los tienen
  * en pantalla (todo el que no es conductor ni despachador), así que el día

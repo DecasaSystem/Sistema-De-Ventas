@@ -2,8 +2,7 @@
 
 Documento de negocio, al día al 2026-11-04. Reemplaza a `explicacion_modulo_comisiones.txt`
 (que quedó viejo en partes). La explicación que ven los usuarios, con las cifras de las reglas
-vigentes, está en la app: **Comisiones → Ayuda**. Lo técnico, en `docs/PROYECTO.md` §6.10 y
-`docs/plan-comisiones-personalizables.md`.
+vigentes, está en la app: **Comisiones → Ayuda**. Lo técnico, en `docs/PROYECTO.md` §6.10.
 
 Todas las cifras de abajo son **las de hoy** y se pueden cambiar en **Comisiones → Reglas**
 (con fecha "desde qué mes", por tienda o por persona). Lo de antes de la fecha no se mueve.
@@ -75,4 +74,4 @@ Lo vendido sin la mitad pagada es venta, pero no suma a la meta hasta que la pag
 - Las ventas de una tienda son de la tienda y de quien vendió (ver `MEMORY.md` §2).
 - Nada se paga dos veces: lo vendido cuenta en un solo mes y en una sola tienda.
 - Una regla de plata nueva o cambiada se pregunta al dueño antes, y queda con fecha.
-- Las decisiones que todavía están por confirmar están en `docs/plan-comisiones-personalizables.md` §13.
+- Las decisiones que todavía están por confirmar están en `docs/PLAN.md` §6

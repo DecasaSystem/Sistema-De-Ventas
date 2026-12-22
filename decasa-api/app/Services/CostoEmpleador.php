@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  * lo que recibe la persona), pero es plata que sale —a la planilla (PILA) cada
  * mes, y la prima, las cesantías y las vacaciones cuando se causan— y sin ella
  * el costo de la nómina se veía como lo que recibe la gente. El módulo de
- * Finanzas lo lee de aquí (docs/plan-gestion-financiera.md §3.3).
+ * Finanzas lo lee de aquí (docs/PROYECTO.md §6.18b).
  *
  * TODO es personalizable (dueño, 2026-10-09), porque la ley cambia y no a
  * todos les toca lo mismo:

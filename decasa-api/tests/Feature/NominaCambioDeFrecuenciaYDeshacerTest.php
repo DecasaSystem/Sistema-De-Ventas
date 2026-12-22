@@ -14,7 +14,7 @@ use Tests\Concerns\EsquemaNomina;
 use Tests\TestCase;
 
 /**
- * Dos huecos de Nómina (docs/analisis-nomina.md, A1 y A2):
+ * Dos huecos de Nómina (docs/PROYECTO.md §6.13, A1 y A2):
  *
  * - Cambiar la frecuencia de pago volvía a pagar días ya pagados (semanal →
  *   quincenal) o dejaba días sin pagar nunca (quincenal → mensual).

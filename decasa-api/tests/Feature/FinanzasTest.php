@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * El módulo de Finanzas (docs/plan-gestion-financiera.md).
+ * El módulo de Finanzas (docs/PROYECTO.md §6.18b).
  *
  * Hoy es el 20 de octubre de 2026. Las cuentas de cada prueba están hechas a
  * mano en el comentario. El esquema se monta a mano (SQLite), y las tablas de

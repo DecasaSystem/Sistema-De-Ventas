@@ -12,7 +12,7 @@ use App\Services\ComisionIndependientes;
  * pagado, el día 20, la mitad de una venta compartida— estaba escrita a mano
  * en el cálculo, a veces en cinco sitios y dentro de SQL. El dueño quiere
  * poder cambiarlas sin programar "por si algún día cambia el funcionamiento
- * de todo" (2026-10-26, `docs/plan-comisiones-personalizables.md`).
+ * de todo" (2026-10-26, `docs/PROYECTO.md §6.10`).
  *
  * Fase 0: el cálculo ya no tiene cifras propias, las pide aquí. Sin cambiar
  * nada, cada regla vale lo mismo que valía en el código (comprobado con la
@@ -218,7 +218,7 @@ class ReglasComision
         // (cada uno paga su % sobre lo que cae en él, sin saltos), el bono va
         // encima del pool y es del equipo, y solo en tiendas MENSUALES: la
         // deuda de un trimestre se guarda en pesos de pool y con tramos no se
-        // puede volver ventas. Ver docs/plan-comisiones-personalizables.md §10.
+        // puede volver ventas. Ver docs/PROYECTO.md §6.10
         'formula_pool' => [
             'tipo' => 'opcion', 'defecto' => 'excedente', 'alcances' => ['general', 'tienda'],
             'nombre' => 'Cómo se saca la bonificación de la tienda',

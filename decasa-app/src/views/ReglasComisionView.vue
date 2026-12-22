@@ -1,7 +1,7 @@
 <script setup>
 // Comisiones → Reglas: las cifras con que se calculan las comisiones (el 5 %,
 // el ÷ 1,19, el 50 % pagado, el día 20…), que antes solo se cambiaban en el
-// código. Fase 2 de docs/plan-comisiones-personalizables.md.
+// código. Fase 2 de docs/PROYECTO.md §6.10.
 //
 // Decisiones del dueño (2026-10-27): las ve quien tiene Comisiones, las cambia
 // solo quien tiene el permiso "Reglas de comisión"; para todos, una tienda o

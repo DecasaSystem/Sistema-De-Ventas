@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Las reglas de comisión con fecha (Fase 1 de docs/plan-comisiones-personalizables.md).
+ * Las reglas de comisión con fecha (Fase 1 de docs/PROYECTO.md §6.10).
  *
  * Dueño, 2026-10-27: las cambia solo quien tiene el permiso aparte; por tienda
  * y por persona (gana la más específica); hacia un mes pasado solo si ese mes

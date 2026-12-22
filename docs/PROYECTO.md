@@ -97,11 +97,11 @@ cotización ─convertir─▶ borrador ─completar─▶ pendiente_anticipo �
 ├── AGENT.md                 Reglas para agentes (léelo primero)
 ├── MEMORY.md                Memoria compartida: decisiones, estado, trampas
 ├── docs/
-│   ├── PROYECTO.md          Este documento
-│   ├── flujo-de-ramas-git.md
-│   ├── plan-cotizador-ia.md        (antes AGENT.md) fases 1-7 del cotizador
-│   ├── plan-entregas-parciales.md  fases A-D implementadas
-│   └── plan-venta-abonada-a-tienda.md  (histórico; ya implementado)
+│   ├── PROYECTO.md          Este documento: cómo funciona cada módulo
+│   ├── PLAN.md              El único plan: lo que falta y lo que decide el dueño
+│   ├── contrato-agentes.md  Lo que leen y llaman los agentes de chat
+│   ├── comisiones-como-funciona.md  Comisiones explicadas para el negocio
+│   └── flujo-de-ramas-git.md
 ├── explicacion_modulo_comisiones.txt   explicación de comisiones para negocio
 ├── render.yaml              Servicio de Render (Docker, variables)
 ├── .vercelignore            Vercel solo sube decasa-app
@@ -126,7 +126,7 @@ Laravel 13 / PHP 8.4. Dependencias clave: `laravel/sanctum`, `laravel/reverb`,
 | `app/Services/` | Lógica de negocio compartida (ver abajo) |
 | `app/Services/Costos/` | Motor del cotizador: `BomBuilder`, `CostoCalculator`, `FichaRetriever`, `SanityChecker`, `FewShotProvider` |
 | `app/Support/` | Utilidades: `AnexoGarantiaTexto`, `ConvierteImagenesPdf`, `NoEncontrado`, `NombresParecidos` ("¿quisiste decir…?"), `PdfOrdenUnaHoja`, `StockVariantes`, `CachesDePeticion` (limpia los cachés estáticos antes de cada trabajo de la cola y de cada prueba) |
-| `scripts/perf/` | Arnés de rendimiento: esquema real en SQLite + datos sintéticos; cuenta consultas por endpoint, detecta N+1 y consultas repetidas, y guarda respuestas para pruebas diferenciales (ver `docs/plan-rendimiento.md`) |
+| `scripts/perf/` | Arnés de rendimiento: esquema real en SQLite + datos sintéticos; cuenta consultas por endpoint, detecta N+1 y consultas repetidas, y guarda respuestas para pruebas diferenciales (ver `MEMORY.md §4, rendimiento`) |
 | `app/Events/` | 14 eventos de broadcast (OrdenActualizada, ProduccionActualizada, NuevaNotificacion, Surtido*, DespachoAsignado…) |
 | `app/Jobs/` | `EnviarPush`, alertas diarias, traslados/surtidos programados |
 | `app/Console/Commands/` | Comandos artisan de soporte (ver §8) |
@@ -435,13 +435,64 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     no dispara los eventos y no deja rastro).
   - Un ingreso o egreso manual ya no se borra: se **anula** (`anulado_at`, `anulado_por_id`,
     `motivo_anulacion`), deja de sumar y se ve tachado.
+  - **Cierre diario con arqueo** (usuario, 2026-12-22; tabla `caja_cierres`, `CajaCierre`, tarjeta
+    `components/caja/SesionDeCaja.vue`). Se abre con una **base** (el efectivo del cajón) y al cerrar
+    se **cuenta**: quedan `esperado`, `contado` y `diferencia`. Lo esperado = base + (saldo del sistema
+    ahora − saldo del sistema al abrir) (`CajaController::saldoSistema`, la misma cuenta del balance):
+    todo lo que cambió mientras estuvo abierta —una venta, un egreso, la corrección de un pago viejo—
+    cuenta en esa sesión, y lo cerrado queda con sus cifras guardadas. Al abrir se sugiere lo contado la
+    última vez más lo que se movió desde ese cierre; si la base es otra, se pide por qué. Con diferencia
+    al cerrar se pide la explicación y se avisa a los supervisores (`caja_descuadre`, grupo "Cambios de
+    plata"). Abrir o no abrir **no frena ninguna venta**. Rutas `/caja/sesion`, `/caja/abrir`,
+    `/caja/cerrar`, `/caja/cierres`. Sin sesiones, la caja funciona como antes.
+  - **Caja del conductor, apagada de fábrica** (Gestión → Ajustes → Caja, `caja_conductor`). Decisión del
+    usuario: el efectivo que el conductor cobra al entregar **no entra a ninguna caja** (lo usa para
+    gasolina y otras cosas). Prendida, lo que cada quien cobró en efectivo al entregar desde el día en que
+    se prendió (`caja_conductor_desde`) queda a su cargo; la tienda lo recibe en Caja → "Efectivo de
+    entregas" → Recibir (`POST /caja/recibir-efectivo`): entra como ingreso a su caja y queda una fila en
+    `efectivo_entregas_recibido`. Ese ingreso no se anula. La persona ve lo que lleva en Mis entregas
+    (`GET /mi-efectivo-de-entregas`).
+- **Pasar el saldo a favor a otra orden del mismo cliente** (usuario, 2026-12-22, supervisor,
+  `saldo_a_favor.aplicar`). En el detalle de la orden, junto a "Devolver plata": "Pasar a otra orden"
+  (`GET /ordenes/{id}/saldo-a-favor/destinos`, `POST /ordenes/{id}/aplicar-saldo`). Son **dos pagos
+  `tipo = traslado_saldo` sin medio de pago** (negativo aquí, positivo allá; la referencia dice de dónde y
+  a dónde): no entran a ninguna caja, no hacen perder el descuento por efectivo, no pagan franquicia y no
+  se facturan aparte (`QueSeFactura`). La otra orden tiene que ser una venta viva que deba; el tope es lo
+  menor entre el saldo a favor y lo que debe. No se corrigen como un abono. Antes se usaba "Devolver
+  plata" en efectivo y la caja bajaba una plata que nunca salió (#1275 → #1316).
 - `FacturacionController`: lista para vendedores con `facturacion = true`.
 - **Facturación electrónica con Alegra** (2026-11-09): `FacturacionElectronicaController`,
   `Services/Facturacion/*`, `Services/Alegra/ClienteAlegra`, reglas en `Support/ReglasFacturacion`
   (todo editable en Facturación electrónica → Ajustes, solo supervisor). La orden entregada le sale
   al facturador, la revisa con sus pruebas y toca Facturar. Tabla `facturas_electronicas` (clave
   única por orden o pago: nunca dos facturas de lo mismo). Pantallas `FacturacionElectronicaView`,
-  `FacturaOrdenView`. Detalle completo en `docs/plan-facturacion-alegra.md`.
+  `FacturaOrdenView`.
+  - **Piezas:** reglas `Support/ReglasFacturacion` (`configuracion.facturacion_electronica`), qué
+    está por facturar `QueSeFactura`, revisión `ArmarFactura` + `RevisarCliente`, envío
+    `EmitirFactura`, HTTP `Services/Alegra/ClienteAlegra`, producto de cada mueble
+    `ProductosEnAlegra` (`alegra_productos`), numeración `EstadoNumeracion`. Comandos
+    `facturacion:emitir-pendientes` (cada 5 min, solo sin revisión) y
+    `facturacion:avisar-sin-facturar`. Factura el facturador (`usuarios.facturacion`) o un supervisor.
+  - **Cómo factura Decasa (contador, 2026-11-11 a 13):** numeración **FEN**; se factura **el mismo
+    día de la entrega** (lo de otro día sale "Atrasada"); **las FV2 y las restauraciones no se
+    facturan**; cada mueble es su propio producto en Alegra (diseño nuevo = producto "diseño
+    especial") con nombre y variante; bodega y centro de costo de **la tienda que vendió** (regla de
+    comisiones; Tienda Virtual → los de Fábrica); notas con el régimen ZESE y términos de la letra de
+    cambio; Alegra ya le manda el correo al cliente. Sin consumidor final: nombre completo, cédula y
+    correo; el régimen de IVA lo escoge el facturador (no se supone). Retención del cliente empresa
+    (botón "Usar 2,5 %"). Las ventas de independientes son ingresos de Decasa.
+  - **Pagos:** cada abono lo digita el contador en Alegra como anticipo; "Tomar → Marcar facturado"
+    del detalle de la orden = **recibo digitado**, no factura. "Registrar pagos" en Alegra viene
+    apagado. El cruce de anticipos y las notas crédito se hacen a mano en Alegra (la orden que
+    cambió de plata después de facturar sale en "Diferencias").
+  - **Nunca dos facturas de lo mismo** (Alegra no tiene idempotencia): `facturas_electronicas.clave`
+    única tomada con `lockForUpdate`; la marca `[DECASA-ORDEN-ID]` en las observaciones permite
+    adoptar una factura "incierta" si Alegra no respondió; un rechazo de la DIAN deja un borrador que
+    el reintento rehace. Nunca reintentar un `POST /invoices` por fuera de `EmitirFactura`.
+  - **Para ponerlo a andar:** JWT de Alegra (Facturas, Numeraciones, Contactos, Transacciones,
+    Bancos, Ítems, Impuestos, Almacenes y Centros de costos) en `ALEGRA_TOKEN` de Render (el clásico
+    va con `ALEGRA_EMAIL`); en Ajustes escoger numeración, IVA, productos, cajas, bodegas; arrancar en
+    "Solo borrador" y pasar a "Mandar a la DIAN" cuando cuadre con lo hecho a mano.
 
 ### 6.5 Inventario y variantes
 `InventarioController`, `VarianteController`, `ProductoVarianteConfigController`,
@@ -856,8 +907,8 @@ Pedido del dueño (2026-10-28): "saber cuánto trabajo tenemos y vamos a tener".
   Bogotá); trae el descuento de la orden y el flete para que la suma cuadre con el total.
 
 ### 6.9b Garantías (posventa)
-`GarantiaController`, `GarantiaService`, modelo `Garantia`. Detalle y decisiones:
-[`plan-garantias-posventa.md`](plan-garantias-posventa.md).
+`GarantiaController`, `GarantiaService`, modelo `Garantia`. Decisiones del dueño en `MEMORY.md` §2
+(Garantías); lo que falta, en `docs/PLAN.md` §3.
 
 - Lo que se daña **después de entregado** (las devoluciones son para lo que vuelve
   en el camión o se daña antes de salir). Se reporta por producto desde la orden
@@ -1166,7 +1217,7 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   sesión (botón Ayuda en Comisiones y enlace en las estadísticas del vendedor).
   **Si cambia una regla de comisiones, cambiar también la ayuda.**
 - Datáfono: lo pagado con tarjeta/Addi descuenta la franquicia del comisionable.
-- **Reglas en un solo sitio** (2026-10-27, Fase 0 de `docs/plan-comisiones-personalizables.md`):
+- **Reglas en un solo sitio** (2026-10-27, Fase 0 de las reglas personalizables):
   el cálculo ya no tiene cifras propias (5 %, ÷ 1,19, 5,5 %, 50 %, día 20, la mitad de una
   compartida, el bolsón…); las pide a `App\Support\ReglasComision::valor($clave, $mes, $tienda,
   $persona)`, que hoy devuelve el valor de siempre. **Una cifra nueva de comisiones va al
@@ -1190,8 +1241,8 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   reparte) y quién entra, el pool por días o en partes iguales, la restauración en partes
   iguales o "quien la hizo primero" (con su parte), restauraciones que cuentan como ventas en
   una tienda (suman a meta y pool, ya no se pagan aparte), no arrastrar la deuda trimestral, y
-  la parte de la compartida por tienda o persona. Ver `docs/plan-comisiones-personalizables.md`.
-  Detalle y decisiones del dueño en `docs/plan-comisiones-personalizables.md`.
+  la parte de la compartida por tienda o persona. Decisiones del dueño en `MEMORY.md` §2 y §3
+  (Comisiones personalizables); las que faltan, en `docs/PLAN.md` §6.
 - **Cómo cobra quien reemplaza** (2026-10-29, sin migración, apagado por defecto): regla
   `reparto_reemplazo` (por tienda) con "Entra al pool por días" (lo de siempre) o "Un porcentaje
   de lo que vendió" (`pct_reemplazo`, por tienda o persona). Con la segunda, decidido por el
@@ -1214,7 +1265,7 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   en él; el primero empieza en la meta) y llevar un bono fijo para el equipo encima, el mes que
   llega a la meta. Reglas `formula_pool`, `tramos_pool`, `bono_meta`; cálculo en
   `ComisionController::poolDe` / `desglosePool`. Las trimestrales no: su deuda se guarda en
-  pesos de pool. Detalle en `docs/plan-comisiones-personalizables.md` §10.
+  pesos de pool.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,
@@ -1305,7 +1356,7 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Consultas de costo**: el vendedor pregunta el precio de un personalizado al
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
-- Benchmark: `php artisan cotizador:benchmark`. Detalle: `docs/plan-cotizador-ia.md`.
+- Benchmark: `php artisan cotizador:benchmark`.
 - **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,
   solo agrega). Con los valores de fábrica no cambia ninguna cifra.
   1. **Costo por medida** (`Services/Costos/CostoDeItem`): Finanzas (`CostoProduccion`,
@@ -1549,7 +1600,7 @@ producciones, bonificaciones), `NominaLiquidador`, `CicloNomina`. Bajo `acceso_n
 - **Deshacer un pago**: solo el último de la persona (del más nuevo al más viejo) y
   nunca uno que hizo una liquidación al retiro (se anula la liquidación). Los
   pendientes arrancan después del último pago: uno del medio quedaba sin pagar y
-  sin aparecer. Análisis completo del módulo: [`analisis-nomina.md`](analisis-nomina.md).
+  sin aparecer. Lo que queda del análisis de Nómina (2026-11-18): `docs/PLAN.md` §3 y §6.
 - **Taller: la hoja de trabajo de cada uno** (2026-11-27, pestaña Taller,
   `NominaTrabajoTallerController`, `Services/TrabajoDelTaller`, PDF
   `pdf/trabajo_taller`). Antes cada trabajador llenaba a mano lo que hizo en el mes.
@@ -1563,8 +1614,7 @@ producciones, bonificaciones), `NominaLiquidador`, `CicloNomina`. Bajo `acceso_n
   persona o de todas (una página por persona), con renglones para escribir a mano y
   firmas. Solo lee: no toca pagos ni la bonificación por producción. Poner quién hizo
   el paso al cerrarlo es **opcional** por ahora (usuario, 2026-11-27): un paso cerrado
-  sin nadie no sale en la hoja de nadie. Plan y
-  decisiones: [`plan-hoja-mensual-del-taller.md`](plan-hoja-mensual-del-taller.md).
+  sin nadie no sale en la hoja de nadie. Lo que queda: `docs/PLAN.md` §3.
 
 ### 6.14 Encargos (herramientas a cargo)
 `EncargoController`, `RevisionEncargos`. Qué herramientas/equipos tiene cada
@@ -1812,8 +1862,8 @@ Un número nuevo del Inicio sale de la cuenta que ya tiene su módulo; si no hay
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,
-`CategoriaGastoController`, servicios `app/Services/Finanzas/*`. Plan y decisiones:
-[`plan-gestion-financiera.md`](plan-gestion-financiera.md). Solo quien tiene
+`CategoriaGastoController`, servicios `app/Services/Finanzas/*`. Decisiones pendientes del
+dueño: `docs/PLAN.md` §6. Solo quien tiene
 `acceso_finanzas`, sea cual sea su rol (2026-12-18; antes además supervisor).
 
 - **No recalcula nada por su cuenta:** ventas y cobros con el criterio de Reportes
@@ -2043,7 +2093,7 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   Antes del 2026-11-19 un rol nuevo guardaba su clave y no era nada (un "Gerente" no
   aprobaba ni entraba a Gestión); la migración
   `2026_11_20_000001_roles_nuevos_se_comportan_como_su_base` puso al día a los que ya
-  lo tenían. Diseño de roles y módulos personalizables: `docs/metodologia-de-trabajo-por-rol.md`.
+  lo tenían. Decisiones del usuario sobre roles y módulos: `MEMORY.md` §2.
 - **Banderas por usuario** (`usuarios.*`): `facturacion`, `independiente`,
   `acceso_redes`, `acceso_comisiones`, `acceso_reglas_comision`, `recarga_telas`, `acceso_telas`,
   `acceso_surtir`, `acceso_costos`, `acceso_proveedores`, `acceso_despacho`,
@@ -2263,13 +2313,15 @@ Estados importantes:
 
 ## 12. Documentos existentes
 
-| Documento | Estado |
+| Documento | Para qué |
 |---|---|
-| `docs/flujo-de-ramas-git.md` | Vigente |
-| `docs/auditoria-erp-2026-12-21.md` | Auditoría contra ERP profesionales: hallazgos por módulo, integraciones y hoja de ruta por fases (sin implementar; tiene preguntas para el dueño en §8) |
-| `docs/plan-cotizador-ia.md` | Fases 1–7 implementadas; pendiente Fase 1b (restauración) |
-| `docs/plan-entregas-parciales.md` | Fases A–D implementadas |
-| `docs/plan-garantias-posventa.md` | Implementado y subido 2026-10-09 |
-| `docs/plan-gestion-financiera.md` | Plan del módulo de Finanzas (2026-10-09). Fase 0 hecha (reportes sin canceladas, costo del empleador en Nómina); el módulo está sin implementar y quedan decisiones del dueño (§12) |
-| `docs/plan-venta-abonada-a-tienda.md` | Implementado (el documento dice lo contrario: es histórico) |
-| `explicacion_modulo_comisiones.txt` | Explicación para negocio del cálculo de comisiones |
+| `docs/PLAN.md` | **El único plan**: lo que falta y lo que tiene que decidir el dueño. Se actualiza cada vez que se hace algo |
+| `docs/PROYECTO.md` | Cómo funciona cada módulo (este documento) |
+| `docs/contrato-agentes.md` | Lo que leen y llaman los agentes de chat |
+| `docs/comisiones-como-funciona.md` | Comisiones explicadas para el negocio |
+| `docs/flujo-de-ramas-git.md` | Ramas y despliegue |
+| `explicacion_modulo_comisiones.txt` | Histórico (tiene partes falsas); manda `comisiones-como-funciona.md` |
+
+Los planes y análisis viejos (`plan-*.md`, `analisis-*.md`, la auditoría ERP, la revisión de
+seguridad, la metodología por rol) se juntaron en `PLAN.md` el 2026-12-22 y se borraron; siguen en
+el historial de git.

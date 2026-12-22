@@ -18,7 +18,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 /**
  * El módulo de Finanzas: lo que entra y lo que sale de la empresa
- * (docs/plan-gestion-financiera.md). Todo de lectura; los gastos se manejan
+ * (docs/PROYECTO.md §6.18b). Todo de lectura; los gastos se manejan
  * en GastoController. Solo quien tiene `acceso_finanzas` (las rutas).
  *
  * Las cifras salen de los módulos dueños de cada dato —Reportes, Nómina,

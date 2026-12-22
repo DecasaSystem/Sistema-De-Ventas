@@ -7,7 +7,7 @@ use Tests\TestCase;
 
 /**
  * Las reglas de comisión valen lo mismo que valía el código antes de sacarlas
- * (Fase 0 de docs/plan-comisiones-personalizables.md). Si alguien cambia un
+ * (Fase 0 de docs/PROYECTO.md §6.10). Si alguien cambia un
  * valor por defecto aquí, cambia la plata de todo el mundo: eso se hace con
  * una regla con fecha (Fase 1), no tocando el catálogo.
  *

@@ -4,7 +4,7 @@
  * La Ayuda, el desglose, los totales de la tienda y el Excel decían "5 %",
  * "÷ 1,19" y "por días" escritos a mano. Desde que las reglas se cambian en
  * Comisiones → Reglas, con una regla cambiada la pantalla habría dicho 5 %
- * mientras se pagaba 6 % (Fase 3 de docs/plan-comisiones-personalizables.md).
+ * mientras se pagaba 6 % (Fase 3 de docs/PROYECTO.md §6.10).
  *
  * El cálculo sigue en el servidor; esto solo pone en palabras lo que rige.
  * Se resuelve igual que allá: persona > tienda > general.

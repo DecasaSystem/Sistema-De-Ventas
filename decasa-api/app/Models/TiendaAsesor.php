@@ -62,7 +62,7 @@ class TiendaAsesor extends Model
 
         // La tabla entera se lee una vez por petición y cada mes se filtra en
         // memoria: un cálculo de comisiones recorre más de un año y antes eran
-        // tantas consultas como meses (medido, ver docs/plan-rendimiento.md).
+        // tantas consultas como meses (medido, ver MEMORY.md §4, rendimiento).
         self::$todas ??= static::with('vendedor:id,nombre')->orderBy('mes')->get();
 
         $filas = self::$todas

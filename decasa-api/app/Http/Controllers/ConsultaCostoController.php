@@ -349,7 +349,7 @@ class ConsultaCostoController extends Controller
                 // Bucle de aprendizaje: el precio_base del ebanista es el COSTO real de
                 // fabricación, comparable con el precio_ia del estimado. Se enlaza con el
                 // estimado de la IA para que futuros muebles parecidos aprendan de esta
-                // corrección (docs/plan-cotizador-ia.md, Fase 5). Best-effort: no debe romper el envío.
+                // corrección (docs/PROYECTO.md §6.11, Fase 5). Best-effort: no debe romper el envío.
                 //
                 // Solo con desglose. En "Precio manual" el ebanista escribe un precio de
                 // VENTA (la pantalla lo llena con el precio de catálogo) y se guarda con

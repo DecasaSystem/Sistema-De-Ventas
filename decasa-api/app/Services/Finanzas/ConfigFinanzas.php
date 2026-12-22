@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Los ajustes del módulo de Finanzas, en `configuracion` (clave
  * `finanzas_config`). Todo editable desde Finanzas → Ajustes: son decisiones
- * del negocio y del contador, no del código (docs/plan-gestion-financiera.md §12).
+ * del negocio y del contador, no del código (docs/PROYECTO.md §6.18b).
  */
 class ConfigFinanzas
 {

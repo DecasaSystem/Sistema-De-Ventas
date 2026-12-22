@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Facturación electrónica con Alegra (docs/plan-facturacion-alegra.md).
+ * Facturación electrónica con Alegra (docs/PROYECTO.md §6.4).
  *
  * El flujo que pidió el dueño (2026-11-09): la orden se entrega → le aparece
  * al facturador → la revisa con todo → toca Facturar → sale en Alegra. Y todo

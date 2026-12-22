@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Surtir y Traslado separados (docs/metodologia-de-trabajo-por-rol.md, fase 7).
+ * Surtir y Traslado separados (docs/PROYECTO.md §7, fase 7).
  *
  * Eran un solo permiso, `acceso_surtir`. En la pantalla, quien no era
  * supervisor solo veía Traslados (de su tienda a otra); crear un surtido

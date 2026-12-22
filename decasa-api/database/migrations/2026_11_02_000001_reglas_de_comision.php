@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Las reglas de comisión con fecha (Fase 1 de docs/plan-comisiones-personalizables.md).
+ * Las reglas de comisión con fecha (Fase 1 de docs/PROYECTO.md §6.10).
  *
  * Dueño, 2026-10-27: que las reglas de comisión se puedan cambiar sin
  * programar; las cambia solo quien tenga un permiso aparte; por tienda y por

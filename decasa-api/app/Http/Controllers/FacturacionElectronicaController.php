@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Facturación electrónica (docs/plan-facturacion-alegra.md).
+ * Facturación electrónica (docs/PROYECTO.md §6.4).
  *
  * Quién: el facturador (usuarios.facturacion) y los supervisores facturan;
  * los Ajustes los cambian ellos mismos (usuario, 2026-11-13: "que las

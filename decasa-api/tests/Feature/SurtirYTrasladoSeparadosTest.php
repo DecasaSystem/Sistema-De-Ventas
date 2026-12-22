@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Fase 7 de docs/metodologia-de-trabajo-por-rol.md: Surtir (de la fábrica a
+ * Fase 7 de docs/PROYECTO.md §7: Surtir (de la fábrica a
  * las tiendas) y Traslado (de una tienda a otra) son permisos aparte. Antes
  * eran uno solo, y crear un traslado no pedía ningún permiso.
  */

@@ -4,7 +4,7 @@ namespace App\Support;
 
 /**
  * Vender ya no es el rol: son módulos que se prenden por persona
- * (docs/metodologia-de-trabajo-por-rol.md, fase 2). Antes Nueva orden,
+ * (docs/PROYECTO.md §7, fase 2). Antes Nueva orden,
  * Órdenes, Clientes, Cotizaciones, Caja, Consultar costo y Estadísticas los
  * veía cualquiera que no fuera conductor o despachador, y en el servidor no
  * se frenaban: un conductor podía listar todas las órdenes por la API.

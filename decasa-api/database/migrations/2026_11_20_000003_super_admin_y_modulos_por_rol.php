@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Super admin, rangos y módulos de venta por rol
- * (docs/metodologia-de-trabajo-por-rol.md, fase 3). Solo agrega.
+ * (docs/PROYECTO.md §7, fase 3). Solo agrega.
  *
  * - `usuarios.es_super_admin`: la marca. Nadie la tiene al migrar: el primero
  *   se pone con `php artisan usuarios:super-admin <correo>`. Mientras no haya

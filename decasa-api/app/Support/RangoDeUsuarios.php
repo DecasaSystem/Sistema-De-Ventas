@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Quién le puede cambiar qué a quién (usuario, 2026-11-19; ver
- * docs/metodologia-de-trabajo-por-rol.md §8). Es una escala:
+ * docs/PROYECTO.md §7). Es una escala:
  *
  * - **Super admin** (marca por persona, encima de su rol): le cambia todo a
  *   todos. Crea y cambia roles. Nombra o quita a otro super admin.

@@ -14,7 +14,7 @@ use Tests\TestCase;
 /**
  * Cualquier módulo a cualquier trabajador, y cada rol con los suyos de entrada
  * (usuario, 2026-12-18: "intenté crear un trabajador como operario y solo me
- * deja asignarle alguno que otro"). Ver docs/analisis-modulos-por-trabajador.md.
+ * deja asignarle alguno que otro"). Ver docs/PROYECTO.md §7.
  */
 class ElRolTraeSusModulosTest extends TestCase
 {

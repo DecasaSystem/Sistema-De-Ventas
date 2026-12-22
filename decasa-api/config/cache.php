@@ -24,7 +24,7 @@ return [
     | Se lee y se escribe en CADA llamada a la API. Producción terminó con el
     | contador en la base (Aiven) —el panel de Render no tomó el CACHE_STORE
     | de render.yaml— y eso eran 8 consultas antes de hacer nada: ~1,7 s en
-    | cada petición, medido (ver docs/plan-rendimiento.md). Fijarlo aquí deja
+    | cada petición, medido (ver MEMORY.md §4, rendimiento). Fijarlo aquí deja
     | de depender de lo que diga el panel.
     |
     | Vale mientras haya un solo contenedor: con dos, cada uno contaría por su

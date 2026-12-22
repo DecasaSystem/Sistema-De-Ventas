@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Fase 6 de docs/metodologia-de-trabajo-por-rol.md: asignar fechas de entrega
+ * Fase 6 de docs/PROYECTO.md §7: asignar fechas de entrega
  * y editar el catálogo dejan de ser solo del supervisor; se dan por persona.
  * Aprobar cambios de plata sigue siendo solo de supervisores (decisión del
  * usuario, 2026-11-19): esta prueba no lo toca.
