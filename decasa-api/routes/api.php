@@ -710,6 +710,11 @@ Route::middleware('auth:sanctum')->group(function () {
     // Promociones por tienda: las programa un supervisor; Nueva orden lee las
     // que corren hoy en la tienda de la venta.
     Route::get('/promociones/vigentes', [PromocionController::class, 'vigentes']);
+
+    // El precio de una venta lo calcula el servidor (MotorDePrecios): misma
+    // cuenta que Nueva orden, en un solo sitio. Solo calcula.
+    Route::post('/precios/cotizar', [\App\Http\Controllers\PrecioController::class, 'cotizar'])
+        ->middleware('permiso:acceso_nueva_orden|acceso_cotizaciones|acceso_ordenes');
     Route::middleware('role:supervisor')->group(function () {
         Route::get('/promociones',            [PromocionController::class, 'index']);
         Route::post('/promociones',           [PromocionController::class, 'store']);

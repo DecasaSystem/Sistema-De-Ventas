@@ -33,6 +33,7 @@ import { piezasPorJuego, piezasDeOpcion, enJuegos, precioPieza } from '@/utils/j
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta, textoAlcance } from '@/utils/promociones'
+import { avisarAlTestigo } from '@/utils/testigoPrecios'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
 import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, TruckIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
@@ -3184,6 +3185,27 @@ async function revisarAntesDeCrear() {
   modoGuardarBorrador.value = false
   if (!(await validarParaCrear())) return
   mostrarResumen.value = true
+  // Por detrás: el servidor hace la misma cuenta y anota si no cuadra (utils/testigoPrecios).
+  avisarAlTestigo({
+    tiendaId:     tiendaId.value,
+    items:        items.value,
+    precioDe:     precioEfectivo,
+    descuento:    { modo: descuentoModo.value, valor: Number(descuentoInput.value) || 0 },
+    condicionado: { modo: descuentoCondModo.value, valor: Number(descuentoCondInput.value) || 0 },
+    anticipo: {
+      monto:  Number(anticipo_monto.value) || 0,
+      // Como anticipoPierdeDescuento: en dos medios, cada uno cuenta solo si lleva plata.
+      medios: pagoSplit.value
+        ? [
+            (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo.value : null,
+            Number(anticipo_monto.value) - (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo2.value : null,
+          ].filter(Boolean)
+        : [anticipo_metodo.value],
+    },
+    borrador:   modoGuardarBorrador.value,
+    costoEnvio: costoEnvio.value,
+    total:      valorTotal.value,
+  })
 }
 
 function confirmarYCrear() {
