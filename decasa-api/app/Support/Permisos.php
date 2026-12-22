@@ -70,6 +70,10 @@ final class Permisos
         'reportes.ver'               => ['Ver los reportes de toda la empresa', 'Supervisor o quien tiene Reportes', null],
         'roles.gestionar'            => ['Crear y cambiar roles', 'Supervisor', null],
         'auditoria.ver'              => ['Ver la bitácora de auditoría', 'Super admin (un supervisor si no hay ninguno)', null],
+
+        // ── Compras ──────────────────────────────────────────────────────────
+        'compras.aprobar'            => ['Aprobar una orden de compra que pasa del tope', 'Supervisor', null],
+        'compras.precio_en_recetas'  => ['Poner el precio de una factura en las recetas de Costos', 'Quien maneja Costos o el ebanista', null],
     ];
 
     /** Todas las claves, también las de los módulos ("modulo.acceso_costos"…). */
@@ -170,6 +174,11 @@ final class Permisos
             'telas.descontar'            => $sup || (bool) $u->acceso_telas,
 
             // FacturacionElectronicaController::puedeFacturar.
+            // CicloDeCompras (ciclo de compras, 2026-12-22).
+            'compras.aprobar'            => $sup,
+            // CompraController::marcarComprado y CicloDeCompras: cambiar un precio mueve las recetas.
+            'compras.precio_en_recetas'  => $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
+
             'facturacion.usar'           => $u->activo !== false && ($sup || (bool) $u->facturacion),
             'reportes.ver'               => $u->veReportes(),
             // RolController.

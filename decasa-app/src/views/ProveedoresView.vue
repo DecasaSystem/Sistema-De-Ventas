@@ -30,7 +30,7 @@ const busqueda      = ref('')
 
 const vacio = () => ({
   nombre: '', contacto: '', telefono: '', usuario_whatsapp: '', correo: '',
-  productos: '', direccion: '', notas: '',
+  productos: '', direccion: '', notas: '', dias_credito: '',
 })
 const mostrarForm = ref(false)
 const editando     = ref(null)   // id del que se está editando, o null si es nuevo
@@ -70,6 +70,7 @@ function abrirEditar(p) {
     nombre: p.nombre, contacto: p.contacto ?? '', telefono: p.telefono ?? '',
     usuario_whatsapp: p.usuario_whatsapp ?? '', correo: p.correo ?? '',
     productos: p.productos ?? '', direccion: p.direccion ?? '', notas: p.notas ?? '',
+    dias_credito: p.dias_credito ?? '',
   }
   mostrarForm.value = true
 }
@@ -94,6 +95,8 @@ async function guardar() {
       productos:         form.value.productos.trim()          || null,
       direccion:         form.value.direccion.trim()          || null,
       notas:             form.value.notas.trim()              || null,
+      // Plazo para pagarle: la orden de compra y la cuenta por pagar lo toman de aquí.
+      dias_credito:      String(form.value.dias_credito ?? '').trim() === '' ? null : Number(form.value.dias_credito),
     }
     if (editando.value) {
       const { data } = await api.patch(`/proveedores/${editando.value}`, payload)
@@ -355,6 +358,16 @@ async function copiarUsuario(usuario) {
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1.5">Días para pagarle</label>
+                <input
+                  v-model="form.dias_credito" type="number" min="0" max="365" inputmode="numeric"
+                  placeholder="0 = de contado"
+                  class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                />
+                <p class="text-xs text-gray-400 mt-1">Las órdenes de compra y las facturas de este proveedor vencen a estos días.</p>
               </div>
 
               <div>

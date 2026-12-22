@@ -722,6 +722,8 @@ function destinoNotificacion(tipo, datos) {
   if (datos.es_cotizacion && datos.orden_id) {
     return { name: 'cotizacion-detalle', params: { id: datos.orden_id } }
   }
+  // Orden de compra (por aprobar, aprobada, recibida): se abre esa orden en Compras.
+  if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
   // "Quedan N entregas sin facturar" (recordatorio del final del día): a la lista.
@@ -855,6 +857,9 @@ function tipoIcono(tipo) {
     consulta_costo_respondida:  CurrencyDollarIcon,
     consulta_costo_mensaje:     ChatBubbleLeftRightIcon,
     orden_mensaje:              ChatBubbleLeftRightIcon,
+    compra_por_aprobar:         ShoppingCartIcon,
+    compra_aprobada:            ShoppingCartIcon,
+    compra_recibida:            ShoppingCartIcon,
   }
   return icons[tipo] ?? BellIcon
 }

@@ -370,6 +370,21 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/compras',                [CompraController::class, 'store']);
         Route::patch('/compras/{id}/comprar',  [CompraController::class, 'marcarComprado'])->whereNumber('id');
         Route::delete('/compras/{id}',         [CompraController::class, 'destroy'])->whereNumber('id')->middleware('role:supervisor');
+
+        // Ciclo de compras (auditoría ERP, Fase 2; 2026-12-22): orden de compra → recepción → factura.
+        // Rutas literales antes de las de {id}.
+        Route::get('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'ajustes']);
+        Route::put('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'guardarAjustes']);
+        Route::get('/compras/materiales',                 [\App\Http\Controllers\OrdenCompraController::class, 'materiales']);
+        Route::get('/compras/materiales/{id}/precios',    [\App\Http\Controllers\OrdenCompraController::class, 'precios'])->whereNumber('id');
+        Route::get('/compras/proveedores/evaluacion',     [\App\Http\Controllers\OrdenCompraController::class, 'evaluacion']);
+        Route::get('/compras/ordenes',                    [\App\Http\Controllers\OrdenCompraController::class, 'index']);
+        Route::post('/compras/ordenes',                   [\App\Http\Controllers\OrdenCompraController::class, 'store']);
+        Route::get('/compras/ordenes/{id}',               [\App\Http\Controllers\OrdenCompraController::class, 'show'])->whereNumber('id');
+        foreach (['aprobar', 'rechazar', 'enviada', 'cerrar', 'anular', 'recibir'] as $accion) {
+            Route::post("/compras/ordenes/{id}/{$accion}", [\App\Http\Controllers\OrdenCompraController::class, $accion])->whereNumber('id');
+        }
+        Route::post('/compras/ordenes/{id}/facturas',     [\App\Http\Controllers\OrdenCompraController::class, 'factura'])->whereNumber('id');
     });
 
     // Encargos: de qué responde cada trabajador (herramientas, equipos) y la

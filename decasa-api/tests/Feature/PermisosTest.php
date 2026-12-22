@@ -81,6 +81,9 @@ class PermisosTest extends TestCase
             'ordenes.abrir_todas'         => $u->abreCualquierOrden(),
             'produccion.ver'              => $u->veProduccion(),
             'reportes.ver'                => $u->veReportes(),
+            // Ciclo de compras (2026-12-22): aprobar es de supervisor; el precio en recetas, como en Compras.
+            'compras.aprobar'             => $u->rol === 'supervisor',
+            'compras.precio_en_recetas'   => $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
         ];
     }
 

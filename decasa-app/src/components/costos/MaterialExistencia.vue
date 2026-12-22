@@ -107,7 +107,7 @@ async function dejarDeLlevar() {
   }
 }
 
-const NOMBRE_TIPO = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo', consumo: 'Taller' }
+const NOMBRE_TIPO = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo', consumo: 'Taller', ajuste_costo: 'Ajuste de costo' }
 
 function cuando(f) {
   if (!f) return ''
@@ -227,7 +227,10 @@ onMounted(cargar)
                     <p class="text-xs text-gray-400">{{ cuando(m.created_at) }}<template v-if="m.usuario_nombre"> · {{ m.usuario_nombre }}</template></p>
                   </div>
                   <div class="text-right shrink-0">
-                    <p :class="['text-sm font-semibold tabular-nums', Number(m.cantidad) < 0 ? 'text-red-600' : 'text-green-700']">
+                    <p v-if="m.tipo === 'ajuste_costo'" class="text-sm font-semibold tabular-nums text-amber-700">
+                      {{ Number(m.costo_unitario) > 0 ? '+' : '' }}{{ formatPeso(m.costo_unitario) }} c/u
+                    </p>
+                    <p v-else :class="['text-sm font-semibold tabular-nums', Number(m.cantidad) < 0 ? 'text-red-600' : 'text-green-700']">
                       {{ Number(m.cantidad) > 0 ? '+' : '' }}{{ formatCantidad(m.cantidad) }}
                     </p>
                     <p class="text-xs text-gray-400 tabular-nums">Queda {{ formatCantidad(m.saldo) }}</p>

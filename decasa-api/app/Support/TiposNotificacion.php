@@ -159,6 +159,11 @@ class TiposNotificacion
             'descripcion' => 'Gastos por vencer y el resumen financiero del mes.',
             'tipos'       => ['finanzas'],
         ],
+        'compras' => [
+            'nombre'      => 'Compras',
+            'descripcion' => 'Órdenes de compra que esperan aprobación, las aprobadas o devueltas, y lo que llegó del proveedor.',
+            'tipos'       => ['compra_por_aprobar', 'compra_aprobada', 'compra_recibida'],
+        ],
     ];
 
     private static ?array $grupoDeTipo = null;
@@ -177,6 +182,7 @@ class TiposNotificacion
         'telas'            => 'telas',
         'comisiones'       => 'comisiones',
         'finanzas'         => 'finanzas',
+        'compras'          => 'compras',
     ];
 
     /** El módulo del que es este tipo de aviso, o null si sale siempre. */
@@ -299,6 +305,7 @@ class TiposNotificacion
             'encargos'         => $encargos,
             'comisiones'       => (bool) $u->acceso_comisiones,
             'finanzas'         => (bool) $u->acceso_finanzas,
+            'compras'          => (bool) ($u->acceso_compras ?? false),
             default            => true,
         };
     }

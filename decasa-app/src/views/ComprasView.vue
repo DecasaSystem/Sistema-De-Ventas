@@ -9,13 +9,20 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import PickerMaterial from '@/components/costos/PickerMaterial.vue'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { confirmar } from '@/composables/useConfirmar'
-import { getCompras, crearCompra, marcarComprado, eliminarCompra } from '@/api/compras'
+import { getCompras, crearCompra, marcarComprado, eliminarCompra, getOrdenesCompra, getAjustesCompras, guardarAjustesCompras } from '@/api/compras'
+import { useRoute } from 'vue-router'
+import NuevaOrdenCompra from '@/components/compras/NuevaOrdenCompra.vue'
+import OrdenCompraDetalle from '@/components/compras/OrdenCompraDetalle.vue'
+import EvaluacionProveedores from '@/components/compras/EvaluacionProveedores.vue'
+import { ESTADOS_OC, fechaCorta } from '@/components/compras/comprasUtil'
 import {
   ShoppingCartIcon, PlusIcon, XMarkIcon, TrashIcon, CheckCircleIcon,
-  CameraIcon, UserIcon, CalendarIcon, MagnifyingGlassIcon,
+  CameraIcon, UserIcon, CalendarIcon, MagnifyingGlassIcon, ClipboardDocumentListIcon,
+  ChartBarIcon, Cog6ToothIcon, ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 
 const router = useRouter()
+const route  = useRoute()
 const auth   = useAuthStore()
 const toast  = useToast()
 
@@ -132,6 +139,74 @@ async function cargarPendientes() {
   }
 }
 onMounted(cargarPendientes)
+
+// ── Ciclo de compras: órdenes de compra (2026-12-22) ─────────────────────
+// La lista de "Por comprar" es la solicitud: se escogen varias y se pasan a una orden de compra
+// al proveedor. Lo pequeño de contado se sigue marcando "Ya lo compré" como siempre.
+const ajustes        = ref({ tope_aprobacion: 2000000, puede_aprobar: false, precio_en_recetas: false })
+const ordenes        = ref([])
+const filtroOrdenes  = ref('abiertas')
+const cargandoOrd    = ref(false)
+const seleccion      = ref(new Set())
+const nuevaOC        = ref(null)      // { solicitudes } cuando la hoja está abierta
+const ocAbierta      = ref(null)      // id
+const verEvaluacion  = ref(false)
+const editarTope     = ref(false)
+const topeNuevo      = ref(0)
+
+async function cargarOrdenes() {
+  cargandoOrd.value = true
+  try {
+    ordenes.value = (await getOrdenesCompra(filtroOrdenes.value)).data
+  } catch {
+    toast.error('No se pudieron cargar las órdenes de compra')
+  } finally {
+    cargandoOrd.value = false
+  }
+}
+watch([tab, filtroOrdenes], ([t]) => { if (t === 'ordenes') cargarOrdenes() }, { immediate: true })
+onMounted(async () => {
+  try { ajustes.value = (await getAjustesCompras()).data } catch { /* sin ajustes: valores de fábrica */ }
+  // Para el número de "por aprobar" en la pestaña aunque se abra en otra.
+  if (tab.value !== 'ordenes') cargarOrdenes()
+  // Un aviso de "OC-12 espera aprobación" abre la orden.
+  if (route.query.oc) { tab.value = 'ordenes'; ocAbierta.value = Number(route.query.oc) }
+})
+
+const porAprobar = computed(() => ordenes.value.filter(o => o.estado === 'por_aprobar').length)
+
+function alternar(c) {
+  const s = new Set(seleccion.value)
+  s.has(c.id) ? s.delete(c.id) : s.add(c.id)
+  seleccion.value = s
+}
+function pasarAOrden() {
+  nuevaOC.value = { solicitudes: pendientes.value.filter(c => seleccion.value.has(c.id)) }
+}
+function ocCreada(oc) {
+  nuevaOC.value = null
+  seleccion.value = new Set()
+  cargarPendientes()
+  tab.value = 'ordenes'
+  filtroOrdenes.value = 'abiertas'
+  cargarOrdenes()
+  ocAbierta.value = oc.id
+}
+function ocCambio() {
+  cargarOrdenes()
+  cargarPendientes()
+  if (historialCargado) cargarHistorial()
+}
+
+async function guardarTope() {
+  try {
+    ajustes.value = (await guardarAjustesCompras({ tope_aprobacion: Number(topeNuevo.value) || 0 })).data
+    editarTope.value = false
+    toast.success('Tope de aprobación guardado')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo guardar')
+  }
+}
 
 // ── Historial ─────────────────────────────────────────────────────────────
 const historial         = ref([])
@@ -316,7 +391,7 @@ async function guardarComprado() {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div :class="['max-w-lg mx-auto px-4 py-4', seleccion.size ? 'pb-40' : 'pb-24']">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
@@ -332,7 +407,14 @@ async function guardarComprado() {
         :class="['flex-1 text-sm font-semibold rounded-lg py-2 transition-colors', tab === 'pendientes' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
       >
         Por comprar
-        <span v-if="pendientes.length" class="ml-1 text-[10px] bg-amber-500 text-white rounded-full px-1.5 py-0.5">{{ pendientes.length }}</span>
+        <span v-if="pendientes.length" class="ml-1 text-xs bg-amber-500 text-white rounded-full px-1.5 py-0.5">{{ pendientes.length }}</span>
+      </button>
+      <button
+        @click="tab = 'ordenes'"
+        :class="['flex-1 text-sm font-semibold rounded-lg py-2 transition-colors', tab === 'ordenes' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']"
+      >
+        Órdenes
+        <span v-if="porAprobar" class="ml-1 text-xs bg-amber-500 text-white rounded-full px-1.5 py-0.5">{{ porAprobar }}</span>
       </button>
       <button
         @click="tab = 'historial'"
@@ -342,7 +424,7 @@ async function guardarComprado() {
       </button>
     </div>
 
-    <div class="relative mb-3">
+    <div v-if="tab !== 'ordenes'" class="relative mb-3">
       <MagnifyingGlassIcon class="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" />
       <input
         v-model="busqueda" placeholder="Buscar por lo que hay que comprar o por notas..."
@@ -353,7 +435,7 @@ async function guardarComprado() {
     <!-- ═══════════ PENDIENTES ═══════════ -->
     <template v-if="tab === 'pendientes'">
       <div class="flex items-center justify-between mb-3">
-        <p class="text-xs text-gray-400">Lo que hace falta comprar.</p>
+        <p class="text-xs text-gray-400">Lo que hace falta comprar. Marca varias para pedírselas a un proveedor.</p>
         <button
           @click="abrirNuevoPedido"
           class="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-xl hover:bg-blue-700 transition-colors shadow-sm shrink-0"
@@ -374,9 +456,12 @@ async function guardarComprado() {
       <p v-else-if="!pendientesFiltrados.length" class="text-center py-12 text-gray-400 text-sm">Nada pendiente coincide con "{{ busqueda }}".</p>
 
       <div v-else class="space-y-2.5">
-        <div v-for="c in pendientesFiltrados" :key="c.id" class="bg-white rounded-xl shadow-sm p-4">
+        <div v-for="c in pendientesFiltrados" :key="c.id"
+          :class="['bg-white rounded-xl shadow-sm p-4', seleccion.has(c.id) ? 'ring-2 ring-blue-500' : '']">
           <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
+            <input v-if="!c.orden_compra_id" type="checkbox" :checked="seleccion.has(c.id)" @change="alternar(c)"
+              class="mt-0.5 w-5 h-5 rounded shrink-0" :aria-label="'Pasar ' + c.item + ' a una orden de compra'" />
+            <div class="min-w-0 flex-1">
               <p class="font-semibold text-sm text-gray-800 truncate">
                 {{ c.item }}
                 <span v-if="c.cantidad" class="text-gray-400 font-normal">· {{ c.cantidad }}</span>
@@ -387,7 +472,7 @@ async function guardarComprado() {
               </p>
             </div>
             <button
-              v-if="auth.isSupervisor"
+              v-if="auth.isSupervisor && !c.orden_compra_id"
               @click="borrarPendiente(c)"
               class="p-1.5 text-gray-300 hover:text-red-600 transition-colors shrink-0"
               aria-label="Quitar"
@@ -395,13 +480,25 @@ async function guardarComprado() {
               <TrashIcon class="w-4 h-4" />
             </button>
           </div>
-          <button
+          <button v-if="c.orden_compra_id" @click="ocAbierta = c.orden_compra_id"
+            class="w-full mt-3 bg-blue-50 text-blue-700 text-xs font-semibold rounded-lg px-3 py-2 flex items-center justify-center gap-1.5">
+            <ClipboardDocumentListIcon class="w-4 h-4" /> En {{ c.orden_compra }} · {{ ESTADOS_OC[c.orden_compra_estado]?.texto ?? c.orden_compra_estado }}
+          </button>
+          <button v-else
             @click="abrirMarcarComprado(c)"
             class="w-full mt-3 bg-green-600 text-white text-xs font-semibold rounded-lg px-3 py-2 hover:bg-green-700 transition-colors flex items-center justify-center gap-1.5"
           >
             <CheckCircleIcon class="w-4 h-4" /> Ya lo compré
           </button>
         </div>
+      </div>
+
+      <div v-if="seleccion.size" class="fixed bottom-20 inset-x-0 z-40 px-4 flex justify-center pointer-events-none">
+        <button @click="pasarAOrden"
+          class="pointer-events-auto flex items-center gap-2 bg-blue-600 text-white text-sm font-semibold rounded-full px-5 py-3 shadow-lg">
+          <ClipboardDocumentListIcon class="w-5 h-5" />
+          Pasar {{ seleccion.size }} a orden de compra
+        </button>
       </div>
 
       <!-- Nuevo pedido -->
@@ -451,6 +548,64 @@ async function guardarComprado() {
           </div>
         </Transition>
       </Teleport>
+    </template>
+
+    <!-- ═══════════ ÓRDENES DE COMPRA ═══════════ -->
+    <template v-else-if="tab === 'ordenes'">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="flex gap-1.5" role="radiogroup" aria-label="Qué órdenes ver">
+          <button v-for="f in [{ v: 'abiertas', t: 'Abiertas' }, { v: 'cerradas', t: 'Cerradas' }]" :key="f.v" role="radio" :aria-checked="filtroOrdenes === f.v"
+            @click="filtroOrdenes = f.v"
+            :class="['rounded-full px-3 py-1 text-xs font-semibold', filtroOrdenes === f.v ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600']">{{ f.t }}</button>
+        </div>
+        <button @click="nuevaOC = { solicitudes: [] }"
+          class="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm shrink-0">
+          <PlusIcon class="w-4 h-4" /> Orden de compra
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <button @click="verEvaluacion = true" class="flex items-center gap-1 text-xs font-semibold text-blue-600 whitespace-nowrap">
+          <ChartBarIcon class="w-4 h-4" /> Proveedores
+        </button>
+        <button v-if="ajustes.puede_aprobar" @click="topeNuevo = ajustes.tope_aprobacion; editarTope = true"
+          class="flex items-center gap-1 text-xs font-semibold text-gray-500 whitespace-nowrap" aria-label="Cambiar desde cuánto se aprueba una orden de compra">
+          <Cog6ToothIcon class="w-4 h-4" /> Se aprueba desde {{ formatoPesos(ajustes.tope_aprobacion) }}
+        </button>
+      </div>
+
+      <div v-if="cargandoOrd" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-blue-500" /></div>
+      <div v-else-if="!ordenes.length" class="text-center py-12 px-6">
+        <ClipboardDocumentListIcon class="w-10 h-10 text-gray-300 mx-auto mb-3" />
+        <p class="text-gray-500 text-sm font-medium">{{ filtroOrdenes === 'abiertas' ? 'No hay órdenes de compra esperando mercancía.' : 'Todavía no hay órdenes cerradas.' }}</p>
+        <p v-if="filtroOrdenes === 'abiertas'" class="text-xs text-gray-400 mt-1">En "Por comprar" marca lo que vas a pedirle a un proveedor.</p>
+      </div>
+      <div v-else class="space-y-2.5">
+        <button v-for="o in ordenes" :key="o.id" @click="ocAbierta = o.id" class="w-full text-left bg-white rounded-xl shadow-sm p-4">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-bold text-sm text-gray-900">{{ o.referencia }}</span>
+                <span :class="['rounded-full px-2 py-0.5 text-xs font-semibold', ESTADOS_OC[o.estado]?.clase]">{{ ESTADOS_OC[o.estado]?.texto ?? o.estado }}</span>
+                <span v-if="o.atrasada" class="rounded-full px-2 py-0.5 text-xs font-semibold bg-red-100 text-red-700">Atrasada</span>
+              </div>
+              <p class="text-sm text-gray-700 truncate mt-0.5">{{ o.proveedor }}</p>
+              <p class="text-xs text-gray-500 truncate">{{ o.resumen_items.join(', ') }}<template v-if="o.renglones > 3"> y {{ o.renglones - 3 }} más</template></p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="font-bold text-sm text-gray-900 tabular-nums">{{ formatoPesos(o.total) }}</p>
+              <p v-if="o.saldo > 0" class="text-xs text-amber-700">debe {{ formatoPesos(o.saldo) }}</p>
+            </div>
+          </div>
+          <div v-if="['aprobada', 'parcial'].includes(o.estado)" class="mt-2 flex items-center gap-2">
+            <div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden">
+              <div class="h-full rounded-full bg-blue-500" :style="{ width: o.pct_recibido + '%' }" />
+            </div>
+            <span class="text-xs text-gray-500 shrink-0">
+              {{ o.pct_recibido }} %<template v-if="o.fecha_entrega"> · <span :class="o.atrasada ? 'text-red-600 font-semibold' : ''">para el {{ fechaCorta(o.fecha_entrega) }}</span></template>
+            </span>
+          </div>
+        </button>
+      </div>
     </template>
 
     <!-- ═══════════ HISTORIAL ═══════════ -->
@@ -513,7 +668,8 @@ async function guardarComprado() {
               </p>
             </div>
             <div class="text-right shrink-0">
-              <p class="font-bold text-sm text-gray-800">{{ formatoPesos(c.precio) }}</p>
+              <button v-if="c.orden_compra_id" @click="ocAbierta = c.orden_compra_id" class="text-xs font-semibold text-blue-600">Por {{ c.orden_compra }}</button>
+              <p v-else class="font-bold text-sm text-gray-800">{{ formatoPesos(c.precio) }}</p>
               <a v-if="c.factura_foto_url" :href="c.factura_foto_url" target="_blank" class="text-[11px] text-blue-600 hover:text-blue-700 flex items-center gap-0.5 justify-end mt-1">
                 <CameraIcon class="w-3 h-3" /> Factura
               </a>
@@ -615,6 +771,25 @@ async function guardarComprado() {
           </div>
         </div>
       </Transition>
+    </Teleport>
+    <NuevaOrdenCompra v-if="nuevaOC" :solicitudes="nuevaOC.solicitudes" @cerrar="nuevaOC = null" @creada="ocCreada" />
+    <OrdenCompraDetalle v-if="ocAbierta" :key="ocAbierta" :id="ocAbierta" :puede-aprobar="ajustes.puede_aprobar"
+      :puede-recetas="ajustes.precio_en_recetas" @cerrar="ocAbierta = null" @cambio="ocCambio" />
+    <EvaluacionProveedores v-if="verEvaluacion" @cerrar="verEvaluacion = false" />
+    <Teleport to="body">
+      <div v-if="editarTope" class="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center" @click.self="editarTope = false">
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-4 space-y-3 shadow-xl">
+          <div>
+            <h3 class="font-bold text-gray-900">Aprobación de órdenes de compra</h3>
+            <p class="text-xs text-gray-500">Una orden que pase de este total la aprueba un supervisor antes de mandarla al proveedor.</p>
+          </div>
+          <InputPesos v-model="topeNuevo" class="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <div class="flex gap-2">
+            <button @click="editarTope = false" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-lg py-2.5">Cancelar</button>
+            <button @click="guardarTope" class="flex-1 bg-blue-600 text-white text-sm font-semibold rounded-lg py-2.5">Guardar</button>
+          </div>
+        </div>
+      </div>
     </Teleport>
     <PickerMaterial v-if="pickerMat" titulo="Material comprado" subtitulo="Del catálogo de Costos" :inicial="compraActual?.item ?? ''"
       @elegir="m => { material = m; pickerMat = false }" @cerrar="pickerMat = false" />
