@@ -723,6 +723,8 @@ function destinoNotificacion(tipo, datos) {
   if (datos.es_cotizacion && datos.orden_id) {
     return { name: 'cotizacion-detalle', params: { id: datos.orden_id } }
   }
+  // Una pieza salió más cara que lo estimado (orden de producción, 2026-12-22): al informe de Costos.
+  if (tipo === 'costo_real_alto') return { name: 'costos', query: { tab: 'real' } }
   // Orden de compra (por aprobar, aprobada, recibida): se abre esa orden en Compras.
   if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
@@ -864,6 +866,7 @@ function tipoIcono(tipo) {
     compra_por_aprobar:         ShoppingCartIcon,
     compra_aprobada:            ShoppingCartIcon,
     compra_recibida:            ShoppingCartIcon,
+    costo_real_alto:            CurrencyDollarIcon,
   }
   return icons[tipo] ?? BellIcon
 }

@@ -398,4 +398,37 @@ class CicloDeComprasTest extends TestCase
         $gastos = \App\Services\Finanzas\FuenteGastos::porMes('2026-12', '2026-12');
         $this->assertEquals(18000, $gastos['2026-12']['compras']);
     }
+
+    // ── Sugerido para comprar (Fase 2 paso 4, 2026-12-22) ─────────────────
+
+    public function test_sugiere_lo_que_esta_bajo_el_minimo_segun_el_gasto_del_mes_y_lo_que_ya_viene(): void
+    {
+        // 12 libres, mínimo 20; en el último mes se gastaron 30 (y volvieron 5)
+        DB::table('materiales')->where('id', self::MADERA)->update(['existencia' => 15, 'apartado' => 3, 'stock_minimo' => 20]);
+        DB::table('material_movimientos')->insert([
+            ['material_id' => self::MADERA, 'tipo' => 'consumo', 'cantidad' => -35, 'saldo' => 0, 'created_at' => now()->subDays(10)],
+            ['material_id' => self::MADERA, 'tipo' => 'devolucion', 'cantidad' => 5, 'saldo' => 0, 'created_at' => now()->subDays(9)],
+            ['material_id' => self::MADERA, 'tipo' => 'consumo', 'cantidad' => -100, 'saldo' => 0, 'created_at' => now()->subDays(60)],
+        ]);
+
+        $r = $this->actingAs($this->compras())->getJson('/api/compras/sugerido')->assertOk()->json();
+        $this->assertCount(1, $r);
+        $this->assertSame('bajo_minimo', $r[0]['motivo']);
+        $this->assertEquals(30, $r[0]['gasto_mes']);
+        // 30 del mes + 20 de mínimo − 12 libres = 38
+        $this->assertEquals(38, $r[0]['sugerido']);
+
+        // Con una OC abierta de 100 ya no hace falta pedir
+        $this->oc();
+        $this->assertCount(0, $this->actingAs($this->compras())->getJson('/api/compras/sugerido')->json());
+    }
+
+    public function test_sugiere_lo_que_no_alcanza_para_lo_apartado_aunque_no_tenga_minimo(): void
+    {
+        DB::table('materiales')->where('id', self::MADERA)->update(['existencia' => 2, 'apartado' => 9, 'stock_minimo' => null]);
+
+        $r = $this->actingAs($this->compras())->getJson('/api/compras/sugerido')->assertOk()->json();
+        $this->assertSame('no_alcanza', $r[0]['motivo']);
+        $this->assertEquals(7, $r[0]['sugerido']);
+    }
 }

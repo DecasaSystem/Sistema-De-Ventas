@@ -33,6 +33,8 @@ import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPref
 import DevolucionesPendientes from '@/components/produccion/DevolucionesPendientes.vue'
 import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
+import OrdenProduccionHoja from '@/components/produccion/OrdenProduccionHoja.vue'
+import SugeridoFabricar from '@/components/produccion/SugeridoFabricar.vue'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
@@ -94,6 +96,9 @@ const produccionSeleccionada = ref(null)
 const nuevoEstado = ref('')
 const motivoRetraso = ref('')
 const modalLoading = ref(false)
+
+// La orden de producción de la pieza (OP-N, 2026-12-22): receta, pasos, lo gastado y el costo.
+const opAbierta = ref(null)
 
 // Cancelar una pieza de una orden: se pregunta qué pasa con el producto
 // (usuario, 2026-11-17). "sale_de_la_orden" = el cliente ya no lo quiere, deja
@@ -176,6 +181,14 @@ const PROCESOS_DISPONIBLES = computed(() => {
 })
 const showProcesos = ref(false)
 const showProducir = ref(false)
+// Qué fabricar para la Reserva (Fase 2 paso 4): de la lista se abre Producir ya lleno.
+const showSugerido     = ref(false)
+const producirInicial  = ref(null)
+function producirSugerido(p) {
+  showSugerido.value = false
+  producirInicial.value = { productos: [{ id: p.producto_id, nombre: p.producto, categoria: p.categoria }], cantidad: p.sugerido }
+  showProducir.value = true
+}
 const pasosSeleccionados = ref([]) // [{tipo_proceso, orden}] en orden de selección
 // Si los pasos marcados salieron de la plantilla del taller, de qué mueble.
 const pasosDePlantillaDe = ref(null)
@@ -911,7 +924,15 @@ onUnmounted(() => {
       </button>
       <button
         v-if="auth.gestionaProduccion"
-        @click="showProducir = true"
+        @click="showSugerido = true"
+        class="text-sm text-purple-700 font-medium px-3 py-1.5 rounded-lg border border-purple-200 hover:bg-purple-50 transition-colors flex items-center gap-1"
+        title="Lo que se vende y no alcanza, y lo que está bajo el mínimo de la Reserva"
+      >
+        Qué fabricar
+      </button>
+      <button
+        v-if="auth.gestionaProduccion"
+        @click="producirInicial = null; showProducir = true"
         class="text-sm text-white font-medium px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 transition-colors flex items-center gap-1"
         title="Fabricación interna sin orden: al terminar va a la Reserva o a despacho"
       >
@@ -1149,8 +1170,10 @@ onUnmounted(() => {
           </div>
 
           <!-- Fechas + días restantes -->
-          <div class="flex justify-between items-center text-xs pt-1 border-t border-gray-100">
-            <span class="text-gray-400">Compromiso: <span class="font-medium text-gray-600">{{ formatFecha(p.fecha_compromiso) }}</span></span>
+          <div class="flex justify-between items-center gap-2 text-xs pt-1 border-t border-gray-100">
+            <button v-if="!modoElegir" @click.stop="opAbierta = p.id" title="Orden de producción: receta, pasos y lo que se gastó"
+              class="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-gray-700 hover:bg-gray-200">OP-{{ p.id }}</button>
+            <span class="text-gray-400 mr-auto">Compromiso: <span class="font-medium text-gray-600">{{ formatFecha(p.fecha_compromiso) }}</span></span>
             <!-- Separado (2026-12-11): pagó sin fecha; el cliente avisa cuándo empezar. -->
             <span
               v-if="!p.fecha_compromiso && p.orden_item?.orden?.es_separado"
@@ -1270,6 +1293,8 @@ onUnmounted(() => {
         </div>
       </div>
     </Transition>
+
+    <OrdenProduccionHoja v-if="opAbierta" :key="opAbierta" :produccion-id="opAbierta" @cerrar="opAbierta = null" />
 
     <!-- Devolver al taller una pieza que ya salió de él -->
     <RegresarAlTallerModal
@@ -1418,8 +1443,11 @@ onUnmounted(() => {
     @cambiado="cargarTipos(true)"
   />
 
+  <SugeridoFabricar v-if="showSugerido" @cerrar="showSugerido = false" @producir="producirSugerido" />
+
   <ProducirModal
     :show="showProducir"
+    :inicial="producirInicial"
     @close="showProducir = false"
     @creada="refrescarEnElSitio"
   />

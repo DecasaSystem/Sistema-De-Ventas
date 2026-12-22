@@ -51,6 +51,8 @@ final class Permisos
         'produccion.ver'             => ['Ver el tablero del taller', 'Quien tiene Producción o algún paso asignado', null],
         'produccion.manejar'         => ['Arrancar, cancelar y mover piezas del taller', 'Supervisor o quien maneja Producción', null],
         'carga_trabajo.ver'          => ['Ver la carga de trabajo', 'Supervisor o quien ve Producción', null],
+        'produccion.consumo'         => ['Decir lo que de verdad se gastó en una pieza', 'Supervisor, quien maneja o ve Producción', null],
+        'produccion.ver_costo'       => ['Ver el costo real de las piezas contra el estimado', 'Supervisor o quien tiene Costos', null],
         'taller.configurar'          => ['Cambiar los procesos y sus categorías', 'Supervisor', null],
         'taller.prefabricados'       => ['Escoger los pasos que deja un prefabricado', 'Super admin (un supervisor si no hay ninguno)', null],
         'devoluciones.recoger'       => ['Recoger y recibir lo devuelto', 'Supervisor, Despacho o quien maneja Producción', null],
@@ -151,6 +153,9 @@ final class Permisos
             'produccion.manejar'         => $sup || $u->gestionaProduccion(),
             // CargaTrabajoController.
             'carga_trabajo.ver'          => $sup || $u->veProduccion(),
+            // OrdenProduccionController (orden de producción, 2026-12-22).
+            'produccion.consumo'         => $sup || $u->veProduccion() || $u->gestionaProduccion(),
+            'produccion.ver_costo'       => $sup || $u->tienePermiso('acceso_costos'),
             // TipoProcesoController.
             'taller.configurar'          => $sup,
             'taller.prefabricados',

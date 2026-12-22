@@ -444,6 +444,9 @@ class OrdenController extends Controller
             // "2026"— pasa como fecha valida y queda guardado, y luego
             // encabeza cualquier lista ordenada por entrega.
             'fecha_sugerida_vendedor'       => 'nullable|date|after:2020-01-01|before:2100-01-01',
+            // Para cuándo alcanzaba el taller cuando el vendedor prometió antes y lo confirmó
+            // (capacidad del taller, Fase 2 paso 5; 2026-12-22). Solo se anota.
+            'fecha_taller_sugerida'         => 'nullable|date|after:2020-01-01|before:2100-01-01',
             // Separado: pagó pero todavía no dice para cuándo (usuario, 2026-12-11).
             'es_separado'                   => 'nullable|boolean',
             'notas'                              => 'nullable|string|max:1000',
@@ -1045,6 +1048,12 @@ class OrdenController extends Controller
                 }
             }
 
+            // Prometió antes de lo que alcanza el taller y lo confirmó (Fase 2 paso 5): queda anotado.
+            $tallerAlcanza = ! empty($data['fecha_taller_sugerida']) && ! empty($data['fecha_sugerida_vendedor'])
+                && substr((string) $data['fecha_sugerida_vendedor'], 0, 10) < substr((string) $data['fecha_taller_sugerida'], 0, 10)
+                && \App\Support\Esquema::columna('ordenes', 'fecha_taller_sugerida')
+                ? substr((string) $data['fecha_taller_sugerida'], 0, 10) : null;
+
             // --- 2. Crear la orden (o rellenar el borrador que se sigue) ---
             $campos = [
                 // Única en la base: dos envíos iguales que lleguen a la vez no
@@ -1075,6 +1084,7 @@ class OrdenController extends Controller
                 // Lo que el vendedor le prometió al cliente pasa a ser la fecha
                 // de entrega de una vez (ver abajo, al crear los ítems).
                 'fecha_sugerida_vendedor' => $data['fecha_sugerida_vendedor'] ?? null,
+                ...($tallerAlcanza ? ['fecha_taller_sugerida' => $tallerAlcanza] : []),
                 ...(\App\Support\Esquema::columna('ordenes', 'es_separado') ? ['es_separado' => $esSeparado] : []),
                 'es_compartida'     => $data['es_compartida'] ?? false,
                 'covendedor_id'     => ($data['es_compartida'] ?? false) ? ($data['covendedor_id'] ?? null) : null,
@@ -1120,6 +1130,16 @@ class OrdenController extends Controller
                 $orden = $borrador;
             } else {
                 $orden = Orden::create($campos);
+            }
+
+            if ($tallerAlcanza && \App\Support\Esquema::tabla('orden_mensajes')) {
+                $dia = fn ($f) => \Carbon\Carbon::parse($f)->locale('es')->isoFormat('D [de] MMMM');
+                \App\Models\OrdenMensaje::delSistema([
+                    'orden_id'   => $orden->id,
+                    'usuario_id' => $request->user()->id,
+                    'mensaje'    => 'Se prometió para el ' . $dia($data['fecha_sugerida_vendedor']) . ' y el taller alcanzaba para el '
+                        . $dia($tallerAlcanza) . '. Quien vendió lo confirmó así.',
+                ]);
             }
 
             // Los ítems que ya tenía el borrador, para actualizarlos en su sitio.

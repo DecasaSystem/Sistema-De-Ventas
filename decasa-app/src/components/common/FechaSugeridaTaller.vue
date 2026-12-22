@@ -20,14 +20,14 @@ const props = defineProps({
   muebles: { type: Array, default: null },     // [{ tipo, producto_id, medida, cantidad }]
   fecha: { type: String, default: '' },        // la que está puesta
 })
-const emit = defineEmits(['usar'])
+const emit = defineEmits(['usar', 'sugerida'])
 
 const sugerida = ref(null)
 let pedido = 0
 
 watch(() => props.muebles ? JSON.stringify(props.muebles) : [...new Set(props.tipos)].sort().join(','), async (llave) => {
   const yo = ++pedido
-  if (!llave || llave === '[]') { sugerida.value = null; return }
+  if (!llave || llave === '[]') { sugerida.value = null; emit('sugerida', null); return }
   try {
     const params = props.muebles ? { muebles: props.muebles } : { tipos: llave.split(',') }
     const { data } = await api.get('/calendario/fecha-sugerida', { params, silencioso: true })
@@ -35,6 +35,8 @@ watch(() => props.muebles ? JSON.stringify(props.muebles) : [...new Set(props.ti
   } catch {
     if (yo === pedido) sugerida.value = null
   }
+  // Para que Nueva orden pida confirmar si se promete antes (2026-12-22).
+  if (yo === pedido) emit('sugerida', sugerida.value)
 }, { immediate: true })
 
 const antes = computed(() => !!(sugerida.value && props.fecha && props.fecha < sugerida.value.fecha))
@@ -57,7 +59,7 @@ const detalle = computed(() => {
       🪵 Hay {{ sugerida.con_prefabricado.hay }} en Prefabricados hasta {{ sugerida.con_prefabricado.hasta }}:
       se cuentan {{ sugerida.con_prefabricado.de - sugerida.con_prefabricado.pasos_hechos }} de {{ sugerida.con_prefabricado.de }} pasos.
     </p>
-    <p v-if="antes" class="mt-0.5">La fecha prometida es antes: puede quedar atrasada.</p>
+    <p v-if="antes" class="mt-0.5">La fecha prometida es antes: puede quedar atrasada. Al crear la orden se pide confirmar y queda anotado.</p>
     <button
       v-if="!fecha || antes" type="button" @click="emit('usar', sugerida.fecha)"
       class="mt-1 font-semibold text-blue-600 underline underline-offset-2"

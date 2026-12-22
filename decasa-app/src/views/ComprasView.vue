@@ -12,6 +12,7 @@ import { confirmar } from '@/composables/useConfirmar'
 import { getCompras, crearCompra, marcarComprado, eliminarCompra, getOrdenesCompra, getAjustesCompras, guardarAjustesCompras } from '@/api/compras'
 import { useRoute } from 'vue-router'
 import NuevaOrdenCompra from '@/components/compras/NuevaOrdenCompra.vue'
+import SugeridoComprar from '@/components/compras/SugeridoComprar.vue'
 import OrdenCompraDetalle from '@/components/compras/OrdenCompraDetalle.vue'
 import EvaluacionProveedores from '@/components/compras/EvaluacionProveedores.vue'
 import { ESTADOS_OC, fechaCorta } from '@/components/compras/comprasUtil'
@@ -183,10 +184,16 @@ function alternar(c) {
 function pasarAOrden() {
   nuevaOC.value = { solicitudes: pendientes.value.filter(c => seleccion.value.has(c.id)) }
 }
+// Lo sugerido para comprar (Fase 2 paso 4): los materiales marcados arrancan la orden.
+const refSugerido = ref(null)
+function pasarSugeridos(lista) {
+  nuevaOC.value = { solicitudes: [], sugeridos: lista }
+}
 function ocCreada(oc) {
   nuevaOC.value = null
   seleccion.value = new Set()
   cargarPendientes()
+  refSugerido.value?.cargar()
   tab.value = 'ordenes'
   filtroOrdenes.value = 'abiertas'
   cargarOrdenes()
@@ -443,6 +450,8 @@ async function guardarComprado() {
           <PlusIcon class="w-4 h-4" /> Necesito comprar algo
         </button>
       </div>
+
+      <SugeridoComprar ref="refSugerido" @pasar="pasarSugeridos" />
 
       <div v-if="cargandoPend" class="flex justify-center py-12">
         <IconoS class="w-8 h-8 text-blue-500" />
@@ -772,7 +781,7 @@ async function guardarComprado() {
         </div>
       </Transition>
     </Teleport>
-    <NuevaOrdenCompra v-if="nuevaOC" :solicitudes="nuevaOC.solicitudes" @cerrar="nuevaOC = null" @creada="ocCreada" />
+    <NuevaOrdenCompra v-if="nuevaOC" :solicitudes="nuevaOC.solicitudes" :sugeridos="nuevaOC.sugeridos ?? []" @cerrar="nuevaOC = null" @creada="ocCreada" />
     <OrdenCompraDetalle v-if="ocAbierta" :key="ocAbierta" :id="ocAbierta" :puede-aprobar="ajustes.puede_aprobar"
       :puede-recetas="ajustes.precio_en_recetas" @cerrar="ocAbierta = null" @cambio="ocCambio" />
     <EvaluacionProveedores v-if="verEvaluacion" @cerrar="verEvaluacion = false" />

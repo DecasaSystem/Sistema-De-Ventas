@@ -13,6 +13,7 @@ export const accionOrdenCompra   = (id, accion, payload = {}) => api.post(`/comp
 export const recibirOrdenCompra  = (id, payload) => api.post(`/compras/ordenes/${id}/recibir`, payload)
 export const facturaOrdenCompra  = (id, payload) => api.post(`/compras/ordenes/${id}/facturas`, payload)
 export const getMaterialesCompra = () => api.get('/compras/materiales')
+export const getSugeridoComprar  = () => api.get('/compras/sugerido')
 export const getPreciosMaterial  = (id) => api.get(`/compras/materiales/${id}/precios`)
 export const getEvaluacion       = () => api.get('/compras/proveedores/evaluacion')
 export const getAjustesCompras   = () => api.get('/compras/ajustes')

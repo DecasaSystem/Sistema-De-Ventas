@@ -173,6 +173,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/calendario', [\App\Http\Controllers\CalendarioController::class, 'index']);
     // Fecha prometida sugerida por lo que tarda el taller (PlantillasTaller).
     Route::get('/calendario/fecha-sugerida', [\App\Http\Controllers\CalendarioController::class, 'fechaSugerida']);
+    // Capacidad del taller por paso (Fase 2 paso 5, 2026-12-22): ritmo real o ajustado en Gestión.
+    Route::get('/taller/capacidad', [\App\Http\Controllers\CapacidadTallerController::class, 'index']);
+    Route::put('/taller/capacidad', [\App\Http\Controllers\CapacidadTallerController::class, 'guardar']);
 
     // Bitácora de auditoría (auditoría ERP 2026-12-21): solo lectura, la regla de
     // quién la ve está en el controlador (super admin; supervisores si no hay ninguno).
@@ -376,6 +379,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'ajustes']);
         Route::put('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'guardarAjustes']);
         Route::get('/compras/materiales',                 [\App\Http\Controllers\OrdenCompraController::class, 'materiales']);
+        // Lo sugerido para comprar (Fase 2 paso 4, 2026-12-22).
+        Route::get('/compras/sugerido',                   [\App\Http\Controllers\ReabastecimientoController::class, 'materiales']);
         Route::get('/compras/materiales/{id}/precios',    [\App\Http\Controllers\OrdenCompraController::class, 'precios'])->whereNumber('id');
         Route::get('/compras/proveedores/evaluacion',     [\App\Http\Controllers\OrdenCompraController::class, 'evaluacion']);
         Route::get('/compras/ordenes',                    [\App\Http\Controllers\OrdenCompraController::class, 'index']);
@@ -851,6 +856,16 @@ Route::middleware('auth:sanctum')->group(function () {
     // Carga de trabajo: órdenes por entregar, piezas sin arrancar, cola de
     // cada paso. Solo lee (ver App\Services\CargaDeTrabajo).
     Route::get('/carga-trabajo', [\App\Http\Controllers\CargaTrabajoController::class, 'index']);
+
+    // Orden de producción de cada pieza, lo que de verdad se gastó y el costo real contra el
+    // estimado (auditoría ERP, Fase 2 paso 3; 2026-12-22). Los permisos los revisa el controlador.
+    Route::get('/produccion/{id}/orden-produccion',     [\App\Http\Controllers\OrdenProduccionController::class, 'show'])->whereNumber('id');
+    Route::get('/produccion/{id}/orden-produccion/pdf', [\App\Http\Controllers\OrdenProduccionController::class, 'pdf'])->whereNumber('id');
+    Route::get('/produccion/sugerido',                  [\App\Http\Controllers\ReabastecimientoController::class, 'fabricar']);
+    Route::get('/produccion/materiales',                [\App\Http\Controllers\OrdenProduccionController::class, 'materiales']);
+    Route::post('/produccion/{id}/consumo',             [\App\Http\Controllers\OrdenProduccionController::class, 'consumo'])->whereNumber('id');
+    Route::get('/costos/costo-real',                    [\App\Http\Controllers\OrdenProduccionController::class, 'informe']);
+    Route::put('/costos/costo-real/ajustes',            [\App\Http\Controllers\OrdenProduccionController::class, 'guardarAjustes']);
 
     // Producción — flujo de pasos (ebanista y tapicero-supervisor)
     Route::get('/produccion/mis-pasos',                        [ProduccionController::class, 'misPasos']);

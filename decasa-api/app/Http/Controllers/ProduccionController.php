@@ -405,7 +405,26 @@ class ProduccionController extends Controller
             $this->cerrarProduccion($produccion, $orden, $usuario, $productoNombre, $vendedorId);
         }
 
-        return response()->json(['message' => 'Paso completado.']);
+        return response()->json([
+            'message'       => 'Paso completado.',
+            // Orden de producción (2026-12-22): si con este paso el taller terminó la pieza, la
+            // pantalla abre "¿Qué se gastó?" con la receta llena. Cerrar el despacho no lo pide.
+            'pedir_consumo' => $paso->tipo_proceso !== ProduccionPaso::DESPACHO ? $this->pedirConsumo($produccion) : null,
+        ]);
+    }
+
+    /** El id de la pieza si ya se puede decir lo que gastó y nadie lo ha dicho; si no, null. */
+    private function pedirConsumo(Produccion $produccion): ?int
+    {
+        try {
+            $p = Produccion::with('ordenItem')->find($produccion->id);
+            if (! $p || ! \App\Support\Esquema::columna('produccion', 'consumo_confirmado_at') || $p->consumo_confirmado_at) return null;
+            if (\App\Services\Produccion\OrdenDeProduccion::porQueNoConfirmar($p) !== null) return null;
+
+            return \App\Services\Produccion\OrdenDeProduccion::planeado($p) ? (int) $p->id : null;
+        } catch (\Throwable $e) {
+            return null;   // nunca frena cerrar un paso
+        }
     }
 
     /**

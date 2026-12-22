@@ -216,6 +216,7 @@ class ExistenciasDeMaterialesTest extends TestCase
             $t->boolean('precio_material_actualizado')->default(false); $t->timestamps();
         });
         (include base_path('database/migrations/2026_12_22_000001_existencias_de_materiales.php'))->up();
+        (include base_path('database/migrations/2026_12_24_000001_orden_de_produccion_y_costo_real.php'))->up();
 
         $this->completarEsquemaDeEntregas();
 
@@ -531,4 +532,149 @@ class ExistenciasDeMaterialesTest extends TestCase
         $this->assertEquals(1000, (float) $m->precio_unitario);
     }
 
+    // ── Orden de producción, consumo real y costo real (Fase 2 paso 3, 2026-12-22) ──────────
+
+    private function taller(): Usuario
+    {
+        return Usuario::create([
+            'nombre' => 'Tapicero', 'email' => 't@d.com', 'password' => 'x', 'rol' => 'operario',
+            'acceso_produccion' => true, 'created_at' => now(),
+        ]);
+    }
+
+    /** Dos sofás vendidos, con la mano de obra en la receta general (100.000 por sofá). */
+    private function dosSofas(): Produccion
+    {
+        $this->recetas();
+        DB::table('fichas_tecnicas')->where('id', 1)->update(['costo_mano_obra' => 100000]);
+        $this->automatico();
+        $this->vender([$this->itemAFabricar(2)])->assertCreated();
+
+        return Produccion::first();
+    }
+
+    private function gastado(array $lineas, ?Usuario $u = null)
+    {
+        return $this->actingAs($u ?? $this->taller())->postJson('/api/produccion/' . Produccion::first()->id . '/consumo', ['lineas' => $lineas]);
+    }
+
+    public function test_la_orden_de_produccion_trae_la_receta_y_la_plata_solo_a_costos(): void
+    {
+        $p = $this->dosSofas();
+
+        $r = $this->actingAs($this->taller())->getJson("/api/produccion/{$p->id}/orden-produccion")->assertOk()
+            ->assertJsonPath('referencia', 'OP-' . $p->id)
+            ->assertJsonPath('puede_confirmar', false);
+        $plan = collect($r->json('planeado'))->keyBy('descripcion');
+        $this->assertEquals(20, $plan['MADERA PINO']['cantidad']);
+        $this->assertEquals(4, $plan['ESPUMA 26']['cantidad']);
+        $this->assertEquals(2, $plan['PEGANTE']['cantidad']);
+        $this->assertArrayNotHasKey('costos', $r->json());
+        $this->assertArrayNotHasKey('precio_receta', $r->json('planeado.0'));
+
+        $this->actingAs($this->costos())->getJson("/api/produccion/{$p->id}/orden-produccion")->assertOk()
+            ->assertJsonPath('costos.estimado', 1000000);
+    }
+
+    public function test_antes_de_terminar_no_se_dice_lo_gastado_y_el_vendedor_no_puede(): void
+    {
+        $this->dosSofas();
+        $this->gastado([['material_id' => self::MADERA, 'cantidad' => 20]])->assertStatus(422);
+        Produccion::first()->update(['estado' => 'pendiente_despachador']);
+        $this->gastado([['material_id' => self::MADERA, 'cantidad' => 20]], $this->vendedor())->assertForbidden();
+    }
+
+    public function test_lo_gastado_antes_de_salir_cambia_lo_apartado_y_eso_es_lo_que_se_descuenta(): void
+    {
+        $this->dosSofas();
+        Produccion::first()->update(['estado' => 'pendiente_despachador']);
+
+        // Se gastaron 4 tablas más; la espuma igual; el pegante igual
+        $this->gastado([
+            ['material_id' => self::MADERA, 'cantidad' => 24],
+            ['material_id' => self::ESPUMA, 'cantidad' => 4],
+            ['material_id' => self::PEGANTE, 'cantidad' => 2],
+        ])->assertOk()->assertJsonPath('consumo_confirmado', true);
+
+        $this->assertEquals(24, (float) $this->mat(self::MADERA)->apartado);
+        $this->assertEquals(100, (float) $this->mat(self::MADERA)->existencia);
+
+        // Editar la orden no lo devuelve a la receta
+        ConsumoMateriales::sincronizarOrden(Orden::first());
+        $this->assertEquals(24, (float) $this->mat(self::MADERA)->apartado);
+
+        Produccion::first()->update(['estado' => 'listo', 'fecha_real' => now()->toDateString()]);
+        $this->assertEquals(76, (float) $this->mat(self::MADERA)->existencia);
+        $this->assertEquals(0, (float) $this->mat(self::MADERA)->apartado);
+
+        // Costo real: 24 × 1.000 + 4 × 50.000 + 2 × 30.000 de materiales + 200.000 de mano de obra
+        $p = Produccion::first();
+        $this->assertEquals(284000, (float) $p->costo_materiales_real);
+        $this->assertEquals(200000, (float) $p->costo_mano_obra);
+        $this->assertEquals(484000, (float) $p->costo_real);
+        $this->assertEquals(1000000, (float) $p->costo_estimado);
+        $this->assertSame(0, DB::table('notificaciones')->where('tipo', 'costo_real_alto')->count());
+    }
+
+    public function test_despues_de_descontar_se_mueve_la_diferencia_y_avisa_si_sale_caro(): void
+    {
+        $this->dosSofas();
+        // El estimado es el costo congelado el día de la venta: 100.000 por sofá (200.000 los dos)
+        DB::table('orden_items')->update(['costo_unitario' => 100000]);
+        $jefa = $this->jefe();
+        Produccion::first()->update(['estado' => 'listo', 'fecha_real' => now()->toDateString()]);
+        $this->assertEquals(80, (float) $this->mat(self::MADERA)->existencia);
+        $this->assertEquals(6, (float) $this->mat(self::ESPUMA)->existencia);
+
+        // Sobraron 2 de madera y se gastaron 2 espumas más; el pegante no vino en la lista (0)
+        $this->gastado([
+            ['material_id' => self::MADERA, 'cantidad' => 18],
+            ['material_id' => self::ESPUMA, 'cantidad' => 6],
+        ])->assertOk();
+
+        $this->assertEquals(82, (float) $this->mat(self::MADERA)->existencia);
+        $this->assertEquals(4, (float) $this->mat(self::ESPUMA)->existencia);
+        $this->assertSame('devolucion', DB::table('material_movimientos')->where('material_id', self::MADERA)->orderByDesc('id')->value('tipo'));
+        $this->assertEquals(0, (float) DB::table('produccion_consumos')->where('material_id', self::PEGANTE)->value('cantidad'));
+
+        // 18.000 + 300.000 + 200.000 de mano de obra = 518.000 contra 200.000: aviso a la supervisora
+        $this->assertEquals(518000, (float) Produccion::first()->costo_real);
+        $this->assertSame(1, DB::table('notificaciones')->where('tipo', 'costo_real_alto')->where('usuario_id', $jefa->id)->count());
+
+        // Corregir otra vez: se mueve solo la diferencia y no se vuelve a avisar
+        $this->gastado([
+            ['material_id' => self::MADERA, 'cantidad' => 20],
+            ['material_id' => self::ESPUMA, 'cantidad' => 6],
+        ])->assertOk();
+        $this->assertEquals(80, (float) $this->mat(self::MADERA)->existencia);
+        $this->assertSame(1, DB::table('notificaciones')->where('tipo', 'costo_real_alto')->where('usuario_id', $jefa->id)->count());
+    }
+
+    public function test_apagado_lo_gastado_solo_queda_para_el_costo(): void
+    {
+        $this->recetas();
+        $this->vender([$this->itemAFabricar(1)])->assertCreated();
+        Produccion::first()->update(['estado' => 'listo', 'fecha_real' => now()->toDateString()]);
+
+        $this->gastado([['material_id' => self::MADERA, 'cantidad' => 15]])->assertOk();
+        $this->assertEquals(100, (float) $this->mat(self::MADERA)->existencia);
+        $this->assertSame(0, DB::table('material_movimientos')->count());
+        $this->assertEquals(15000, (float) Produccion::first()->costo_materiales_real);
+    }
+
+    public function test_el_informe_compara_lo_real_con_lo_estimado_y_solo_lo_ve_costos(): void
+    {
+        $this->dosSofas();
+        Produccion::first()->update(['estado' => 'pendiente_despachador']);
+        $this->gastado([['material_id' => self::MADERA, 'cantidad' => 20], ['material_id' => self::ESPUMA, 'cantidad' => 4]])->assertOk();
+
+        $r = $this->actingAs($this->costos())->getJson('/api/costos/costo-real')->assertOk()
+            ->assertJsonPath('total.piezas', 1)
+            ->assertJsonPath('ordenes.0.referencia', 'OP-' . Produccion::first()->id)
+            ->assertJsonPath('por_producto.0.producto', 'SOFA ROMA');
+        // 20.000 + 200.000 + 200.000 = 420.000 contra 1.000.000: −58 %
+        $this->assertEquals(-58, $r->json('total.variacion_pct'));
+
+        $this->actingAs($this->taller())->getJson('/api/costos/costo-real')->assertForbidden();
+    }
 }

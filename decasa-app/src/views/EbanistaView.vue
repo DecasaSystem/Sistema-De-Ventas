@@ -13,6 +13,7 @@ import { useRealtime } from '@/composables/useRealtime'
 import { usePasosStore } from '@/stores/pasos'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PasoTrabajadoresModal from '@/components/produccion/PasoTrabajadoresModal.vue'
+import ConsumoRealHoja from '@/components/produccion/ConsumoRealHoja.vue'
 import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
 
@@ -33,6 +34,8 @@ const loading = ref(true)
 const completandoId = ref(null)
 const mostrarModal   = ref(false)
 const pasoConfirmar  = ref(null)
+// La pieza a la que se le pregunta "¿Qué se gastó?" al terminar el taller (2026-12-22)
+const consumoDe      = ref(null)
 // 'empezar' = sólo apuntar quién lo está haciendo · 'terminar' = cerrar el paso
 const modoModal      = ref('terminar')
 const guardandoModal = ref(false)
@@ -149,7 +152,7 @@ async function guardarTrabajadores(trabajadores, extra = {}) {
     if (modoModal.value === 'terminar') {
       completandoId.value = paso.id
       const destino = extra?.destino_final || null
-      await completarPaso(paso.id, {
+      const { data: res } = await completarPaso(paso.id, {
         trabajadores,
         ...(destino ? { destino_final: destino } : {}),
         ...(destino === 'prefabricado' ? { prefabricado_id: extra.prefabricado_id } : {}),
@@ -165,6 +168,9 @@ async function guardarTrabajadores(trabajadores, extra = {}) {
       toast.success('Trabajadores asignados.')
     }
     mostrarModal.value = false
+    // Orden de producción (2026-12-22): si con este paso el taller terminó la pieza, se pregunta
+    // qué se gastó (la receta viene llena). Se puede dejar para después desde la OP.
+    if (modoModal.value === 'terminar' && res?.pedir_consumo) consumoDe.value = res.pedir_consumo
     // Quien tiene varios pasos abiertos suele estar a media pantalla: cerrar
     // uno no debe devolverlo al principio para buscar el siguiente.
     //
@@ -682,6 +688,7 @@ onMounted(async () => {
       @guardar="guardarTrabajadores"
     />
 
+    <ConsumoRealHoja v-if="consumoDe" :key="consumoDe" :produccion-id="consumoDe" @cerrar="consumoDe = null" @guardado="consumoDe = null" />
   </div>
 </template>
 

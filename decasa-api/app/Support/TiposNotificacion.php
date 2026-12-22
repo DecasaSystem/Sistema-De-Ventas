@@ -164,6 +164,11 @@ class TiposNotificacion
             'descripcion' => 'Gastos por vencer y el resumen financiero del mes.',
             'tipos'       => ['finanzas'],
         ],
+        'costos' => [
+            'nombre'      => 'Costo real',
+            'descripcion' => 'Cuando una pieza del taller sale más cara que lo estimado en su receta.',
+            'tipos'       => ['costo_real_alto'],
+        ],
         'compras' => [
             'nombre'      => 'Compras',
             'descripcion' => 'Órdenes de compra que esperan aprobación, las aprobadas o devueltas, y lo que llegó del proveedor.',
@@ -311,6 +316,7 @@ class TiposNotificacion
             'comisiones'       => (bool) $u->acceso_comisiones,
             'finanzas'         => (bool) $u->acceso_finanzas,
             'compras'          => (bool) ($u->acceso_compras ?? false),
+            'costos'           => (bool) ($u->acceso_costos ?? false),
             default            => true,
         };
     }

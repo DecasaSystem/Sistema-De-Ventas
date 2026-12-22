@@ -103,6 +103,7 @@ class Orden extends Model
         'anticipo_pct',
         'notas',
         'fecha_sugerida_vendedor',
+        'fecha_taller_sugerida',   // prometió antes de lo que alcanzaba el taller (2026-12-22)
         'es_compartida',
         // FV2 cuya comisión no se divide por 1,19 (ver la migración fv2_sin_descontar_iva).
         'sin_descontar_iva',
@@ -232,6 +233,7 @@ class Orden extends Model
             'cotizada_en'      => 'datetime',
             'cotizacion_valida_hasta' => 'date',
             'fecha_sugerida_vendedor' => 'date',
+            'fecha_taller_sugerida'   => 'date',
         ];
     }
 

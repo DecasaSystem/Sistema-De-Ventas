@@ -151,6 +151,10 @@ class ConsumoMateriales
         $debe = ! in_array($orden->estado, self::ORDEN_SIN_RESERVA, true)
             && $item->estaVivo()
             && ! ($produccion && $produccion->estado === 'cancelado');
+
+        // El taller ya dijo lo que de verdad gastó (orden de producción, 2026-12-22): lo apartado
+        // es eso y no la receta. Editar la orden no lo devuelve a la receta.
+        if ($debe && $produccion && self::consumoConfirmado($produccion)) return;
         $quiere = $debe ? self::necesidadDe($item) : null;
 
         if (self::igual($vivas, $quiere)) return;
@@ -183,6 +187,7 @@ class ConsumoMateriales
         if (in_array($p->estado, [...self::PRODUCCION_TERMINADA, 'cancelado'], true)) return;
 
         $vivas  = self::vivas('produccion_id', (int) $p->id);
+        if (self::consumoConfirmado($p)) return;
         $quiere = self::necesidadDeProduccion($p);
         if (self::igual($vivas, $quiere)) return;
         self::liberar($vivas);
@@ -197,6 +202,74 @@ class ConsumoMateriales
     public static function liberarProduccion(int $produccionId): void
     {
         if (self::activo()) self::liberar(self::vivas('produccion_id', $produccionId));
+    }
+
+    // ── Consumo real (orden de producción, 2026-12-22) ─────────────────────
+
+    /**
+     * El taller confirmó lo que de verdad gastó una pieza (OrdenDeProduccion::confirmarConsumo).
+     * $real = material_id => cantidad, solo materiales que llevan existencias.
+     *
+     * - Si la pieza todavía tiene material apartado (no ha salido del taller), lo apartado pasa a
+     *   ser lo real: al terminarla se descuenta eso y no la receta.
+     * - Si ya se descontó, se mueve solo la diferencia con lo que el libro dice que se le
+     *   descontó a esta pieza: lo que gastó de más sale como consumo, lo que sobró vuelve como
+     *   devolución (al costo promedio, sin moverlo).
+     *
+     * Con lo automático apagado no se mueve nada: las existencias se llevan a mano y el consumo
+     * real queda solo para el costo.
+     *
+     * @return array<int, float>  material_id => cantidad movida (+ salió, − volvió)
+     */
+    public static function ajustarAlConsumoReal(Produccion $p, array $real, ?int $fichaId, string $detalle): array
+    {
+        if (! self::activo()) return [];
+
+        $duenio = $p->orden_item_id ? ['orden_item_id' => (int) $p->orden_item_id] : ['produccion_id' => (int) $p->id];
+        $col    = array_key_first($duenio);
+        $vivas  = self::vivas($col, $duenio[$col]);
+        $real   = array_filter(array_map(fn ($c) => round((float) $c, 4), $real), fn ($c) => $c > 0);
+
+        if ($vivas->isNotEmpty() && ! in_array($p->estado, self::PRODUCCION_TERMINADA, true)) {
+            self::liberar($vivas);
+            if ($real) self::reservar($duenio, ['ficha_id' => $fichaId, 'lineas' => $real, 'detalle' => mb_substr($detalle, 0, 200)]);
+            return [];
+        }
+        // Terminada con algo apartado todavía (dos ganchos a la vez): primero se descuenta eso.
+        if ($vivas->isNotEmpty()) self::consumir($vivas);
+
+        $ya = self::yaDescontado($p);
+        $ordenId = $p->orden_item_id ? DB::table('orden_items')->where('id', $p->orden_item_id)->value('orden_id') : null;
+        $extra = ['orden_id' => $ordenId, 'orden_item_id' => $p->orden_item_id, 'produccion_id' => $p->orden_item_id ? null : $p->id];
+        $movido = [];
+        foreach (array_unique([...array_keys($real), ...array_keys($ya)]) as $materialId) {
+            $dif = round(($real[$materialId] ?? 0) - ($ya[$materialId] ?? 0), 4);
+            if (abs($dif) < 0.00005) continue;
+            $dif > 0
+                ? MovimientoMaterial::consumo((int) $materialId, $dif, 'Consumo real: ' . $detalle, $extra)
+                : MovimientoMaterial::devolucion((int) $materialId, -$dif, 'Sobró (consumo real): ' . $detalle, $extra);
+            $movido[(int) $materialId] = $dif;
+        }
+
+        return $movido;
+    }
+
+    /** Lo que el libro de materiales dice que ya se le descontó a esta pieza (consumos − devoluciones). */
+    public static function yaDescontado(Produccion $p): array
+    {
+        if (! Schema::hasTable('material_movimientos')) return [];
+        $q = DB::table('material_movimientos')->whereIn('tipo', ['consumo', 'devolucion']);
+        $p->orden_item_id
+            ? $q->where('orden_item_id', $p->orden_item_id)
+            : $q->where('produccion_id', $p->id)->whereNull('orden_item_id');
+
+        return $q->groupBy('material_id')->selectRaw('material_id, -SUM(cantidad) AS c')->pluck('c', 'material_id')
+            ->map(fn ($c) => round((float) $c, 4))->filter(fn ($c) => abs($c) > 0.00005)->all();
+    }
+
+    private static function consumoConfirmado(Produccion $p): bool
+    {
+        return Esquema::columna('produccion', 'consumo_confirmado_at') && $p->consumo_confirmado_at !== null;
     }
 
     // ── Privados ─────────────────────────────────────────────────────────────

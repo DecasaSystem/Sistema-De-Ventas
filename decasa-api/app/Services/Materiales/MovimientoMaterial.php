@@ -40,6 +40,15 @@ class MovimientoMaterial
         return self::mover($materialId, 'consumo', -abs($cantidad), null, $motivo, $extra);
     }
 
+    /**
+     * Vuelve material que una pieza no gastó (consumo real menor que lo descontado, orden de
+     * producción 2026-12-22). Entra al costo promedio de ese momento: no lo mueve.
+     */
+    public static function devolucion(int $materialId, float $cantidad, ?string $motivo, array $extra = []): array
+    {
+        return self::mover($materialId, 'devolucion', abs($cantidad), null, $motivo, $extra);
+    }
+
     /** Se contó lo que hay: la diferencia con el sistema queda como movimiento. */
     public static function conteo(int $materialId, float $contado, ?string $motivo, array $extra = []): array
     {
@@ -72,7 +81,8 @@ class MovimientoMaterial
                 'material_id'    => $m->id,
                 'tipo'           => $tipo,
                 'cantidad'       => round($cantidad, 4),
-                'costo_unitario' => $cantidad > 0 ? $costo : $promedio,
+                // Una devolución entra sin costo propio: vale lo que vale el promedio.
+                'costo_unitario' => $cantidad > 0 && $tipo !== 'devolucion' ? $costo : $promedio,
                 'saldo'          => $saldo,
                 'costo_promedio' => $promedio,
                 'motivo'         => $motivo !== null ? mb_substr($motivo, 0, 200) : null,

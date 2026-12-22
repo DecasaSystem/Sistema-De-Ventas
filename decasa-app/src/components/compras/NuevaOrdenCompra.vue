@@ -17,6 +17,8 @@ import { pesos, cantidad, numero, cantidadDeTexto } from './comprasUtil'
 
 const props = defineProps({
   solicitudes: { type: Array, default: () => [] },
+  // Lo sugerido para comprar (Fase 2 paso 4): [{ material_id, sugerido, proveedor_id }]
+  sugeridos:   { type: Array, default: () => [] },
 })
 const emit = defineEmits(['cerrar', 'creada'])
 const toast = useToast()
@@ -55,7 +57,12 @@ onMounted(async () => {
   }
   renglones.value = props.solicitudes.length
     ? props.solicitudes.map(s => renglon({ compra_id: s.id, descripcion: s.item, cantidad: String(cantidadDeTexto(s.cantidad)), material_id: s.material_id ?? null }))
-    : [renglon()]
+    : props.sugeridos.length
+      ? props.sugeridos.map(s => renglon({ material_id: s.material_id, cantidad: String(s.sugerido) }))
+      : [renglon()]
+  // Si todo lo sugerido se le compró la última vez al mismo proveedor, ya viene escogido.
+  const provs = [...new Set(props.sugeridos.map(s => s.proveedor_id))]
+  if (props.sugeridos.length && provs.length === 1 && provs[0] && proveedores.value.some(p => p.id === provs[0])) alEscogerProveedor(provs[0])
   for (const r of renglones.value) {
     if (r.material_id) ponerMaterial(r, materiales.value.find(x => x.id === r.material_id), false)
   }

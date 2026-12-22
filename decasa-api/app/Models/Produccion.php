@@ -116,6 +116,8 @@ class Produccion extends Model
             'fecha_real'        => 'date',
             'specs'             => 'array',
             'depositado_at'     => 'datetime',
+            // Orden de producción (2026-12-22): cuándo el taller dijo lo que de verdad gastó.
+            'consumo_confirmado_at' => 'datetime',
         ];
     }
 

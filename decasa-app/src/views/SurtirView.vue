@@ -109,9 +109,19 @@ function motivoInfo(m) {
   return MOTIVO_INFO[m] ?? { texto: m, cls: 'bg-gray-100 text-gray-600' }
 }
 
-function agregarDesdeRecom(prod) {
+/**
+ * Cuánto llevar de una recomendación: lo que falta, sin pasar de lo que hay en la Reserva
+ * (2026-12-22, reabastecimiento; antes entraba de a 1 y había que subirlo a mano).
+ */
+function cantidadRecom(prod) {
+  const falta = Math.max(1, Number(prod.faltante) || 1)
+  return prod.en_reserva > 0 ? Math.min(falta, prod.en_reserva) : falta
+}
+
+function agregarDesdeRecom(prod, cantidad = null) {
   const yaEsta = productosAgr.value.some(p => p.producto.id === prod.producto_id)
   if (!yaEsta) {
+    if (prod.en_reserva != null) fabricaStockMap.value[prod.producto_id] = prod.en_reserva
     productosAgr.value.push({
       producto: {
         id:        prod.producto_id,
@@ -119,10 +129,32 @@ function agregarDesdeRecom(prod) {
         categoria: prod.categoria,
         foto_url:  prod.foto_url,
       },
-      cantidad: 1,
+      cantidad: cantidad ?? cantidadRecom(prod),
       especificaciones: { marca: '', tela: '', color: '', medidas: '', acabado: '', medida: '' },
     })
   }
+}
+
+/**
+ * "Pasar al surtido": todo lo que esa tienda necesita y hay en la Reserva, desde la fábrica y con
+ * la tienda ya escogida. Queda en el paso 1 para revisarlo: no se manda nada solo.
+ */
+function pasarTiendaAlSurtido(tienda) {
+  if (!desdeFabrica.value) {
+    desdeFabrica.value = true
+    productosAgr.value = []
+    resultados.value = []
+    busquedaProd.value = ''
+    fabricaStockMap.value = {}
+  }
+  for (const p of tienda.para_surtir ?? []) agregarDesdeRecom(p, p.cantidad)
+  tiendasSelec.value = [tienda.tienda_id]
+  mismasCantidades.value = true
+  tabActivo.value = 'nuevo'
+  paso.value = 1
+  recomVisible.value = false
+  const n = tienda.para_surtir.length
+  toast.success(`${n} ${n === 1 ? 'producto' : 'productos'} para ${tienda.tienda_nombre}: revisa las cantidades y sigue.`)
 }
 
 // ── Telas — solo para productos tapizados ────────────────────────────────────
@@ -1045,6 +1077,10 @@ onMounted(async () => {
 
               <!-- Productos de la tienda -->
               <div v-if="recomAbiertas[tienda.tienda_id]" class="px-3 pb-3 bg-gray-50">
+                <button v-if="tienda.para_surtir?.length && auth.puedeSurtir" @click="pasarTiendaAlSurtido(tienda)"
+                  class="mt-2 w-full bg-blue-600 text-white text-xs font-semibold rounded-lg py-2 hover:bg-blue-700">
+                  Pasar al surtido desde la Reserva ({{ tienda.para_surtir.length }})
+                </button>
 
                 <!-- Cargando página -->
                 <div v-if="recomCargandoPag[tienda.tienda_id]" class="flex justify-center py-5">
@@ -1076,6 +1112,9 @@ onMounted(async () => {
                       </p>
                       <p v-if="prod.ventas_periodo" class="text-[10px] text-gray-500 leading-tight">
                         Vendió {{ prod.ventas_periodo }} en {{ ventanaDias }} días
+                      </p>
+                      <p v-if="prod.en_reserva != null" :class="['text-[10px] leading-tight', prod.en_reserva > 0 ? 'text-purple-700' : 'text-gray-400']">
+                        {{ prod.en_reserva > 0 ? `En la Reserva: ${prod.en_reserva}` : 'No hay en la Reserva' }}
                       </p>
 
                       <div class="flex items-center justify-between gap-1">

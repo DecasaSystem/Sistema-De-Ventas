@@ -886,7 +886,19 @@ class SurtidoController extends Controller
         $recomendados  = collect();
         $sinRotacion   = 0;
 
+        // Lo que hay libre en la Reserva de cada producto (2026-12-22, reabastecimiento): de ahí
+        // sale el surtido, así que "Llevar" no puede pasar de eso. La fábrica no se recomienda a
+        // sí misma: lo que le falta va en "Qué fabricar" de Producción.
+        $fabricaId = \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'es_fabrica')
+            ? Tienda::where('es_fabrica', true)->value('id') : null;
+        $enReserva = $fabricaId
+            ? DB::table('inventario')->where('tienda_id', $fabricaId)
+                ->selectRaw('producto_id, CASE WHEN cantidad_disponible > cantidad_reservada THEN cantidad_disponible - cantidad_reservada ELSE 0 END AS libre')
+                ->pluck('libre', 'producto_id')
+            : collect();
+
         foreach ($inventario as $key => $inv) {
+            if ($fabricaId && (int) $inv->tienda_id === (int) $fabricaId) continue;
             $vendidas = (int) ($ventas->get($key)->unidades ?? 0);
 
             $demandaTotal  = $vendidas;
@@ -938,6 +950,7 @@ class SurtidoController extends Controller
                 'cobertura_dias'   => $cobertura,
                 'faltante'         => $faltante,   // lo que hay que llevar
                 'motivo'           => $motivo,
+                'en_reserva'       => $fabricaId ? (int) ($enReserva[$inv->producto_id] ?? 0) : null,
             ]);
         }
 
@@ -984,6 +997,12 @@ class SurtidoController extends Controller
                     'last_page'        => (int) ceil($total / $perPage),
                     'per_page'         => $perPage,
                     'productos'        => $ordenados->forPage($page, $perPage)->values(),
+                    // Todo lo que se puede mandar ya desde la Reserva, sin paginar: "Pasar al surtido".
+                    'para_surtir'      => $ordenados->filter(fn ($i) => ($i->en_reserva ?? 0) > 0)
+                        ->map(fn ($i) => [
+                            'producto_id' => $i->producto_id, 'producto_nombre' => $i->producto_nombre, 'categoria' => $i->categoria,
+                            'foto_url' => $i->foto_url, 'en_reserva' => $i->en_reserva, 'cantidad' => min($i->faltante, $i->en_reserva),
+                        ])->values(),
                 ];
             })
             // Las tiendas con ventas en riesgo primero

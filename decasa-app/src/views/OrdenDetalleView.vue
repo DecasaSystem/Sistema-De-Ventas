@@ -2445,6 +2445,10 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           <p v-if="orden.fecha_sugerida_vendedor" class="text-[11px] mt-1" :class="todasFechasAsignadas ? 'text-blue-600' : 'text-amber-700'">
             Prometida al cliente: <span class="font-semibold">{{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>
           </p>
+          <!-- Se prometió antes de lo que alcanzaba el taller y se confirmó (capacidad del taller, 2026-12-22) -->
+          <p v-if="orden.fecha_taller_sugerida" class="text-xs mt-1 text-amber-700">
+            Se prometió antes de lo que alcanzaba el taller ({{ formatFecha(orden.fecha_taller_sugerida) }}).
+          </p>
         </div>
 
         <div class="flex justify-between items-center">

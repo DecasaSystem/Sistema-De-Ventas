@@ -290,6 +290,26 @@ class AsistenteIaTest extends TestCase
         ]);
     }
 
+    /**
+     * Lo sugerido para fabricar para la Reserva (Fase 2 paso 4, 2026-12-22): lo de QueFabricar
+     * (90 días) más lo que está bajo el mínimo de la fábrica, aunque no se venda.
+     */
+    public function test_sugerido_para_fabricar_junta_lo_que_se_vende_y_el_minimo_de_la_fabrica(): void
+    {
+        $this->escenarioDeVentas();
+        // Sofá Roma: no se vende, pero la fábrica quiere tener 4 y tiene 1
+        DB::table('inventario')->insert(['producto_id' => 2, 'tienda_id' => 9, 'cantidad_disponible' => 1, 'cantidad_reservada' => 0, 'stock_minimo' => 4]);
+
+        $r = collect(\App\Services\Reabastecimiento::fabricar()['productos'])->keyBy('producto');
+
+        // Cama: 12 en 90 días (0,93 por semana) → 4 semanas ≈ 3,7; hay 2 → 2
+        $this->assertSame('pronto', $r['CAMA BALI']['motivo']);
+        $this->assertSame(2, $r['CAMA BALI']['sugerido']);
+        $this->assertSame('bajo_minimo', $r['SOFÁ ROMA']['motivo']);
+        $this->assertSame(3, $r['SOFÁ ROMA']['sugerido']);
+        $this->assertArrayNotHasKey('MESA LUNA', $r->all());
+    }
+
     public function test_recomienda_fabricar_con_ventas_reales_y_stock_libre(): void
     {
         $this->escenarioDeVentas();

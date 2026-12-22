@@ -107,7 +107,7 @@ async function dejarDeLlevar() {
   }
 }
 
-const NOMBRE_TIPO = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo', consumo: 'Taller', ajuste_costo: 'Ajuste de costo' }
+const NOMBRE_TIPO = { entrada: 'Entrada', salida: 'Salida', conteo: 'Conteo', consumo: 'Taller', ajuste_costo: 'Ajuste de costo', devolucion: 'Volvió del taller' }
 
 function cuando(f) {
   if (!f) return ''
