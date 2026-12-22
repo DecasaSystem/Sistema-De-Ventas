@@ -102,6 +102,12 @@ class TrasladoController extends Controller
             'items.*.combo_config_id' => 'nullable|integer',
         ]);
 
+        // De una tienda cerrada sí se saca (lo que quedó en ella, 2026-12-22); a
+        // una cerrada no se manda: allá no se vende ni hay quién lo reciba.
+        if (! DB::table('tiendas')->where('id', $data['tienda_destino_id'])->value('activa')) {
+            return response()->json(['message' => 'Esa tienda está cerrada: no se le puede mandar mercancía.'], 422);
+        }
+
         $user      = $request->user();
         // Igual que en stockTienda(): ya no es solo el rol vendedor. Cualquiera
         // que no sea supervisor -por rol o por tener acceso_surtir- entra por

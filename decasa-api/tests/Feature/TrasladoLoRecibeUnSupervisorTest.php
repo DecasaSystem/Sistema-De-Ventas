@@ -219,4 +219,38 @@ class TrasladoLoRecibeUnSupervisorTest extends TestCase
         $this->assertSame(0, DB::table('traslados')->count());
         $this->assertSame(3, $this->hay(self::NORTE));
     }
+
+    /**
+     * Lo que quedó en una tienda cerrada (Circunvalar cerró con 109 unidades,
+     * 2026-12-22): el supervisor lo saca con Traslado; a una cerrada no se manda.
+     */
+    public function test_de_una_tienda_cerrada_se_saca_pero_a_una_cerrada_no_se_manda(): void
+    {
+        DB::table('tiendas')->where('id', self::SUR)->update(['activa' => false]);
+        DB::table('inventario')->insert(['producto_id' => self::SOFA, 'tienda_id' => self::SUR, 'cantidad_disponible' => 4]);
+        $jefa = $this->usuario('Daniela', 'supervisor', null);
+
+        // La lista de Traslado la trae solo si se pide, marcada como cerrada.
+        $this->actingAs($jefa)->getJson('/api/tiendas')->assertOk()->assertJsonCount(1);
+        $todas = collect($this->actingAs($jefa)->getJson('/api/tiendas?con_cerradas=1')->assertOk()->json());
+        $this->assertFalse((bool) $todas->firstWhere('id', self::SUR)['activa']);
+        $this->assertNull($todas->firstWhere('id', self::FABRICA));
+
+        // El stock de la cerrada se ve y se saca.
+        $this->actingAs($jefa)->getJson('/api/inventario/traslados/stock-tienda/' . self::SUR)
+            ->assertOk()->assertJsonPath('0.stock_libre', 4);
+        $this->actingAs($jefa)->postJson('/api/inventario/traslados', [
+            'tienda_origen_id' => self::SUR, 'tienda_destino_id' => self::NORTE,
+            'items' => [['producto_id' => self::SOFA, 'cantidad' => 4]],
+        ])->assertSuccessful();
+        $this->assertSame(0, $this->hay(self::SUR));
+        $this->assertSame(7, $this->hay(self::NORTE));
+
+        // Al revés no.
+        $this->actingAs($jefa)->postJson('/api/inventario/traslados', [
+            'tienda_origen_id' => self::NORTE, 'tienda_destino_id' => self::SUR,
+            'items' => [['producto_id' => self::SOFA, 'cantidad' => 1]],
+        ])->assertStatus(422);
+        $this->assertSame(7, $this->hay(self::NORTE));
+    }
 }

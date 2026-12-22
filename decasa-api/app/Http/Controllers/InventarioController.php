@@ -394,8 +394,16 @@ class InventarioController extends Controller
      */
     private function inventarioTodas($search = null, $categoria = null, $perPage = 20, $orden = null, $existencia = null, bool $conValor = false)
     {
+        // Solo las tiendas abiertas, como el desglose "En cada tienda", el total de
+        // la categoría y la plata. Antes el total sumaba también las cerradas
+        // (Circunvalar): salía "5 sofás, 5 disponibles" con solo "Unicentro 1"
+        // debajo, y los otros 4 no se veían en ningún lado ni se podían vender.
+        // Lo que quedó en una cerrada se dice aparte (`en_cerradas`).
         $query = DB::table('productos')
-            ->leftJoin('inventario', 'inventario.producto_id', '=', 'productos.id')
+            ->leftJoin('inventario', function ($j) {
+                $j->on('inventario.producto_id', '=', 'productos.id')
+                  ->whereIn('inventario.tienda_id', DB::table('tiendas')->where('activa', true)->select('id'));
+            })
             ->where('productos.activo', true)
             ->select(
                 'productos.id as producto_id',
@@ -453,14 +461,15 @@ class InventarioController extends Controller
         // preguntarlo producto por producto serían 20 viajes a la base.
         $idsPagina = collect($pagina->items())->pluck('producto_id')->all();
         $desglose  = $this->stockPorTienda($idsPagina);
+        $cerradas  = $this->stockPorTienda($idsPagina, false);
         $valores   = $conValor ? $this->valoresDe($idsPagina, null) : null;
 
         return response()->json($pagina
-            ->through(function ($inv) use ($desglose, $valores) {
+            ->through(function ($inv) use ($desglose, $cerradas, $valores) {
                 $disp = (int) $inv->cantidad_disponible;
                 $res  = (int) $inv->cantidad_reservada;
                 $porTienda = $desglose[$inv->producto_id] ?? [];
-                $extra = [];
+                $extra = ['en_cerradas' => $cerradas[$inv->producto_id] ?? []];
                 if ($valores !== null) {
                     $v = $valores[$inv->producto_id] ?? ['valor' => 0.0, 'por_tienda' => []];
                     $extra['valor'] = $v['valor'];
@@ -523,14 +532,17 @@ class InventarioController extends Controller
      * Ordenado de mayor a menor stock libre, que es el orden en que le sirve a
      * quien busca de dónde sacar el producto.
      */
-    private function stockPorTienda(array $productoIds): array
+    private function stockPorTienda(array $productoIds, bool $abiertas = true): array
     {
         if (empty($productoIds)) return [];
 
+        // $abiertas = false: lo que quedó en tiendas cerradas. No cuenta en el
+        // total (no se puede vender desde ahí), pero se muestra para que no se
+        // pierda de vista.
         return DB::table('inventario as inv')
             ->join('tiendas as t', 't.id', '=', 'inv.tienda_id')
             ->whereIn('inv.producto_id', $productoIds)
-            ->where('t.activa', true)
+            ->where('t.activa', $abiertas)
             // Solo donde hay algo. Casi todo producto tiene fila en las seis
             // tiendas, así que listar los ceros llenaría la tarjeta de ruido
             // justo cuando lo que se busca es de dónde traerlo.

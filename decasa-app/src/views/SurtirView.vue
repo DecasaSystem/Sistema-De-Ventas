@@ -26,7 +26,7 @@ import {
   getRecomendaciones,
 } from '@/api/surtidos'
 import { getStockTienda, crearTraslado, getTraslados } from '@/api/traslados'
-import { getTiendas } from '@/api/ordenes'
+import { getTiendasConCerradas } from '@/api/ordenes'
 import { getReservaInfo, getReservaStockLote } from '@/api/reserva'
 import { getVariantes } from '@/api/inventario'
 import api from '@/api'
@@ -432,6 +432,9 @@ const productosAgrIds = computed(() => new Set(productosAgr.value.map(p =>
 
 // ── Paso 2 — Tiendas ──────────────────────────────────────────────────────────
 const tiendas              = ref([])
+// Cerradas con algo adentro: solo como origen de un traslado (supervisor), para
+// sacar lo que quedó (Circunvalar cerró con 109 unidades que no se podían mover).
+const tiendasCerradas      = ref([])
 const tiendasSelec         = ref([])     // [tienda_id, ...]
 const mismasCantidades     = ref(true)
 const cantidadesPorTienda  = ref({})     // { tienda_id: [{producto_id, cantidad}] }
@@ -846,8 +849,9 @@ const tAReserva = computed(() => !!fabricaId.value && String(tDestinoId.value) =
 
 function tNombreTienda(id) {
   if (fabricaId.value && String(id) === String(fabricaId.value)) return `${fabricaNombre.value} (Reserva)`
-  return tiendas.value.find(t => String(t.id) === String(id))?.nombre
+  return [...tiendas.value, ...tiendasCerradas.value].find(t => String(t.id) === String(id))?.nombre
 }
+const tOrigenCerrado = computed(() => tiendasCerradas.value.some(t => String(t.id) === String(tOrigenId.value)))
 const tPaso3Valido = computed(() => !tEsVendedor.value || !!tValidadorId.value)
 
 // Paso de confirmación: 3 para supervisor, 4 para vendedor
@@ -916,12 +920,17 @@ async function cargarHistorialTraslados() {
 }
 
 onMounted(async () => {
-  const { data } = await getTiendas()
-  tiendas.value = data.filter(t => !t.es_fabrica)
+  const { data } = await getTiendasConCerradas()
+  // Un servidor viejo no conoce `con_cerradas` y manda solo abiertas, sin el
+  // campo: `activa !== false` las deja todas como abiertas.
+  tiendas.value         = data.filter(t => !t.es_fabrica && t.activa !== false)
+  tiendasCerradas.value = auth.isSupervisor ? data.filter(t => !t.es_fabrica && t.activa === false) : []
   if (tEsVendedor.value && auth.usuario?.tienda_default_id) {
     await tSeleccionarOrigen(auth.usuario.tienda_default_id)
-  } else if (route.query.origen && tiendas.value.some(t => String(t.id) === String(route.query.origen))) {
-    // Desde "Cerrar tienda" de Gestión: el stock de esa tienda ya escogido.
+  } else if (route.query.origen && [...tiendas.value, ...tiendasCerradas.value].some(t => String(t.id) === String(route.query.origen))) {
+    // Desde "Cerrar tienda" de Gestión o desde Inventario ("En tiendas cerradas"):
+    // el stock de esa tienda ya escogido. La de Gestión ya está cerrada cuando
+    // llega aquí; antes no estaba en la lista y abría vacío.
     await tSeleccionarOrigen(Number(route.query.origen))
   } else {
     cargarRecomendaciones()
@@ -1579,7 +1588,14 @@ onMounted(async () => {
         >
           <option value="">Seleccionar tienda origen...</option>
           <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
+          <optgroup v-if="tiendasCerradas.length" label="Tiendas cerradas (sacar lo que quedó)">
+            <option v-for="t in tiendasCerradas" :key="t.id" :value="t.id">{{ t.nombre }} (cerrada)</option>
+          </optgroup>
         </select>
+        <p v-if="tOrigenCerrado" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Esta tienda está cerrada. Pasa lo que quedó a la tienda donde de verdad está el mueble (o a la Reserva);
+          si ya no existe, dale salida desde Inventario.
+        </p>
 
         <!-- Vendedor: muestra su tienda como origen (auto) -->
         <div v-else class="flex items-center gap-2 bg-blue-50 rounded-xl px-4 py-2.5 border border-blue-100">

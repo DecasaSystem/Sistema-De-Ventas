@@ -199,7 +199,9 @@ class VarianteController extends Controller
         } else {
             // Todas las tiendas: el total de cada talla o tela, y dónde está.
             // Antes llegaban sin stock y en la vista global todas salían en 0.
+            // Solo tiendas abiertas, como el total del producto en Inventario.
             $filas = InventarioVariante::whereIn('variante_id', $variantes->pluck('id'))
+                ->whereIn('tienda_id', DB::table('tiendas')->where('activa', true)->select('id'))
                 ->get(['variante_id', 'tienda_id', 'cantidad_disponible', 'cantidad_reservada'])
                 ->groupBy('variante_id');
             $nombres = DB::table('tiendas')->pluck('nombre', 'id');

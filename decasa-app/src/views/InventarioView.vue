@@ -3273,6 +3273,26 @@ onMounted(async () => {
             </div>
           </div>
 
+          <!-- Lo que quedó en una tienda cerrada: no suma arriba (desde ahí no se
+               vende), pero se dice para que no se pierda de vista. -->
+          <p
+            v-if="esVistaGlobal && item.en_cerradas?.length"
+            class="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1"
+          >
+            En tiendas cerradas (no se cuentan arriba):
+            <span v-for="(t, i) in item.en_cerradas" :key="t.tienda_id">
+              <strong>{{ nombreCorto(t.tienda_nombre) }} {{ t.cantidad_disponible }}</strong><span v-if="t.cantidad_reservada > 0"> ({{ t.cantidad_reservada }} apartado{{ t.cantidad_reservada === 1 ? '' : 's' }})</span>{{ i < item.en_cerradas.length - 1 ? ' · ' : '' }}
+            </span>
+            <!-- Sacarlo de ahí: Traslado con esa tienda ya escogida de origen
+                 (solo supervisor: nadie más manda desde una tienda que no es la suya). -->
+            <button
+              v-if="auth.isSupervisor && auth.puedeTrasladar"
+              type="button"
+              @click="router.push({ path: '/surtir', query: { tab: 'traslado', origen: item.en_cerradas[0].tienda_id } })"
+              class="ml-1 font-semibold underline"
+            >Pasarlo con Traslado</button>
+          </p>
+
           <!-- Precio, badge bajo stock y Copiar (el producto para el cliente) -->
           <div class="flex justify-between items-center gap-2">
             <MoneyDisplay :amount="parseFloat(item.producto?.precio_base ?? 0)" bold />

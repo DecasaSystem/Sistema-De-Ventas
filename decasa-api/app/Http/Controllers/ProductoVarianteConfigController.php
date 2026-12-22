@@ -43,7 +43,9 @@ class ProductoVarianteConfigController extends Controller
             // Todas las tiendas: cuánto hay de cada medida en total y en cada
             // tienda. Sin esto, en la vista global las medidas salían en 0 y
             // no había forma de saber dónde estaba la de 1,40.
+            // Solo tiendas abiertas, como el total del producto en Inventario.
             $filas = InventarioVarianteConfig::whereIn('config_id', $configs->pluck('id'))
+                ->whereIn('tienda_id', DB::table('tiendas')->where('activa', true)->select('id'))
                 ->where('cantidad_disponible', '>', 0)
                 ->get(['config_id', 'tienda_id', 'cantidad_disponible']);
             $nombres   = DB::table('tiendas')->whereIn('id', $filas->pluck('tienda_id'))->pluck('nombre', 'id');

@@ -10,8 +10,14 @@ use Illuminate\Support\Facades\DB;
 
 class TiendaController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        // ?con_cerradas=1 (Traslado): también las cerradas, para sacar el stock que
+        // quedó en ellas. Circunvalar cerró con 109 unidades que no se podían mover.
+        // Cada una trae `activa`; solo sirven de origen, nunca de destino.
+        if ($request->boolean('con_cerradas')) {
+            return response()->json(Tienda::where('es_fabrica', false)->orderByDesc('activa')->get());
+        }
         return response()->json(Tienda::where('activa', true)->where('es_fabrica', false)->get());
     }
 

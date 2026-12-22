@@ -2101,6 +2101,19 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **"Todas las tiendas" sumaba las tiendas cerradas** (usuario, 2026-12-22, **sin subir**, sin migración: "5 sofás,
+  Unicentro 1, 5 disponibles… ¿dónde están los otros 4?"). El total de cada producto (`inventarioTodas`) sumaba el
+  inventario de todas las tiendas, también las cerradas; "En cada tienda", el total de la categoría y la plata solo
+  las abiertas. Lo de una cerrada no se veía ni se podía mover (Traslado solo lista tiendas abiertas: `/tiendas`).
+  Ahora el total, los filtros y el orden cuentan solo tiendas abiertas (también tallas/telas y medidas en la vista
+  global) y la tarjeta dice aparte "En tiendas cerradas" (`en_cerradas`). **Un total de stock nuevo va con
+  `tiendas.activa`.** Revisado en producción (solo lectura, ese día): solo Circunvalar está cerrada (27 ago) y tiene
+  109 unidades de 66 productos, ninguna apartada. Mismo día (usuario: "sí, agrégalo"): Traslado ofrece al supervisor
+  las tiendas cerradas como **origen** (`GET /tiendas?con_cerradas=1`, cada una con `activa`) y el servidor no deja
+  mandar **a** una cerrada (422). La tarjeta de Inventario lleva "Pasarlo con Traslado". De paso: "Cerrar tienda" de
+  Gestión mandaba a Traslado con `?origen=` de la tienda ya cerrada y abría vacío; ahora la trae escogida. Falta que
+  alguien decida, mueble por mueble, a qué tienda pasarlos o darles salida.
+
 - **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la
   tabla `modulos`, llenada una vez el 2026-09-12; lo que se hizo después no salía (Carga de trabajo, Fact. electrónica)
   y la fila "facturacion" era de la Facturación vieja (quitada el 2026-11-14). Arreglado con la **migración**
