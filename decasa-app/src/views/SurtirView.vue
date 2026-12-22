@@ -32,10 +32,11 @@ import { getVariantes } from '@/api/inventario'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import { useTelaFotos } from '@/composables/useTelaFotos'
-import { TELAS_CATALOGO, marcasOrdenadas, tiposTelaDeM, coloresDeTela, asegurarCatalogoDB } from '@/data/telasCatalogo'
+import { asegurarCatalogoDB } from '@/data/telasCatalogo'
 import { pesos } from '@/utils/pesos'
-// Lee TELAS_CATALOGO directo: las telas de la base se piden al entrar.
+// Las telas de la base se piden al entrar (las usa el selector de tela).
 asegurarCatalogoDB()
 
 const toast = useToast()
@@ -43,7 +44,7 @@ const auth  = useAuthStore()
 const route = useRoute()
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
-const { cargarFotosTela, fotosPorColor } = useTelaFotos()
+const { cargarFotosTela } = useTelaFotos()
 cargarFotosTela()
 
 function thumbUrl(url, size = 80) {
@@ -149,39 +150,6 @@ function tallaSeleccionadaPrecio(item) {
   if (!medida || !variantesTallaMap.value[pid]) return null
   const v = variantesTallaMap.value[pid].find(x => x.medida === medida)
   return v?.precio_variante ? Number(v.precio_variante) : null
-}
-
-// ── Telas — opciones en cascada ───────────────────────────────────────────────
-const _todosTipos = (() => {
-  const s = new Set()
-  Object.values(TELAS_CATALOGO).forEach(m => Object.keys(m).forEach(t => s.add(t)))
-  return [...s].sort()
-})()
-
-function tiposParaEsp(esp) {
-  const tipos = esp.marca ? tiposTelaDeM(esp.marca) : _todosTipos
-  return tipos
-}
-
-function coloresParaEsp(esp) {
-  if (esp.marca && esp.tela) return coloresDeTela(esp.marca, esp.tela)
-  if (esp.tela) {
-    const s = new Set()
-    Object.values(TELAS_CATALOGO).forEach(m => (m[esp.tela] ?? []).forEach(c => s.add(c)))
-    return [...s].sort()
-  }
-  return []
-}
-
-function onMarcaChange(item, v) {
-  item.especificaciones.marca = v
-  item.especificaciones.tela  = ''
-  item.especificaciones.color = ''
-}
-
-function onTelaChange(item, v) {
-  item.especificaciones.tela  = v
-  item.especificaciones.color = ''
 }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
@@ -1293,42 +1261,7 @@ onMounted(async () => {
 
               <!-- Tela/color — solo para productos tapizados -->
               <template v-if="necesitaTela(item.producto)">
-                <!-- Fila 1: Marca + Tipo de tela -->
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="text-[11px] font-medium text-gray-500">Marca de tela</label>
-                    <ComboInput
-                      :model-value="item.especificaciones.marca"
-                      :options="marcasOrdenadas"
-                      placeholder="Ej: Visual, Arthometextil…"
-                      class="mt-0.5"
-                      @update:model-value="v => onMarcaChange(item, v)"
-                    />
-                  </div>
-                  <div>
-                    <label class="text-[11px] font-medium text-gray-500">Tipo de tela</label>
-                    <ComboInput
-                      :model-value="item.especificaciones.tela"
-                      :options="tiposParaEsp(item.especificaciones)"
-                      placeholder="Ej: Bistro, Kanvas…"
-                      class="mt-0.5"
-                      @update:model-value="v => onTelaChange(item, v)"
-                    />
-                  </div>
-                </div>
-
-                <!-- Fila 2: Color (ancho completo) -->
-                <div>
-                  <label class="text-[11px] font-medium text-gray-500">Color</label>
-                  <ComboInput
-                    :model-value="item.especificaciones.color"
-                    :options="coloresParaEsp(item.especificaciones)"
-                    :images="fotosPorColor(item.especificaciones.marca, item.especificaciones.tela, coloresParaEsp(item.especificaciones))"
-                    :placeholder="coloresParaEsp(item.especificaciones).length ? 'Selecciona o escribe un color…' : 'Ej: Marfil, Beige…'"
-                    class="mt-0.5"
-                    @update:model-value="v => item.especificaciones.color = v"
-                  />
-                </div>
+                <EscogerTela :form="item.especificaciones" :claves="{ marca: 'marca', tipo: 'tela', color: 'color' }" compacto />
               </template>
 
               <!-- Talla — solo para productos con tallas (ej: colchones) -->

@@ -9,13 +9,13 @@ import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
 import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo, getReservaResumen } from '@/api/reserva'
 import { getVariantes, crearVariante } from '@/api/inventario'
-import { marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
+import { tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/common/EmptyState.vue'
-import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 import api from '@/api'
 import { pesos } from '@/utils/pesos'
@@ -32,7 +32,7 @@ const auth       = useAuthStore()
 const soloLectura = computed(() => !auth.isSupervisor && !auth.puedeReserva)
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
-const { cargarFotosTela, fotosPorColor } = useTelaFotos()
+const { cargarFotosTela } = useTelaFotos()
 cargarFotosTela()
 
 const fabricaId             = ref(null)
@@ -1195,7 +1195,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <Transition name="fade">
       <div v-if="mostrarNuevaVariante" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="mostrarNuevaVariante = false">
         <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3">
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-5 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-base font-bold text-gray-800">{{ varianteTipoTalla ? 'Nueva talla' : 'Nueva variante de tela' }}</h3>
             <button @click="mostrarNuevaVariante = false" class="text-gray-400 text-2xl leading-none">&times;</button>
@@ -1222,51 +1222,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
 
           <!-- Formulario tela -->
           <template v-else>
-          <!-- Marca -->
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Marca fabricante *</label>
-            <ComboInput
-              :model-value="formVariante.marca"
-              :options="[...marcasOrdenadas, 'Otro']"
-              placeholder="Buscar marca..."
-              @update:model-value="v => { formVariante.marca = v; formVariante.marca_tela = ''; formVariante.nombre_color = '' }"
-            />
-            <input v-if="formVariante.marca === 'Otro'" v-model="formVariante.marcaManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la marca..." />
-          </div>
-
-          <!-- Tipo tela -->
-          <div v-if="formVariante.marca">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Tipo de tela *</label>
-            <ComboInput
-              v-if="tiposTelaOpciones.length"
-              :model-value="formVariante.marca_tela"
-              :options="[...tiposTelaOpciones, 'Otro']"
-              placeholder="Buscar tipo de tela..."
-              @update:model-value="v => { formVariante.marca_tela = v; formVariante.nombre_color = '' }"
-            />
-            <input v-else v-model="formVariante.telaManual"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la tela..." />
-            <input v-if="formVariante.marca_tela === 'Otro'" v-model="formVariante.telaManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la tela..." />
-          </div>
-
-          <!-- Color -->
-          <div v-if="formVariante.marca && (formVariante.marca_tela || formVariante.marca === 'Otro')">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Color *</label>
-            <ComboInput
-              v-if="coloresOpciones.length"
-              :model-value="formVariante.nombre_color"
-              :options="[...coloresOpciones, 'Otro']"
-              :images="fotosPorColor(formVariante.marca, formVariante.marca_tela, coloresOpciones)"
-              placeholder="Buscar color..."
-              @update:model-value="v => formVariante.nombre_color = v"
-            />
-            <input v-else v-model="formVariante.colorManual"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre del color..." />
-            <input v-if="formVariante.nombre_color === 'Otro'" v-model="formVariante.colorManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre del color..." />
-          </div>
+          <EscogerTela :form="formVariante" />
 
           <!-- Cantidad inicial -->
           <div v-if="marcaFinal && telaFinal && colorFinal">

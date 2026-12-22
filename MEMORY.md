@@ -2096,6 +2096,12 @@ Decisiones del dueño del 2026-10-08:
   que puso la empresa) y quita la de `fabrica`. No volver a darle a un rol otra clave para la misma pantalla: si un rol
   lo ve en otro orden, se repite el acceso con la misma clave (como en `DashboardView` CATALOGO).
 
+- **Tela paso a paso con `EscogerTela`** (usuario, 2026-12-22, **sin subir**, sin migración, solo front: "en móvil aparece abajo y
+  no se ve nada"). El `ComboInput` cuelga su lista debajo del campo; dentro de una hoja inferior, en el celular, queda fuera de la
+  pantalla. Reserva (nueva variante), Surtir (especificaciones) y Producir (nueva tela) usan ahora `components/common/EscogerTela.vue`:
+  marca → tela → color con `ListaEscoger` y foto del color. `claves` dice cómo se llaman los campos de cada pantalla; con
+  `marcaManual`… "Otro" deja 'Otro' y lo escrito va aparte (Reserva); sin ellos lo escrito va en el mismo campo. Surtir ya no ofrece
+  tipos de tela sin escoger marca. Sigue con `ComboInput`: `TelaPicker` (Nueva orden / Editar orden) y la talla de Surtir.
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones
   `{ id, nombre, detalle?, foto?, chip?, chipTono?, buscar? }`; el buscador sale con más de 5; sin tildes; Enter

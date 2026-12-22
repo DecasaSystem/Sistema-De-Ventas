@@ -5,11 +5,11 @@ import { producir } from '@/api/produccion'
 import { getReservaInventario, getReservaInfo } from '@/api/reserva'
 import { getVariantes } from '@/api/inventario'
 import api from '@/api'
-import { marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
@@ -92,13 +92,6 @@ const categoriaProd = computed(() =>
 
 const template = computed(() =>
   SPECS_TEMPLATES[resolverCategoria(nombreProd.value, categoriaProd.value)] ?? SPECS_TEMPLATES.generico)
-
-const tiposTelaOpc = computed(() =>
-  telaNueva.value.marca && telaNueva.value.marca !== 'Otro' ? tiposTelaDeM(telaNueva.value.marca) : [])
-const coloresOpc = computed(() =>
-  telaNueva.value.marca && telaNueva.value.marca_tela &&
-  telaNueva.value.marca !== 'Otro' && telaNueva.value.marca_tela !== 'Otro'
-    ? coloresDeTela(telaNueva.value.marca, telaNueva.value.marca_tela) : [])
 
 // ── Tela contra inventario ───────────────────────────────────────────────────
 // La tela con la que se va a producir: la variante elegida del catálogo o la
@@ -501,16 +494,7 @@ watch(() => props.show, (v) => {
 
           <div v-if="varianteSel === 'nueva'" class="space-y-2 bg-gray-50 rounded-lg p-3">
             <template v-if="esTapizado">
-              <ComboInput :model-value="telaNueva.marca" :options="[...marcasOrdenadas, 'Otro']" placeholder="Marca fabricante..."
-                @update:model-value="v => { telaNueva.marca = v; telaNueva.marca_tela = ''; telaNueva.nombre_color = '' }" />
-              <ComboInput v-if="tiposTelaOpc.length" :model-value="telaNueva.marca_tela" :options="[...tiposTelaOpc, 'Otro']" placeholder="Tipo de tela..."
-                @update:model-value="v => { telaNueva.marca_tela = v; telaNueva.nombre_color = '' }" />
-              <input v-else v-model="telaNueva.marca_tela" placeholder="Tipo de tela..."
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <ComboInput v-if="coloresOpc.length" :model-value="telaNueva.nombre_color" :options="[...coloresOpc, 'Otro']" placeholder="Color..."
-                @update:model-value="v => telaNueva.nombre_color = v" />
-              <input v-else v-model="telaNueva.nombre_color" placeholder="Color..."
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <EscogerTela :form="telaNueva" :claves="{ marca: 'marca', tipo: 'marca_tela', color: 'nombre_color' }" />
             </template>
             <template v-if="tieneTallas">
               <input v-model="telaNueva.medida" placeholder="Talla / medida (ej: 1.40 x 1.90)"
