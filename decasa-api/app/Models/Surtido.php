@@ -6,6 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class Surtido extends Model
 {
+    /** Por dónde se puede pasar de un estado a otro: ver EstadosSurtido. */
+    protected static function booted(): void
+    {
+        static::updating(fn (Surtido $m) => \App\Support\EstadosSurtido::vigilar($m));
+    }
+
     protected $table = 'surtidos';
 
     protected $fillable = ['supervisor_id', 'notas', 'estado', 'programado_para', 'fuente_fabrica', 'cancelado_at', 'cancelado_por_id', 'motivo_cancelacion'];

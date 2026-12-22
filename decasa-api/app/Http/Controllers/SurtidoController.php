@@ -992,7 +992,8 @@ class SurtidoController extends Controller
                 $aceptados > 0  => 'completado',
                 default         => 'cancelado',
             };
-            Surtido::where('id', $surtidoId)->update(['estado' => $nuevoEstado]);
+            // Por el modelo (no por consulta) para que lo vea EstadosSurtido.
+            Surtido::find($surtidoId)?->update(['estado' => $nuevoEstado]);
         }
     }
 

@@ -2,9 +2,6 @@
 
 namespace App\Support;
 
-use App\Models\Orden;
-use Illuminate\Support\Facades\Log;
-
 /**
  * Los estados de una orden y por dónde se puede pasar de uno a otro.
  *
@@ -27,18 +24,14 @@ use Illuminate\Support\Facades\Log;
  *    "devuelto" los maneja Despacho y Devoluciones, no un botón.
  *
  * Todo cambio de `ordenes.estado` pasa por `Orden` (no hay escrituras con
- * `DB::table('ordenes')` que lo toquen), así que el modelo lo vigila al
- * guardar (`vigilar`). Un paso que no está en PASOS:
- *  - en las pruebas (ESTADOS_ORDEN_ESTRICTO=true en phpunit.xml) revienta: un
- *    camino nuevo tiene que entrar a la tabla, con su porqué;
- *  - en producción NO frena: queda en el log como "[estado-orden]" con la
- *    línea del código que lo hizo. Así un camino que las pruebas no cubren no
- *    tumba una entrega a mitad de camino. Cuando el log lleve semanas limpio,
- *    se prende ESTADOS_ORDEN_ESTRICTO también allá.
+ * `DB::table('ordenes')` ni `Orden::where()->update()` que lo toquen), así
+ * que el modelo lo vigila al guardar (`vigilar`, en TablaDeEstados): en las
+ * pruebas un paso fuera de PASOS revienta y en producción queda en el log como
+ * "[estado-orden]".
  *
  * Quién lo cambió y cuándo ya lo guarda la bitácora (`Auditable` en Orden).
  */
-final class EstadosOrden
+final class EstadosOrden extends TablaDeEstados
 {
     /** Cómo se llama cada estado en pantalla (igual que BadgeEstado.vue). */
     public const NOMBRES = [
@@ -122,19 +115,6 @@ final class EstadosOrden
         'cancelado'            => [],
     ];
 
-    public static function nombre(?string $estado): string
-    {
-        return self::NOMBRES[$estado] ?? (string) $estado;
-    }
-
-    /** ¿El sistema puede pasar de `$de` a `$a`? Quedarse en el mismo siempre vale. */
-    public static function sePuede(?string $de, ?string $a): bool
-    {
-        if ($de === null || $de === $a) return true;
-
-        return in_array($a, self::PASOS[$de] ?? [], true);
-    }
-
     /**
      * A qué estados se puede pedir pasar a mano desde `$de`, o null si `$de`
      * no está en la tabla (un estado que no se conoce no se frena aquí: lo
@@ -145,46 +125,13 @@ final class EstadosOrden
         return self::A_MANO[$de] ?? null;
     }
 
-    /**
-     * Lo llama `Orden` antes de guardar. Ver el comentario de la clase.
-     */
-    public static function vigilar(Orden $orden): void
+    protected static function que(): string
     {
-        if (! $orden->isDirty('estado')) return;
-
-        $de = $orden->getOriginal('estado');
-        $a  = $orden->estado;
-        if (self::sePuede($de, $a)) return;
-
-        $texto = 'No se puede pasar una orden de "' . self::nombre($de) . '" a "' . self::nombre($a) . '"';
-
-        if (config('app.estados_orden_estricto')) {
-            throw new \DomainException($texto . " (orden #{$orden->id}). Si es un camino nuevo, agrégalo a EstadosOrden::PASOS con su porqué.");
-        }
-
-        Log::warning('[estado-orden] ' . $texto, [
-            'orden' => $orden->id,
-            'de'    => $de,
-            'a'     => $a,
-            'sitio' => self::sitio(),
-            'ruta'  => request()?->path(),
-        ]);
+        return 'una orden';
     }
 
-    /** La primera línea de la app que pidió el cambio (para el log). */
-    private static function sitio(): ?string
+    protected static function llave(): string
     {
-        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 50) as $f) {
-            $archivo = str_replace('\\', '/', $f['file'] ?? '');
-            if ($archivo === '' || str_contains($archivo, '/vendor/')
-                || str_ends_with($archivo, 'app/Models/Orden.php')
-                || str_ends_with($archivo, 'app/Support/EstadosOrden.php')) {
-                continue;
-            }
-
-            return preg_replace('#^.*/(app|tests|routes)/#', '$1/', $archivo) . ':' . ($f['line'] ?? 0);
-        }
-
-        return null;
+        return 'orden';
     }
 }

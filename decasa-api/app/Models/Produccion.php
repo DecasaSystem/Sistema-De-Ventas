@@ -22,6 +22,9 @@ class Produccion extends Model
      */
     protected static function booted(): void
     {
+        // Por dónde se puede pasar de un estado a otro: ver EstadosProduccion.
+        static::updating(fn (Produccion $p) => \App\Support\EstadosProduccion::vigilar($p));
+
         static::updated(function (Produccion $p) {
             if (! $p->wasChanged('estado')) return;
 
