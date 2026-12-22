@@ -395,7 +395,7 @@ escribiendo precios (Fase 1b).
   como opción **activable y apagada de fábrica**.
 - **Aplicar saldo a favor a otra orden, solo del mismo cliente** (lo hace un supervisor; no toca la caja).
 - **Política de descuentos por rol: no por ahora.** No volver a proponerla sin que la pida.
-- **Hecho el 2026-12-22, sin subir**, trae **3 migraciones** que solo agregan (`2026_12_25_000001_traslado_de_saldo_en_pagos`:
+- **Hecho el 2026-12-22, subido a `develop`** ese día (e172ca02), trae **3 migraciones** que solo agregan (`2026_12_25_000001_traslado_de_saldo_en_pagos`:
   valor `traslado_saldo` en el enum de `pagos.tipo`; `000002_cierres_de_caja`; `000003_efectivo_de_entregas`). Detalle
   en `docs/PROYECTO.md` §6.4. Por defecto mío (**falta confirmar**): abrir y cerrar lo hace cualquiera con Caja en su
   tienda (el supervisor en la que escoja); con diferencia al cerrar o una base distinta a la esperada se pide nota, y
