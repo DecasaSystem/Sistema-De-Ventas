@@ -501,6 +501,22 @@ function nombreTienda(id) {
   return tiendas.value.find(t => t.id === id)?.nombre ?? `Tienda #${id}`
 }
 
+/**
+ * Lo que va al lado del nombre de quien puede recibir en la tienda `tid`.
+ * Quien hoy cubre o apoya ahí sale con los de la tienda ("cubriendo aquí"), y
+ * quien hoy está en otra tienda lo dice ("hoy en Norte"): ese no está para
+ * recibir (usuario, 2026-12-22). `trabaja_aqui` y `tienda_hoy_nombre` los manda
+ * el servidor; uno viejo no los trae y se ve como antes.
+ */
+function dondeEstaReceptor(v, tid) {
+  if (v.rol === 'supervisor') return 'Supervisor'
+  if (v.trabaja_aqui === undefined) {
+    return Number(v.tienda_default_id) !== Number(tid) ? (v.tienda_default?.nombre ?? 'otra tienda') : ''
+  }
+  if (v.trabaja_aqui) return v.tienda_hoy_nombre ? 'cubriendo aquí' : ''
+  return v.tienda_hoy_nombre ? `hoy en ${v.tienda_hoy_nombre}` : (v.tienda_default?.nombre ?? 'otra tienda')
+}
+
 // ── Paso 4 — Revisión ────────────────────────────────────────────────────────
 const notasSurtido   = ref('')
 const enviando       = ref(false)
@@ -1448,7 +1464,7 @@ onMounted(async () => {
                 :key="v.id"
                 :value="v.id"
               >
-                {{ v.nombre }}{{ v.rol === 'supervisor' ? ' — Supervisor' : (v.tienda_default_id !== tid ? ` — ${v.tienda_default?.nombre ?? 'otra tienda'}` : '') }}
+                {{ v.nombre }}{{ dondeEstaReceptor(v, tid) ? ` — ${dondeEstaReceptor(v, tid)}` : '' }}
               </option>
             </select>
             <p v-if="cargandoVendedores" class="text-xs text-gray-400 mt-1.5">Cargando vendedores...</p>
@@ -1799,7 +1815,8 @@ onMounted(async () => {
             <input type="radio" :value="v.id" v-model="tValidadorId" class="w-4 h-4 text-blue-600" />
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-gray-800">{{ v.nombre }}</p>
-              <p v-if="v.tienda_default?.nombre" class="text-xs text-gray-400">{{ v.tienda_default.nombre }}</p>
+              <p v-if="v.rol !== 'supervisor' && dondeEstaReceptor(v, Number(tDestinoId))" class="text-xs text-gray-400">{{ dondeEstaReceptor(v, Number(tDestinoId)) }}</p>
+              <p v-else-if="v.tienda_default?.nombre" class="text-xs text-gray-400">{{ v.tienda_default.nombre }}</p>
             </div>
             <span v-if="v.rol === 'supervisor'" class="rounded-full text-xs font-semibold px-2 py-0.5 bg-purple-100 text-purple-700 flex-shrink-0">Supervisor</span>
           </label>

@@ -91,7 +91,7 @@ class VisitaController extends Controller
             'detalle'         => $data['detalle'] ?? null,
             'asignado_a_id'   => $asignado->id,
             'asignado_por_id' => $yo->id,
-            'tienda_id'       => $yo->tienda_default_id ?? null,
+            'tienda_id'       => $yo->tiendaDeTrabajo(),
             'nombre_cliente'  => $data['nombre_cliente'] ?? null,
             'telefono'        => $data['telefono'] ?? null,
             'direccion'       => $data['direccion'] ?? null,

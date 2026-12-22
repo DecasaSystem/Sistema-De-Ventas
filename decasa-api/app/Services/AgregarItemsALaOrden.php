@@ -289,7 +289,7 @@ class AgregarItemsALaOrden
     {
         foreach ($origenes as $origenId => $lista) {
             $resumen = implode(', ', $lista);
-            $vendedoresOrigen = Usuario::where('tienda_default_id', $origenId)
+            $vendedoresOrigen = Usuario::trabajanHoyEn($origenId)
                 ->where('rol', 'vendedor')
                 ->where('activo', true)
                 ->pluck('id');

@@ -695,7 +695,7 @@ class InventarioController extends Controller
         ]);
 
         $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
+        if ($user->rol === 'vendedor' && $user->tiendaDeTrabajo() != $data['tienda_id']) {
             abort(403, 'Solo puedes quitar stock de tu propia tienda.');
         }
 
@@ -771,7 +771,7 @@ class InventarioController extends Controller
 
     public function movimientos(Request $request, int $productoId)
     {
-        $tiendaId = $request->user()->tienda_default_id;
+        $tiendaId = $request->user()->tiendaDeTrabajo();
 
         if ($request->user()->rol === 'supervisor' && $request->query('tienda_id')) {
             $tiendaId = (int) $request->query('tienda_id');
@@ -908,7 +908,7 @@ class InventarioController extends Controller
             && $usuario->tienePermiso('acceso_reserva');
         $tiendaDetalle = ($usuario->rol === 'supervisor' || $veLaFabrica)
             ? $tiendaPedida
-            : (int) $usuario->tienda_default_id;
+            : (int) $usuario->tiendaDeTrabajo();
 
         $detalleLimitado = $tiendaDetalle !== $tiendaPedida;
         $tiendaId        = $tiendaDetalle;

@@ -122,6 +122,11 @@ class TiposNotificacion
             ],
             'aviso'       => 'Si es quien valida lo que llega a su tienda, sin este aviso tiene que revisarlo a mano.',
         ],
+        'reemplazos' => [
+            'nombre'      => 'Reemplazos',
+            'descripcion' => 'Cuando alguien va a cubrir o a apoyar en otra tienda: a quien va, a quien cubre y a los de esa tienda.',
+            'tipos'       => ['reemplazo_asignado'],
+        ],
         'agotados' => [
             'nombre'      => 'Producto agotado',
             'descripcion' => 'Cuando se vende la última unidad de un producto. Le llega solo a quien lo tenga prendido (normalmente quien surte).',

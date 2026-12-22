@@ -17,6 +17,7 @@ use App\Models\Surtido;
 use App\Models\SurtidoItem;
 use App\Models\SurtidoTienda;
 use App\Models\Tienda;
+use App\Models\TiendaReemplazo;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Support\ConvierteImagenesPdf;
@@ -263,7 +264,9 @@ class SurtidoController extends Controller
             'surtido.supervisor:id,nombre',
             'tienda:id,nombre',
             'items.producto:id,nombre,categoria,foto_url',
-        ])->where('vendedor_validador_id', $usuario->id)
+        ])
+            // Lo que le espera, y lo que espera a quien hoy está cubriendo.
+            ->where(fn ($q) => TiendaReemplazo::dondeValida($q, (int) $usuario->id, 'tienda_id'))
             ->where('estado', 'pendiente')
             // Un surtido programado no le sale a la tienda antes de su fecha
             // (antes salía de una y se podía aceptar algo que no había salido).
@@ -358,7 +361,8 @@ class SurtidoController extends Controller
 
         $st = SurtidoTienda::with(['surtido.supervisor:id,nombre', 'tienda:id,nombre', 'items'])->findOrFail($id);
 
-        if ($st->vendedor_validador_id !== $usuario->id) {
+        // El validador, o quien hoy lo está cubriendo en esa tienda.
+        if (! TiendaReemplazo::puedeValidar((int) $usuario->id, $st->vendedor_validador_id, $st->tienda_id)) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
         if ($st->estado !== 'pendiente') {
@@ -633,7 +637,8 @@ class SurtidoController extends Controller
 
         $st = SurtidoTienda::with(['surtido.supervisor:id,nombre', 'surtido.tiendas', 'tienda:id,nombre', 'items'])->findOrFail($id);
 
-        if ($st->vendedor_validador_id !== $usuario->id) {
+        // El validador, o quien hoy lo está cubriendo en esa tienda.
+        if (! TiendaReemplazo::puedeValidar((int) $usuario->id, $st->vendedor_validador_id, $st->tienda_id)) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
         if ($st->estado !== 'pendiente') {
@@ -786,12 +791,28 @@ class SurtidoController extends Controller
             );
         }
 
+        // Primero quienes trabajan HOY en esa tienda: los de la ficha que no
+        // andan en otra parte y quien vino a cubrir o a apoyar (usuario,
+        // 2026-12-22). Quien está cubriendo en otra tienda baja con los demás:
+        // no está para recibir.
+        $aqui = Usuario::trabajanHoyEn($tiendaId)->pluck('id')->map(fn ($v) => (int) $v)->flip();
+        $tiendas = Tienda::pluck('nombre', 'id');
+
         $vendedores = Usuario::with('tiendaDefault:id,nombre')
             ->whereIn('rol', ['vendedor', 'supervisor'])
             ->where('activo', true)
-            ->orderByRaw("CASE WHEN rol = 'supervisor' THEN 1 WHEN tienda_default_id = ? THEN 0 ELSE 2 END", [$tiendaId])
             ->orderBy('nombre')
-            ->get(['id', 'nombre', 'email', 'rol', 'tienda_default_id']);
+            ->get(['id', 'nombre', 'email', 'rol', 'tienda_default_id'])
+            ->map(function ($u) use ($aqui, $tiendas) {
+                $u->trabaja_aqui = isset($aqui[(int) $u->id]);
+                // Dónde está hoy, si no es la de su ficha (para decirlo en la lista).
+                $hoy = $u->tiendaDeTrabajo();
+                $u->tienda_hoy_id = $hoy;
+                $u->tienda_hoy_nombre = $hoy && (int) $hoy !== (int) $u->tienda_default_id ? ($tiendas[$hoy] ?? null) : null;
+                return $u;
+            })
+            ->sortBy(fn ($u) => ($u->rol === 'supervisor' ? 1 : ($u->trabaja_aqui ? 0 : 2)) . mb_strtolower($u->nombre))
+            ->values();
 
         return response()->json($vendedores);
     }

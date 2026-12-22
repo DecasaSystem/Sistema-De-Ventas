@@ -1770,6 +1770,8 @@ class StatsController extends Controller
         // 1. Hoy está cubriendo en otra sede o se trasladó: ahí es donde está.
         $movimiento = DB::table('tienda_reemplazos')
             ->where('usuario_id', $vendedorId)
+            // Un apoyo no cambia contra qué meta se mide: no entra a ningún reparto.
+            ->where('tipo', '!=', \App\Models\TiendaReemplazo::APOYO)
             ->whereDate('desde', '<=', $hoy)
             ->where(fn ($q) => $q->whereNull('hasta')->orWhereDate('hasta', '>=', $hoy))
             ->orderByDesc('desde')

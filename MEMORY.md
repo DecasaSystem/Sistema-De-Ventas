@@ -496,6 +496,18 @@ escribiendo precios (Fase 1b).
   ni se borra a mano (la cierra la OC); el costo de una factura tardía va por `MovimientoMaterial::ajusteDeCosto`,
   nunca escribiendo el promedio a mano.
 
+- **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
+  y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **sin subir**, sin migración). Trabajadores → ficha
+  → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
+  persona trabaja con esa tienda en Órdenes, Inventario, Surtir, Traslado, Caja y lo demás; sus ventas las sigue viendo.
+  Detalle en `docs/PROYECTO.md` §7 y `docs/plan-reemplazos-en-todo-el-sistema.md`. **Regla:** "su tienda" del día a día
+  es `Usuario::tiendaDeTrabajo()` / `trabajanHoyEn()`, nunca `tienda_default_id` a secas (esa es la ficha, para
+  historial y reportes). Por defecto mío (**falta confirmar**): tipo nuevo **apoyo** (va a ayudar sin cubrir a nadie: no
+  toca la bonificación); lo registra quien puede administrar a esa persona; la fecha de regreso es obligatoria; una venta
+  digital mientras cubre cuenta para la tienda que cubre; al pasarle una orden vieja cuenta donde estaba el día de la
+  venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
+  Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
+  personas les cambia la pantalla de una. No visto en el navegador.
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en

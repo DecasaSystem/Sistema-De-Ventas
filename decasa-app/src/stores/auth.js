@@ -120,7 +120,12 @@ export const useAuthStore = defineStore('auth', () => {
       ve_todas_ordenes:   data.ve_todas_ordenes   ?? false,
       puede_fv2_sin_iva:  data.puede_fv2_sin_iva  ?? false,
       tiene_pasos_produccion: data.tiene_pasos_produccion ?? false,
+      // La tienda con la que trabaja HOY: la de su ficha, o la que está
+      // cubriendo de reemplazo o de apoyo. Todo el día a día la usa.
       tienda_default_id: data.tienda_default_id ?? null,
+      tienda_ficha_id:   data.tienda_ficha_id ?? data.tienda_default_id ?? null,
+      // Si hoy cubre o apoya en otra tienda: { tipo, tienda_nombre, reemplaza_a, hasta }.
+      reemplazo:         data.reemplazo ?? null,
       // Con quiénes alterna según la cuenta (hasta tres). El backend viejo
       // mandaba uno solo en `perfil_alterno`; se acepta por si queda cacheado.
       perfiles_alternos: data.perfiles_alternos ?? (data.perfil_alterno ? [data.perfil_alterno] : []),

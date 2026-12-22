@@ -1534,7 +1534,7 @@ class OrdenController extends Controller
 
                 $productosIds = $itemsOrigen->pluck('producto_id')->values();
 
-                $vendedoresOrigen = Usuario::where('tienda_default_id', $origenId)
+                $vendedoresOrigen = Usuario::trabajanHoyEn($origenId)
                     ->where('rol', 'vendedor')
                     ->where('activo', true)
                     ->pluck('id');
@@ -2529,7 +2529,12 @@ class OrdenController extends Controller
                     // el 5% entero y su compañero nada, cuando en El Edén las
                     // restauraciones se reparten entre el equipo. Si el
                     // supervisor escoge otra tienda a mano, manda la suya.
-                    $tiendaDelNuevo = (int) Usuario::where('id', $data['vendedor_id'])->value('tienda_default_id');
+                    // Donde trabajaba la persona nueva el día de la venta: si hoy
+                    // está cubriendo en otra tienda, una venta vieja no se va para
+                    // allá (usuario, 2026-12-22, ver Orden::tiendaDelVendedorEnLaFecha).
+                    $tiendaDelNuevo = (int) Orden::tiendaDelVendedorEnLaFecha(
+                        (clone $orden)->forceFill(['vendedor_id' => $data['vendedor_id']])
+                    );
                     if ($tiendaDelNuevo
                         && $tiendaDelNuevo !== (int) $orden->tienda_id
                         && ! (array_key_exists('tienda_id', $data) && (int) $data['tienda_id'] !== (int) $orden->tienda_id)) {
@@ -4028,7 +4033,7 @@ class OrdenController extends Controller
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'
                 && $usuario->acceso_entregas && $esSuya
-                && (int) $orden->tienda_id === (int) $usuario->tienda_default_id;
+                && (int) $orden->tienda_id === (int) $usuario->tiendaDeTrabajo();
 
             if (! $puedeMarcarLista) {
                 return response()->json(['message' => 'Solo el supervisor puede cambiar el estado de las órdenes.'], 403);

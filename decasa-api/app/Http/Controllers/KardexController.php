@@ -34,7 +34,7 @@ class KardexController extends Controller
         $usuario = $request->user();
         $tiendaId = $usuario->rol === 'supervisor'
             ? ($data['tienda_id'] ?? null)
-            : $usuario->tienda_default_id;
+            : $usuario->tiendaDeTrabajo();
         $nivel = $data['nivel'] ?? 'producto';
         $campo = $data['campo'] ?? 'disponible';
 

@@ -132,12 +132,16 @@ class Orden extends Model
      * "Recalcular": Manuela vendió el 31 de agosto en Tienda Virtual, pasó al
      * Norte el 1 de septiembre, y su venta de agosto terminó sumándole al
      * Norte. Se guarda al crear la orden y cuando cambia el vendedor.
+     *
+     * Es la tienda donde TRABAJABA ese día, no la de su ficha: una venta por
+     * WhatsApp de quien está cubriendo en el Norte es del Norte, como su meta
+     * en Mis estadísticas (usuario, 2026-12-22). Ver Usuario::tiendaDeTrabajo.
      */
     protected static function booted(): void
     {
         static::creating(function (Orden $o) {
             if ($o->vendedor_id && ! $o->tienda_vendedor_id && self::guardaTiendaVendedor()) {
-                $o->tienda_vendedor_id = Usuario::where('id', $o->vendedor_id)->value('tienda_default_id');
+                $o->tienda_vendedor_id = Usuario::tiendaDeTrabajoDe((int) $o->vendedor_id);
             }
         });
 
@@ -147,7 +151,7 @@ class Orden extends Model
 
             if ($o->isDirty('vendedor_id') && ! $o->isDirty('tienda_vendedor_id') && self::guardaTiendaVendedor()) {
                 $o->tienda_vendedor_id = $o->vendedor_id
-                    ? Usuario::where('id', $o->vendedor_id)->value('tienda_default_id')
+                    ? self::tiendaDelVendedorEnLaFecha($o)
                     : null;
             }
         });
@@ -693,26 +697,28 @@ class Orden extends Model
 
                 return;
             }
-            if (! $usuario->tienda_default_id) {
+            $suTienda = $usuario->tiendaDeTrabajo();
+            if (! $suTienda) {
                 return;
             }
 
             $q->orWhere(fn ($q2) => $q2
-                ->where('tienda_abonada_id', $usuario->tienda_default_id)
+                ->where('tienda_abonada_id', $suTienda)
                 ->where('estado', '!=', 'borrador'));
         });
     }
 
     /**
-     * La tienda cuyas ventas le salen a esta persona como de su equipo: la de
-     * su perfil, si vende en una tienda. Un independiente no tiene equipo: sus
+     * La tienda cuyas ventas le salen a esta persona como de su equipo: la
+     * tienda donde trabaja hoy (la de su ficha, o la que está cubriendo: ver
+     * Usuario::tiendaDeTrabajo), si vende en una tienda. Un independiente no tiene equipo: sus
      * ventas son solo suyas (y la "sede" de independientes no es una tienda
      * donde se atienda a nadie). Tampoco quien no es vendedor: un trabajador
      * del taller con sede en la fábrica no atiende las ventas de ahí.
      */
     private static function tiendaDelEquipo(Usuario $usuario): ?int
     {
-        $tienda = (int) $usuario->tienda_default_id;
+        $tienda = (int) $usuario->tiendaDeTrabajo();
         if (! $tienda || $usuario->independiente || $usuario->rol !== 'vendedor') return null;
 
         self::$sedesIndependientes ??= \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'es_independientes')
@@ -723,6 +729,23 @@ class Orden extends Model
     }
 
     private static ?array $sedesIndependientes = null;
+
+    /**
+     * Dónde trabajaba el vendedor el día de la venta. Al cambiarle el vendedor
+     * a una orden vieja, cuenta dónde estaba ese día el nuevo, no dónde está
+     * hoy: si hoy cubre en el Norte, una venta suya de octubre en El Edén no
+     * se vuelve del Norte.
+     */
+    public static function tiendaDelVendedorEnLaFecha(Orden $o): ?int
+    {
+        $fecha = $o->created_at
+            ? \Illuminate\Support\Carbon::parse($o->created_at)->setTimezone('America/Bogota')->toDateString()
+            : null;
+
+        $ficha = ($v = Usuario::where('id', $o->vendedor_id)->value('tienda_default_id')) ? (int) $v : null;
+
+        return Usuario::tiendaDeTrabajoDe((int) $o->vendedor_id, $ficha, $fecha);
+    }
 
     /** Se vuelve a preguntar cuáles son las sedes de independientes (para los tests). */
     public static function olvidarSedes(): void
@@ -773,7 +796,7 @@ class Orden extends Model
         // El cliente vuelve a la tienda a abonar: quien esté ahí le recibe.
         if ($this->laDeSuTienda($usuario))                     return true;
 
-        $tienda = (int) $usuario->tienda_default_id;
+        $tienda = (int) $usuario->tiendaDeTrabajo();
         if (! $tienda) return false;
 
         if ($usuario->rol === 'vendedor'
@@ -813,7 +836,7 @@ class Orden extends Model
         // corregir la dirección, quien esté lo atiende.
         if ($this->laDeSuTienda($usuario))                     return true;
 
-        $tienda = (int) $usuario->tienda_default_id;
+        $tienda = (int) $usuario->tiendaDeTrabajo();
 
         return $tienda > 0
             && $usuario->rol === 'vendedor'
@@ -896,7 +919,7 @@ class Orden extends Model
                    || (int) $this->covendedor_id === (int) $usuario->id;
 
             if (! $esSuya) return false;
-            if ((int) $this->tienda_id !== (int) $usuario->tienda_default_id) return false;
+            if ((int) $this->tienda_id !== (int) $usuario->tiendaDeTrabajo()) return false;
         }
 
         return ! $this->tieneDespachoActivo();

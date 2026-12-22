@@ -817,6 +817,15 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Usuarios (solo supervisor)
     Route::middleware('role:supervisor')->group(function () {
+        // Va a reemplazar a alguien en otra tienda, o a apoyar (Trabajadores →
+        // ficha). Ver UsuarioReemplazoController. La ruta literal va primero.
+        Route::get('/usuarios/reemplazos/equipo',                       [\App\Http\Controllers\UsuarioReemplazoController::class, 'equipo']);
+        Route::get('/usuarios/{id}/reemplazos',                         [\App\Http\Controllers\UsuarioReemplazoController::class, 'index'])->whereNumber('id');
+        Route::post('/usuarios/{id}/reemplazos',                        [\App\Http\Controllers\UsuarioReemplazoController::class, 'store'])->whereNumber('id');
+        Route::patch('/usuarios/{id}/reemplazos/{rid}',                 [\App\Http\Controllers\UsuarioReemplazoController::class, 'update'])->whereNumber(['id', 'rid']);
+        Route::post('/usuarios/{id}/reemplazos/{rid}/ya-volvio',        [\App\Http\Controllers\UsuarioReemplazoController::class, 'yaVolvio'])->whereNumber(['id', 'rid']);
+        Route::delete('/usuarios/{id}/reemplazos/{rid}',                [\App\Http\Controllers\UsuarioReemplazoController::class, 'destroy'])->whereNumber(['id', 'rid']);
+
         Route::get('/usuarios',                      [UsuarioController::class, 'index']);
         Route::get('/usuarios/{id}',                 [UsuarioController::class, 'show']);
         Route::post('/usuarios',                     [UsuarioController::class, 'store']);

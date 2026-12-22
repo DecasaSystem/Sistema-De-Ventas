@@ -321,7 +321,7 @@ class VarianteController extends Controller
         // Quien maneja la Reserva crea variantes para la fábrica, que no es su tienda.
         if ($user->rol === 'vendedor' && ! $user->tienePermiso('acceso_reserva')) {
             $existeEnTienda = Inventario::where('producto_id', $productoId)
-                ->where('tienda_id', $user->tienda_default_id)
+                ->where('tienda_id', $user->tiendaDeTrabajo())
                 ->exists();
             if (!$existeEnTienda) {
                 return response()->json(['message' => 'El producto no existe en tu tienda.'], 403);

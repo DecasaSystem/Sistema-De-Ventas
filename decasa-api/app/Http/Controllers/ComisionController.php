@@ -1594,7 +1594,7 @@ class ComisionController extends Controller
 
         $reemplazos = TiendaReemplazo::with([
                 'tienda:id,nombre', 'usuario:id,nombre', 'reemplazaA:id,nombre',
-            ])
+            ])->queCuentan()
             ->whereDate('desde', '<=', $fin->toDateString())
             ->where(fn ($q) => $q->whereNull('hasta')->orWhereDate('hasta', '>=', $inicio->toDateString()))
             ->orderByDesc('desde')
@@ -1697,7 +1697,8 @@ class ComisionController extends Controller
             }
         } else {
             // Un traslado no cubre a nadie: entra como una parte más del
-            // equipo desde el día que llegó.
+            // equipo desde el día que llegó. Un apoyo tampoco, y además no
+            // entra a ningún reparto (solo cambia la tienda con la que trabaja).
             $data['reemplaza_a_id'] = null;
         }
 
@@ -1714,7 +1715,9 @@ class ComisionController extends Controller
             'desde' => $data['desde'], 'hasta' => $data['hasta'] ?? null,
         ]);
 
-        app(self::class)->rehacerRepartos((int) $data['tienda_id'], self::mesesEntre($data['desde'], $data['hasta'] ?? null));
+        if ($data['tipo'] !== TiendaReemplazo::APOYO) {
+            app(self::class)->rehacerRepartos((int) $data['tienda_id'], self::mesesEntre($data['desde'], $data['hasta'] ?? null));
+        }
 
         return $reemplazo;
     }
@@ -2005,10 +2008,27 @@ class ComisionController extends Controller
             'nota'  => 'nullable|string|max:200',
         ]);
 
+        $resultado = self::editarMovimiento($reemplazo, $data);
+        if (is_string($resultado)) {
+            return response()->json(['message' => $resultado], 422);
+        }
+
+        return response()->json($resultado->load('tienda:id,nombre', 'usuario:id,nombre', 'reemplazaA:id,nombre'));
+    }
+
+    /**
+     * Cambia las fechas (o la nota) de un movimiento y rehace los repartos de
+     * los meses que tocaba antes y los que toca ahora. Lo usan el lápiz de
+     * Bonificaciones → Reemplazos y la ficha del trabajador (Trabajadores →
+     * "Va a reemplazar a alguien", UsuarioReemplazoController). Devuelve el
+     * movimiento, o el motivo por el que no se puede.
+     */
+    public static function editarMovimiento(TiendaReemplazo $reemplazo, array $data): TiendaReemplazo|string
+    {
         $desde = $data['desde'] ?? $reemplazo->desde->toDateString();
         $hasta = array_key_exists('hasta', $data) ? $data['hasta'] : $reemplazo->hasta?->toDateString();
         if ($hasta && Carbon::parse($hasta)->lt(Carbon::parse($desde))) {
-            return response()->json(['message' => 'La fecha de regreso no puede ser antes de que empezó.'], 422);
+            return 'La fecha de regreso no puede ser antes de que empezó.';
         }
 
         $choque = self::movimientoQueChoca([
@@ -2019,7 +2039,7 @@ class ComisionController extends Controller
             'hasta'          => $hasta,
         ], $reemplazo->id);
         if ($choque) {
-            return response()->json(['message' => $choque], 422);
+            return $choque;
         }
 
         // Los meses que tocaba ANTES y los que toca ahora: si vuelve el 15 en
@@ -2038,9 +2058,11 @@ class ComisionController extends Controller
             'id' => $reemplazo->id, 'antes' => $antes, 'despues' => ['desde' => $desde, 'hasta' => $hasta],
         ]);
 
-        $this->rehacerRepartos((int) $reemplazo->tienda_id, $meses);
+        if ($reemplazo->tipo !== TiendaReemplazo::APOYO) {
+            app(self::class)->rehacerRepartos((int) $reemplazo->tienda_id, $meses);
+        }
 
-        return response()->json($reemplazo->fresh()->load('tienda:id,nombre', 'usuario:id,nombre', 'reemplazaA:id,nombre'));
+        return $reemplazo->fresh();
     }
 
     /** DELETE /api/comisiones/reemplazos/{id} */
@@ -2050,7 +2072,14 @@ class ComisionController extends Controller
             return response()->json(['error' => 'Sin acceso'], 403);
         }
 
-        $reemplazo = TiendaReemplazo::findOrFail($id);
+        self::quitarMovimiento(TiendaReemplazo::findOrFail($id));
+
+        return response()->json(['message' => 'Reemplazo eliminado.']);
+    }
+
+    /** Borra un movimiento y rehace los repartos que tocaba. Ver editarMovimiento. */
+    public static function quitarMovimiento(TiendaReemplazo $reemplazo): void
+    {
         $meses     = self::mesesEntre($reemplazo->desde->toDateString(), $reemplazo->hasta?->toDateString());
 
         $reemplazo->delete();
@@ -2062,9 +2091,9 @@ class ComisionController extends Controller
             'desde' => $reemplazo->desde?->toDateString(), 'hasta' => $reemplazo->hasta?->toDateString(),
         ]);
 
-        $this->rehacerRepartos((int) $reemplazo->tienda_id, $meses);
-
-        return response()->json(['message' => 'Reemplazo eliminado.']);
+        if ($reemplazo->tipo !== TiendaReemplazo::APOYO) {
+            app(self::class)->rehacerRepartos((int) $reemplazo->tienda_id, $meses);
+        }
     }
 
     /**
@@ -2463,7 +2492,7 @@ class ComisionController extends Controller
                 // Quién cubrió a quién y cuándo, para ubicar las ventas de esos días.
                 $inicio = Carbon::parse($mesPool . '-01')->startOfMonth()->toDateString();
                 $fin    = Carbon::parse($mesPool . '-01')->endOfMonth()->toDateString();
-                $pool['reemplazos'] = TiendaReemplazo::with('usuario:id,nombre', 'reemplazaA:id,nombre')
+                $pool['reemplazos'] = TiendaReemplazo::with('usuario:id,nombre', 'reemplazaA:id,nombre')->queCuentan()
                     ->where('tienda_id', $tiendaPool)
                     ->where('desde', '<=', $fin)
                     ->where(fn ($q) => $q->whereNull('hasta')->orWhere('hasta', '>=', $inicio))
@@ -3425,7 +3454,7 @@ class ComisionController extends Controller
         // no se entiende sin "llegó el 27 de agosto, cuando cerró Circunvalar".
         if ($conDetalle && $bloques->isNotEmpty()) {
             $ids = $bloques->pluck('vendedor_id')->unique()->values()->all();
-            $movs = TiendaReemplazo::with(['usuario:id,nombre', 'reemplazaA:id,nombre'])
+            $movs = TiendaReemplazo::with(['usuario:id,nombre', 'reemplazaA:id,nombre'])->queCuentan()
                 ->where(fn ($q) => $q->whereIn('usuario_id', $ids)->orWhereIn('reemplaza_a_id', $ids))
                 ->get();
             $bloques = $bloques->map(fn ($b) => $b + [
@@ -3766,7 +3795,7 @@ class ComisionController extends Controller
         }
 
         $ids  = $tarjetas->pluck('vendedor_id')->map(fn ($v) => (int) $v)->all();
-        $movs = TiendaReemplazo::with(['usuario:id,nombre', 'reemplazaA:id,nombre'])
+        $movs = TiendaReemplazo::with(['usuario:id,nombre', 'reemplazaA:id,nombre'])->queCuentan()
             ->where('tienda_id', $tiendaId)
             ->where(fn ($q) => $q->whereIn('usuario_id', $ids)->orWhereIn('reemplaza_a_id', $ids))
             ->get();

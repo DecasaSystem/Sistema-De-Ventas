@@ -13,7 +13,8 @@ use App\Models\Usuario;
  *    pantalla de Reserva le salía "solo lectura" aunque el servidor ya le
  *    dejaba agregar y quitar stock, y las variantes de la fábrica solo las
  *    movía el supervisor.
- *  - El vendedor, en su propia tienda.
+ *  - El vendedor, en la tienda donde trabaja hoy (la de su ficha o la que
+ *    está cubriendo: Usuario::tiendaDeTrabajo, usuario 2026-12-22).
  *
  * Antes cada controlador repetía "si es vendedor, que sea su tienda" y las
  * entradas por variante personalizada (variante-configs/entrada y
@@ -35,7 +36,7 @@ class QuienMueveStock
             return true;
         }
 
-        return $usuario->rol === 'vendedor' && (int) $usuario->tienda_default_id === $tiendaId;
+        return $usuario->rol === 'vendedor' && (int) $usuario->tiendaDeTrabajo() === $tiendaId;
     }
 
     /** Corta con 403 si no puede. */

@@ -31,6 +31,7 @@ const vaAlVisor = (url) => esUrlDeFoto(url) || (esVideo(url) && url.includes('re
 import AppInstallPrompt from '@/components/common/AppInstallPrompt.vue'
 import ResumenNotificacion from '@/components/common/ResumenNotificacion.vue'
 import AvisoVersionNueva from '@/components/common/AvisoVersionNueva.vue'
+import AvisoReemplazo from '@/components/common/AvisoReemplazo.vue'
 // El asistente de IA va en su propio archivo: solo lo usan supervisores y
 // vendedores, y meterlo en el paquete inicial lo bajaba también el conductor
 // y el taller (~45 KB + DOMPurify) antes de pintar la primera pantalla.
@@ -726,6 +727,9 @@ function destinoNotificacion(tipo, datos) {
   if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
+  // Alguien va a cubrir o a apoyar en otra tienda: a Órdenes, que es lo
+  // primero que cambia para quien va (las de esa tienda y las suyas).
+  if (tipo === 'reemplazo_asignado') return { name: 'ordenes' }
   // "Quedan N entregas sin facturar" (recordatorio del final del día): a la lista.
   if (tipo === 'factura_electronica' && datos.sin_facturar && auth.puedeFacturarElectronica) {
     return { name: 'facturacion-electronica' }
@@ -1054,6 +1058,8 @@ function formatFecha(iso) {
 
     <!-- Page content -->
     <main class="flex-1 pb-20 relative">
+      <!-- Hoy cubre o apoya en otra tienda: se dice arriba de cada pantalla. -->
+      <AvisoReemplazo v-if="showNav" />
       <RouterView v-slot="{ Component, route }">
         <Transition name="page">
           <component :is="Component" :key="route.fullPath" />

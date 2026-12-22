@@ -106,7 +106,7 @@ class AvisoTraslado
                 ->pluck('id');
         }
 
-        return Usuario::where('tienda_default_id', $tiendaId)
+        return Usuario::trabajanHoyEn($tiendaId)
             ->where('activo', true)
             ->where(fn($q) => $q->where('rol', 'vendedor')->orWhere('acceso_surtir', true)
                 ->when(\App\Support\Esquema::columna('usuarios', 'acceso_traslado'), fn ($q2) => $q2->orWhere('acceso_traslado', true)))

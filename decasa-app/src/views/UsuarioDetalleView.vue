@@ -20,6 +20,7 @@ import { getRoles } from '@/api/roles'
 import EmptyState from '@/components/common/EmptyState.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import NotificacionesTrabajador from '@/components/usuarios/NotificacionesTrabajador.vue'
+import ReemplazosTrabajador from '@/components/usuarios/ReemplazosTrabajador.vue'
 import { useToast } from '@/composables/useToast'
 
 const route = useRoute()
@@ -510,6 +511,13 @@ onMounted(async () => {
         </div>
       </div>
 
+      <!-- Va a cubrir o a apoyar en otra tienda unos días (no supervisores ni
+           independientes: el servidor tampoco los deja). -->
+      <ReemplazosTrabajador
+        v-if="usuario.activo && !usuario.independiente && usuario.arquetipo !== 'supervisor' && usuario.tienda_default_id"
+        :usuario="usuario"
+      />
+
       <!-- Qué avisos le llegan (un trabajador sin programa no recibe ninguno) -->
       <NotificacionesTrabajador v-if="!usuario.no_usa_programa" :usuario-id="usuario.id" />
 
@@ -720,10 +728,10 @@ onMounted(async () => {
                 "Sin tienda" es para un jefe que no pertenece a ninguna en particular — no le toca el reparto de bonificaciones de ninguna tienda.
               </p>
               <!-- Cambiar la tienda es un traslado: si se cubre a alguien
-                   unos días, eso se registra en Bonificaciones → Reemplazos. -->
+                   unos días, eso va en "Reemplazos y apoyos" de esta ficha. -->
               <p v-else-if="usuario && Number(editForm.tienda_default_id) !== Number(usuario.tienda_default_id)" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-1">
                 Cambiar la tienda es un <strong>traslado definitivo</strong>: si está en el equipo de bonificaciones, desde hoy cuenta en la nueva y desde el próximo mes pasa a su equipo.
-                Si solo va a cubrir a alguien unos días, no cambies la tienda: regístralo en Bonificaciones → Reemplazos.
+                Si solo va a cubrir o a apoyar unos días, no cambies la tienda: usa "Va a otra tienda" en Reemplazos y apoyos.
               </p>
             </div>
             <p v-else-if="editEsIndependiente" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">

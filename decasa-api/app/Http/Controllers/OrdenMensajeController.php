@@ -80,7 +80,11 @@ class OrdenMensajeController extends Controller
                 $q->where('rol', 'supervisor')->orWhere('gestiona_produccion', true)
                     ->orWhereIn('id', $idsOrden ?: [0]);
                 if ($tiendas) {
-                    $q->orWhere(fn ($v) => $v->where('rol', 'vendedor')->whereIn('tienda_default_id', $tiendas));
+                    // Quienes trabajan hoy ahí: con quien está cubriendo, no con quien
+                    // se fue a otra tienda (Usuario::trabajanHoyEn).
+                    $q->orWhere(fn ($v) => $v->where('rol', 'vendedor')->where(function ($t) use ($tiendas) {
+                        foreach ($tiendas as $tid) $t->orWhere(fn ($t2) => $t2->trabajanHoyEn($tid));
+                    }));
                 }
             })
             ->orderBy('nombre')
@@ -90,7 +94,7 @@ class OrdenMensajeController extends Controller
             ->filter(fn ($u) => self::puedeParticipar($u, $orden))
             ->map(function ($u) use ($orden, $idsOrden, $tiendaOrden, $tiendaAbonada, $nombresTienda) {
                 $esDeLaOrden = in_array((int) $u->id, $idsOrden, true);
-                $tienda = (int) $u->tienda_default_id;
+                $tienda = (int) $u->tiendaDeTrabajo();
                 // De qué tienda sale en la lista (los de la orden y los
                 // supervisores, de ninguna: van aparte).
                 $grupo = null;

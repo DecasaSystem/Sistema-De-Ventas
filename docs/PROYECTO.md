@@ -1943,6 +1943,35 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
 
 ## 7. Usuarios, roles y permisos
 
+- **Reemplazos y apoyos: la tienda con la que trabaja hoy (2026-12-22).** Trabajadores →
+  ficha → "Va a otra tienda": **cubre a alguien** (`tienda_reemplazos.tipo = reemplazo`, el
+  mismo renglón de Bonificaciones → Reemplazos, que ya no hay que poner a mano) o **va a
+  apoyar** (`apoyo`, tipo nuevo, sin columna nueva: solo cambia la tienda, nunca la
+  bonificación; `TiendaReemplazo::queSolapan` y `scopeQueCuentan` lo dejan fuera). Fecha de
+  regreso obligatoria; "Cambiar fechas", "Ya volvió" (cierra ayer) y "Quitar". Lo registra
+  quien puede administrar a esa persona (`RangoDeUsuarios`); no a supervisores ni
+  independientes. Rutas `GET|POST /usuarios/{id}/reemplazos`, `PATCH|DELETE …/{rid}`,
+  `POST …/{rid}/ya-volvio`, `GET /usuarios/reemplazos/equipo` (`UsuarioReemplazoController`,
+  que llama `ComisionController::registrarMovimiento` / `editarMovimiento` / `quitarMovimiento`).
+  Aviso `reemplazo_asignado` (grupo "Reemplazos") a quien va, a quien cubre y a la tienda.
+  - **`tienda_default_id` (la ficha) no se toca.** `Usuario::tiendaDeTrabajo()` = la tienda de
+    un movimiento vigente hoy en Bogotá (reemplazo, traslado o apoyo), si no, la ficha. Al día
+    siguiente del regreso vuelve sola. Para consultas: `Usuario::trabajanHoyEn($tienda)`.
+  - **Usan la tienda de hoy:** visibilidad, cobrar, editar y entregar órdenes (`Orden`), venta
+    digital (`tienda_vendedor_id` al crear), inventario y stock por variante (`QuienMueveStock`,
+    Kardex, Productos), Traslado, Surtir (lista de receptores con `trabaja_aqui` /
+    `tienda_hoy_nombre`), Caja, Cartera, Citas, Visitas, Clientes, Redes, chat de la orden,
+    facturadores de la tienda y `/auth/me` (`tienda_default_id` = la de hoy; `tienda_ficha_id`
+    y `reemplazo` aparte; la app pinta la franja "Estás cubriendo a…" con `AvisoReemplazo`).
+  - **Siguen con la ficha:** reportes y estadísticas por tienda (historial), Usuarios, Tiendas,
+    rentabilidad y el asistente de IA (`AgentService`).
+  - Lo que se le mandó a quien está cubierto (surtidos y traslados por aceptar) también lo
+    acepta quien lo cubre hoy en esa tienda (`TiendaReemplazo::puedeValidar` / `dondeValida`);
+    no se reasignan filas.
+  - Reasignar una orden a quien está cubriendo: cuenta para la tienda donde estaba **el día de
+    la venta** (`Orden::tiendaDelVendedorEnLaFecha`), no la de hoy.
+  - Registrar un pago estando de reemplazo: la caja que viene escogida es la de donde está.
+
 - **Tabla de acciones (2026-12-22): `App\Support\Permisos`.** Cada acción tiene clave
   (`produccion.manejar`, `cambios_plata.aprobar`, `orden.cobrar`…), lo que ve la gente, quién
   la hace en palabras y, si aplica, sobre qué registro (`Orden`). Cada módulo por persona es
