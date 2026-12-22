@@ -329,6 +329,36 @@ pone "en camino"). De `cancelado` no se sale.
 - **El cambio a mano de una pieza** (`PATCH /produccion/{id}`) deja escoger cualquier estado
   desde cualquiera; no se cerró (es decisión del usuario). Lo que no está en la tabla sale en el log.
 
+**Motor de precios** (2026-12-22, auditoría ERP §4.1). El precio de una venta lo calculaba solo
+Nueva orden y mandaba el precio ya rebajado; eso ya causó el bucle de la firma. Ahora la misma
+cuenta está en el servidor, en un solo sitio: `App\Services\Precios\MotorDePrecios`, que se pide
+con `POST /api/precios/cotizar` (`PrecioController`; quien tiene Nueva orden, Cotizaciones u
+Órdenes; solo calcula, no guarda ni aparta).
+- **Qué recibe:** la tienda de la venta y cada línea (producto, cantidad, opciones o tela, juego o
+  pieza, fabricar, personalizado, restauración, obsequio, esperando precio, tienda de donde sale, el
+  precio si no es del catálogo y el descuento del producto en pesos o %), más el descuento al total,
+  el 5 % por efectivo, el anticipo con sus medios, si es borrador y el flete.
+- **Qué devuelve:** por línea, el precio de lista, la promoción que le toca y cuánto rebaja, el
+  descuento, el precio final y `enviar` (cantidad y precio en piezas, `descuento_unitario`,
+  `descuento_pct`, `promocion_id`, como los guarda `OrdenController::store`); y los totales.
+- **Las reglas son las de la pantalla**, paso por paso (cada una dice de qué función salió):
+  precio de la versión (completo, en 0 = el del producto; varias opciones suman), de la tela o del
+  producto; pieza suelta con su precio propio o el juego repartido hacia abajo al centavo; la
+  promoción de la versión gana a la del producto y entre iguales la que más rebaja; solo las de la
+  tienda de la venta, con su alcance (existencia, fabricar, pieza puntual con cupo); el descuento
+  del producto va sobre lo que deja la promoción; el descuento al total y el 5 % nunca pasan de la
+  base; con anticipo en tarjeta, Addi u "otro" el 5 % no se da (salvo borrador o algo esperando
+  precio); el flete va entero al final.
+- **Lo ya pactado se respeta:** una línea de un borrador o una cotización guardados (`sin_promo` +
+  `precio`) va con su precio y su promoción, sin volver a mirar el catálogo.
+- **Testigo:** al abrir el resumen de Nueva orden, la pantalla manda por detrás el carrito y sus
+  propias cifras (`utils/testigoPrecios.js`); si no cuadran, el servidor lo anota en el log como
+  `[precio-testigo]` con todo el detalle. El vendedor no ve nada distinto. Cuando el log lleve
+  semanas limpio, Nueva orden (y después cotizaciones, Editar orden y Elena) pueden pedir el precio
+  al motor en vez de calcularlo.
+- Pruebas en `MotorDePreciosTest` (cifras sacadas a mano de las funciones de la pantalla). **Si una
+  cambia, cambió una regla de plata: preguntar antes.**
+
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean
 producción ni comisión, no gastan consecutivo (usan COT-N), cliente opcional.

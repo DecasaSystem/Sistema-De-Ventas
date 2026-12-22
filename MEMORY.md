@@ -446,13 +446,20 @@ escribiendo precios (Fase 1b).
   `depositarEnReserva` la descuenta. Las piezas ya depositadas antes siguen con su tela apartada (`tela_reservas`
   vivas con `produccion_id` de una pieza `en_reserva` sin `prefabricado_id`): no se revisó producción (falta
   permiso); si hay, se corrigen con una migración de datos.
-  **Permisos en una tabla** (usuario, 2026-12-22: "sigue con los permisos en una tabla", **sin subir**, sin migración):
+  **Permisos en una tabla** (usuario, 2026-12-22: "sigue con los permisos en una tabla", **subido a `develop`** ese día, sin migración):
   `App\Support\Permisos`, acciones con su regla registradas como Gates; `$u->puede('accion')` y `auth.puede()` en la app.
   Detalle en `docs/PROYECTO.md` §7. No cambió quién puede qué (`PermisosTest`). Decidido por mí (**falta confirmar**):
   no se crearon tablas en la base, porque los módulos por rol y por persona ya se guardan (`roles.modulos_venta`,
   `usuarios.modulos_ajustados`) y las reglas de las acciones no se cambian desde la app (aprobar cambios de plata
   sigue siendo solo de supervisores). Si un día se quiere escoger por rol quién hace cada acción, sería el paso
-  siguiente sobre esta tabla. Lo siguiente del plan: motor de precios en el servidor (§4.1).
+  siguiente sobre esta tabla.
+  **Motor de precios** (usuario, 2026-12-22: "sigue con el motor de precios en el servidor", **sin subir**, sin
+  migración): `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden; detalle en
+  `docs/PROYECTO.md` §6.1. No cambió ninguna regla ni ninguna pantalla: Nueva orden sigue calculando y, al abrir el
+  resumen, manda por detrás sus cifras al motor; si no cuadran queda `[precio-testigo]` en el log de Render. Por
+  defecto mío (**falta confirmar**): primero testigo y después pasar las pantallas a pedirle el precio al motor (como
+  con los estados). Trampa: lo de un borrador o una cotización va con su precio pactado (`sin_promo`), no con el del
+  catálogo de hoy. Lo siguiente del plan: Inicio con indicadores por rol (§4.16).
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
