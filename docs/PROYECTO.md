@@ -1684,8 +1684,60 @@ firmaba para lo que no está en el catálogo, ahora en el sistema. `Support/Decl
 
 ### 6.17 Proveedores y compras
 `ProveedorController` (libreta; crear/editar con `acceso_proveedores`, borrar
-supervisor). `CompraController`: lista de "hay que comprar", marcar comprado con
+supervisor; desde el 2026-12-22 cada proveedor lleva `dias_credito`, "días para pagarle").
+`CompraController`: lista de "hay que comprar", marcar comprado con
 costo y factura (`acceso_compras`, sin excepción para supervisor).
+
+**Ciclo de compras** (2026-12-22, auditoría ERP Fase 2 paso 2; migración
+`2026_12_23_000001_ciclo_de_compras`, solo agrega). Pantalla Compras con tres pestañas:
+Por comprar · Órdenes · Historial. Toda la regla vive en `Services/Compras/CicloDeCompras`
+(una sola puerta); `OrdenCompraController` solo valida y responde.
+
+- **Solicitud = la lista de siempre** (`compras`). Se marcan varias y "Pasar N a orden de
+  compra" arma una OC con ellas (`compras.orden_compra_id`). Lo chico de contado se sigue
+  marcando "Ya lo compré" como antes. Una solicitud que ya está en una OC no se marca
+  comprada ni se borra a mano (422): la cierra la OC.
+- **Orden de compra** (`ordenes_compra`, `orden_compra_items`; número OC-N con
+  `lockForUpdate`): proveedor de la libreta o escrito, fecha de entrega, días para pagar
+  (del proveedor por defecto), renglones con material de Costos o texto libre, cantidad y
+  precio pactado. "+ N bajo el mínimo" sugiere los materiales con existencias por debajo del
+  mínimo (pide `ceil(mínimo × 2 − libre)`).
+- **Aprobación:** si el total pasa del tope (`configuracion.compras_tope_aprobacion`, de
+  fábrica $2.000.000, se cambia en la misma pantalla) queda `por_aprobar` y aprueba un
+  supervisor (`Permisos` → `compras.aprobar`). "No aprobar" la anula con motivo y las
+  solicitudes vuelven a la lista. Estados: por_aprobar → aprobada → parcial → recibida, o
+  cerrada (con lo que llegó, motivo obligatorio) / anulada (solo si no llegó nada ni hay factura).
+- **Mandar al proveedor:** texto armado para WhatsApp (`wa.me`) y marca `enviada_at`.
+- **Recepción** (`recepciones_compra`, parcial o total): cada renglón con material que lleva
+  existencias entra con `MovimientoMaterial::entrada` (`recepcion_compra_id`). Costo de
+  entrada: el de la factura si llegó con la mercancía; si no, el ya facturado o el pactado.
+  Se puede recibir de más (queda como aviso). Al llegar todo (o cerrarla) las solicitudes
+  quedan "comprado" **sin precio**: la plata va por la factura, así Finanzas no cuenta doble
+  (`FuenteGastos` no cuenta compras con `orden_compra_id`).
+- **Factura del proveedor** = una `cuentas_por_pagar` (la misma de Finanzas, con
+  `orden_compra_id`, concepto "OC-N · proveedor", categoría "Insumos de taller") + sus
+  renglones (`factura_proveedor_items`). Vence en fecha de factura + días de crédito; de
+  contado queda pagada ahí mismo (`CuentaPorPagar::registrarAbono`, el mismo de Finanzas). Se
+  paga desde Finanzas → Por pagar. Exige el mes abierto en Finanzas.
+- **Cuadre de tres vías:** si la factura no cuadra con la OC o con lo recibido (precio fuera de
+  max($0,5; 0,5 %), cantidad facturada distinta de la recibida) responde 409 con la lista
+  (`DiferenciasEnFactura`) y la pantalla pregunta "Corregir / Guardar igual"
+  (`confirmar_diferencias`). El detalle de la OC muestra los avisos vivos (`cuadre`).
+- **Factura después de la mercancía con otro precio:** corrige el costo promedio con un
+  movimiento `ajuste_costo` (cantidad 0, `costo_unitario` = diferencia por unidad) solo sobre
+  lo que sigue en existencias (`MovimientoMaterial::ajusteDeCosto`). Anular la factura en
+  Finanzas devuelve lo facturado en la OC y deshace el ajuste (`deshacerAjusteDeCosto`).
+- **Precio en las recetas:** casilla en cada factura, solo con `compras.precio_en_recetas`
+  (Costos o ebanista; `PrecioDeMaterial::aplicar`). Las existencias siempre toman el costo.
+- **Historial de precios** por material (`GET /compras/materiales/{id}/precios`, factura por
+  factura) y **evaluación de proveedores** de 12 meses (`GET /compras/proveedores/evaluacion`):
+  % a tiempo (las abiertas vencidas cuentan como tarde), cuánto se alejó la factura del precio
+  pactado, y cuánto subió su precio de cada material (primera vs última factura).
+- **Avisos** (grupo `compras` de `TiposNotificacion`): `compra_por_aprobar` a los
+  supervisores (urgente), `compra_aprobada` y `compra_recibida` a quien la creó; abren
+  `/compras?oc=N`.
+- Rutas en `routes/api.php` dentro de `permiso:acceso_compras` (`/compras/ordenes…`,
+  `/compras/ajustes`, `/compras/materiales`). Tests en `CicloDeComprasTest`.
 
 ### 6.18 Reportes y estadísticas
 `ReporteController` (ventas, vendedores, productos top, pendientes, interesados,

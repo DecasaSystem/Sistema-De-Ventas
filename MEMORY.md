@@ -466,7 +466,7 @@ escribiendo precios (Fase 1b).
   empresa solo la ve quien ve Reportes; al vendedor, la meta, atrasadas y lo que deben de su tienda; "por vencer" = 3
   días; no se puso margen (no hay costo confiable) ni la caja de hoy (su saldo tiene reglas propias). Con esto queda
   hecha la Fase 1 de la auditoría. **Subido a `develop`** el 2026-12-22.
-  **Fase 2, paso 1: existencias de materias primas** (usuario, 2026-12-22: "sigue con la fase 2", **sin subir**, trae
+  **Fase 2, paso 1: existencias de materias primas** (usuario, 2026-12-22: "sigue con la fase 2", **subido a `develop`**, trae
   **migración** `2026_12_22_000001_existencias_de_materiales`, solo agrega). Decisiones del usuario: solo los materiales
   que se marquen; costo **promedio** de lo comprado; Telas y sus clones se quedan como están; y "conectarlo con producción
   y con costos": al mandar a fabricar (orden o para la Reserva) se aparta lo de la receta, al terminar se descuenta, con
@@ -477,6 +477,24 @@ escribiendo precios (Fase 1b).
   frenan); lo mueve quien maneja Materiales (Costos o ebanista), el interruptor solo un supervisor; las unidades son las
   de Costos (no hay todavía unidad de compra distinta de la de uso). **Ojo:** la receta tiene que estar bien enlazada a
   los materiales (renglones con `material_id`); los escritos a mano no descuentan nada.
+  **Fase 2, paso 2: ciclo de compras** (2026-12-22, **sin subir**, trae **migración**
+  `2026_12_23_000001_ciclo_de_compras`, solo agrega). Detalle en `docs/PROYECTO.md` §6.17. Decisiones del usuario:
+  la OC la aprueba un supervisor si pasa de un tope (**$2.000.000**, editable); la lista de Compras de siempre ES la
+  solicitud (se pasan varias a una OC, y lo chico de contado se sigue marcando "Ya lo compré"); la factura del
+  proveedor **crea la cuenta por pagar de Finanzas** (una sola tabla, se paga desde Finanzas; de contado queda pagada);
+  el precio en las recetas se pregunta en cada factura (las existencias siempre toman el costo); la OC queda abierta
+  hasta recibir todo o cerrarla con motivo; la mercancía entra al precio de la factura si vino con ella, si no al de la
+  OC, y si la factura llega después con otro precio se corrige el promedio con un ajuste (`ajuste_costo`). Por defecto
+  mío (**falta confirmar**): la OC de un supervisor queda aprobada aunque pase del tope; "No aprobar" la anula con motivo
+  y devuelve las solicitudes; anular solo sin nada recibido ni facturado; el ajuste de costo solo cubre lo que sigue en
+  existencias; tolerancia de precio max($0,5; 0,5 %); se puede recibir de más (aviso); categoría "Insumos de taller";
+  la factura la registra quien tiene Compras (Finanzas solo paga); `/compras/materiales` le muestra precios de
+  materiales a quien tiene Compras sin Costos; al llegar todo, las solicitudes quedan "comprado" **sin precio** (la plata
+  va por la factura: Finanzas no cuenta doble); anular la factura en Finanzas deshace lo facturado y el ajuste;
+  evaluación de proveedores de 12 meses (abiertas vencidas = tarde); "bajo el mínimo" sugiere `ceil(mínimo×2 − libre)`;
+  `proveedores.dias_credito` da el vencimiento. **Trampa:** una solicitud con `orden_compra_id` no se marca comprada
+  ni se borra a mano (la cierra la OC); el costo de una factura tardía va por `MovimientoMaterial::ajusteDeCosto`,
+  nunca escribiendo el promedio a mano.
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
