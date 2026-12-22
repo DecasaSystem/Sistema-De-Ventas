@@ -497,7 +497,7 @@ escribiendo precios (Fase 1b).
   nunca escribiendo el promedio a mano.
 
 - **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
-  y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **sin subir**, sin migración). Trabajadores → ficha
+  y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
   → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
   persona trabaja con esa tienda en Órdenes, Inventario, Surtir, Traslado, Caja y lo demás; sus ventas las sigue viendo.
   Detalle en `docs/PROYECTO.md` §7 y `docs/plan-reemplazos-en-todo-el-sistema.md`. **Regla:** "su tienda" del día a día

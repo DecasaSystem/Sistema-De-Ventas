@@ -6,7 +6,7 @@ le sale la tienda donde está, ve el inventario de esa tienda, las órdenes de e
 las suyas (las que trae, para seguirlas atendiendo), y Bonificaciones lo cuenta solo, sin
 registrarlo a mano.
 
-**Estado (2026-12-22): hecho, sin subir, sin migración.** El usuario contestó §6 con "Sí, con
+**Estado (2026-12-22): hecho y subido a `develop` (9ff1929d), no a `main`; sin migración.** El usuario contestó §6 con "Sí, con
 lo recomendado". Lo que quedó y cómo se usa está en `docs/PROYECTO.md` §7 ("Reemplazos y
 apoyos"). Tests en `ReemplazoEnTodoElSistemaTest`. No se tocó el asistente de IA (`AgentService`
 sigue con la tienda de la ficha).
