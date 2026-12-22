@@ -213,6 +213,10 @@ class AuthController extends Controller
             'tiene_pasos_produccion' => count($usuario->procesosQuePuedeTrabajar()) > 0,
             // Ver el taller: por permiso, o por llevar algún paso.
             've_produccion'      => $usuario->veProduccion(),
+            // Las acciones de la tabla de permisos que tiene (App\Support\Permisos):
+            // la app pregunta `auth.puede('produccion.manejar')` en vez de
+            // repetir la regla. El servidor lo vuelve a mirar siempre.
+            'permisos'           => \App\Support\Permisos::deLaSesion($usuario),
             'tienda_default_id'  => $usuario->tienda_default_id,
             // Con qué cuentas alterna (hasta tres), en el orden en que las
             // agregó. Aquí viaja el QUIÉN; la sesión de los autorizados la
@@ -253,7 +257,7 @@ class AuthController extends Controller
             'ver_valor'         => 'required_without:ver_valor_reserva|boolean',
             'ver_valor_reserva' => 'nullable|boolean',
         ]);
-        if (array_key_exists('ver_valor', $data) && $u->rol !== 'supervisor') {
+        if (array_key_exists('ver_valor', $data) && ! $u->puede('inventario.ver_valor')) {
             return response()->json(['message' => 'Solo los supervisores ven el valor del inventario.'], 403);
         }
 

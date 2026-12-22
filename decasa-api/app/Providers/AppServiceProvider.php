@@ -41,6 +41,13 @@ class AppServiceProvider extends ServiceProvider
             return true;
         });
 
+        // Cada acción de la tabla de permisos es un Gate: `$u->can('produccion.manejar')`,
+        // `Gate::allows(...)`, `@can`. La regla vive en App\Support\Permisos.
+        foreach (\App\Support\Permisos::claves() as $clave) {
+            \Illuminate\Support\Facades\Gate::define($clave,
+                fn (\App\Models\Usuario $u, mixed $registro = null) => \App\Support\Permisos::tiene($u, $clave, $registro));
+        }
+
         // El trabajador de la cola vive horas: que un trabajo no herede lo que
         // el anterior dejó guardado (ver CachesDePeticion).
         Queue::before(fn () => CachesDePeticion::olvidarTodo());

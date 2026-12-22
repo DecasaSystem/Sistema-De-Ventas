@@ -140,6 +140,16 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated    = computed(() => !!token.value)
   const isSupervisor       = computed(() => usuario.value?.rol === 'supervisor')
 
+  // ¿Puede hacer esta acción? La lista la manda el servidor en la sesión
+  // (`permisos`, de App\Support\Permisos: la misma tabla con que frena).
+  // `respaldo` es la regla de antes, para una sesión guardada de cuando el
+  // servidor todavía no mandaba la lista. La pantalla solo esconde: el
+  // servidor vuelve a mirar siempre.
+  function puede(accion, respaldo = false) {
+    const lista = usuario.value?.permisos
+    return Array.isArray(lista) ? lista.includes(accion) : !!respaldo
+  }
+
   // Llevar pasos del taller ya no depende del rol. Antes había que ponerle a
   // alguien el rol "Ebanista" —o la bandera de tapicero— solo para que le
   // llegaran sus pasos, aunque de verdad fuera un vendedor independiente o
@@ -152,7 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isFacturador       = computed(() => usuario.value?.rol !== 'supervisor' && !!usuario.value?.facturacion)
   // Facturación electrónica: el facturador (con cualquier rol) y los
   // supervisores. La misma regla que FacturacionElectronicaController::puedeFacturar.
-  const puedeFacturarElectronica = computed(() => isSupervisor.value || !!usuario.value?.facturacion)
+  const puedeFacturarElectronica = computed(() => puede('facturacion.usar', isSupervisor.value || !!usuario.value?.facturacion))
   // La misma regla que el backend (Usuario::soloVeSusOrdenes): solo ve lo
   // suyo y lo que le compartieron, no la operación entera.
   const esVendedorLimitado = computed(() =>
@@ -167,8 +177,8 @@ export const useAuthStore = defineStore('auth', () => {
   const puedeReglasComision   = computed(() => tieneAccesoComisiones.value && !!usuario.value?.acceso_reglas_comision)
   // Telas: dos permisos, ninguno atado a un oficio. Antes descontar dependía
   // de llamarse "Costurero", lo que obligaba a otra empresa a usar ese nombre.
-  const puedeRecargarTelas    = computed(() => isSupervisor.value || !!usuario.value?.recarga_telas)
-  const puedeUsarTelas        = computed(() => isSupervisor.value || !!usuario.value?.acceso_telas)
+  const puedeRecargarTelas    = computed(() => puede('telas.recargar', isSupervisor.value || !!usuario.value?.recarga_telas))
+  const puedeUsarTelas        = computed(() => puede('telas.descontar', isSupervisor.value || !!usuario.value?.acceso_telas))
   // Ya no es del rol vendedor: es una bandera asignable, como redes o
   // comisiones. Los vendedores existentes la traen encendida desde la
   // migración que la creó, así que nadie perdió acceso el día del cambio.
@@ -199,7 +209,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Finanzas: va con su bandera, sea cual sea el rol (2026-12-18).
   const puedeFinanzas         = computed(() => !!usuario.value?.acceso_finanzas)
   // Reportes y pagar bonificaciones: el supervisor siempre; a los demás se les da.
-  const puedeReportes         = computed(() => isSupervisor.value || !!usuario.value?.acceso_reportes)
+  const puedeReportes         = computed(() => puede('reportes.ver', isSupervisor.value || !!usuario.value?.acceso_reportes))
   const pagaComisiones        = computed(() => tieneAccesoComisiones.value && (isSupervisor.value || !!usuario.value?.paga_comisiones))
   // Sin excepción para supervisor a propósito: es una bandera activable
   // persona por persona para cualquier rol, no atada a ser supervisor.
@@ -584,7 +594,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     token, usuario,
-    isAuthenticated, isSupervisor,
+    isAuthenticated, isSupervisor, puede,
     isIndependiente, llevaCajaPropia,
     tieneAccesoPasos,
     isFacturador, puedeFacturarElectronica, esVendedorLimitado, tieneAccesoRedes, tieneAccesoComisiones, puedeReglasComision, puedeRecargarTelas, puedeUsarTelas, puedeSurtir,

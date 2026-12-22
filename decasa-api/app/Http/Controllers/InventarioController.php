@@ -308,7 +308,7 @@ class InventarioController extends Controller
         // (antes multiplicaba todo por el precio base: una cama de 1.60 valía
         // como la de 1.40). La pantalla no lo pide: son 3 consultas más.
         // La plata del inventario es solo para el supervisor (dueño, 2026-11-06).
-        $conValor = $request->boolean('con_valor') && $request->user()?->rol === 'supervisor';
+        $conValor = $request->boolean('con_valor') && (bool) $request->user()?->puede('inventario.ver_valor');
 
         if ($tiendaId === 'todas') {
             return $this->inventarioTodas($search, $categoria, $perPage, $orden, $existencia, $conValor);

@@ -71,7 +71,7 @@ class SaldoAFavorController extends Controller
     public function devolver(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor') {
+        if (! $usuario->puede('saldo_a_favor.devolver')) {
             return response()->json(['message' => 'Devolverle la plata al cliente lo registra un supervisor.'], 403);
         }
 

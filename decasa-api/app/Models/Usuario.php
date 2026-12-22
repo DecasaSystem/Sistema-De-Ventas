@@ -461,6 +461,17 @@ class Usuario extends Authenticatable
      */
     public const PERMISOS_ESPECIALES = ['asigna_fechas', 'edita_catalogo'];
 
+    /**
+     * ¿Puede hacer esta acción? La tabla de acciones y sus reglas vive en
+     * App\Support\Permisos (ej. `puede('produccion.manejar')`,
+     * `puede('orden.cobrar', $orden)`). Una regla de "quién puede" nueva va
+     * allá, no como otra comparación de rol suelta.
+     */
+    public function puede(string $accion, mixed $registro = null): bool
+    {
+        return \App\Support\Permisos::tiene($this, $accion, $registro);
+    }
+
     public function tienePermiso(string $columna): bool
     {
         // Reportes y pagar bonificaciones: el supervisor siempre, como antes;

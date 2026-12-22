@@ -33,7 +33,7 @@ class CambiosDePlata
         // "No es supervisor", no "es vendedor": también venden el ebanista
         // independiente y el del taller apto para ventas, y a ellos no se les
         // pedía aprobación (2026-12-18).
-        return $usuario->rol !== 'supervisor' && $orden->estado !== 'borrador';
+        return ! $usuario->puede('cambios_plata.aprobar') && $orden->estado !== 'borrador';
     }
 
     /**
@@ -65,7 +65,7 @@ class CambiosDePlata
      */
     public static function edicionVencida(Usuario $usuario, Orden $orden): bool
     {
-        if ($usuario->rol === 'supervisor' || $orden->estado === 'borrador') return false;
+        if ($usuario->puede('cambios_plata.aprobar') || $orden->estado === 'borrador') return false;
 
         $hasta = self::editableHasta($orden);
         return $hasta !== null && now()->greaterThan($hasta);

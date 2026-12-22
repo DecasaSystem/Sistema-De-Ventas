@@ -56,7 +56,7 @@ class GarantiaService
     /** Decide quien gestiona el taller o un supervisor (como las devoluciones). */
     public static function puedeDecidir(?Usuario $u): bool
     {
-        return $u && ($u->rol === 'supervisor' || (bool) $u->gestiona_produccion);
+        return (bool) $u?->puede('garantias.decidir');
     }
 
     /**
@@ -65,7 +65,7 @@ class GarantiaService
      */
     public static function puedeDecidirConPlata(?Usuario $u): bool
     {
-        return $u && $u->rol === 'supervisor';
+        return (bool) $u?->puede('garantias.decidir_con_plata');
     }
 
     // ── Reportar ─────────────────────────────────────────────────────────────

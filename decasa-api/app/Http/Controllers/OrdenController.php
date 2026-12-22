@@ -2307,7 +2307,7 @@ class OrdenController extends Controller
         $reasignando        = collect($camposReasignacion)->contains(fn ($c) => array_key_exists($c, $data));
         $ajustandoAbono     = array_key_exists('tienda_abonada_id', $data);
 
-        if ($reasignando && $usuario->rol !== 'supervisor') {
+        if ($reasignando && ! $usuario->puede('ordenes.reasignar_vendedor')) {
             return response()->json(['message' => 'Solo un supervisor puede reasignar vendedor/tienda.'], 403);
         }
 

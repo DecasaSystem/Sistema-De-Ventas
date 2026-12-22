@@ -81,7 +81,7 @@ class DevolucionController extends Controller
     /** Recoge y recibe lo devuelto quien despacha, quien maneja el taller o un supervisor. */
     private function puedeRecoger(?Usuario $u): bool
     {
-        return $u && ($u->rol === 'supervisor' || (bool) $u->acceso_despacho || (bool) $u->gestiona_produccion);
+        return (bool) $u?->puede('devoluciones.recoger');
     }
 
     /**

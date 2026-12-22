@@ -37,7 +37,7 @@ class RolController extends Controller
     /** POST /api/roles */
     public function store(Request $request)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('roles.gestionar')) {
             return response()->json(['message' => 'Solo un supervisor puede crear roles.'], 403);
         }
         if (! RangoDeUsuarios::puedeTocarRoles($request->user())) {
@@ -71,7 +71,7 @@ class RolController extends Controller
      */
     public function update(Request $request, int $id)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('roles.gestionar')) {
             return response()->json(['message' => 'Solo un supervisor puede cambiar roles.'], 403);
         }
         if (! RangoDeUsuarios::puedeTocarRoles($request->user())) {
@@ -121,7 +121,7 @@ class RolController extends Controller
      */
     public function destroy(Request $request, int $id)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('roles.gestionar')) {
             return response()->json(['message' => 'Solo un supervisor puede borrar roles.'], 403);
         }
         if (! RangoDeUsuarios::puedeTocarRoles($request->user())) {

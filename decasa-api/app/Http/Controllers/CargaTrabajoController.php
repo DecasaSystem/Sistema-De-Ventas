@@ -19,7 +19,7 @@ class CargaTrabajoController extends Controller
     {
         $usuario = $request->user();
 
-        if ($usuario->rol !== 'supervisor' && ! $usuario->veProduccion()) {
+        if (! $usuario->puede('carga_trabajo.ver')) {
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 

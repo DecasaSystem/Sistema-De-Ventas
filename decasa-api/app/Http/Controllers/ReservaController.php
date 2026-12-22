@@ -122,7 +122,7 @@ class ReservaController extends Controller
         $t = $valor['total'];
 
         $usuario  = $request->user();
-        $verPlata = $usuario?->rol === 'supervisor';
+        $verPlata = (bool) $usuario?->puede('inventario.ver_valor');
 
         $productos = DB::table('productos')
             ->where('activo', true)

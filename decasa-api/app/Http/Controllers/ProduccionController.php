@@ -952,7 +952,7 @@ class ProduccionController extends Controller
     public function descancelar(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Descancelar lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -977,7 +977,7 @@ class ProduccionController extends Controller
     public function quitarDeLaOrden(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -1007,7 +1007,7 @@ class ProduccionController extends Controller
     public function destroy(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Eliminar una pieza lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -1072,7 +1072,7 @@ class ProduccionController extends Controller
 
         // Quitar un producto cambia el total de la venta: lo decide quien
         // maneja el taller o un supervisor, no el vendedor solo.
-        if ($saleDeLaOrden && $usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if ($saleDeLaOrden && ! $usuario->puede('produccion.manejar')) {
             return response()->json([
                 'message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.',
             ], 403);

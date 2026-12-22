@@ -280,7 +280,7 @@ class PrefabricadoController extends Controller
         $u = $request->user();
         $prod = \App\Models\Producto::findOrFail($productoId);
         $porCompletar = (bool) ($prod->por_completar ?? false);
-        if (! $porCompletar && $u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo')) {
+        if (! $porCompletar && ! $u->puede('catalogo.editar')) {
             abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien edita el catálogo.');
         }
 
@@ -398,7 +398,7 @@ class PrefabricadoController extends Controller
     public function datosProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo') && ! $u->vePrefabricados()) {
+        if (! $u->puede('catalogo.editar') && ! $u->puede('prefabricados.ver')) {
             abort(403);
         }
         $p = \App\Models\Producto::findOrFail($productoId);
@@ -735,7 +735,7 @@ class PrefabricadoController extends Controller
     {
         $this->autorizar($request);
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+        if (! $u->puede('reserva.manejar')) {
             abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
         }
         $producto = DB::table('productos')->where('id', $productoId)->first(['id', 'nombre']);
@@ -935,7 +935,7 @@ class PrefabricadoController extends Controller
     {
         $this->autorizar($request);
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+        if (! $u->puede('reserva.manejar')) {
             abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
         }
         $d = $request->validate([
@@ -960,7 +960,7 @@ class PrefabricadoController extends Controller
     public function completarProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->edita_catalogo) {
+        if (! $u->puede('catalogo.editar')) {
             abort(403, 'Completar el producto lo hace un supervisor o quien edita el catálogo.');
         }
         $prod = \App\Models\Producto::findOrFail($productoId);

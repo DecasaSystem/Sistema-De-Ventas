@@ -68,7 +68,7 @@ class TipoProcesoController extends Controller
     /** POST /api/tipos-proceso */
     public function store(Request $request)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('taller.configurar')) {
             return response()->json(['message' => 'Solo un supervisor puede crear procesos.'], 403);
         }
 
@@ -103,7 +103,7 @@ class TipoProcesoController extends Controller
     /** PATCH /api/tipos-proceso/{id} */
     public function update(Request $request, int $id)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('taller.configurar')) {
             return response()->json(['message' => 'Solo un supervisor puede cambiar procesos.'], 403);
         }
 
@@ -158,7 +158,7 @@ class TipoProcesoController extends Controller
      */
     public function ajustes(Request $request)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('taller.configurar')) {
             return response()->json(['message' => 'Solo un supervisor puede cambiar esto.'], 403);
         }
 
@@ -197,7 +197,7 @@ class TipoProcesoController extends Controller
      */
     public function grupos(Request $request)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('taller.configurar')) {
             return response()->json(['message' => 'Solo un supervisor puede cambiar las categorías.'], 403);
         }
 
@@ -280,10 +280,7 @@ class TipoProcesoController extends Controller
      */
     private function puedeAjustarPrefabricados(?Usuario $u): bool
     {
-        if (! $u) return false;
-        if (\App\Support\RangoDeUsuarios::esSuperAdmin($u)) return true;
-
-        return $u->rol === 'supervisor' && \App\Support\RangoDeUsuarios::superAdmins()->isEmpty();
+        return (bool) $u?->puede('taller.prefabricados');
     }
 
     /**
@@ -425,7 +422,7 @@ class TipoProcesoController extends Controller
      */
     public function destroy(Request $request, int $id)
     {
-        if ($request->user()->rol !== 'supervisor') {
+        if (! $request->user()->puede('taller.configurar')) {
             return response()->json(['message' => 'Solo un supervisor puede borrar procesos.'], 403);
         }
 
