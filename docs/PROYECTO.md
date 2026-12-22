@@ -315,6 +315,19 @@ pone "en camino"). De `cancelado` no se sale.
   `PASOS`). Quién y cuándo lo cambió ya lo guarda la bitácora (`Auditable`).
 - El detalle (`GET /ordenes/{id}`) manda `estados_a_mano`; la pantalla lo usa para el menú
   de "Cambiar estado" y deja su copia solo para una respuesta de un servidor viejo.
+- **Taller y surtidos, igual (2026-12-22):** `EstadosProduccion` (`produccion.estado`),
+  `EstadosSurtido` y `EstadosSurtidoTienda`, con el mismo vigilante (base `TablaDeEstados`,
+  un solo interruptor `ESTADOS_ORDEN_ESTRICTO`; en el log salen como `[estado-produccion]`,
+  `[estado-surtido]`, `[estado-surtido_tienda]`). Las tablas salieron igual que la de órdenes:
+  anotando cada cambio real con toda la suite. `EstadosTallerYSurtidosTest` revisa que tengan los
+  mismos estados que los ENUM de la base: un estado nuevo en una migración va también en su tabla.
+- **Lo que el vigilante no ve** (consultas `Modelo::where()->update()`, no pasan por el modelo):
+  las cancelaciones de piezas en bloque (`CancelacionDeOrden`, Devoluciones, cancelar lo que
+  falta en `OrdenController`), todas filtrando que no esté cancelada ni entregada, y
+  `Produccion::moverFechaCompromiso` (retrasado → en proceso). Están dentro de la tabla. El
+  cierre del surtido (`SurtidoController::recalcularEstadoSurtido`) ya pasa por el modelo.
+- **El cambio a mano de una pieza** (`PATCH /produccion/{id}`) deja escoger cualquier estado
+  desde cualquiera; no se cerró (es decisión del usuario). Lo que no está en la tabla sale en el log.
 
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean
@@ -657,6 +670,10 @@ descontar).
   (metros por producto; interruptor `telas_consumo_activo`).
 - `ConsumoTelas`: al mandar al taller un producto tapizado con tela del
   catálogo, aparta metros (`tela_reservas`); al terminar descuenta; al cancelar suelta.
+  "Terminar" es pasar a listo o entregado (gancho de `Produccion`) y, en una pieza para la
+  Reserva, entrar a la Reserva (`depositarEnReserva` lo descuenta él: va de "en proceso" a "en la
+  Reserva" sin pasar por listo; hasta el 2026-12-22 la tela se quedaba apartada). Lo que entra a
+  Prefabricados suelta la tela en vez de descontarla.
 - **Módulos clonados** (`PersonalizacionController`, `ModuloItemController`):
   la empresa crea "Espumas", "Hilos"… a partir de la plantilla Telas, con los
   mismos permisos (`modulo_items`).
@@ -668,7 +685,7 @@ descontar).
 - Cada ítem que se fabrica crea una `produccion` con **pasos** según los
   `tipos_proceso` configurables (ebanistería, tapizado, laca, costura,
   despacho…). Estados de producción: `pendiente, en_proceso, listo, retrasado,
-  entregado, cancelado, pendiente_despachador, en_reserva`; pasos:
+  entregado, cancelado, pendiente_despachador, en_reserva` (por dónde se pasa: `EstadosProduccion`, §6.1); pasos:
   `pendiente, en_proceso, completado`.
 - Encargados por proceso (`proceso_trabajadores`), opcionalmente separados por
   **línea** (restauración vs mueble nuevo).

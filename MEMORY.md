@@ -433,11 +433,19 @@ escribiendo precios (Fase 1b).
   su propio registro). Arreglado de paso en la bitácora y el kardex: `olvidarTodo()` a mitad de una transacción
   (Bonificaciones lo hace) se llevaba lo pendiente. **Kardex y CI subidos a `develop`** el 2026-12-21 (el CI lo
   subió el usuario tras volver a entrar a GitHub con el navegador: el acceso guardado no tenía `workflow`).
-  **Estados de la orden** (usuario, 2026-12-22: "Start state machine", **sin subir**, sin migración): tabla única
+  **Estados de la orden** (usuario, 2026-12-22: "Start state machine", **subido a `develop`** ese día, sin migración): tabla única
   `EstadosOrden` (PASOS del sistema y A_MANO de la persona) y vigilante en `Orden::updating`; detalle en
   `docs/PROYECTO.md` §6.1. No cambió ningún paso que el sistema ya hacía. Por defecto mío (**falta confirmar**): en
   producción un paso raro solo se anota en el log (`[estado-orden]`) y no frena; se vuelve estricto cuando el log
-  lleve semanas limpio. Lo siguiente: lo mismo para producción y surtidos, y después permisos en una tabla (§3.2).
+  lleve semanas limpio. **Producción y surtidos, igual** (usuario, 2026-12-22, **sin subir**, sin migración):
+  `EstadosProduccion`, `EstadosSurtido`, `EstadosSurtidoTienda` sobre la base `TablaDeEstados`. Sin decidir: el
+  cambio a mano de una pieza (`PATCH /produccion/{id}`) deja ir de cualquier estado a cualquiera (de Cancelado a
+  Listo). **Arreglado** (usuario, mismo día: "Yes, fix it", sin subir, sin migración): una pieza para la Reserva que
+  termina su último paso va de "en proceso" a "en la Reserva" y no descontaba la tela apartada (el gancho de
+  `Produccion` solo descuenta en listo/entregado; la prueba lo tapaba pasando antes por "listo"). Ahora
+  `depositarEnReserva` la descuenta. Las piezas ya depositadas antes siguen con su tela apartada (`tela_reservas`
+  vivas con `produccion_id` de una pieza `en_reserva` sin `prefabricado_id`): no se revisó producción (falta
+  permiso); si hay, se corrigen con una migración de datos. Lo siguiente: permisos en una tabla (§3.2).
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
