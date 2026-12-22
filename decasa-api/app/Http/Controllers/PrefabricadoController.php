@@ -574,7 +574,10 @@ class PrefabricadoController extends Controller
             ->join('prefabricados as qf', 'qf.id', '=', 'qp.prefabricado_id')
             ->whereColumn('qp.producto_id', 'productos.id'), 'qf'));
 
-        $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')
+        // De más a menos prefabricados en todas las categorías y en Todos, como la
+        // Reserva (OrdenExistencias). El id al final fija el orden entre empates:
+        // sin él, al cargar la página siguiente un producto podía salir dos veces y otro ninguna.
+        $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')->orderBy('productos.id')
             ->paginate(20, ['*'], 'page', (int) $request->query('page', 1));
 
         // Las filas (una por medida) de los productos de esta página.
@@ -617,7 +620,7 @@ class PrefabricadoController extends Controller
             if ($ex === 'sin') $sq->where('cantidad', '<=', 0);
             if ($ex === 'bajo') $sq->whereRaw('1 = 0');   // un suelto no lleva mínimo
             if ($ex === 'quieto') $sq->where(fn ($w) => $quieta($w, 'prefabricados'));
-            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->limit(100)->get()
+            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->orderBy('id')->limit(100)->get()
                 ->map(fn ($p) => [
                     'id' => $p->id, 'nombre' => $p->nombre, 'foto_url' => $p->foto_url, 'medida' => $p->medida,
                     'etapa' => $p->etapa, 'notas' => $p->notas, 'cantidad' => (int) $p->cantidad,

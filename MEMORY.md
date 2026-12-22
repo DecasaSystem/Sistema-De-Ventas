@@ -1003,6 +1003,10 @@ escribiendo precios (Fase 1b).
   - un prefabricado solo adelanta la fecha si hay unidades para toda la cantidad del renglón;
   - Reponer no ofrece "¿Usar un prefabricado?".
 
+  **Orden de la lista** (usuario, 2026-12-22, **sin subir**, sin migración): de más a menos prefabricados en cada categoría y en
+  Todos, como la Reserva. El servidor ya ordenaba los productos así (ahora con desempate por id); lo que se veía mal eran los
+  sueltos (sin producto) en un bloque aparte arriba aunque tuvieran 0. Ahora van en la misma lista, cada uno en su lugar por
+  unidades (`elementos` en `PrefabricadosPanel.vue`). Test en `PrefabricadosTest`.
   Trampa: `produccion.prefabricado_id` = a qué fila ENTRÓ (la pantalla lo usa para "En prefabricados");
   `para_prefabricado_id` = a cuál VA. No juntarlos.
   **"Nuevo" crea el producto, sin precio ni tiendas, y se edita después** (usuario, 2026-12-21, **sin subir**, sin
