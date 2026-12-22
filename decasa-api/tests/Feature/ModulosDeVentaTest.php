@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Vender como módulos (docs/metodologia-de-trabajo-por-rol.md, fase 2).
+ * Vender como módulos (docs/PROYECTO.md §7, fase 2).
  *
  * Antes Nueva orden, Órdenes, Clientes, Cotizaciones, Caja, Consultar costo y
  * Estadísticas los tenía cualquiera que no fuera conductor o despachador, y el

@@ -3375,7 +3375,7 @@ EOT;
      * Las reglas de comisiones: solo van en el prompt de quien tiene el módulo.
      *
      * Las cifras salen de las reglas del mes en curso (Fase 3 de
-     * docs/plan-comisiones-personalizables.md): si alguien cambia el
+     * docs/PROYECTO.md §6.10): si alguien cambia el
      * porcentaje en Comisiones → Reglas, el asistente no puede seguir
      * explicando con 5%. Con las reglas de siempre dice lo mismo que antes.
      */

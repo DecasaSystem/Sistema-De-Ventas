@@ -58,7 +58,7 @@ relanzar reverb php artisan reverb:start --host=0.0.0.0 --port=8080 --no-interac
 
 # Las tareas programadas (comisiones 6:30, respaldo 3:00, avisos…) corren en
 # UN solo servidor. Mientras convivan dos —al mudar el servicio de región, ver
-# docs/plan-rendimiento.md— el que no manda se arranca con
+# MEMORY.md §4, rendimiento— el que no manda se arranca con
 # PROGRAMADOR_ACTIVO=0; si no, cada tarea correría dos veces (avisos dobles,
 # dos respaldos). `withoutOverlapping` no lo evita: su candado está en la caché
 # de archivos de cada contenedor.

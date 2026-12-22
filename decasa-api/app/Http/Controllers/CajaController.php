@@ -3,11 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\CajaBitacora;
+use App\Models\CajaCierre;
 use App\Models\CajaMovimiento;
 use App\Models\Pago;
 use App\Models\Tienda;
+use App\Services\NotificacionService;
+use App\Services\RangoFechas;
 use App\Support\Esquema;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CajaController extends Controller
 {
@@ -387,6 +391,12 @@ class CajaController extends Controller
         if ($mov->anulado_at) {
             return response()->json(['message' => 'Ese movimiento ya estaba anulado.'], 422);
         }
+        // El efectivo recibido de entregas baja lo que esa persona trae: anularlo
+        // aquí la dejaría debiendo una plata que ya entregó.
+        if (Esquema::tabla('efectivo_entregas_recibido')
+            && DB::table('efectivo_entregas_recibido')->where('caja_movimiento_id', $mov->id)->exists()) {
+            return response()->json(['message' => 'Es efectivo recibido de entregas: no se anula. Si se anotó mal, registra un egreso con el motivo.'], 422);
+        }
 
         $mov->forceFill([
             'anulado_at'       => now(),
@@ -458,5 +468,391 @@ class CajaController extends Controller
             });
 
         return response()->json($resumen->concat($propias)->values());
+    }
+    // ── Cierre diario con arqueo (usuario, 2026-12-22) ──────────────────────
+    //
+    // "Se abre con una base, al cerrar se cuenta el efectivo y queda la
+    // diferencia; un día cerrado no se mueve." El saldo de la caja se sigue
+    // sumando con los pagos de cada momento (corregir uno viejo lo mueve), así
+    // que cada sesión guarda una foto del saldo del sistema al abrir y al
+    // cerrar. Lo esperado al cerrar es:
+    //
+    //     base + (saldo del sistema ahora − saldo del sistema al abrir)
+    //
+    // Todo lo que cambió mientras la caja estuvo abierta —una venta, un egreso,
+    // la corrección de un pago de octubre— cuenta en esta sesión, y lo ya
+    // cerrado queda con sus cifras guardadas. Abrir o no abrir no frena ninguna
+    // venta: es para contar la plata, no para dejar cobrar.
+
+    /**
+     * El saldo de una caja según el sistema: el efectivo de los pagos más los
+     * ingresos menos los egresos manuales, desde siempre. Es la misma cuenta
+     * que `balance`; la usan las sesiones de caja.
+     */
+    public static function saldoSistema(?int $tiendaId, ?int $usuarioId): float
+    {
+        if ($usuarioId) {
+            $pagos   = (float) Pago::entraACaja()->where('vendedor_id', $usuarioId)->sum('monto');
+            $manual  = fn () => self::vigentes(CajaMovimiento::where('usuario_id', $usuarioId));
+        } elseif ($tiendaId) {
+            $pagos   = (float) self::efectivoDeTienda($tiendaId)->sum('monto');
+            $manual  = fn () => self::movimientosDeTienda($tiendaId);
+        } else {
+            return 0.0;
+        }
+
+        return round($pagos
+            + (float) $manual()->where('tipo', 'ingreso_manual')->sum('monto')
+            - (float) $manual()->where('tipo', 'egreso')->sum('monto'), 2);
+    }
+
+    /** De qué caja se habla: [tienda_id, usuario_id de caja propia]. */
+    private function cajaPedida(Request $request): array
+    {
+        $user = auth()->user();
+        if ($this->llevaCajaPropia()) return [null, (int) $user->id];
+        if ($user->rol === 'supervisor' && $request->filled('ebanista_id')) {
+            return [null, (int) $request->input('ebanista_id')];
+        }
+        return [$this->tiendaId($request), null];
+    }
+
+    private static function hayCierres(): bool
+    {
+        return Esquema::tabla('caja_cierres');
+    }
+
+    private static function filaDeCierre(CajaCierre $c, ?float $saldoAhora = null): array
+    {
+        $abierta = $c->cerrada_at === null;
+        $movido  = $abierta && $saldoAhora !== null
+            ? round($saldoAhora - (float) $c->saldo_sistema_apertura, 2)
+            : ($c->saldo_sistema_cierre !== null ? round((float) $c->saldo_sistema_cierre - (float) $c->saldo_sistema_apertura, 2) : null);
+
+        return [
+            'id'                => $c->id,
+            'fecha'             => $c->fecha?->toDateString(),
+            'abierta'           => $abierta,
+            'base'              => (float) $c->base,
+            'contado_anterior'  => $c->contado_anterior !== null ? (float) $c->contado_anterior : null,
+            'movido'            => $movido,
+            'esperado'          => $abierta
+                ? ($movido !== null ? round((float) $c->base + $movido, 2) : null)
+                : (float) $c->esperado,
+            'contado'           => $c->contado !== null ? (float) $c->contado : null,
+            'diferencia'        => $c->diferencia !== null ? (float) $c->diferencia : null,
+            'abierta_por'       => $c->abiertaPor?->nombre,
+            'abierta_at'        => $c->abierta_at,
+            'cerrada_por'       => $c->cerradaPor?->nombre,
+            'cerrada_at'        => $c->cerrada_at,
+            'notas_apertura'    => $c->notas_apertura,
+            'notas_cierre'      => $c->notas_cierre,
+            // Abierta desde un día anterior: se le olvidó cerrar.
+            'de_otro_dia'       => $abierta && $c->fecha && $c->fecha->toDateString() < RangoFechas::hoyTexto(),
+        ];
+    }
+
+    /**
+     * GET /caja/sesion — la sesión abierta (con lo que se espera encontrar
+     * ahora), el último cierre y la base que se sugiere para abrir.
+     */
+    public function sesion(Request $request)
+    {
+        if (! self::hayCierres()) return response()->json(['disponible' => false]);
+
+        [$tiendaId, $usuarioId] = $this->cajaPedida($request);
+        if (! $tiendaId && ! $usuarioId) return response()->json(['disponible' => false]);
+
+        $saldo   = self::saldoSistema($tiendaId, $usuarioId);
+        $relac   = ['abiertaPor:id,nombre', 'cerradaPor:id,nombre'];
+        $abierta = CajaCierre::with($relac)->deLaCaja($tiendaId, $usuarioId)->whereNull('cerrada_at')->latest('id')->first();
+        $ultimo  = CajaCierre::with($relac)->deLaCaja($tiendaId, $usuarioId)->whereNotNull('cerrada_at')->latest('cerrada_at')->first();
+
+        // Lo que debería haber en el cajón al abrir: lo contado la última vez
+        // más lo que se movió desde ese cierre (una venta a las 7 p. m.).
+        $sugerida = $ultimo
+            ? round((float) $ultimo->contado + ($saldo - (float) $ultimo->saldo_sistema_cierre), 2)
+            : null;
+
+        return response()->json([
+            'disponible'     => true,
+            'tienda_id'      => $tiendaId,
+            'usuario_id'     => $usuarioId,
+            'abierta'        => $abierta ? self::filaDeCierre($abierta, $saldo) : null,
+            'ultimo_cierre'  => $ultimo ? self::filaDeCierre($ultimo) : null,
+            'base_sugerida'  => $sugerida,
+        ]);
+    }
+
+    /** POST /caja/abrir — abre la caja con la base que hay en el cajón. */
+    public function abrir(Request $request)
+    {
+        if (! self::hayCierres()) return response()->json(['message' => 'El cierre de caja todavía no está activo.'], 422);
+
+        $data = $request->validate([
+            'base'   => 'required|numeric|min:0',
+            'notas'  => 'nullable|string|max:1000',
+        ], ['base.required' => 'Escribe con cuánto efectivo arranca la caja.']);
+
+        [$tiendaId, $usuarioId] = $this->cajaPedida($request);
+        if (! $tiendaId && ! $usuarioId) return response()->json(['message' => 'Usuario sin tienda asignada.'], 422);
+
+        $sesion = DB::transaction(function () use ($tiendaId, $usuarioId, $data) {
+            $yaAbierta = CajaCierre::deLaCaja($tiendaId, $usuarioId)->whereNull('cerrada_at')->lockForUpdate()->first();
+            if ($yaAbierta) {
+                abort(response()->json(['message' => 'La caja ya está abierta (desde el ' . $yaAbierta->fecha?->format('d/m') . ').'], 422));
+            }
+            $ultimo = CajaCierre::deLaCaja($tiendaId, $usuarioId)->whereNotNull('cerrada_at')->latest('cerrada_at')->first();
+
+            // Si la base no es lo que debería haber en el cajón (lo contado la
+            // última vez más lo que se movió desde entonces), la plata se movió
+            // por fuera del sistema: se pide decir por qué.
+            if ($ultimo) {
+                $sugerida = round((float) $ultimo->contado + (self::saldoSistema($tiendaId, $usuarioId) - (float) $ultimo->saldo_sistema_cierre), 2);
+                if (abs((float) $data['base'] - $sugerida) >= 1 && empty(trim((string) ($data['notas'] ?? '')))) {
+                    abort(response()->json([
+                        'message' => 'Según el último cierre deberían ser $' . number_format($sugerida, 0, ',', '.') . ': escribe por qué la base es distinta.',
+                        'errors'  => ['notas' => ['Explica la diferencia.']],
+                    ], 422));
+                }
+            }
+
+            return CajaCierre::create([
+                'tienda_id'              => $usuarioId ? null : $tiendaId,
+                'caja_usuario_id'        => $usuarioId,
+                'fecha'                  => RangoFechas::hoyTexto(),
+                'base'                   => round((float) $data['base'], 2),
+                'contado_anterior'       => $ultimo?->contado,
+                'saldo_sistema_apertura' => self::saldoSistema($tiendaId, $usuarioId),
+                'abierta_por_id'         => auth()->id(),
+                'abierta_at'             => now(),
+                'notas_apertura'         => isset($data['notas']) ? (trim($data['notas']) ?: null) : null,
+            ]);
+        });
+
+        return response()->json(self::filaDeCierre($sesion->load('abiertaPor:id,nombre'), self::saldoSistema($tiendaId, $usuarioId)), 201);
+    }
+
+    /**
+     * POST /caja/cerrar — se cuenta el efectivo y queda la diferencia.
+     * Con diferencia se pide la explicación y se avisa a los supervisores.
+     */
+    public function cerrar(Request $request)
+    {
+        if (! self::hayCierres()) return response()->json(['message' => 'El cierre de caja todavía no está activo.'], 422);
+
+        $data = $request->validate([
+            'contado' => 'required|numeric|min:0',
+            'notas'   => 'nullable|string|max:1000',
+        ], ['contado.required' => 'Escribe cuánto efectivo hay en la caja.']);
+
+        [$tiendaId, $usuarioId] = $this->cajaPedida($request);
+
+        $sesion = DB::transaction(function () use ($tiendaId, $usuarioId, $data) {
+            $sesion = CajaCierre::deLaCaja($tiendaId, $usuarioId)->whereNull('cerrada_at')->lockForUpdate()->latest('id')->first();
+            if (! $sesion) abort(response()->json(['message' => 'La caja no está abierta.'], 422));
+
+            $saldo      = self::saldoSistema($tiendaId, $usuarioId);
+            $esperado   = round((float) $sesion->base + ($saldo - (float) $sesion->saldo_sistema_apertura), 2);
+            $contado    = round((float) $data['contado'], 2);
+            $diferencia = round($contado - $esperado, 2);
+            $notas      = isset($data['notas']) ? (trim($data['notas']) ?: null) : null;
+
+            if (abs($diferencia) >= 1 && ! $notas) {
+                abort(response()->json([
+                    'message'  => 'Hay una diferencia de $' . number_format($diferencia, 0, ',', '.') . ': escribe qué pasó.',
+                    'esperado' => $esperado,
+                    'errors'   => ['notas' => ['Explica la diferencia.']],
+                ], 422));
+            }
+
+            $sesion->update([
+                'saldo_sistema_cierre' => $saldo,
+                'esperado'             => $esperado,
+                'contado'              => $contado,
+                'diferencia'           => $diferencia,
+                'cerrada_por_id'       => auth()->id(),
+                'cerrada_at'           => now(),
+                'notas_cierre'         => $notas,
+            ]);
+            return $sesion;
+        });
+
+        if (abs((float) $sesion->diferencia) >= 1) {
+            $caja = $usuarioId
+                ? ('la caja de ' . (\App\Models\Usuario::find($usuarioId)?->nombre ?? 'un independiente'))
+                : ('la caja de ' . (Tienda::find($tiendaId)?->nombre ?? 'una tienda'));
+            $dif  = (float) $sesion->diferencia;
+            NotificacionService::crear(
+                'caja_descuadre',
+                ($dif < 0 ? 'Faltante' : 'Sobrante') . ' en ' . $caja,
+                auth()->user()->nombre . ' cerró ' . $caja . ' con $' . number_format(abs($dif), 0, ',', '.')
+                    . ($dif < 0 ? ' de menos' : ' de más') . ' (se esperaban $' . number_format((float) $sesion->esperado, 0, ',', '.')
+                    . ' y se contaron $' . number_format((float) $sesion->contado, 0, ',', '.') . '). ' . $sesion->notas_cierre,
+                ['caja_cierre_id' => $sesion->id, 'tienda_id' => $tiendaId],
+            );
+        }
+
+        return response()->json(self::filaDeCierre($sesion->load(['abiertaPor:id,nombre', 'cerradaPor:id,nombre'])));
+    }
+
+    /** GET /caja/cierres — las sesiones de esta caja, la más nueva primero. */
+    public function cierres(Request $request)
+    {
+        if (! self::hayCierres()) return response()->json([]);
+        [$tiendaId, $usuarioId] = $this->cajaPedida($request);
+
+        return response()->json(
+            CajaCierre::with(['abiertaPor:id,nombre', 'cerradaPor:id,nombre'])
+                ->deLaCaja($tiendaId, $usuarioId)
+                ->latest('id')->limit(min((int) $request->input('limite', 60), 200))->get()
+                ->map(fn ($c) => self::filaDeCierre($c, $c->cerrada_at ? null : self::saldoSistema($tiendaId, $usuarioId)))
+                ->values()
+        );
+    }
+    // ── Efectivo de entregas / caja del conductor (usuario, 2026-12-22) ─────
+    //
+    // APAGADO de fábrica (Gestión → Ajustes): el efectivo que cobra el
+    // conductor no entra a ninguna caja, "la pueden dar por ahí para la
+    // gasolina u otras cosas". Prendido, lo que cada quien cobró al entregar
+    // (desde el día en que se prendió) queda a su cargo hasta que lo entrega
+    // en una tienda: quien lo recibe lo anota en su caja y le baja el saldo.
+
+    private static function hayEfectivoDeEntregas(): bool
+    {
+        return \App\Support\AjustesSistema::cajaConductor() && Esquema::tabla('efectivo_entregas_recibido');
+    }
+
+    /** Lo cobrado en efectivo al entregar desde que se prendió, por persona. */
+    private static function cobradoEnEntregas(?int $usuarioId = null)
+    {
+        $desde = \App\Support\AjustesSistema::cajaConductorDesde() ?? RangoFechas::hoyTexto();
+        $inicio = \Illuminate\Support\Carbon::parse($desde, RangoFechas::TZ_NEGOCIO)->startOfDay()->utc();
+
+        return Pago::query()
+            ->where('metodo', 'efectivo')
+            ->whereNotNull('despacho_item_id')
+            ->whereNotNull('vendedor_id')
+            ->where('created_at', '>=', $inicio)
+            ->when($usuarioId, fn ($q) => $q->where('vendedor_id', $usuarioId));
+    }
+
+    /** Lo que cada persona tiene por entregar: [usuario_id => saldo]. */
+    public static function saldosDeEntregas(?int $usuarioId = null): array
+    {
+        $cobrado = self::cobradoEnEntregas($usuarioId)
+            ->groupBy('vendedor_id')->selectRaw('vendedor_id, SUM(monto) AS total')
+            ->pluck('total', 'vendedor_id');
+        $entregado = DB::table('efectivo_entregas_recibido')
+            ->when($usuarioId, fn ($q) => $q->where('usuario_id', $usuarioId))
+            ->groupBy('usuario_id')->selectRaw('usuario_id, SUM(monto) AS total')
+            ->pluck('total', 'usuario_id');
+
+        $saldos = [];
+        foreach ($cobrado as $uid => $total) {
+            $saldos[(int) $uid] = round((float) $total - (float) ($entregado[$uid] ?? 0), 2);
+        }
+        foreach ($entregado as $uid => $total) {
+            if (! isset($saldos[(int) $uid])) $saldos[(int) $uid] = round(-(float) $total, 2);
+        }
+        return $saldos;
+    }
+
+    /** GET /caja/efectivo-de-entregas — quién trae efectivo de entregas. */
+    public function efectivoDeEntregas()
+    {
+        if (! self::hayEfectivoDeEntregas()) return response()->json(['activo' => false, 'personas' => []]);
+
+        $saldos  = array_filter(self::saldosDeEntregas(), fn ($s) => $s >= 1);
+        $nombres = \App\Models\Usuario::whereIn('id', array_keys($saldos))->pluck('nombre', 'id');
+
+        return response()->json([
+            'activo'   => true,
+            'personas' => collect($saldos)->map(fn ($s, $uid) => [
+                'usuario_id' => (int) $uid,
+                'nombre'     => $nombres[$uid] ?? 'Usuario',
+                'saldo'      => $s,
+            ])->sortByDesc('saldo')->values(),
+        ]);
+    }
+
+    /** POST /caja/recibir-efectivo — la tienda recibe el efectivo de entregas de alguien. */
+    public function recibirEfectivoDeEntregas(Request $request)
+    {
+        if (! self::hayEfectivoDeEntregas()) {
+            return response()->json(['message' => 'La caja del conductor está apagada (Gestión → Ajustes).'], 422);
+        }
+        $data = $request->validate([
+            'usuario_id' => 'required|integer|exists:usuarios,id',
+            'monto'      => 'required|numeric|min:1',
+            'notas'      => 'nullable|string|max:1000',
+        ]);
+        if ($this->llevaCajaPropia()) {
+            return response()->json(['message' => 'El efectivo de entregas se recibe en la caja de una tienda.'], 422);
+        }
+        $tiendaId = $this->tiendaId($request);
+        if (! $tiendaId) return response()->json(['message' => 'Usuario sin tienda asignada.'], 422);
+
+        $quien = \App\Models\Usuario::findOrFail($data['usuario_id']);
+
+        $fila = DB::transaction(function () use ($data, $quien, $tiendaId) {
+            // Se bloquea a la persona: dos tiendas que reciben al tiempo no
+            // pueden pasarse de lo que trae.
+            \App\Models\Usuario::whereKey($quien->id)->lockForUpdate()->first();
+            $saldo = self::saldosDeEntregas($quien->id)[$quien->id] ?? 0;
+            $monto = round((float) $data['monto'], 2);
+            if ($monto > $saldo + 0.01) {
+                abort(response()->json([
+                    'message' => "{$quien->nombre} solo tiene $" . number_format(max(0, $saldo), 0, ',', '.') . ' de entregas por entregar.',
+                ], 422));
+            }
+
+            $notas = isset($data['notas']) ? (trim($data['notas']) ?: null) : null;
+            $mov = CajaMovimiento::create([
+                'tienda_id'   => $tiendaId,
+                'usuario_id'  => auth()->id(),
+                'tipo'        => 'ingreso_manual',
+                'monto'       => $monto,
+                'concepto'    => "Efectivo de entregas de {$quien->nombre}",
+                'descripcion' => $notas,
+            ]);
+            $id = DB::table('efectivo_entregas_recibido')->insertGetId([
+                'usuario_id'         => $quien->id,
+                'tienda_id'          => $tiendaId,
+                'recibido_por_id'    => auth()->id(),
+                'monto'              => $monto,
+                'notas'              => $notas,
+                'caja_movimiento_id' => $mov->id,
+                'created_at'         => now(),
+                'updated_at'         => now(),
+            ]);
+            return ['id' => $id, 'monto' => $monto, 'saldo' => round($saldo - $monto, 2)];
+        });
+
+        return response()->json([
+            'message' => "Listo: entraron $" . number_format($fila['monto'], 0, ',', '.') . " a la caja. A {$quien->nombre} le quedan $"
+                . number_format(max(0, $fila['saldo']), 0, ',', '.') . ' por entregar.',
+            'saldo'   => $fila['saldo'],
+        ], 201);
+    }
+
+    /** GET /mi-efectivo-de-entregas — lo que trae quien cobró al entregar. */
+    public function miEfectivoDeEntregas()
+    {
+        if (! self::hayEfectivoDeEntregas()) return response()->json(['activo' => false]);
+        $uid = (int) auth()->id();
+
+        return response()->json([
+            'activo'    => true,
+            'saldo'     => self::saldosDeEntregas($uid)[$uid] ?? 0,
+            'cobros'    => self::cobradoEnEntregas($uid)->with('orden:id,numero_orden,serie,serie_numero,cotizacion_numero,estado')
+                ->latest()->limit(20)->get()
+                ->map(fn ($p) => ['orden' => $p->orden?->referencia, 'monto' => (float) $p->monto, 'fecha' => $p->created_at])->values(),
+            'entregado' => DB::table('efectivo_entregas_recibido as e')
+                ->leftJoin('tiendas as t', 't.id', '=', 'e.tienda_id')
+                ->leftJoin('usuarios as u', 'u.id', '=', 'e.recibido_por_id')
+                ->where('e.usuario_id', $uid)->orderByDesc('e.id')->limit(10)
+                ->get(['e.monto', 'e.created_at as fecha', 't.nombre as tienda', 'u.nombre as recibio']),
+        ]);
     }
 }

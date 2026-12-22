@@ -10,7 +10,7 @@
 //
 // Las CIFRAS (el 5 %, el ÷ 1,19, el 50 %, el día 20…) y los ejemplos salen de
 // las reglas que rigen hoy (Comisiones → Reglas, Fase 3 de
-// docs/plan-comisiones-personalizables.md): con una regla cambiada la ayuda
+// docs/PROYECTO.md §6.10): con una regla cambiada la ayuda
 // habría explicado una cuenta que ya no es. Sin conexión, las de siempre.
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {

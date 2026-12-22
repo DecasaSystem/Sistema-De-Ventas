@@ -1,6 +1,6 @@
 import api from '@/api'
 
-// Facturación electrónica con Alegra (docs/plan-facturacion-alegra.md).
+// Facturación electrónica con Alegra (docs/PROYECTO.md §6.4).
 const base = '/facturacion-electronica'
 
 export const estadoFE      = () => api.get(`${base}/estado`)

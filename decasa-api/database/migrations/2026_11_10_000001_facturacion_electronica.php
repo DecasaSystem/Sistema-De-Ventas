@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Facturación electrónica con Alegra (docs/plan-facturacion-alegra.md).
+ * Facturación electrónica con Alegra (docs/PROYECTO.md §6.4).
  *
  * Solo agrega: una tabla nueva y columnas opcionales en `clientes` (los datos
  * que la DIAN pide y el sistema no guardaba). Nada que lea el código viejo

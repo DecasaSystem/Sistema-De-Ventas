@@ -16,7 +16,7 @@ use Tests\TestCase;
  * servidor), y la API pagaba consultas que no hacían falta en todas las
  * peticiones: 8 del límite de peticiones, que había quedado guardando su
  * contador en la base, y un UPDATE de `last_used_at` del token. Medido: una
- * ruta que solo devuelve un texto tardaba 2,1 s. Ver docs/plan-rendimiento.md.
+ * ruta que solo devuelve un texto tardaba 2,1 s. Ver MEMORY.md §4, rendimiento.
  *
  * El esquema se monta a mano: el historial de migraciones no corre en SQLite.
  */

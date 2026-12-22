@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * pagado sale de `nomina_pagos` (congelado), lo que falta de NominaLiquidador
  * y lo que pone la empresa por detrás de CostoEmpleador.
  *
- * Dos cifras distintas, y no se mezclan (docs/plan-gestion-financiera.md §3.3):
+ * Dos cifras distintas, y no se mezclan (docs/PROYECTO.md §6.18b):
  *
  * - COSTO (estado de resultados): devengado bruto + lo que pone la empresa.
  *     bruto = sueldo + auxilio − faltas − incapacidad + bono ± ajustes + horas extra

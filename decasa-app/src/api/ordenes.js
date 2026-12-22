@@ -89,6 +89,10 @@ export const cambiarProductoEntregado = (id, payload) =>
 // el saldo a favor; queda como pago negativo) y la lista de órdenes con saldo
 // a favor (supervisor o facturación).
 export const devolverPlata = (id, payload) => api.post(`/ordenes/${id}/devolver-plata`, payload)
+// Pasar el saldo a favor a otra orden del mismo cliente (supervisor, 2026-12-22):
+// las órdenes que lo pueden recibir y el traspaso. No toca la caja.
+export const destinosSaldoAFavor = (id) => api.get(`/ordenes/${id}/saldo-a-favor/destinos`)
+export const aplicarSaldoAFavor = (id, payload) => api.post(`/ordenes/${id}/aplicar-saldo`, payload)
 export const marcarRecogeEnTienda = (id, recoge) => api.patch(`/ordenes/${id}/recoge-en-tienda`, { recoge })
 export const getSaldosAFavor = (params = {}) => api.get('/saldos-a-favor', { params })
 

@@ -20,7 +20,8 @@ import SolicitudesCambioPanel from '@/components/ordenes/SolicitudesCambioPanel.
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
 import PedirCambioDineroModal from '@/components/ordenes/PedirCambioDineroModal.vue'
 import { revisarCambiosDePlata } from '@/api/ordenes'
-import { devolverPlata as devolverPlataApi } from '@/api/ordenes'
+import { devolverPlata as devolverPlataApi, destinosSaldoAFavor, aplicarSaldoAFavor } from '@/api/ordenes'
+import ListaEscoger from '@/components/common/ListaEscoger.vue'
 import { marcarRecogeEnTienda } from '@/api/ordenes'
 import CajaDeSalida from '@/components/common/CajaDeSalida.vue'
 import { getOrden, updateEstado, previsualizarAnulacion, revertirEntrega, descargarPdfOrden, descargarActaEntrega, reenviarCotizacion, asignarFechasEntrega, confirmarCotizacion, editarPago, eliminarBorrador as eliminarBorradorApi, previsualizarEliminacion, eliminarOrden as eliminarOrdenApi, previsualizarNumeracion, convertirSerie, cambiarNumeroOrden } from '@/api/ordenes'
@@ -1443,6 +1444,67 @@ async function confirmarDevolverPlata() {
   }
 }
 
+// ── Pasar el saldo a favor a otra orden (solo supervisor, 2026-12-22) ──────
+// Solo a otra orden del mismo cliente que todavía deba. Son dos pagos
+// enlazados sin medio de pago: no toca ninguna caja (antes se hacía con
+// "Devolver plata" en efectivo y la caja bajaba sin que saliera plata).
+const showPasarSaldo  = ref(false)
+const psCargando      = ref(false)
+const psGuardando     = ref(false)
+const psOrdenes       = ref([])
+const psDestino       = ref('')
+const psMonto         = ref(0)
+const psMotivo        = ref('')
+const psElegida       = computed(() => psOrdenes.value.find(o => String(o.id) === String(psDestino.value)) || null)
+const psTope          = computed(() => Math.min(Number(orden.value?.saldo_a_favor) || 0, Number(psElegida.value?.debe) || 0))
+const psOpciones      = computed(() => psOrdenes.value.map(o => ({
+  id: o.id,
+  nombre: o.referencia,
+  detalle: `Debe ${pesos(o.debe)} de ${pesos(o.valor_total)}${o.fecha ? ' · ' + new Date(o.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}`,
+  chip: estadosLabel[o.estado] ?? String(o.estado || '').replace(/_/g, ' '),
+  buscar: o.referencia,
+})))
+const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
+
+watch(psDestino, () => { psMonto.value = psTope.value })
+
+async function abrirPasarSaldo() {
+  psDestino.value = ''
+  psMonto.value   = 0
+  psMotivo.value  = ''
+  psOrdenes.value = []
+  showPasarSaldo.value = true
+  psCargando.value = true
+  try {
+    const { data } = await destinosSaldoAFavor(orden.value.id)
+    psOrdenes.value = data?.ordenes ?? []
+    if (psOrdenes.value.length === 1) psDestino.value = psOrdenes.value[0].id
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudieron traer las órdenes del cliente.')
+    showPasarSaldo.value = false
+  } finally {
+    psCargando.value = false
+  }
+}
+
+async function confirmarPasarSaldo() {
+  psGuardando.value = true
+  try {
+    const { data } = await aplicarSaldoAFavor(orden.value.id, {
+      destino_id: psDestino.value,
+      monto: Number(psMonto.value) || 0,
+      motivo: psMotivo.value.trim() || null,
+    })
+    showPasarSaldo.value = false
+    toast.success(data?.message || 'Listo')
+    await cargarOrden()
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo pasar el saldo.')
+  } finally {
+    psGuardando.value = false
+  }
+}
+
 // ── Eliminar la orden (solo supervisor) ─────────────────────────────────────
 // Para la venta que se subió dos veces, la de prueba, la del cliente
 // equivocado. Hace lo mismo que cancelar y además la borra; con el número se
@@ -1805,6 +1867,10 @@ const tipoPagoLabel = {
   // Pago negativo: la plata que se le devolvió por una garantía.
   reembolso: 'Reembolso (garantía)',
 }
+// Saldo a favor pasado entre dos órdenes del mismo cliente: sale de una, entra a la otra.
+const etiquetaPago = (p) => p.tipo === 'traslado_saldo'
+  ? (Number(p.monto) < 0 ? 'Saldo pasado a otra orden' : 'Saldo a favor de otra orden')
+  : (tipoPagoLabel[p.tipo] ?? p.tipo)
 
 // ── Compartir ─────────────────────────────────────────────────────────────────
 
@@ -2901,15 +2967,21 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </p>
         <!-- La plata que tiene a favor (en una cancelada, todo lo pagado):
              devolvérsela queda como pago negativo y cuadra la caja. -->
-        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
+        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex flex-wrap items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
           <span class="text-xs text-gray-600">
             {{ orden.estado === 'cancelado' ? 'Orden cancelada: el cliente tiene' : 'Tiene a favor' }}
             <strong class="text-blue-700"><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong>
           </span>
-          <button v-if="auth.isSupervisor" @click="abrirDevolverPlata"
-            class="shrink-0 bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
-            Devolver plata
-          </button>
+          <div v-if="auth.isSupervisor" class="flex gap-1.5 ml-auto">
+            <button @click="abrirPasarSaldo"
+              class="bg-white border border-blue-200 text-blue-700 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-50">
+              Pasar a otra orden
+            </button>
+            <button @click="abrirDevolverPlata"
+              class="bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
+              Devolver plata
+            </button>
+          </div>
         </div>
         <!-- Barra progreso (en una cancelada no hay nada que completar) -->
         <template v-if="orden.estado !== 'cancelado'">
@@ -3529,14 +3601,14 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           <div class="flex justify-between items-start">
             <div>
               <p class="text-sm font-medium text-gray-800">
-                {{ tipoPagoLabel[pago.tipo] ?? pago.tipo }}
+                {{ etiquetaPago(pago) }}
               </p>
               <p class="text-xs text-gray-400 capitalize">
                 {{ pago.metodo }}
-                <span v-if="pago.referencia">· {{ pago.referencia }}</span>
+                <span v-if="pago.referencia">{{ pago.metodo ? '· ' : '' }}{{ pago.referencia }}</span>
                 <!-- El reembolso de una garantía no se corrige como un abono -->
                 <button
-                  v-if="puedeCorregirMedio && pago.tipo !== 'reembolso'"
+                  v-if="puedeCorregirMedio && !['reembolso', 'traslado_saldo'].includes(pago.tipo)"
                   @click="abrirCorregirMedio(pago)"
                   class="ml-1.5 text-blue-600 normal-case hover:underline"
                 >corregir</button>
@@ -3579,7 +3651,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               </div>
             </div>
             <div class="text-right">
-              <p class="text-sm font-semibold text-green-600"><MoneyDisplay :amount="pago.monto" /></p>
+              <!-- Lo que sale (reembolso, saldo pasado a otra orden) no va en verde. -->
+              <p :class="['text-sm font-semibold', Number(pago.monto) < 0 ? 'text-red-600' : 'text-green-600']"><MoneyDisplay :amount="pago.monto" /></p>
               <p class="text-xs text-gray-400">{{ formatDateTime(pago.created_at) }}</p>
             </div>
           </div>
@@ -5074,6 +5147,54 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               :disabled="dpGuardando || !(Number(dpMonto) > 0) || dpMotivo.trim().length < 3"
               class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
               {{ dpGuardando ? 'Guardando...' : 'Devolver' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Pasar el saldo a favor a otra orden del mismo cliente -->
+    <Transition name="fade">
+      <div v-if="showPasarSaldo" class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-6">
+        <div class="absolute inset-0 bg-black/40" @click="showPasarSaldo = false" />
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div>
+            <p class="text-sm font-bold text-gray-900">Pasar a otra orden — {{ orden?.referencia }}</p>
+            <p class="text-xs text-gray-500 mt-1">
+              Tiene a favor <MoneyDisplay :amount="Number(orden?.saldo_a_favor)" />. Entra como abono en otra orden
+              de {{ orden?.cliente?.nombre || 'este cliente' }}; no toca ninguna caja.
+            </p>
+          </div>
+          <div v-if="psCargando" class="flex justify-center py-6"><AppSpinner /></div>
+          <template v-else-if="psOrdenes.length">
+            <fieldset class="min-w-0 space-y-1.5">
+              <legend class="block text-xs font-semibold text-gray-500 mb-1.5">¿A qué orden? *</legend>
+              <ListaEscoger v-model="psDestino" :opciones="psOpciones" placeholder="Buscar por número…" etiqueta="Orden que recibe la plata" />
+            </fieldset>
+            <div v-if="psElegida">
+              <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cuánto se pasa? *</label>
+              <InputPesos v-model="psMonto" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+              <p class="text-xs mt-1" :class="Number(psMonto) > psTope + 0.5 ? 'text-red-600' : 'text-gray-500'">
+                Máximo <MoneyDisplay :amount="psTope" />
+                {{ psTope < Number(orden?.saldo_a_favor) ? '(lo que debe esa orden)' : '(lo que tiene a favor)' }}.
+              </p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-500 mb-1.5">Motivo</label>
+              <input v-model="psMotivo" maxlength="500" placeholder="Opcional"
+                class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+            </div>
+            <p class="text-xs text-gray-500">Queda escrito en las dos órdenes y se avisa a los vendedores.</p>
+          </template>
+          <p v-else class="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-3">
+            Este cliente no tiene otra orden que deba plata. Si se la va a devolver, usa "Devolver plata".
+          </p>
+          <div class="flex gap-3">
+            <button @click="showPasarSaldo = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+            <button v-if="psOrdenes.length" @click="confirmarPasarSaldo"
+              :disabled="psGuardando || !psElegida || !(Number(psMonto) > 0) || Number(psMonto) > psTope + 0.5"
+              class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
+              {{ psGuardando ? 'Guardando...' : 'Pasar' }}
             </button>
           </div>
         </div>

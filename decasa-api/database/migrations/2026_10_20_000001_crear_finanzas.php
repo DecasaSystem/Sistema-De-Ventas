@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * El módulo de Finanzas (docs/plan-gestion-financiera.md): lo que entra y lo
+ * El módulo de Finanzas (docs/PROYECTO.md §6.18b): lo que entra y lo
  * que sale de la empresa cada mes.
  *
  * Ventas, nómina y comisiones ya existen y se leen de sus módulos; aquí solo

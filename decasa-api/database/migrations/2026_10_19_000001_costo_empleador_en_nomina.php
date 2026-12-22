@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  *
  * No se le paga al trabajador en el ciclo —su `total` no cambia—, pero es
  * plata que sale, y sin ella el costo de la nómina se veía como lo que recibe
- * la gente (docs/plan-gestion-financiera.md §3.3). Lo lee Finanzas.
+ * la gente (docs/PROYECTO.md §6.18b). Lo lee Finanzas.
  *
  * Todo es personalizable (pedido del dueño, 2026-10-09), porque la ley cambia
  * y no a todos les toca lo mismo:

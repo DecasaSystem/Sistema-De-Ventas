@@ -83,7 +83,7 @@ const accesosCopiasDeTelas = computed(() => modulos.instancias('telas').map(m =>
 })))
 
 // El Inicio sale de los permisos de cada persona, no de su rol
-// (docs/metodologia-de-trabajo-por-rol.md, fase 4). Antes había una lista a
+// (docs/PROYECTO.md §7, fase 4). Antes había una lista a
 // mano para conductor, otra para "ebanista", otra para despachador y una
 // general, y un conductor que vendía o un vendedor con Nómina no veían su
 // acceso aunque tuvieran el permiso. Ahora es un solo catálogo, en el orden en

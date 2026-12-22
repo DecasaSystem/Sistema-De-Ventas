@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Desde la app nadie se puede hacer el primero: si se pudiera, el primer
  * supervisor que llegara se lo pondría. Por eso va por aquí, a mano y con el
- * correo de la persona (docs/metodologia-de-trabajo-por-rol.md §8).
+ * correo de la persona (docs/PROYECTO.md §7).
  *
  *   php artisan usuarios:super-admin correo@ejemplo.com
  */

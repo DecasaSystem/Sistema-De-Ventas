@@ -440,6 +440,11 @@ class SolicitudCambioController extends Controller
             // Lo que la corrección no aceptaría al aprobarse se dice ya, al
             // pedirlo: si no, el vendedor manda motivo y soporte y es el
             // supervisor quien se encuentra con que no se puede.
+            if ($pago->tipo === 'traslado_saldo') {
+                throw ValidationException::withMessages([
+                    'pago' => ['Este pago es un saldo a favor que se pasó desde o hacia otra orden: no se corrige como un abono.'],
+                ]);
+            }
             if ($pago->tipo === 'reembolso') {
                 throw ValidationException::withMessages([
                     'pago' => ['Este es el reembolso de una garantía: no se corrige como un abono. Habla con un supervisor.'],

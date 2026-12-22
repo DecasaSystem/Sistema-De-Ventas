@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Fase 5 de docs/metodologia-de-trabajo-por-rol.md: Facturación, Redes y
+ * Fase 5 de docs/PROYECTO.md §7: Facturación, Redes y
  * Telas ya no dependen del rol. El caso del usuario: "un contador que puede
  * ser vendedor o solo puede ser contador, que a veces solo maneja eso".
  */

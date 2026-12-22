@@ -42,7 +42,7 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
     ],
 
-    // Facturación electrónica (docs/plan-facturacion-alegra.md). El token sale
+    // Facturación electrónica (docs/PROYECTO.md §6.4). El token sale
     // de Alegra → Configuración → "API - Integraciones con otros sistemas" y va
     // SOLO en las variables de Render, nunca en el repo. Con el JWT nuevo
     // ("eyJ…") basta ALEGRA_TOKEN; con el token clásico va también el correo.

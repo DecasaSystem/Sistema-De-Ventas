@@ -29,6 +29,7 @@ class AjustesSistemaController extends Controller
             'declaracion_disenos_especiales' => 'sometimes|boolean',
             'declaracion_personalizados'     => 'sometimes|boolean',
             'tela_por_definir'               => 'sometimes|boolean',
+            'caja_conductor'                 => 'sometimes|boolean',
             // Vacío vale: no avisar con anticipación (el "Entrega hoy" sigue).
             'avisar_entrega_dias_antes'      => 'sometimes|array',
             'avisar_entrega_dias_antes.*'    => 'integer|in:' . implode(',', AjustesSistema::DIAS_AVISO_POSIBLES),
@@ -72,7 +73,17 @@ class AjustesSistemaController extends Controller
             'declaracion_disenos_especiales' => AjustesSistema::DECLARACION_ESPECIALES,
             'declaracion_personalizados'     => AjustesSistema::DECLARACION_PERSONALIZADOS,
             'tela_por_definir'               => AjustesSistema::PEDIR_TELA,
+            'caja_conductor'                 => AjustesSistema::CAJA_CONDUCTOR,
         ];
+        // Al prender la caja del conductor se anota desde cuándo: lo cobrado
+        // antes no queda a cargo de nadie. Apagarla y volverla a prender
+        // arranca otra vez desde ese día.
+        if (! empty($data['caja_conductor']) && ! AjustesSistema::cajaConductor()) {
+            \Illuminate\Support\Facades\DB::table('configuracion')->updateOrInsert(
+                ['clave' => AjustesSistema::CAJA_CONDUCTOR_DESDE],
+                ['valor' => \App\Services\RangoFechas::hoyTexto()],
+            );
+        }
         foreach ($claves as $campo => $clave) {
             if (array_key_exists($campo, $data)) AjustesSistema::definir($clave, (bool) $data[$campo]);
         }

@@ -58,7 +58,7 @@ const TIPOS_DOC = [
   ['TI', 'Tarjeta de identidad'], ['PEP', 'Permiso especial de permanencia'], ['DIE', 'Documento extranjero'],
 ]
 const METODOS = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', addi: 'Addi', otro: 'Otro' }
-const TIPOS_PAGO = { anticipo: 'Anticipo', abono: 'Abono', saldo_final: 'Saldo' }
+const TIPOS_PAGO = { anticipo: 'Anticipo', abono: 'Abono', saldo_final: 'Saldo', traslado_saldo: 'Saldo de otra orden' }
 
 async function cargar() {
   cargando.value = true

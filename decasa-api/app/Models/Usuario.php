@@ -660,7 +660,7 @@ class Usuario extends Authenticatable
      * facturadores que venden en esa tienda y los que facturan sin vender (el
      * contador, que no es de ninguna tienda). Antes se buscaba solo
      * `rol = vendedor`, y un contador con Facturación no se enteraba de nada
-     * (docs/metodologia-de-trabajo-por-rol.md, fase 5).
+     * (docs/PROYECTO.md §7, fase 5).
      */
     public function scopeFacturadoresDe($query, ?int $tiendaId)
     {

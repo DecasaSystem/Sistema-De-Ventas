@@ -259,7 +259,7 @@ class TiendaReemplazo extends Model
         // La tabla se lee una vez por petición y cada mes se filtra en
         // memoria, con la misma condición que tenía la consulta: un cálculo
         // de comisiones recorre más de un año, y eran tantas consultas como
-        // meses (ver docs/plan-rendimiento.md).
+        // meses (ver MEMORY.md §4, rendimiento).
         self::$todos ??= static::query()->get();
 
         // Un apoyo no toca la bonificación: no suma días en ningún reparto.

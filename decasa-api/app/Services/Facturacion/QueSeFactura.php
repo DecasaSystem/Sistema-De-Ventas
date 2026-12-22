@@ -74,6 +74,9 @@ class QueSeFactura
         if ($r['momento'] === 'por_pago') {
             if (! $pago) return 'Con "una factura por cada pago" se factura cada pago, no la orden.';
             if ((float) $pago->monto <= 0 || $pago->tipo === 'reembolso') return 'Un reembolso no se factura: es una nota crédito.';
+            // Saldo a favor pasado de otra orden (2026-12-22): ese pago ya entró
+            // (y se facturó, si tocaba) en la orden de donde viene.
+            if ($pago->tipo === 'traslado_saldo') return 'Es saldo a favor pasado de otra orden: el pago original es de allá. El cruce se hace en Alegra.';
             if (self::antesDeDesde($pago->created_at)) return 'El pago es de antes de que empezara la facturación electrónica.';
 
             return null;
@@ -237,7 +240,7 @@ class QueSeFactura
                 $pagos = $orden->pagos
                     // "Marcar facturado" (facturacion_hecha_at) es que el recibo ya se
                     // digitó en Alegra, no que tenga factura: no saca el pago de aquí.
-                    ->filter(fn ($p) => (float) $p->monto > 0 && $p->tipo !== 'reembolso')
+                    ->filter(fn ($p) => (float) $p->monto > 0 && ! in_array($p->tipo, ['reembolso', 'traslado_saldo'], true))
                     ->sortBy('created_at');
                 foreach ($pagos as $pago) {
                     $clave = FacturaElectronica::claveDe($orden, $pago);

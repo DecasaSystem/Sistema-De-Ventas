@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arnés de rendimiento local (ver docs/plan-rendimiento.md).
+# Arnés de rendimiento local (ver MEMORY.md §4, rendimiento).
 #
 # Monta el esquema real en SQLite (saltando el SQL que solo entiende MySQL),
 # siembra un volumen parecido al de producción y mide, por endpoint, cuántas

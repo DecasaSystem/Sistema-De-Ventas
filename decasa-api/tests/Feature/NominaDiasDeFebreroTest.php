@@ -11,7 +11,7 @@ use Tests\Concerns\EsquemaNomina;
 use Tests\TestCase;
 
 /**
- * Quincenas y meses con la convención de 30 días (docs/analisis-nomina.md, A3):
+ * Quincenas y meses con la convención de 30 días (docs/PROYECTO.md §6.13, A3):
  * la segunda quincena de febrero paga 15 días, no 13, y febrero entero 30,
  * no 28. El 31 no suma.
  */

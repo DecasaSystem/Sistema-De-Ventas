@@ -24,6 +24,10 @@ del trabajo. Reglas para mantenerlo en [`AGENT.md` §8](AGENT.md#8-cómo-mantene
 - **Preguntar antes de cambiar una regla de plata.** Confirmar con datos reales
   (BD de producción en Aiven, **solo lectura**) cuando se pueda.
 - Todo en español, con comentarios que explican el porqué con casos reales.
+- **Un solo plan: `docs/PLAN.md`** (usuario, 2026-12-22: "solo deja uno que se actualice cada que hagan
+  algo y va a ser el único"). Se juntaron ahí los 17 planes y análisis de `docs/` (lo hecho se
+  borró, lo pendiente quedó) y se borraron los archivos. No crear otros `plan-*.md`; al terminar algo,
+  quitarlo de `PLAN.md` y contarlo en `PROYECTO.md` y aquí. Reglas en `AGENT.md` §8.
 - **En pantalla se dice "Bonificaciones", no "Comisiones"** (dueño, 2026-11-05: "todo, incluso
   los nombres de los Excel"). Solo cambió lo que ve la gente: menú, pantallas, Ayuda, Excel
   (y sus archivos `bonificaciones_*.xlsx`), avisos, mensajes de error y el asistente. El código,
@@ -60,7 +64,7 @@ supervisor pide aprobación para cambios de plata. **Una regla nueva se escribe 
 nunca "si es vendedor".** Por defecto mío (**falta confirmar**): quien no es vendedor pero vendió la orden
 (ebanista independiente, "apto para ventas") la sigue cobrando y editando.
 
-**Módulos por trabajador, lo que sigue** (`docs/analisis-modulos-por-trabajador.md`, falta el resto del
+**Módulos por trabajador, lo que sigue** (`docs/PROYECTO.md §7`, falta el resto del
 paso 3: tienda en Caja y Nueva orden, Inventario ver o cambiar). Decidido por el usuario el 2026-12-18: el alcance en Órdenes se escoge al dar el módulo (sin
 escoger: todas, solo mirar); quien las ve, ve **toda** la información (precios, pagos, cliente); quien no
 es vendedor ni supervisor no cobra ni edita; el **Operario trae** Producción, Telas, Reserva, Surtir,
@@ -126,7 +130,7 @@ paso cerrado sin decir quién lo hizo no cuenta). Test en `VerOrdenesCompartidas
   usuario lo rechazó con fuerza (revertido en 177f7f9).
 - Explicación para negocio al día: `docs/comisiones-como-funciona.md` (2026-11-04). El
   `explicacion_modulo_comisiones.txt` de la raíz quedó como histórico (tiene partes falsas). Decisiones
-  que el dueño no ha confirmado: §13 de `docs/plan-comisiones-personalizables.md`.
+  que el dueño no ha confirmado: `docs/PLAN.md` §6.
 
 ### Trimestre de Pereira: hasta cuándo cuentan los abonos (dueño, 2026-10-24)
 - El trimestre es de ventas del 1 de julio al 30 de septiembre (octubre ya es el siguiente).
@@ -317,7 +321,7 @@ de independientes vendido antes de esa fecha.
 - No hecho: el "agregar restauración" de Editar orden sigue con un solo campo de texto;
   `RestauracionView.vue` no está en el router (pantalla sin uso).
 
-### Entregas por producto (plan `docs/plan-entregas-parciales.md`, fases A–D hechas)
+### Entregas por producto (plan `docs/PROYECTO.md §6.9`, fases A–D hechas)
 Se entregan **productos, no órdenes** (`entrega_lineas`). Decisiones 2026-09-11:
 en entrega parcial el pago es opcional, el saldo se exige en la última; la
 comisión no cambia por la entrega (≥50 % pagado + fecha); en daños, el vendedor
@@ -325,7 +329,7 @@ anota las opciones que dio al cliente y **decide el supervisor**; cambiar produc
 puede ser por el mismo o por otro de distinto valor (se recalcula el saldo).
 
 ### Garantías (lo que se daña después de entregado) — dueño, 2026-10-09
-Plan y flujo: `docs/plan-garantias-posventa.md`. Decisiones del dueño:
+Plan y flujo: `docs/PROYECTO.md §6.9b`. Decisiones del dueño:
 - Cambio por **otro producto** de distinto precio: **lo decide quien aprueba**, que
   es un supervisor (mueve el valor y la comisión). Por defecto, el precio de lista.
 - **No procede** (vencida o exclusión del anexo): se cierra con la causal; un
@@ -375,13 +379,31 @@ descontar stock otra vez** (`orden_items.cantidad_en_garantia`, `EntregaService`
   corrigieron y la frase "YO… ACEPTO" quedó como sección "Aceptación". Detalle en
   `docs/PROYECTO.md` §6.16.
 
-### Cotizador IA de costos (`docs/plan-cotizador-ia.md`, fases 1–7 hechas)
+### Cotizador IA de costos (`docs/PROYECTO.md §6.11`, fases 1–7 hechas)
 "La IA arma la receta, el código calcula el precio." El sistema da **costo de
 fabricación real**; la ganancia la pone el supervisor. Precio de venta sugerido =
 costo × `factor_venta_sugerido` (default 2.0, editable en Costos → Tarifas).
 Duplicados de `materiales` se marcan (`activo`, `equivalente_a_id`), nunca se
 borran. Pendiente: la ruta de **restauración** del cotizador sigue con la IA
 escribiendo precios (Fase 1b).
+
+### Caja y saldo a favor (usuario, 2026-12-22, Fase 3)
+- **Cierre diario de caja con arqueo**: se abre con una base, al cerrar se cuenta el efectivo y queda la
+  diferencia; un día cerrado no se mueve (una corrección entra el día en que se hace).
+- **El efectivo que cobra el conductor no entra a ninguna caja**: "ellos no se quedan con ella, la pueden
+  dar por ahí para la gasolina u otras cosas y sería ponerles trabajo extra". La caja del conductor existe
+  como opción **activable y apagada de fábrica**.
+- **Aplicar saldo a favor a otra orden, solo del mismo cliente** (lo hace un supervisor; no toca la caja).
+- **Política de descuentos por rol: no por ahora.** No volver a proponerla sin que la pida.
+- **Hecho el 2026-12-22, subido a `develop`** ese día (e172ca02), trae **3 migraciones** que solo agregan (`2026_12_25_000001_traslado_de_saldo_en_pagos`:
+  valor `traslado_saldo` en el enum de `pagos.tipo`; `000002_cierres_de_caja`; `000003_efectivo_de_entregas`). Detalle
+  en `docs/PROYECTO.md` §6.4. Por defecto mío (**falta confirmar**): abrir y cerrar lo hace cualquiera con Caja en su
+  tienda (el supervisor en la que escoja); con diferencia al cerrar o una base distinta a la esperada se pide nota, y
+  el faltante/sobrante avisa a todos los supervisores; el traspaso de saldo solo a ventas vivas que deban (no
+  cotizaciones, borradores ni canceladas) y como máximo lo que deben; con la caja del conductor prendida, también
+  cuenta el efectivo de la entrega directa que registra un vendedor (queda a su cargo hasta pasarlo a la caja); el
+  ingreso del efectivo recibido no se anula. **Trampa:** en un script de node, `s.replace(a, b)` con `b` que trae
+  `$'` o `$&` mete texto de más (pasó con `'$' + …`): usar `s.replace(a, () => b)`.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,
@@ -412,9 +434,11 @@ escribiendo precios (Fase 1b).
 
 ## 3. Trabajo abierto / a medias
 
+Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN.md`**, no aquí.
+
 - **Profesionalizar el sistema como ERP** (usuario, 2026-12-21: "dale empieza, vamos a mejorar todo lo que
   se pueda… si tienen preguntas me las haces cuando lo necesites"). Plan y hallazgos en
-  `docs/auditoria-erp-2026-12-21.md` (la tabla "Avance" dice qué va hecho). Se va por fases y sin reescribir
+  `docs/PLAN.md` §2 (lo que queda; lo hecho está en `docs/PROYECTO.md`). Se va por fases y sin reescribir
   en bloque; lo que toca plata se pregunta antes. **Hecho el 2026-12-21 y subido a `develop`** (no a `main`): tiempo real solo desde el
   dominio de la app, respaldo cifrado opcional (`RESPALDO_CLAVE`), sin la librería `xlsx`, y la **bitácora de
   auditoría** (trae **migración** `2026_12_21_000004_crear_auditoria`, solo crea tabla; ver `docs/PROYECTO.md`
@@ -515,7 +539,7 @@ escribiendo precios (Fase 1b).
   y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
   → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
   persona trabaja con esa tienda en Órdenes, Inventario, Surtir, Traslado, Caja y lo demás; sus ventas las sigue viendo.
-  Detalle en `docs/PROYECTO.md` §7 y `docs/plan-reemplazos-en-todo-el-sistema.md`. **Regla:** "su tienda" del día a día
+  Detalle en `docs/PROYECTO.md` §7. **Regla:** "su tienda" del día a día
   es `Usuario::tiendaDeTrabajo()` / `trabajanHoyEn()`, nunca `tienda_default_id` a secas (esa es la ficha, para
   historial y reportes). Por defecto mío (**falta confirmar**): tipo nuevo **apoyo** (va a ayudar sin cubrir a nadie: no
   toca la bonificación); lo registra quien puede administrar a esa persona; la fecha de regreso es obligatoria; una venta
@@ -523,7 +547,7 @@ escribiendo precios (Fase 1b).
   venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
-- **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
+- **Venta de independiente abonada a una tienda** (`docs/PROYECTO.md §6.10`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en
   `NuevaOrdenView` / `EditarOrdenModal`, y comisiones en
@@ -535,7 +559,7 @@ escribiendo precios (Fase 1b).
   `Desktop/Respaldo-ramas-Sistema-De-Ventas-2026-12-15` (`LEEME.md` dice cómo recuperarlo): recibo de
   entrega firmado, devolver sin llevarse nada, hardening de seguridad de septiembre, `COLA_ACTIVA`,
   deudas de clientes, corregir pagos/comisiones (octubre) y el reintento al crear orden sin conexión.
-- **Elena asesora experta + Clientes de redes** (`docs/plan-elena-asesora-ventas.md`),
+- **Elena asesora experta + Clientes de redes** (`docs/contrato-agentes.md`),
   hecho el 2026-10-08, **sin subir**, rama `claude/ai-sales-improvement-feddff` + repo
   `Desktop/Agentes`. Trae **migración** (`2026_10_16_000001_create_clientes_redes_table`,
   solo crea tabla). Pedido del dueño: método de venta consultivo, pregunta de enganche al
@@ -560,7 +584,7 @@ escribiendo precios (Fase 1b).
   referido, otro, o WhatsApp/Instagram sin pasar por Elena. Un registrado a mano con
   WhatsApp usa el celular como identificador (igual que el agente) y Elena sigue llenando
   esa ficha. No se repite celular. Sin migración. Detalle en `docs/PROYECTO.md` (Clientes).
-- **Garantías posventa** (`docs/plan-garantias-posventa.md`), hechas y **subidas** el
+- **Garantías posventa** (`docs/PROYECTO.md §6.9b`), hechas y **subidas** el
   2026-10-09 (commit 95e0c15, rama `claude/warranty-post-sale-management-b20972`). Trae **migración**
   (`2026_10_17_000001_garantias_posventa`, solo agrega). De paso se corrigió que
   `ProduccionController::crearPasos` borraba los pasos completados (y en cascada las
@@ -585,7 +609,7 @@ escribiendo precios (Fase 1b).
   supervisores, `gestiona_produccion`/`acceso_produccion` y, entre vendedores,
   `Orden::laPuedeEditar` (no conductores); la pantalla pinta el chat y se esconde sola
   si el servidor responde 403.
-- **Módulo de Finanzas** (`docs/plan-gestion-financiera.md`): **implementado el
+- **Módulo de Finanzas** (`docs/PROYECTO.md §6.18b`): **implementado el
   2026-10-10 y subido a `main` ese día** (el dueño pidió subirlo al terminar). Trae **3
   migraciones** (`2026_10_19_000001_costo_empleador_en_nomina`,
   `2026_10_20_000001_crear_finanzas`, `2026_10_21_000001_prestaciones_y_liquidaciones`;
@@ -781,7 +805,7 @@ escribiendo precios (Fase 1b).
   Archivo: `Downloads/Conciliacion ordenes Pereira ago-sep 2026.xlsx`.
   Leer producción solo lectura con `.env.lectura-produccion` (raíz del repo principal), con
   permiso del usuario.
-- **Comisiones personalizables** (`docs/plan-comisiones-personalizables.md`). Pedido del dueño
+- **Comisiones personalizables** (`docs/PROYECTO.md §6.10`). Pedido del dueño
   (2026-10-26): que las reglas de comisión no estén fijas en el código "por si algún día cambia
   el funcionamiento de todo, sin dañar nada". **Fase 0 hecha y subida a `main` el 2026-10-27
   (commit 7e51c47), sin migración**, rama `claude/comisiones-module-analysis-c42e66`: catálogo `App\Support\ReglasComision`
@@ -1122,7 +1146,7 @@ escribiendo precios (Fase 1b).
   en `main.css`). No abre si está dentro de algo que ya hace otra cosa (botón, enlace, label,
   `cursor-pointer`), si es de la propia app (logo) o mide < 28 px. `data-sin-visor` la excluye;
   `data-galeria` junta fotos lejanas. Una foto nueva no necesita nada. Informe del análisis del
-  sistema de ese día (bugs, velocidad medida): `docs/analisis-sistema-2026-12-05.md`.
+  sistema de ese día (bugs, velocidad medida): lo que quedó está en `docs/PLAN.md`.
 - **Retomar la firma remota en Nueva orden** (2026-10-19, **sin subir**, rama
   `claude/nueva-orden-data-persistence-d8771d`, sin migración). Queja: si la página se
   recargaba o el vendedor salía, Nueva orden volvía a ofrecer "Enviar al cliente" en vez de
@@ -1419,7 +1443,7 @@ escribiendo precios (Fase 1b).
   Tests en `TrasladoLoRecibeUnSupervisorTest`.
 - **Facturación electrónica con Alegra** (2026-11-09, **subida a `main`** ese día, commit 0760199, rama
   `claude/alegra-billing-integration-a51e78`, trae **migración** `2026_11_10_000001_facturacion_electronica`,
-  solo agrega). Detalle en `docs/plan-facturacion-alegra.md`. Decisiones del dueño ese día: se
+  solo agrega). Detalle en `docs/PROYECTO.md §6.4`. Decisiones del dueño ese día: se
   factura **al entregar**, **las FV2 no se facturan**, el **facturador revisa** la orden y toca
   Facturar, y **todo personalizable** desde el programa (Ajustes del módulo: supervisor o quien tenga la función de facturación, usuario 2026-11-13). Viene
   apagado y en "solo borrador". Necesita `ALEGRA_TOKEN` en Render: el usuario creó el 2026-11-11 un
@@ -1621,7 +1645,7 @@ escribiendo precios (Fase 1b).
     - solo se ofrecen tipos de variante que cambian el precio;
     - de entrada se marcan todas las tiendas abiertas (sin la fábrica).
 - **Roles y módulos personalizables** (2026-11-19, solo diseño, sin código; rama
-  `claude/roles-responsabilidades-metodologia-2ba06b`, `docs/metodologia-de-trabajo-por-rol.md`).
+  `claude/roles-responsabilidades-metodologia-2ba06b`, `docs/PROYECTO.md §7`).
   Pedido del usuario: que el programa sirva a cualquier empresa que fabrica y vende (ropa,
   cerrajería, carros), no solo muebles; roles con nombre libre, módulos activables por rol y por
   persona, el taller genérico (pasos con nombre libre, ya existe). **Decidido (corregido el mismo día):**
@@ -1850,7 +1874,7 @@ escribiendo precios (Fase 1b).
   de fechas ni cierre/arqueo diario. Las devoluciones viejas siguen con el vendedor y la tienda de
   la orden (no se movieron).
 - **Hoja de trabajo del taller** (2026-11-27, **hecho, sin subir**, sin migración; Nómina → Taller,
-  `docs/plan-hoja-mensual-del-taller.md`, `docs/PROYECTO.md` §6.13, rama
+  `docs/PROYECTO.md` §6.13, rama
   `claude/monthly-work-accumulation-plan-6c6f27`; tests en `TrabajoDelTallerTest`). Hoy cada trabajador llena a mano lo que hizo
   en el mes y se puede poner de más; la idea es sacarlo de `paso_trabajadores`. Decisiones del
   usuario: un paso devuelto cuenta una vez, para quien lo termina; con varios trabajadores, completo
@@ -1897,7 +1921,7 @@ escribiendo precios (Fase 1b).
 - Cotizador: Fase 1b (restauración) pendiente; constantes `ESCALA` y `× 0.70`
   en `AgentService` quedaron sin efecto y se pueden limpiar.
 
-- **Rendimiento** (`docs/plan-rendimiento.md`): la causa n.º 1 de la lentitud
+- **Rendimiento** (`MEMORY.md §4, rendimiento`): la causa n.º 1 de la lentitud
   era el limitador de peticiones guardando su contador en Aiven (8 consultas,
   ~1,7 s por llamada) y cada consulta cuesta ~200 ms (base lejos del servidor).
   **Fases 1, 3, 4 y 5 hechas el 2026-10-07** (1: d72eea0+57dfcdb, 3: d804596,
@@ -2381,8 +2405,8 @@ Decisiones del dueño del 2026-10-08:
   mientras el chat esté abierto; solo el texto se edita (las fotos no); los avisos que ya salieron
   no cambian al editar ni borrar; nadie ve lo que decía antes en pantalla (solo queda en la base).
 - **Análisis de Nómina + 2 arreglos** (2026-11-18, **subido a `main`** ese día, sin migración, rama
-  `claude/dazzling-shaw-39a885`). Informe en `docs/analisis-nomina.md` (problemas A1–E, preguntas
-  para el dueño/contador). Arreglados A1 y A2 (pedido del usuario): (1) **cambiar la frecuencia de
+  `claude/dazzling-shaw-39a885`). Lo que queda del análisis (A7, B–E y las preguntas
+  para el dueño/contador) está en `docs/PLAN.md` §3 y §6. Arreglados A1 y A2 (pedido del usuario): (1) **cambiar la frecuencia de
   pago** pagaba días dos veces (semanal → quincenal: la quincena del 1 al 15 se pagaba entera
   encima de la semana del 2 al 8) o se los comía (quincenal → mensual: del 16 al 30 nunca salía,
   el mes figuraba pagado por la fecha de inicio). Ahora el ciclo de transición arranca el día

@@ -21,7 +21,7 @@ class ComisionController extends Controller
 {
     // Las tres cifras de abajo son solo el valor por defecto de su regla: el
     // cálculo no las lee directo, las pide a ReglasComision con el mes, la
-    // tienda y la persona de cada comisión (docs/plan-comisiones-personalizables.md).
+    // tienda y la persona de cada comisión (docs/PROYECTO.md §6.10).
 
     /** Lo que se paga cuando no hay pool de por medio. */
     public const PORCENTAJE_DIRECTO = 0.05;

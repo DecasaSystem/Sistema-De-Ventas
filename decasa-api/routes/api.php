@@ -589,6 +589,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/ordenes/{id}/cambiar-producto',       [OrdenController::class, 'cambiarProducto'])->whereNumber('id');
     // La plata que el cliente tiene pagada de más: devolvérsela (supervisor)
     // y la lista de órdenes con saldo a favor (supervisor o facturación).
+    Route::get('/ordenes/{id}/saldo-a-favor/destinos', [\App\Http\Controllers\SaldoAFavorController::class, 'destinos'])->whereNumber('id');
+    Route::post('/ordenes/{id}/aplicar-saldo',          [\App\Http\Controllers\SaldoAFavorController::class, 'aplicar'])->whereNumber('id');
     Route::post('/ordenes/{id}/devolver-plata',         [\App\Http\Controllers\SaldoAFavorController::class, 'devolver'])->whereNumber('id');
     Route::get('/saldos-a-favor',                       [\App\Http\Controllers\SaldoAFavorController::class, 'index']);
     // Se vendió la medida sin escoger tela: aquí se escoge después.
@@ -909,7 +911,7 @@ Route::middleware('auth:sanctum')->group(function () {
         });
     });
 
-    // Finanzas — lo que entra y lo que sale de la empresa (docs/plan-gestion-financiera.md).
+    // Finanzas — lo que entra y lo que sale de la empresa (docs/PROYECTO.md §6.18b).
     // Va solo con su bandera, sea cual sea el rol (usuario, 2026-12-18; antes además supervisor).
     // Ojo con el orden: las rutas literales antes de las de {id}.
     Route::middleware('permiso:acceso_finanzas')->prefix('finanzas')->group(function () {
@@ -1064,7 +1066,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // La "Facturación" vieja (GET /facturacion/ordenes, FacturacionController) se
     // quitó el 2026-11-14: la reemplaza Facturación electrónica (usuario).
 
-    // Facturación electrónica con Alegra (docs/plan-facturacion-alegra.md). El
+    // Facturación electrónica con Alegra (docs/PROYECTO.md §6.4). El
     // permiso (facturador o supervisor, también para Ajustes) se revisa en el
     // controlador. Rutas literales antes de las de {id}.
     Route::prefix('facturacion-electronica')->controller(\App\Http\Controllers\FacturacionElectronicaController::class)->group(function () {
@@ -1222,10 +1224,20 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Caja de tienda
     // Módulo Caja (ModulosDeVenta).
+    // Lo que trae quien cobró en efectivo al entregar (solo lo suyo; con la caja del conductor prendida).
+    Route::get('/mi-efectivo-de-entregas', [CajaController::class, 'miEfectivoDeEntregas']);
     Route::prefix('caja')->middleware('permiso:acceso_caja')->group(function () {
         Route::get('/balance',     [CajaController::class, 'balance']);
         Route::get('/movimientos', [CajaController::class, 'movimientos']);
         Route::post('/movimiento', [CajaController::class, 'registrarMovimiento']);
+        // Cierre diario con arqueo (2026-12-22): abrir con base, cerrar contando.
+        Route::get('/sesion',      [CajaController::class, 'sesion']);
+        Route::post('/abrir',      [CajaController::class, 'abrir']);
+        Route::post('/cerrar',     [CajaController::class, 'cerrar']);
+        Route::get('/cierres',     [CajaController::class, 'cierres']);
+        // Caja del conductor, apagada de fábrica (Gestión → Ajustes).
+        Route::get('/efectivo-de-entregas', [CajaController::class, 'efectivoDeEntregas']);
+        Route::post('/recibir-efectivo',    [CajaController::class, 'recibirEfectivoDeEntregas']);
         Route::middleware('role:supervisor')->group(function () {
             Route::get('/resumen-tiendas',        [CajaController::class, 'resumenTiendas']);
             Route::delete('/movimiento/{id}',     [CajaController::class, 'eliminarMovimiento'])->whereNumber('id');

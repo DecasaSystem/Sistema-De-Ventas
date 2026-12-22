@@ -1,5 +1,5 @@
 <script setup>
-// Finanzas: lo que entra y lo que sale de la empresa (docs/plan-gestion-financiera.md).
+// Finanzas: lo que entra y lo que sale de la empresa (docs/PROYECTO.md §6.18b).
 // Cada pestaña carga lo suyo al entrar; el mes de arriba manda en todas.
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

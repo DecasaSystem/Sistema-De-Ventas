@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Las reglas de comisión que se cambian sin programar (Fase 1 de
- * docs/plan-comisiones-personalizables.md).
+ * docs/PROYECTO.md §6.10).
  *
  * Decisiones del dueño (2026-10-27):
  *   - las ve quien tiene acceso a Comisiones; las cambia solo quien tiene el
