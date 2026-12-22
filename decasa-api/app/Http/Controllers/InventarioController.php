@@ -901,7 +901,12 @@ class InventarioController extends Controller
         // que no hay nada": la pantalla comparaba el apartado de Norte con la
         // lista (vacía) de la tienda de quien miraba, y concluía que no había
         // nada. Ahora, cuando el detalle se recorta, se dice.
-        $tiendaDetalle = $usuario->rol === 'supervisor'
+        // Quien maneja la Reserva ve el detalle de la fábrica (usuario,
+        // 2026-12-22: "ver los reservados y las órdenes, como en Inventario").
+        $fabricaId     = Tienda::where('es_fabrica', true)->value('id');
+        $veLaFabrica   = $fabricaId && $tiendaPedida === (int) $fabricaId
+            && $usuario->tienePermiso('acceso_reserva');
+        $tiendaDetalle = ($usuario->rol === 'supervisor' || $veLaFabrica)
             ? $tiendaPedida
             : (int) $usuario->tienda_default_id;
 
@@ -994,8 +999,18 @@ class InventarioController extends Controller
             ->when($tiendaPedida, fn ($q) => $q->where('tienda_id', $tiendaPedida))
             ->sum('cantidad_reservada'), "lo apartado por tapizado del producto {$productoId}");
 
+        // En la fábrica no solo apartan las órdenes: un surtido pendiente
+        // también retiene stock hasta que la tienda lo acepte o lo rechace (la
+        // misma cuenta de descuadres()). Sin esto, en la Reserva se veía
+        // "apartado sin orden" donde lo que había era un surtido en camino.
+        $surtidos = ($fabricaId && ($tiendaId === null || $tiendaId === (int) $fabricaId))
+            ? $this->sinReventar(fn () => $this->surtidosQueApartan($productoId, (int) $fabricaId),
+                "los surtidos que apartan el producto {$productoId}")
+            : [];
+
         return response()->json([
             'ordenes'          => $reservas,
+            'surtidos'         => $surtidos ?? [],
             'reservado_actual' => $reservadoActual,
             'reservado_variantes' => $reservadoVariantes,
             'por_tienda'       => $porTienda,
@@ -1032,6 +1047,39 @@ class InventarioController extends Controller
      * puede leer después. Un dato de más que falla no puede costar el dato
      * principal.
      */
+    /**
+     * Los surtidos de la fábrica que todavía esperan respuesta y llevan este
+     * producto: cada uno tiene apartado en la Reserva lo que manda, hasta que
+     * la tienda lo acepte, lo rechace o se cancele (ver SurtidoController).
+     */
+    private function surtidosQueApartan(int $productoId, int $fabricaId): array
+    {
+        return SurtidoTienda::where('estado', 'pendiente')
+            ->whereHas('surtido', fn ($q) => $q->where('fuente_fabrica', true))
+            ->whereHas('items', fn ($q) => $q->where('producto_id', $productoId))
+            ->with([
+                'surtido:id,estado,programado_para,created_at',
+                'tienda:id,nombre',
+                'vendedorValidador:id,nombre',
+                'items' => fn ($q) => $q->where('producto_id', $productoId),
+            ])
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($st) => [
+                'surtido_id'      => (int) $st->surtido_id,
+                'surtido_tienda_id' => (int) $st->id,
+                'tienda_id'       => $fabricaId,
+                'destino_nombre'  => $st->tienda?->nombre,
+                'recibe_nombre'   => $st->vendedorValidador?->nombre,
+                'cantidad'        => (int) $st->items->sum('cantidad'),
+                'programado_para' => $st->surtido?->estado === 'programado'
+                    ? $st->surtido->programado_para?->toIso8601String() : null,
+                'enviado_en'      => $st->surtido?->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+    }
+
     private function sinReventar(callable $fn, string $que)
     {
         try {
