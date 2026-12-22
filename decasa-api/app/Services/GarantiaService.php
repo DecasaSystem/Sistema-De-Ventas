@@ -845,6 +845,7 @@ class GarantiaService
             // La tela se aparta sin frenar la garantía: si no alcanza, los
             // metros quedan en negativo y en Telas se ve que hay que comprar.
             ConsumoTelas::sincronizarItem($nuevo, $orden, false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarItem($nuevo, $orden);
         } else {
             self::apartar($nuevo, $tiendaId, $quien, "Reposición por garantía — orden {$orden->referencia}");
         }

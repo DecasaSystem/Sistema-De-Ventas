@@ -138,6 +138,17 @@ class CompraController extends Controller
                 'estado'            => 'comprado',
                 'registrado_por_id' => $usuario->id,
             ]);
+
+            // Si el material lleva existencias, lo comprado entra con su costo y mueve el
+            // promedio (auditoría ERP, Fase 2, 2026-12-22). Lo de las recetas no cambia aquí.
+            if ($conMaterial && \App\Support\Esquema::columna('materiales', 'lleva_existencias')
+                && \App\Models\Material::where('id', $enlace['material_id'])->value('lleva_existencias')) {
+                $cant = (float) $enlace['cantidad_material'];
+                \App\Services\Materiales\MovimientoMaterial::entrada(
+                    (int) $enlace['material_id'], $cant, round((float) $data['precio'] / $cant, 2),
+                    'Compra: ' . mb_substr((string) $compra->item, 0, 150), ['compra_id' => $compra->id],
+                );
+            }
         });
 
         return response()->json($this->comoJson($compra->fresh(['solicitante:id,nombre', 'registradoPor:id,nombre'])));

@@ -49,6 +49,14 @@ class Produccion extends Model
                     ? \App\Services\ConsumoTelas::consumirProduccion((int) $p->id)
                     : \App\Services\ConsumoTelas::liberarProduccion((int) $p->id);
             }
+
+            // Los materiales de la receta (madera, espuma, herrajes…), igual que la tela.
+            $mat = \App\Services\Materiales\ConsumoMateriales::class;
+            if ($p->orden_item_id) {
+                $termino ? $mat::consumirItem((int) $p->orden_item_id) : $mat::liberarItem((int) $p->orden_item_id);
+            } elseif ($p->esReserva()) {
+                $termino ? $mat::consumirProduccion((int) $p->id) : $mat::liberarProduccion((int) $p->id);
+            }
         });
 
         /**

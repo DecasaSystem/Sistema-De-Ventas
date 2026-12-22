@@ -70,6 +70,7 @@ class CancelacionDeOrden
         // a mano: la cancelación de arriba va por consulta directa y no pasa
         // por el modelo de Produccion.
         ConsumoTelas::liberarOrden($orden);
+        \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
         // Y sus pasos: si solo se cancela la pieza, el paso en curso seguía
         // saliéndole al ebanista en "Mis pasos" (lo mismo que ya hace

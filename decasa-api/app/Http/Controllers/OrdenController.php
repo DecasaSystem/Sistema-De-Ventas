@@ -1318,6 +1318,7 @@ class OrdenController extends Controller
             // no le alcanzan los metros esto tumba la orden con el motivo.
             if (! $guardarBorrador) {
                 ConsumoTelas::sincronizarOrden($orden);
+                \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden);
             }
 
             // --- 4. Registrar anticipo solo en órdenes confirmadas (no borradores) ---
@@ -2930,6 +2931,7 @@ class OrdenController extends Controller
                     // La tela que tenía apartada vuelve a estar libre. Antes
                     // de borrar el ítem: su reserva se va con él.
                     ConsumoTelas::liberarItem((int) $item->id);
+                    \App\Services\Materiales\ConsumoMateriales::liberarItem((int) $item->id);
 
                     // Soltar lo que el ítem tenía apartado, por la misma puerta que
                     // cancelar y eliminar la orden (soltarApartadoItem). Antes se
@@ -3117,6 +3119,7 @@ class OrdenController extends Controller
             // ítem nuevo para fabricar. Sin estricto: una edición no se cae
             // porque falten metros, se aparta igual y en Telas se ve que falta.
             ConsumoTelas::sincronizarOrden($orden->fresh(), estricto: false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden->fresh());
 
             // Se marcó "lo recoge en la tienda" y ahora lleva algo que se
             // fabrica: eso sale del taller y lo lleva el camión, así que la
@@ -3608,6 +3611,7 @@ class OrdenController extends Controller
             // Y la tela de lo que va al taller, por la misma razón: el
             // borrador no la apartó, la venta sí.
             ConsumoTelas::sincronizarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden);
 
             if (($data['anticipo_monto'] ?? 0) > 0) {
                 if (!empty($data['anticipo_pagos'])) {
@@ -4388,6 +4392,7 @@ class OrdenController extends Controller
             }
 
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             $orden->refresh();
             $estadoAntes = $orden->estado;
@@ -5021,6 +5026,7 @@ class OrdenController extends Controller
                 \App\Services\AvisoProduccion::ordenCancelada($orden, $usuario);
             }
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             // El número: si se corre, antes de borrar, que es cuando la orden
             // todavía lo tiene.
@@ -5156,6 +5162,7 @@ class OrdenController extends Controller
             // se comprueba igual: al borrar los ítems sus reservas se van
             // con ellos, y una viva se llevaría los metros apartados.
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             $itemIds = $orden->items->pluck('id');
             Produccion::borrarConLoQueCuelga(Produccion::whereIn('orden_item_id', $itemIds)->pluck('id'));

@@ -776,6 +776,7 @@ class ProduccionController extends Controller
         // quedaba apartada para siempre (hallado el 2026-12-22 al armar
         // EstadosProduccion). Prefabricados la suelta en vez de descontarla.
         \App\Services\ConsumoTelas::consumirProduccion((int) $produccion->id);
+        \App\Services\Materiales\ConsumoMateriales::consumirProduccion((int) $produccion->id);
 
         $detalle = $produccion->variante_detalle ? " ({$produccion->variante_detalle})" : '';
 
@@ -858,6 +859,7 @@ class ProduccionController extends Controller
         });
 
         \App\Services\ConsumoTelas::liberarProduccion((int) $produccion->id);
+        \App\Services\Materiales\ConsumoMateriales::liberarProduccion((int) $produccion->id);
 
         $texto = "\"{$productoNombre}\" x{$produccion->cantidad} entró a Prefabricados como \"{$prefabricado->nombre}\"";
 
@@ -1418,6 +1420,7 @@ class ProduccionController extends Controller
             //    que lleva el producto con la variante elegida. Si no
             //    alcanza, esto tumba la producción con el motivo.
             \App\Services\ConsumoTelas::reservarProduccion($produccion);
+            \App\Services\Materiales\ConsumoMateriales::reservarProduccion($produccion);
 
             return [$produccion, $producto, $primerPaso];
         });

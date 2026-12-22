@@ -35,6 +35,7 @@ class CachesDePeticion
         \App\Services\AnticiposComision::olvidarEsquema();
         \App\Models\Orden::olvidarSedes();
         \App\Services\ConsumoTelas::olvidarCache();
+        \App\Services\Materiales\ConsumoMateriales::olvidarCache();
         \App\Models\Tienda::olvidarCerradas();
         \App\Support\ReglasFacturacion::olvidar();
         \App\Services\ComisionIndependientes::olvidarCache();

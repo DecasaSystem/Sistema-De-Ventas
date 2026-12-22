@@ -11,6 +11,7 @@ import MaterialForm from './MaterialForm.vue'
 import MaterialEliminar from './MaterialEliminar.vue'
 import MaterialReemplazar from './MaterialReemplazar.vue'
 import MaterialColores from './MaterialColores.vue'
+import ExistenciasMateriales from './ExistenciasMateriales.vue'
 import { useColoresMaterial } from './coloresMaterial'
 import { useCostos } from './useCostos'
 
@@ -26,6 +27,8 @@ const materiales = ref([])
 const cargando   = ref(false)
 const busqueda   = ref('')
 const filtro     = ref('todos')   // 'todos' | 'sin_uso'
+// Catálogo (precios para las recetas) o Existencias (cuánto hay en bodega; auditoría ERP, Fase 2)
+const vista      = ref('catalogo')
 let debounce = null
 
 async function cargar() {
@@ -107,7 +110,16 @@ onMounted(() => { cargar(); cargarLeyenda() })
 </script>
 
 <template>
-  <div class="space-y-3">
+  <div class="flex gap-1 bg-gray-100 rounded-xl p-1 mb-3" role="tablist">
+    <button role="tab" :aria-selected="vista === 'catalogo'" @click="vista = 'catalogo'"
+      :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold', vista === 'catalogo' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500']">Catálogo y precios</button>
+    <button role="tab" :aria-selected="vista === 'existencias'" @click="vista = 'existencias'"
+      :class="['flex-1 py-1.5 rounded-lg text-xs font-semibold', vista === 'existencias' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500']">Existencias</button>
+  </div>
+
+  <ExistenciasMateriales v-if="vista === 'existencias'" />
+
+  <div v-else class="space-y-3">
     <div class="flex gap-2">
       <div class="relative flex-1">
         <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

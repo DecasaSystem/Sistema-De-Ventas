@@ -1002,6 +1002,12 @@ Route::middleware('auth:sanctum')->group(function () {
         // Colores para marcar materiales y su significado (literal: antes de {material})
         Route::get('/materiales/colores',       [MaterialController::class, 'colores']);
         Route::put('/materiales/colores',       [MaterialController::class, 'guardarColores']);
+        // Existencias de materias primas (Fase 2 de la auditoría ERP)
+        Route::get('/materiales/existencias',   [\App\Http\Controllers\ExistenciaMaterialController::class, 'index']);
+        Route::put('/materiales/consumo-automatico', [\App\Http\Controllers\ExistenciaMaterialController::class, 'automatico'])->middleware('role:supervisor');
+        Route::patch('/materiales/{material}/existencias', [\App\Http\Controllers\ExistenciaMaterialController::class, 'configurar']);
+        Route::get('/materiales/{material}/movimientos',   [\App\Http\Controllers\ExistenciaMaterialController::class, 'movimientos']);
+        Route::post('/materiales/{material}/movimientos',  [\App\Http\Controllers\ExistenciaMaterialController::class, 'mover']);
         Route::get('/materiales/{material}/usos', [MaterialController::class, 'usos']);
         Route::get('/materiales/{material}/historial', [MaterialController::class, 'historial']);
         Route::post('/materiales',             [MaterialController::class, 'store']);
