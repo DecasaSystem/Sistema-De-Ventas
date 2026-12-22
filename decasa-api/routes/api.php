@@ -715,6 +715,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // cuenta que Nueva orden, en un solo sitio. Solo calcula.
     Route::post('/precios/cotizar', [\App\Http\Controllers\PrecioController::class, 'cotizar'])
         ->middleware('permiso:acceso_nueva_orden|acceso_cotizaciones|acceso_ordenes');
+
+    // Los números del Inicio (IndicadoresInicio): cada sección sale de los
+    // permisos de quien pregunta, así que no lleva middleware propio.
+    Route::get('/inicio/indicadores', [\App\Http\Controllers\InicioController::class, 'indicadores']);
     Route::middleware('role:supervisor')->group(function () {
         Route::get('/promociones',            [PromocionController::class, 'index']);
         Route::post('/promociones',           [PromocionController::class, 'store']);
