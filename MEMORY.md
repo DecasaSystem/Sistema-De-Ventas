@@ -495,6 +495,21 @@ escribiendo precios (Fase 1b).
   `proveedores.dias_credito` da el vencimiento. **Trampa:** una solicitud con `orden_compra_id` no se marca comprada
   ni se borra a mano (la cierra la OC); el costo de una factura tardía va por `MovimientoMaterial::ajusteDeCosto`,
   nunca escribiendo el promedio a mano.
+  **Fase 2, pasos 3 a 5** (usuario, 2026-12-22: "sigue con la siguiente fase y sus pasos", **sin subir**, trae **migración**
+  `2026_12_24_000001_orden_de_produccion_y_costo_real`, solo agrega). Detalle en `docs/PROYECTO.md` §6.8, §6.6 y §6.17.
+  Decisiones del usuario (escogió todo lo recomendado): cada pieza del taller es una OP (OP-N = id) con hoja imprimible;
+  el consumo real se confirma al terminar (la receta viene llena y se corrige) y **eso es lo que se descuenta**; costo
+  real = materiales reales + mano de obra de la receta; aviso si pasa al estimado en más del **10 %** (editable, a
+  supervisores y a quien tiene Costos) e informe Costos → Costo real; "Sugerido para comprar" en Compras que pasa a una
+  OC; qué fabricar para la Reserva y qué surtir a cada tienda, **listas que una persona confirma (nada se mueve solo)**;
+  capacidad del taller en piezas por semana por paso (ritmo real de 4 semanas, ajustable en Gestión → Ajustes); si el
+  vendedor promete antes de lo que alcanza el taller, Nueva orden pide confirmar y queda anotado
+  (`ordenes.fecha_taller_sugerida` + nota del sistema en el chat). Por defecto mío (**falta confirmar**): con el
+  descuento automático apagado, lo gastado solo cuenta para el costo; indirectos sin desperdicio; lo de la receta que no
+  se anota queda en 0; una pieza que entró a Prefabricados no pide consumo; las recomendaciones de Surtir ya no listan
+  la fábrica y "+" agrega lo que falta (antes 1); sugerido de materiales = gasto de 30 días + mínimo (sin gasto, 2 ×
+  mínimo); la fecha que alcanza el taller solo avisa, no frena; la capacidad la ajusta solo un supervisor. **Trampa:** el
+  estimado de una OP es el costo congelado del renglón de la orden (`orden_items.costo_unitario`), no la ficha de hoy.
 
 - **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
   y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha

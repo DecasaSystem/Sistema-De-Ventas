@@ -612,6 +612,10 @@ descontar).
 - **Surtido** (`SurtidoController`): fábrica → tiendas. Lo crea quien tenga
   `acceso_surtir`; lo validan vendedores de la tienda destino (aceptar/rechazar).
   Recomendaciones de surtido, remisión en PDF, surtidos programados (job).
+  Desde 2026-12-22 (Fase 2 paso 4) las recomendaciones no listan la fábrica, cada producto dice
+  cuánto hay libre en la Reserva, "+" agrega lo que falta (hasta lo que hay) y cada tienda tiene
+  **Pasar al surtido desde la Reserva**: arma el surtido desde la fábrica con lo que le falta y esa
+  tienda escogida. Una persona lo revisa y lo manda; nada se mueve solo.
 - **Traslado** (`TrasladoController` + `MovimientoTraslado`): entre tiendas, con
   tela. Supervisor lo ejecuta en el acto; otros quedan pendientes de aceptar;
   pueden programarse (job `EjecutarTrasladoProgramado`).
@@ -742,6 +746,35 @@ descontar).
 - Cuando todas las producciones de una orden quedan `listo` → `listo_entrega`.
 - Permisos: `acceso_produccion` (ver tablero), `gestiona_produccion` (mover),
   o tener pasos asignados. Job diario marca retrasos.
+- **Orden de producción, consumo real y costo real** (auditoría ERP, Fase 2 paso 3; usuario
+  2026-12-22; migración `2026_12_24_000001_orden_de_produccion_y_costo_real`, solo agrega).
+  Cada pieza del taller es una **OP** (`OP-{id}`, sin tabla nueva): chip en la tarjeta de
+  Producción que abre la hoja (datos, especificaciones, materiales de la receta × cantidad,
+  pasos) y **Imprimir** (`GET /produccion/{id}/orden-produccion/pdf`, sin plata). Cuando el
+  taller termina, "Mis pasos" pregunta **¿Qué se gastó?** (`ConsumoRealHoja`): la receta viene
+  llena, se corrige y se agregan materiales que no estaban; eso se guarda en
+  `produccion_consumos` y es lo que se descuenta (`ConsumoMateriales::ajustarAlConsumoReal`:
+  si ya se había descontado, mueve solo la diferencia con `consumo`/`devolucion`). Costo real =
+  materiales reales (promedio de existencias o precio del catálogo) + mano de obra de la receta
+  + indirectos (`AjustesCostos`, sin desperdicio); el estimado es el costo congelado del renglón
+  de la orden o el de la ficha. Si el real pasa al estimado en más del % de
+  `produccion_alerta_costo_pct` (10 de fábrica) llega `costo_real_alto` (grupo Costo real) a los
+  supervisores y a quien tiene Costos; Costos → **Costo real** compara por producto y pieza por
+  pieza. Regla en `Services/Produccion/OrdenDeProduccion`; permisos `produccion.consumo` y
+  `produccion.ver_costo`. No pide consumo: restauración/retapizado sin receta, piezas canceladas
+  o que entraron a Prefabricados. Con el descuento automático apagado, lo gastado solo cuenta
+  para el costo.
+- **Qué fabricar para la Reserva** (Fase 2 paso 4, 2026-12-22, sin migración): botón en
+  Producción (`GET /produccion/sugerido`, `Services/Reabastecimiento::fabricar`): lo que se vende
+  y no alcanza para 4 semanas (`QueFabricar`) más lo que está bajo el mínimo de la fábrica;
+  "Mandar a producir" abre Producir con el producto y la cantidad. Nada se fabrica solo.
+- **Capacidad del taller** (Fase 2 paso 5, 2026-12-22): Gestión → Ajustes → Capacidad del taller
+  (`GET/PUT /taller/capacidad`, supervisor) pone las piezas por semana de cada paso; sin cifra va
+  el ritmo real de 4 semanas (`PlantillasTaller::capacidad`/`esperaPorPaso`,
+  `configuracion.capacidad_taller`). De ahí sale "El taller alcanza para el…" de Nueva orden.
+  Si el vendedor promete antes, al crear la orden se le pide confirmar y la orden guarda
+  `ordenes.fecha_taller_sugerida` con una nota del sistema en su chat; el detalle lo dice debajo
+  de la fecha prometida. Solo avisa: no frena la venta.
 
 ### 6.8b Carga de trabajo (órdenes + taller)
 `CargaTrabajoController` (`GET /api/carga-trabajo?tienda_id=`), `Services/CargaDeTrabajo`,
@@ -1738,6 +1771,12 @@ Por comprar · Órdenes · Historial. Toda la regla vive en `Services/Compras/Ci
   `/compras?oc=N`.
 - Rutas en `routes/api.php` dentro de `permiso:acceso_compras` (`/compras/ordenes…`,
   `/compras/ajustes`, `/compras/materiales`). Tests en `CicloDeComprasTest`.
+- **Sugerido para comprar** (Fase 2 paso 4, 2026-12-22, sin migración): tarjeta arriba de "Por
+  comprar" (`GET /compras/sugerido`, `Services/Reabastecimiento::materiales`). Sale lo que lleva
+  existencias y está bajo el mínimo o no alcanza para lo apartado, contando lo que ya viene en
+  OC abiertas. Cuánto pedir = gasto de los últimos 30 días + mínimo (sin gasto, 2 × mínimo) −
+  libre − en camino. Con las casillas se pasa a una OC: los renglones llegan llenos con el
+  último precio y, si todos tienen el mismo último proveedor, se escoge solo.
 
 ### 6.18 Reportes y estadísticas
 `ReporteController` (ventas, vendedores, productos top, pendientes, interesados,
