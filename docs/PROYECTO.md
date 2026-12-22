@@ -189,7 +189,7 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 
 | Ruta | Vista | Para qué |
 |---|---|---|
-| `/` | `DashboardView` | Inicio con accesos según permisos |
+| `/` | `DashboardView` | Inicio: números de lo que hace cada uno (§6.18) y accesos según permisos |
 | `/ordenes`, `/ordenes/:id`, `/ordenes/nueva`, `/ordenes/eliminadas` | `OrdenesView`, `OrdenDetalleView` (4.3k), `NuevaOrdenView` (6.2k), `OrdenesEliminadasView` | Ventas |
 | `/cotizaciones`, `/cotizaciones/:id` | `CotizacionesView`, `CotizacionDetalleView` | Cotizaciones |
 | `/clientes`, `/clientes/:id` | `ClientesView`, `ClienteDetalleView` | Clientes |
@@ -1675,6 +1675,24 @@ tienda (Reportes → Ventas y su Excel, cobranza del panel y su gráfico, cobros
 Tiendas, cobrado y flujo de caja de Finanzas, asistente) va
 `Orden::ESTADOS_FUERA_DE_LO_COBRADO`: el anticipo de una cancelada cuenta el día
 que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
+
+**Números del Inicio** (2026-12-22, auditoría ERP §4.16). `GET /api/inicio/indicadores`
+(`InicioController` → `Services/IndicadoresInicio`) y `components/inicio/IndicadoresInicio.vue`
+encima de los accesos. Solo lee. Cada número sale de la cuenta de su módulo, no de una propia:
+vendido como Estadísticas (sin canceladas ni flete), cobrado como Reportes → Ventas (por fecha del
+pago, con las canceladas), por cobrar con `Cartera::de`, atrasadas con `Orden::atrasadas` +
+`visiblesPara`, la meta con `ComisionController::avanceDeMetas` (lo del 50 % pagado; se guarda 5
+minutos en caché porque es la cuenta de Bonificaciones) y las cotizaciones por vencer con la regla del
+aviso diario (3 días). Secciones por permisos, no por rol:
+- **El negocio** (vendido, cobrado, por cobrar, atrasadas) y **Metas del mes** de todas las tiendas:
+  quien ve Reportes (`reportes.ver`).
+- **Lo tuyo**: quien vende (Nueva orden o Cotizaciones). Sus cotizaciones por vencer; si no ve
+  Reportes, además la meta de su tienda, atrasadas, para entregar esta semana y por cobrar (lo de su
+  tienda, como Cartera).
+- **Taller** (`produccion.ver`): piezas atrasadas, sin arrancar y el paso con más piezas ahora.
+- **Despacho** (`acceso_despacho`): listas para entregar, rutas de hoy y devoluciones sin decidir.
+"Ocultar números" los esconde en ese aparato (`localStorage`). Tests en `IndicadoresInicioTest`.
+Un número nuevo del Inicio sale de la cuenta que ya tiene su módulo; si no hay, primero se hace ahí.
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,

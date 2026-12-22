@@ -453,13 +453,19 @@ escribiendo precios (Fase 1b).
   `usuarios.modulos_ajustados`) y las reglas de las acciones no se cambian desde la app (aprobar cambios de plata
   sigue siendo solo de supervisores). Si un día se quiere escoger por rol quién hace cada acción, sería el paso
   siguiente sobre esta tabla.
-  **Motor de precios** (usuario, 2026-12-22: "sigue con el motor de precios en el servidor", **sin subir**, sin
+  **Motor de precios** (usuario, 2026-12-22: "sigue con el motor de precios en el servidor", **subido a `develop`** ese día, sin
   migración): `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden; detalle en
   `docs/PROYECTO.md` §6.1. No cambió ninguna regla ni ninguna pantalla: Nueva orden sigue calculando y, al abrir el
   resumen, manda por detrás sus cifras al motor; si no cuadran queda `[precio-testigo]` en el log de Render. Por
   defecto mío (**falta confirmar**): primero testigo y después pasar las pantallas a pedirle el precio al motor (como
   con los estados). Trampa: lo de un borrador o una cotización va con su precio pactado (`sin_promo`), no con el del
-  catálogo de hoy. Lo siguiente del plan: Inicio con indicadores por rol (§4.16).
+  catálogo de hoy.
+  **Números en el Inicio** (usuario, 2026-12-22: "sigue con el inicio con indicadores por rol", **sin subir**, sin
+  migración): `IndicadoresInicio` + `GET /inicio/indicadores`; detalle en `docs/PROYECTO.md` §6.18. Por defecto mío
+  (**falta confirmar**): van encima de los accesos con "Ocultar números" (recordado en el aparato); la plata de la
+  empresa solo la ve quien ve Reportes; al vendedor, la meta, atrasadas y lo que deben de su tienda; "por vencer" = 3
+  días; no se puso margen (no hay costo confiable) ni la caja de hoy (su saldo tiene reglas propias). Con esto queda
+  hecha la Fase 1 de la auditoría.
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración

@@ -33,7 +33,8 @@ decidir**, no como un error: en este proyecto casi siempre es una decisión del 
 | 2026-12-22 | Estados del taller (`EstadosProduccion`) y de los surtidos (`EstadosSurtido`, `EstadosSurtidoTienda`) con el mismo vigilante (§3.5) | En `develop`; sin migración |
 | 2026-12-22 | Arreglo: la tela de una pieza para la Reserva no se descontaba al entrar a la Reserva (hallado al armar `EstadosProduccion`) | En `develop`; sin migración |
 | 2026-12-22 | Permisos en una tabla: `App\Support\Permisos` (acciones con su regla, registradas como Gates, `$u->puede()`, `auth.puede()` en la app); 39 sitios pasados, sin cambiar quién puede qué (§3.2) | En `develop`; sin migración |
-| 2026-12-22 | Motor de precios en el servidor: `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden en un solo sitio, y testigo en Nueva orden que anota `[precio-testigo]` si no cuadra (§4.1) | Sin subir; sin migración |
+| 2026-12-22 | Motor de precios en el servidor: `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden en un solo sitio, y testigo en Nueva orden que anota `[precio-testigo]` si no cuadra (§4.1) | En `develop`; sin migración |
+| 2026-12-22 | Inicio con números por permisos: el negocio y las metas (Reportes), lo de quien vende, taller y despacho; cada número con la cuenta de su módulo (§4.16) | Sin subir; sin migración |
 | — | Mudanza a Virginia, separar procesos, Redis, Sentry, cerrar Aiven | Lo hace el usuario en los paneles (Render, Aiven) |
 
 ---
