@@ -8,6 +8,7 @@
  * quitados, nombre, categoría y foto).
  */
 import { ref, computed, onMounted } from 'vue'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import {
   PencilSquareIcon, DocumentDuplicateIcon, PhotoIcon, PlusIcon,
   LinkIcon, ExclamationTriangleIcon, CheckIcon, ArrowsRightLeftIcon,
@@ -469,9 +470,8 @@ const { abrirFoto } = useVisorFoto()
         </div>
         <div>
           <label for="ficha-cat-ed" class="block text-xs font-medium text-gray-600 mb-1">Categoría</label>
-          <input id="ficha-cat-ed" v-model="borrador.categoria" @input="hayCambios = true" list="costos-categorias" type="text"
+          <CampoSugerencias id="ficha-cat-ed" v-model="borrador.categoria" :options="categorias" @update:model-value="hayCambios = true"
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-          <datalist id="costos-categorias"><option v-for="c in categorias" :key="c" :value="c" /></datalist>
         </div>
         <div class="col-span-3">
           <label for="ficha-desp-ed" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio de materiales <span class="font-normal text-gray-400">(%, vacío = el general: {{ Number(ficha.pct_desperdicio_general) || 0 }} %)</span></label>

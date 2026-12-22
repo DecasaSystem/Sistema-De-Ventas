@@ -1171,7 +1171,7 @@ onMounted(async () => {
           </button>
 
           <!-- Resultados del servidor -->
-          <div v-if="resultados.length" class="absolute inset-x-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-gray-200 z-20 max-h-52 overflow-y-auto">
+          <div v-if="resultados.length" class="mt-1 bg-white rounded-xl border border-gray-200 max-h-72 overflow-y-auto divide-y divide-gray-100">
             <button
               v-for="p in resultados"
               :key="p.id"

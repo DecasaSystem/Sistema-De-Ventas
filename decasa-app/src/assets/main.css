@@ -54,6 +54,34 @@ select:not([multiple]) {
   background-color: white;
 }
 
+/* Todos los selects con el mismo cuadro (usuario, 2026-12-22: "busca dónde más
+   hay selectores así feos"). Había 153 escritos a mano en 40 pantallas: borde
+   gris claro u oscuro, esquinas lg o xl, de 28 a 44 px de alto, y muchos sin
+   nada al enfocarlos. Va sin capa a propósito: así le gana a lo que cada
+   pantalla le puso (border-gray-200, rounded-xl…) y todos se ven iguales. El
+   tamaño de la letra y el ancho siguen siendo de cada pantalla. */
+select:not([multiple]) {
+  border: 1px solid #d1d5db;
+  border-radius: 0.625rem;
+  line-height: 1.25rem;
+  min-height: 2.5rem;              /* 40 px: cómodo para el dedo */
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+/* Los chicos (filtros, tablas) se quedan compactos, pero no diminutos. */
+select.text-xs:not([multiple]) { min-height: 2rem; border-radius: 0.5rem; }
+select:not([multiple]):not(:disabled):hover { border-color: #9ca3af; }
+select:not([multiple]):focus,
+select:not([multiple]):focus-visible {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgb(59 130 246 / 0.25);
+}
+select:not([multiple]):disabled {
+  background-color: #f3f4f6;
+  color: #9ca3af;
+  opacity: 1;
+}
+
 /* ── Escalado de fuente (Tailwind usa rem, escala automáticamente) ─────────── */
 html.font-sm   { font-size: 14px; }
 html.font-base { font-size: 16px; }
@@ -147,6 +175,12 @@ html.dark select:not([multiple]) {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%239E9EA8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
 }
 html.dark option { background-color: var(--oscuro-tarjeta); color: var(--oscuro-texto); }
+html.dark select:not([multiple]):not(:disabled):hover { border-color: #5b5c66 !important; }
+html.dark select:not([multiple]):focus,
+html.dark select:not([multiple]):focus-visible {
+  border-color: #60a5fa !important;
+  box-shadow: 0 0 0 3px rgb(96 165 250 / 0.3);
+}
 
 /* Texto seleccionado y foco del teclado, visibles sobre oscuro. */
 html.dark ::selection { background-color: rgb(96 165 250 / 0.35); color: #fff; }

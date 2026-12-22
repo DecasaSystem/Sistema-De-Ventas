@@ -32,6 +32,11 @@ const props = defineProps({
   },
   // Texto chico (Surtir lo pinta dentro de una tarjeta de especificaciones).
   compacto: { type: Boolean, default: false },
+  // De dónde salen las listas. Sin esto, del catálogo de telas. Nueva orden
+  // pasa solo las telas con metros: { marcas(), tipos(marca), colores(marca, tipo) }.
+  fuente:   { type: Object, default: null },
+  // Línea gris bajo cada color (ej. '12 m libres'): (marca, tipo, color) => texto.
+  detalleColor: { type: Function, default: null },
 })
 
 const { cargarFotosTela, fotoDeTela } = useTelaFotos()
@@ -63,9 +68,13 @@ const ponerManual = (p, v) => { if (manual(p)) props.form[manual(p)] = v }
 const delCatalogo = (p) => (enOtro(p) ? '' : val(p))
 
 function opcionesDe(p) {
-  if (p === 'marca') return marcasOrdenadas.value
-  if (p === 'tipo')  return delCatalogo('marca') ? tiposTelaDeM(delCatalogo('marca')) : []
-  return delCatalogo('marca') && delCatalogo('tipo') ? coloresDeTela(delCatalogo('marca'), delCatalogo('tipo')) : []
+  const f = props.fuente
+  // La marca no mira nada antes de ella: enOtro('marca') pide esta lista.
+  if (p === 'marca') return f ? f.marcas() : marcasOrdenadas.value
+  const m = delCatalogo('marca')
+  if (p === 'tipo')  return m ? (f ? f.tipos(m) : tiposTelaDeM(m)) : []
+  const t = delCatalogo('tipo')
+  return m && t ? (f ? f.colores(m, t) : coloresDeTela(m, t)) : []
 }
 const conLista = (p) => opcionesDe(p).length > 0
 
@@ -91,7 +100,8 @@ const pasoAbierto = computed(() => {
 function opcionesLista(p) {
   const fotos = p === 'color'
   return [
-    ...opcionesDe(p).map(n => ({ id: n, nombre: n, foto: fotos ? (fotoDeTela(delCatalogo('marca'), delCatalogo('tipo'), n, 0) || undefined) : undefined })),
+    ...opcionesDe(p).map(n => ({ id: n, nombre: n, foto: fotos ? (fotoDeTela(delCatalogo('marca'), delCatalogo('tipo'), n, 0) || undefined) : undefined,
+      detalle: fotos && props.detalleColor ? (props.detalleColor(delCatalogo('marca'), delCatalogo('tipo'), n) || undefined) : undefined })),
     { id: OTRO, nombre: OTRO_TEXTO[p], detalle: 'No está en la lista: escribirlo' },
   ]
 }

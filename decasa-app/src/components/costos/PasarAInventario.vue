@@ -12,6 +12,7 @@
  * medida") o ninguna todavía (queda en espera). Todo se crea de una vez en el servidor.
  */
 import { ref, computed, onMounted, watch } from 'vue'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { PhotoIcon, PlusIcon, XMarkIcon, ChatBubbleLeftRightIcon } from '@heroicons/vue/24/outline'
 import api from '@/api'
 import { getFicha, getRecetasProductos, pasarAInventario } from '@/api/fichas'
@@ -294,8 +295,7 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
             </div>
             <div>
               <label for="pi-cat" class="text-xs font-medium text-gray-600">Categoría</label>
-              <input id="pi-cat" v-model="categoria" list="pi-categorias" maxlength="80" :class="inputCls" placeholder="Escoge o escribe una nueva" />
-              <datalist id="pi-categorias"><option v-for="c in categoriasExistentes" :key="c" :value="c" /></datalist>
+              <CampoSugerencias id="pi-cat" v-model="categoria" :options="categoriasExistentes" maxlength="80" :class="inputCls" placeholder="Escoge o escribe una nueva" />
               <p v-if="categoriaNueva" class="text-xs text-blue-700 mt-0.5">Categoría nueva: se crea con el producto.</p>
             </div>
           </div>

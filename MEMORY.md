@@ -2096,12 +2096,24 @@ Decisiones del dueño del 2026-10-08:
   que puso la empresa) y quita la de `fabrica`. No volver a darle a un rol otra clave para la misma pantalla: si un rol
   lo ve en otro orden, se repite el acceso con la misma clave (como en `DashboardView` CATALOGO).
 
-- **Tela paso a paso con `EscogerTela`** (usuario, 2026-12-22, **sin subir**, sin migración, solo front: "en móvil aparece abajo y
+- **Tela paso a paso con `EscogerTela`** (usuario, 2026-12-22, en `develop` lo de Reserva/Surtir/Producir; lo de abajo **sin subir**; sin migración, solo front: "en móvil aparece abajo y
   no se ve nada"). El `ComboInput` cuelga su lista debajo del campo; dentro de una hoja inferior, en el celular, queda fuera de la
   pantalla. Reserva (nueva variante), Surtir (especificaciones) y Producir (nueva tela) usan ahora `components/common/EscogerTela.vue`:
   marca → tela → color con `ListaEscoger` y foto del color. `claves` dice cómo se llaman los campos de cada pantalla; con
   `marcaManual`… "Otro" deja 'Otro' y lo escrito va aparte (Reserva); sin ellos lo escrito va en el mismo campo. Surtir ya no ofrece
-  tipos de tela sin escoger marca. Sigue con `ComboInput`: `TelaPicker` (Nueva orden / Editar orden) y la talla de Surtir.
+  tipos de tela sin escoger marca. Mismo día (usuario: "busca dónde más hay selectores así feos"), **sin subir**: `TelaPicker`
+  (Nueva orden, Editar orden, formulario de producto) también usa `EscogerTela`, con `fuente` (solo telas con metros) y
+  `detalleColor` ("12 m libres"); las listas de resultados de garantía (otro producto), Editar orden (cambiar producto), mueble
+  único de Nueva orden, material de Consultas y producto de Surtir ya no flotan (`absolute`): salen dentro de la hoja. `ComboInput`
+  ahora es `fixed`, abre hacia arriba si abajo no cabe (mira `visualViewport`, por el teclado) y tiene campo y renglones más grandes.
+  **Una lista de resultados nueva va dentro del flujo, no `absolute`.** Grupo 2 (mismo día, **sin subir**): ya no hay `<datalist>`;
+  Telas (tipo, referencia, proveedor), categoría de Costos (ficha nueva, ficha, pasar a inventario), sección de Herramientas y
+  marca/tipo del catálogo de telas usan `components/common/CampoSugerencias.vue` (texto libre + pastillas filtradas debajo, hasta 8).
+  En el catálogo de telas los colores que ya existen salen como "Ya tiene:" (solo se miran: ahí se agregan colores nuevos).
+  **Para sugerir valores existentes, `CampoSugerencias`; nunca `<datalist>`.** Grupo 3 (mismo día, **sin subir**): los `<select>` (153 en 40 pantallas) tienen
+  un solo cuadro en `main.css`, sin capa para ganarle a las clases de cada pantalla: borde gris 300, esquinas 10 px, alto mínimo 40 px
+  (32 px con `text-xs`), anillo azul al enfocar, apagado si está deshabilitado; en oscuro, borde azul al enfocar. **Un select nuevo no
+  necesita clases de borde, esquinas ni foco**: solo ancho, padding y tamaño de letra.
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones
   `{ id, nombre, detalle?, foto?, chip?, chipTono?, buscar? }`; el buscador sale con más de 5; sin tildes; Enter

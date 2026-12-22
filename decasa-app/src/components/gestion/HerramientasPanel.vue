@@ -8,6 +8,7 @@
  * decide qué se puede hacer además de copiar: abrir el mapa o abrir el enlace.
  */
 import { ref, computed, onMounted } from 'vue'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import { iconoPorNombre } from '@/constants/iconos'
@@ -217,14 +218,11 @@ onMounted(cargar)
 
           <div>
             <label class="block text-xs font-semibold text-gray-600 mb-1">Sección</label>
-            <input
-              v-model="form.seccion" list="secciones-existentes" maxlength="60"
+            <CampoSugerencias
+              v-model="form.seccion" :options="secciones" maxlength="60"
               placeholder="Sedes, Textos rápidos, Garantías..."
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <datalist id="secciones-existentes">
-              <option v-for="s in secciones" :key="s" :value="s" />
-            </datalist>
           </div>
 
           <div class="flex gap-2">

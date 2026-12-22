@@ -5042,7 +5042,7 @@ onBeforeUnmount(() => {
                  se escoge aquí en vez de escribirlo otra vez. -->
             <ul
               v-if="productoCustomForm.unico && mostrarUnicos && unicosSugeridos.length"
-              class="absolute z-20 left-0 right-0 mt-1 bg-white border border-emerald-200 rounded-xl shadow-lg max-h-64 overflow-y-auto divide-y divide-gray-100"
+              class="mt-1 bg-white border border-emerald-200 rounded-xl max-h-64 overflow-y-auto divide-y divide-gray-100"
             >
               <li class="px-3 py-1.5 text-[11px] text-gray-400">Ya vendidos — escoge si es el mismo</li>
               <li

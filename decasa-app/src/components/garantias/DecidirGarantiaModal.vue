@@ -294,7 +294,7 @@ async function guardar() {
             <div v-if="!productoNuevo" class="relative">
               <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input v-model="busqueda" placeholder="Buscar el producto nuevo…" class="w-full rounded-xl border border-gray-200 pl-9 pr-3 py-2 text-sm" />
-              <div v-if="resultados.length" class="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+              <div v-if="resultados.length" class="mt-1 w-full bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto divide-y divide-gray-100">
                 <button v-for="p in resultados" :key="p.id" type="button" @click="escogerProducto(p)"
                   class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex justify-between gap-2">
                   <span class="truncate">{{ p.nombre }}</span>

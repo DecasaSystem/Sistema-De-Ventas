@@ -10,6 +10,7 @@
  * la unidad que la empresa le puso y nadie los aparta desde una venta.
  */
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { ref, computed, onMounted, watch } from 'vue'
 import { MagnifyingGlassIcon, PlusIcon, MinusIcon, ArrowDownTrayIcon, PhotoIcon, XMarkIcon, TrashIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
@@ -810,16 +811,12 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
             <!-- Tipo -->
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">Tipo / Nombre <span class="text-red-500">*</span></label>
-              <input
+              <CampoSugerencias
                 v-model="crearForm.tipo"
-                list="tipos-existentes"
-                autocomplete="off"
+                :options="tiposSugeridos"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 :placeholder="esBase ? 'Ej: Antifaz, Terciopelo, ALPES GRIS...' : `Ej: el tipo o nombre de la ${cfg.singular}`"
               />
-              <datalist id="tipos-existentes">
-                <option v-for="t in tiposSugeridos" :key="t" :value="t" />
-              </datalist>
               <p v-if="tiposSugeridos.length && !crearForm.tipo" class="mt-1 text-xs text-gray-400">
                 Escribe o elige uno de los que ya tiene este proveedor.
               </p>
@@ -828,16 +825,12 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
             <!-- Referencia -->
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">Referencia (opcional)</label>
-              <input
+              <CampoSugerencias
                 v-model="crearForm.referencia"
-                list="referencias-existentes"
-                autocomplete="off"
+                :options="referenciasSugeridas"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 :placeholder="esBase ? 'Ej: ADARA 10 HUMO, ALPES GRIS...' : 'Ej: el código del proveedor'"
               />
-              <datalist id="referencias-existentes">
-                <option v-for="r in referenciasSugeridas" :key="r" :value="r" />
-              </datalist>
             </div>
 
             <!-- La misma tela en otros colores: deja claro que lo que se está
@@ -984,11 +977,8 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
 
             <div>
               <label for="ed-marca" class="block text-sm font-medium text-gray-700 mb-1">Proveedor / Marca</label>
-              <input id="ed-marca" v-model="editarForm.marca" list="ed-proveedores" :disabled="bloqueaNombre"
+              <CampoSugerencias id="ed-marca" v-model="editarForm.marca" :options="proveedores" :disabled="bloqueaNombre"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-400" />
-              <datalist id="ed-proveedores">
-                <option v-for="p in proveedores" :key="p" :value="p" />
-              </datalist>
             </div>
             <div>
               <label for="ed-tipo" class="block text-sm font-medium text-gray-700 mb-1">Tipo / Nombre</label>

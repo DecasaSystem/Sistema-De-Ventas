@@ -11,7 +11,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import api from '@/api'
-import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import { useTelas } from '@/composables/useTelas'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
@@ -63,19 +63,19 @@ watch(
 )
 
 const { cargarTelas, marcasConStock, tiposConStock, coloresConStock, metrosDeTela } = useTelas()
-const { cargarFotosTela, fotosPorColor } = useTelaFotos()
+const { cargarFotosTela } = useTelaFotos()
 
 cargarTelas()
 cargarFotosTela()
 
-const marcas  = computed(() => marcasConStock())
-const tipos   = computed(() => props.seleccion.marca ? tiposConStock(props.seleccion.marca) : [])
-const colores = computed(() =>
-  props.seleccion.marca && props.seleccion.tipo
-    ? coloresConStock(props.seleccion.marca, props.seleccion.tipo)
-    : []
-)
-const imagenes = computed(() => fotosPorColor(props.seleccion.marca, props.seleccion.tipo, colores.value))
+// Solo las telas con metros en inventario; cada color dice cuántos le quedan.
+const fuente = {
+  marcas:  () => marcasConStock(),
+  tipos:   (m) => tiposConStock(m),
+  colores: (m, t) => coloresConStock(m, t),
+}
+const CLAVES = { marca: 'marca', tipo: 'tipo', color: 'color' }
+const metrosLibres = (m, t, c) => { const n = metrosDeTela(m, t, c); return n ? `${n} m libres` : '' }
 
 const resumen = computed(() => {
   const s = props.seleccion
@@ -87,17 +87,8 @@ const metros = computed(() => {
   return resumen.value ? metrosDeTela(s.marca, s.tipo, s.color) : 0
 })
 
-const sinTelas = computed(() => !marcas.value.length)
+const sinTelas = computed(() => !marcasConStock().length)
 
-function setMarca(v) {
-  props.seleccion.marca = v
-  props.seleccion.tipo  = ''
-  props.seleccion.color = ''
-}
-function setTipo(v) {
-  props.seleccion.tipo  = v
-  props.seleccion.color = ''
-}
 </script>
 
 <template>
@@ -112,27 +103,9 @@ function setTipo(v) {
       No hay telas con metros disponibles en inventario.
     </p>
 
-    <ComboInput
-      :model-value="seleccion.marca"
-      :options="marcas"
-      placeholder="Buscar marca..."
-      @update:model-value="setMarca"
-    />
-    <ComboInput
-      v-if="seleccion.marca"
-      :model-value="seleccion.tipo"
-      :options="tipos"
-      placeholder="Buscar tipo de tela..."
-      @update:model-value="setTipo"
-    />
-    <ComboInput
-      v-if="seleccion.tipo"
-      :model-value="seleccion.color"
-      :options="colores"
-      :images="imagenes"
-      placeholder="Buscar color..."
-      @update:model-value="v => seleccion.color = v"
-    />
+    <!-- Paso a paso con listas que se ven dentro de la hoja (usuario, 2026-12-22):
+         los ComboInput colgaban su lista debajo y en el celular no se veía. -->
+    <EscogerTela :form="seleccion" :claves="CLAVES" :fuente="fuente" :detalle-color="metrosLibres" compacto />
 
     <p v-if="resumen" class="text-xs text-purple-600 font-medium">
       {{ etiqueta }}: {{ resumen }}

@@ -1615,7 +1615,7 @@ function solicitudEnviada() {
                   <!-- Resultados -->
                   <div
                     v-if="resultados[item.id]?.length"
-                    class="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-48 overflow-y-auto"
+                    class="mt-1 bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto divide-y divide-gray-100"
                   >
                     <button
                       v-for="prod in resultados[item.id]"

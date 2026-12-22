@@ -5,6 +5,7 @@
  * oficio). Las secciones se pueden armar después, al editar la ficha.
  */
 import { ref, computed } from 'vue'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { PhotoIcon, PlusIcon, CheckIcon } from '@heroicons/vue/24/outline'
 import api from '@/api'
 import { crearFicha } from '@/api/fichas'
@@ -168,9 +169,8 @@ async function crear() {
           </div>
           <div>
             <label for="ficha-categoria" class="block text-xs font-medium text-gray-600 mb-1">Categoría</label>
-            <input id="ficha-categoria" v-model="categoria" list="nueva-categorias" type="text" placeholder="Sofás"
+            <CampoSugerencias id="ficha-categoria" v-model="categoria" :options="categorias" placeholder="Sofás"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            <datalist id="nueva-categorias"><option v-for="c in categorias" :key="c" :value="c" /></datalist>
           </div>
         </div>
       </div>
