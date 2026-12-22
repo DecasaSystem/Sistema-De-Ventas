@@ -465,7 +465,18 @@ escribiendo precios (Fase 1b).
   (**falta confirmar**): van encima de los accesos con "Ocultar números" (recordado en el aparato); la plata de la
   empresa solo la ve quien ve Reportes; al vendedor, la meta, atrasadas y lo que deben de su tienda; "por vencer" = 3
   días; no se puso margen (no hay costo confiable) ni la caja de hoy (su saldo tiene reglas propias). Con esto queda
-  hecha la Fase 1 de la auditoría.
+  hecha la Fase 1 de la auditoría. **Subido a `develop`** el 2026-12-22.
+  **Fase 2, paso 1: existencias de materias primas** (usuario, 2026-12-22: "sigue con la fase 2", **sin subir**, trae
+  **migración** `2026_12_22_000001_existencias_de_materiales`, solo agrega). Decisiones del usuario: solo los materiales
+  que se marquen; costo **promedio** de lo comprado; Telas y sus clones se quedan como están; y "conectarlo con producción
+  y con costos": al mandar a fabricar (orden o para la Reserva) se aparta lo de la receta, al terminar se descuenta, con
+  un interruptor para dejarlo **a mano** (las salidas a mano existen siempre). Detalle en `docs/PROYECTO.md` §6.11. Por
+  defecto mío (**falta confirmar**): el interruptor nace apagado y prenderlo no aparta lo que ya está en el taller; lo que
+  entra a Prefabricados suelta el material (se descuenta cuando se termina el mueble que lo usa, como la tela); un
+  retapizado no aparta materiales; las existencias pueden quedar en negativo y nunca frenan una venta (las telas sí
+  frenan); lo mueve quien maneja Materiales (Costos o ebanista), el interruptor solo un supervisor; las unidades son las
+  de Costos (no hay todavía unidad de compra distinta de la de uso). **Ojo:** la receta tiene que estar bien enlazada a
+  los materiales (renglones con `material_id`); los escritos a mano no descuentan nada.
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración

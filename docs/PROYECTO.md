@@ -1356,6 +1356,31 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
     todo en una transacción; las fichas se enlazan con `camposAlVincular` (toman nombre y foto del
     producto). Solo productos nuevos: cambiar el precio de uno que ya existe sigue en Inventario.
 
+**Existencias de materias primas** (2026-12-22, auditoría ERP Fase 2; Costos → Materiales →
+Existencias). Decisiones del usuario: solo llevan existencias los materiales que se marquen
+(`materiales.lleva_existencias`); el costo es el **promedio ponderado** de lo comprado
+(`costo_promedio`; las recetas siguen con `precio_unitario`, el de la última factura); Telas y los
+módulos clonados de Telas siguen aparte; y el taller descuenta solo, con interruptor.
+- **Una sola puerta:** `Services/Materiales/MovimientoMaterial` (entrada, salida, conteo, consumo).
+  Cada movimiento queda en `material_movimientos` con su costo, el saldo y el promedio que dejó.
+  Las existencias pueden quedar en negativo (falta comprar o contar); nunca frenan una venta.
+- **Compras:** marcar comprada una compra enlazada a un material que lleva existencias le entra la
+  cantidad con costo = precio ÷ cantidad (`CompraController::marcarComprado`).
+- **Producción** (`Services/Materiales/ConsumoMateriales`, la misma idea que `ConsumoTelas`, con
+  sus mismos ganchos): al mandar al taller (orden confirmada o editada, "Producir" para la Reserva) se
+  **aparta** (`materiales.apartado`, `material_reservas`) lo que dice la receta × cantidad; al
+  terminar (listo, entregado o entra a la Reserva) se **descuenta**; si se cancela o entra a
+  Prefabricados, se **suelta**. La receta es la de `CostoDeItem` (congelada en el renglón o la de la
+  medida vendida o la general; el promedio de varias no cuenta). Solo renglones enlazados a un
+  material que lleva existencias; la mano de obra no. Un cambio de tela (retapizar) no aparta.
+- **Interruptor** `configuracion.materiales_consumo_auto` (de fábrica apagado; lo cambia un
+  supervisor). Apagarlo suelta lo apartado; prenderlo no aparta lo que ya estaba en el taller.
+  Entradas, salidas y conteos a mano funcionan siempre (salida y conteo piden motivo).
+- **API:** `GET /materiales/existencias`, `PATCH /materiales/{id}/existencias` (llevarlas o no y el
+  mínimo; no se dejan de llevar con material apartado), `GET|POST /materiales/{id}/movimientos`,
+  `PUT /materiales/consumo-automatico`. Quien maneja Materiales (`acceso_costos` o ebanista).
+- Tests en `ExistenciasDeMaterialesTest`.
+
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:
 fichas, comisiones, inventario, variantes, telas, promociones, órdenes, producción,
