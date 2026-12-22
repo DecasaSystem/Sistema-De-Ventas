@@ -538,8 +538,73 @@ class ConsumoTelasTest extends TestCase
         $p->update(['estado' => 'listo', 'fecha_real' => now()->toDateString()]);
         $this->assertEquals(8, (float) $this->tela()->metros_disponibles);
         $this->assertEquals(0, (float) $this->tela()->metros_reservados);
+        // Atajo de la prueba: el taller no pasa de "listo" a "en la Reserva"
+        // (deposita desde "en proceso", ver EstadosProduccion), así que el
+        // vigilante de estados se apaga para este paso.
+        config(['app.estados_orden_estricto' => false]);
         $p->update(['estado' => 'en_reserva']);
         $this->assertEquals(8, (float) $this->tela()->metros_disponibles);
+    }
+
+    /**
+     * El camino de verdad: la pieza para la Reserva termina su último paso y
+     * pasa de "en proceso" a "en la Reserva" sin pasar por "listo". Antes la
+     * tela se quedaba apartada para siempre (2026-12-22).
+     */
+    public function test_al_terminar_el_ultimo_paso_para_la_reserva_se_descuenta_la_tela(): void
+    {
+        foreach ([
+            'paso_trabajadores' => function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('paso_id'); $t->unsignedBigInteger('usuario_id');
+                $t->unsignedBigInteger('asignado_por')->nullable(); $t->timestamp('asignado_at')->nullable();
+                $t->decimal('horas', 8, 2)->nullable(); $t->unsignedTinyInteger('calidad')->nullable();
+                $t->string('comentario', 300)->nullable();
+                $t->unsignedBigInteger('calificado_por')->nullable(); $t->timestamp('calificado_at')->nullable();
+                $t->timestamps();
+            },
+            'inventario_variantes' => function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('variante_id'); $t->unsignedBigInteger('tienda_id');
+                $t->integer('cantidad_disponible')->default(0); $t->integer('cantidad_reservada')->default(0);
+                $t->integer('stock_minimo')->default(0);
+            },
+            'inventario_movimientos' => function (Blueprint $t) {
+                $t->id(); $t->unsignedBigInteger('producto_id'); $t->unsignedBigInteger('tienda_id');
+                $t->unsignedBigInteger('variante_id')->nullable();
+                $t->string('tipo'); $t->integer('cantidad'); $t->string('motivo')->nullable();
+                $t->unsignedBigInteger('usuario_id')->nullable(); $t->timestamps();
+            },
+        ] as $tabla => $columnas) {
+            if (! Schema::hasTable($tabla)) Schema::create($tabla, $columnas);
+        }
+        Schema::table('produccion_pasos', function (Blueprint $t) {
+            $t->json('trabajadores')->nullable(); $t->unsignedTinyInteger('rechazos')->default(0);
+            $t->text('ultimo_rechazo')->nullable(); $t->unsignedBigInteger('rechazado_por_id')->nullable();
+            $t->timestamp('rechazado_at')->nullable();
+        });
+        if (! Schema::hasColumn('inventario_variantes', 'stock_minimo')) {
+            Schema::table('inventario_variantes', fn (Blueprint $t) => $t->integer('stock_minimo')->default(0));
+        }
+        DB::table('tiendas')->insert(['id' => 2, 'nombre' => 'Fábrica', 'es_fabrica' => true]);
+        $tipo = DB::table('tipos_proceso')->insertGetId(['clave' => 'ebanisteria', 'nombre' => 'Ebanistería', 'orden' => 1]);
+
+        $this->consumo(6);
+        $this->encender();
+
+        $this->producir(2, ['pasos' => [['tipo_proceso' => 'ebanisteria', 'orden' => 1]]])->assertCreated();
+        $p = Produccion::first();
+        $this->assertEquals(12, (float) $this->tela()->metros_reservados);
+
+        $paso = DB::table('produccion_pasos')->where('produccion_id', $p->id)->first();
+        $ebanista = Usuario::create(['nombre' => 'Adrián', 'email' => 'e@d.com', 'password' => 'x', 'rol' => 'trabajador', 'created_at' => now()]);
+        DB::table('proceso_trabajadores')->insert(['usuario_id' => $ebanista->id, 'tipo_proceso_id' => $tipo]);
+        $this->actingAs($ebanista)->patchJson("/api/produccion/pasos/{$paso->id}/completar", [
+            'trabajadores' => [['usuario_id' => $ebanista->id, 'horas' => 2]],
+        ])->assertOk();
+
+        $this->assertSame('en_reserva', $p->fresh()->estado);
+        $this->assertEquals(0, (float) $this->tela()->metros_reservados);
+        $this->assertEquals(8, (float) $this->tela()->metros_disponibles);
+        $this->assertSame(['consumida'], TelaReserva::pluck('estado')->all());
     }
 
     public function test_producir_sin_tela_suficiente_no_se_crea(): void

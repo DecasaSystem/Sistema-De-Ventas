@@ -770,6 +770,13 @@ class ProduccionController extends Controller
             'depositado_at' => now(),
         ]);
 
+        // Terminada la pieza, la tela que se apartó al pedirla se descuenta.
+        // El gancho de Produccion solo lo hace al pasar a listo o entregado, y
+        // esta pieza va directo de "en proceso" a "en la Reserva": la tela se
+        // quedaba apartada para siempre (hallado el 2026-12-22 al armar
+        // EstadosProduccion). Prefabricados la suelta en vez de descontarla.
+        \App\Services\ConsumoTelas::consumirProduccion((int) $produccion->id);
+
         $detalle = $produccion->variante_detalle ? " ({$produccion->variante_detalle})" : '';
 
         if ($produccion->creado_por) {
