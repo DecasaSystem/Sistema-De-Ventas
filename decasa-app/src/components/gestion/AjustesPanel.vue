@@ -14,7 +14,7 @@ import HorarioAtencionPanel from './HorarioAtencionPanel.vue'
 import ListasFabricacionPanel from './ListasFabricacionPanel.vue'
 import PlantillasTallerPanel from './PlantillasTallerPanel.vue'
 import CapacidadTallerPanel from './CapacidadTallerPanel.vue'
-import { WrenchScrewdriverIcon, DocumentCheckIcon, BellAlertIcon, SwatchIcon } from '@heroicons/vue/24/outline'
+import { WrenchScrewdriverIcon, DocumentCheckIcon, BellAlertIcon, SwatchIcon, BanknotesIcon } from '@heroicons/vue/24/outline'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 
 const toast = useToast()
@@ -164,6 +164,39 @@ onMounted(cargar)
             <span class="block text-xs text-gray-400 mt-1">
               No cambia ningún pago: la nómina y las bonificaciones no usan las estrellas.
               Las calificaciones ya guardadas se conservan.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <!-- Caja del conductor (usuario, 2026-12-22): apagada de fábrica. "Ellos no se
+           quedan con la plata, la pueden dar para la gasolina u otras cosas". -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+          <BanknotesIcon class="w-4 h-4 text-blue-600" />
+          Caja
+        </h3>
+        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+          <button
+            type="button" role="switch"
+            :aria-checked="ajustes.caja_conductor"
+            :disabled="guardando === 'caja_conductor'"
+            @click="cambiar('caja_conductor')"
+            :class="['w-10 h-5 rounded-full transition-colors relative flex-shrink-0 mt-0.5 disabled:opacity-50',
+              ajustes.caja_conductor ? 'bg-blue-600' : 'bg-gray-300']"
+          >
+            <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
+              ajustes.caja_conductor ? 'translate-x-5' : 'translate-x-0.5']" />
+          </button>
+          <span class="text-sm text-gray-700">
+            Caja del conductor
+            <span class="block text-xs text-gray-400 mt-0.5">
+              Apagado: el efectivo que se cobra al entregar no entra a ninguna caja (como siempre).
+              Encendido: queda a cargo de quien lo cobró hasta que lo entrega en una tienda, y allá
+              entra a la caja con "Recibir".
+            </span>
+            <span class="block text-xs text-gray-400 mt-1">
+              Cuenta desde el día en que se prende: lo cobrado antes no queda a cargo de nadie.
             </span>
           </span>
         </label>

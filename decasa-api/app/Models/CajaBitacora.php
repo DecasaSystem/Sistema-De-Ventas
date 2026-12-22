@@ -45,6 +45,7 @@ class CajaBitacora extends Model
         'abono'       => 'abono',
         'saldo_final' => 'pago final',
         'reembolso'   => 'devolución de plata',
+        'traslado_saldo' => 'saldo a favor pasado entre órdenes',
     ];
 
     /**

@@ -70,6 +70,16 @@ class AjustesSistema
      */
     public const TRABAJOS_RESTAURACION = 'restauracion_trabajos';
 
+    /**
+     * Caja del conductor (usuario, 2026-12-22): de fábrica APAGADA. El efectivo
+     * que el conductor cobra al entregar no entra a ninguna caja (lo usa para
+     * gasolina y otras cosas). Prendida, queda a cargo de quien lo cobró hasta
+     * que lo entrega en una tienda (CajaController::efectivoDeEntregas). Al
+     * prenderla se anota desde qué día: lo cobrado antes no se le cobra a nadie.
+     */
+    public const CAJA_CONDUCTOR = 'caja_conductor';
+    public const CAJA_CONDUCTOR_DESDE = 'caja_conductor_desde';
+
     private const TRABAJOS_FABRICA = [
         'Tapizado', 'Laca', 'Lijado', 'Pintura', 'Reparación de estructura',
         'Cambio de espuma', 'Cambio de resortes', 'Limpieza',
@@ -97,6 +107,7 @@ class AjustesSistema
         self::DECLARACION_ESPECIALES     => true,
         self::DECLARACION_PERSONALIZADOS => false,
         self::PEDIR_TELA                 => true,
+        self::CAJA_CONDUCTOR             => false,
     ];
 
     public static function activo(string $clave): bool
@@ -228,6 +239,26 @@ class AjustesSistema
         Configuracion::olvidar();
     }
 
+    /** ¿Está prendida la caja del conductor? Sin tabla de configuración, no. */
+    public static function cajaConductor(): bool
+    {
+        try {
+            return self::activo(self::CAJA_CONDUCTOR);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** Desde qué día cuenta el efectivo de entregas (Y-m-d), o null. */
+    public static function cajaConductorDesde(): ?string
+    {
+        try {
+            return Configuracion::valor(self::CAJA_CONDUCTOR_DESDE) ?: null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /** Todos, como los lee la pantalla. */
     public static function todos(): array
     {
@@ -237,6 +268,7 @@ class AjustesSistema
             'declaracion_personalizados'     => self::activo(self::DECLARACION_PERSONALIZADOS),
             'avisar_entrega_dias_antes'      => self::diasAvisoEntrega(),
             'tela_por_definir'               => self::pideTela(),
+            'caja_conductor'                 => self::cajaConductor(),
             'trabajos_restauracion'          => self::trabajosRestauracion(),
             // Solo las listas de fabricación cambiadas; la pantalla trae las de fábrica.
             'opciones_fabricacion'           => (object) self::opcionesFabricacion(),

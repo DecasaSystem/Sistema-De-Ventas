@@ -50,8 +50,8 @@ class TiposNotificacion
         ],
         'cambios_dinero' => [
             'nombre'      => 'Cambios de plata en órdenes',
-            'descripcion' => 'Cuando cambia el valor de una orden ya facturada, o el descuento por pago en efectivo se pierde o se devuelve.',
-            'tipos'       => ['cambio_dinero', 'descuento_devuelto', 'descuento_revertido'],
+            'descripcion' => 'Cuando cambia el valor de una orden ya facturada, el descuento por pago en efectivo se pierde o se devuelve, o una caja se cierra con faltante o sobrante.',
+            'tipos'       => ['cambio_dinero', 'descuento_devuelto', 'descuento_revertido', 'caja_descuadre'],
             'urgente_siempre' => 'Estos ya llegan siempre como urgentes: son cambios de plata.',
         ],
         'solicitudes' => [

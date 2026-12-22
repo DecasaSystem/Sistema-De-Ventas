@@ -46,6 +46,7 @@ final class Permisos
         'ordenes.reasignar_vendedor' => ['Cambiar el vendedor o la tienda de una orden', 'Supervisor', null],
         'cambios_plata.aprobar'      => ['Hacer directo un cambio de plata (sin pedir aprobación)', 'Supervisor', null],
         'saldo_a_favor.devolver'     => ['Devolverle la plata al cliente', 'Supervisor', null],
+        'saldo_a_favor.aplicar'      => ['Pasar el saldo a favor a otra orden del mismo cliente', 'Supervisor', null],
 
         // ── Taller ───────────────────────────────────────────────────────────
         'produccion.ver'             => ['Ver el tablero del taller', 'Quien tiene Producción o algún paso asignado', null],
@@ -147,6 +148,8 @@ final class Permisos
             'cambios_plata.aprobar',
             // SaldoAFavorController::devolver.
             'saldo_a_favor.devolver'     => $sup,
+            // SaldoAFavorController::aplicar (2026-12-22).
+            'saldo_a_favor.aplicar'      => $sup,
 
             'produccion.ver'             => $u->veProduccion(),
             // ProduccionController (descancelar, quitar de la orden, eliminar, cancelar sacándolo de la orden), GarantiaService.

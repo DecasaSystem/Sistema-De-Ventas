@@ -359,6 +359,11 @@ class PagoController extends Controller
         // Un reembolso (de una garantía o de una devolución) es un pago
         // negativo atado a lo que dejó de venderse: corregirlo como un abono
         // lo descuadraría. Se habla con un supervisor.
+        if ($pago->tipo === 'traslado_saldo') {
+            return response()->json([
+                'message' => 'Este pago es un saldo a favor que se pasó entre dos órdenes: no se edita desde aquí (descuadraría la otra orden).',
+            ], 422);
+        }
         if ($pago->tipo === 'reembolso') {
             return response()->json([
                 'message' => 'Este es un reembolso (garantía o devolución): no se edita desde aquí. Pídeselo a un supervisor.',

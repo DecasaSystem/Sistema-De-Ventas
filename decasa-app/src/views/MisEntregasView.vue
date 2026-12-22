@@ -22,7 +22,8 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ComoLlegar from '@/components/despacho/ComoLlegar.vue'
-import { TruckIcon, CheckCircleIcon, ClockIcon, MapPinIcon, ChevronRightIcon, ArrowLeftIcon, PlayIcon } from '@heroicons/vue/24/outline'
+import { getMiEfectivoDeEntregas } from '@/api/caja'
+import { TruckIcon, BanknotesIcon, CheckCircleIcon, ClockIcon, MapPinIcon, ChevronRightIcon, ArrowLeftIcon, PlayIcon } from '@heroicons/vue/24/outline'
 
 const socket = useDespachoSocket()
 const toast  = useToast()
@@ -42,7 +43,20 @@ const loadingHistorial = ref(false)
 const historialPage    = ref(1)
 const historialHasMore = ref(true)
 
+// Caja del conductor (apagada de fábrica, Gestión → Ajustes): el efectivo que
+// lleva de sus entregas y que tiene que entregar en una tienda.
+const miEfectivo = ref(null)
+async function cargarMiEfectivo() {
+  try {
+    const { data } = await getMiEfectivoDeEntregas()
+    miEfectivo.value = data?.activo ? data : null
+  } catch {
+    miEfectivo.value = null
+  }
+}
+
 onMounted(async () => {
+  cargarMiEfectivo()
   await cargar({ primeraVez: true })
   socket.conectar()
 })
@@ -231,6 +245,16 @@ function pendientesRuta(items) {
       <h1 class="text-xl font-bold text-gray-900 flex-1">
         {{ rutaSeleccionada ? (infoRutaActiva?.despacho?.nombre_ruta || 'Mis Entregas') : 'Mis Entregas' }}
       </h1>
+    </div>
+
+    <!-- Efectivo de entregas por entregar en una tienda -->
+    <div v-if="miEfectivo && Number(miEfectivo.saldo) >= 1 && !rutaSeleccionada"
+      class="bg-white rounded-xl shadow-sm p-4 flex items-center gap-3">
+      <BanknotesIcon class="w-6 h-6 text-green-600 shrink-0" />
+      <div class="min-w-0">
+        <p class="text-sm font-semibold text-gray-900">Llevas <MoneyDisplay :amount="Number(miEfectivo.saldo)" /> en efectivo</p>
+        <p class="text-xs text-gray-500">De lo que cobraste en las entregas. Entrégalo en una tienda: allá lo reciben en la caja.</p>
+      </div>
     </div>
 
     <!-- Tabs -->

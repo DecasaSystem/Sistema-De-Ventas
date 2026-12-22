@@ -21,6 +21,8 @@ import {
 } from '@heroicons/vue/24/outline'
 import { exportarExcel } from '@/utils/exportarExcel'
 import InputPesos from '@/components/common/InputPesos.vue'
+import SesionDeCaja from '@/components/caja/SesionDeCaja.vue'
+import EfectivoDeEntregas from '@/components/caja/EfectivoDeEntregas.vue'
 import { useToast } from '@/composables/useToast'
 import { confirmar } from '@/composables/useConfirmar'
 
@@ -97,6 +99,11 @@ async function cargarMovimientos() {
     cargandoMovs.value = false
   }
 }
+
+// Apertura y cierre del día (2026-12-22). La tarjeta trae lo suyo y se vuelve a
+// montar con cada carga (está dentro del v-else de cargando): se pone al día sola.
+const sesionRef   = ref(null)
+const paramsCaja  = computed(() => buildParams())
 
 async function cargarTodo() {
   cargando.value = true
@@ -396,6 +403,12 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
           </div>
         </div>
       </div>
+
+      <!-- Apertura con base y cierre con arqueo -->
+      <SesionDeCaja ref="sesionRef" :params="paramsCaja" :puede-operar="!(auth.isSupervisor && viendo === 'ebanista')" />
+
+      <!-- Caja del conductor (apagada de fábrica): la tienda recibe lo cobrado al entregar. -->
+      <EfectivoDeEntregas v-if="viendo === 'tienda'" :params="paramsCaja" @recibido="cargarTodo" />
 
       <!-- Botones de acción (ocultos si supervisor ve caja de ebanista) -->
       <div v-if="!(auth.isSupervisor && viendo === 'ebanista')" class="grid grid-cols-2 gap-3">
