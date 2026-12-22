@@ -2101,7 +2101,7 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
-- **"Todas las tiendas" sumaba las tiendas cerradas** (usuario, 2026-12-22, **sin subir**, sin migración: "5 sofás,
+- **"Todas las tiendas" sumaba las tiendas cerradas** (usuario, 2026-12-22, **en `develop`** ese día (097ea9a0), no en `main`, sin migración: "5 sofás,
   Unicentro 1, 5 disponibles… ¿dónde están los otros 4?"). El total de cada producto (`inventarioTodas`) sumaba el
   inventario de todas las tiendas, también las cerradas; "En cada tienda", el total de la categoría y la plata solo
   las abiertas. Lo de una cerrada no se veía ni se podía mover (Traslado solo lista tiendas abiertas: `/tiendas`).
