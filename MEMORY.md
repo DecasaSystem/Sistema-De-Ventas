@@ -431,7 +431,13 @@ escribiendo precios (Fase 1b).
   entre la migración y el arranque de la nueva sale como descuadre esa noche (esperable). Por defecto mío (**falta
   confirmar**): el kardex no lleva costo todavía (no hay costo por unidad confiable); prefabricados no entran (tienen
   su propio registro). Arreglado de paso en la bitácora y el kardex: `olvidarTodo()` a mitad de una transacción
-  (Bonificaciones lo hace) se llevaba lo pendiente. Lo siguiente del plan: permisos en una tabla y Policies (§3.2).
+  (Bonificaciones lo hace) se llevaba lo pendiente. **Kardex y CI subidos a `develop`** el 2026-12-21 (el CI lo
+  subió el usuario tras volver a entrar a GitHub con el navegador: el acceso guardado no tenía `workflow`).
+  **Estados de la orden** (usuario, 2026-12-22: "Start state machine", **sin subir**, sin migración): tabla única
+  `EstadosOrden` (PASOS del sistema y A_MANO de la persona) y vigilante en `Orden::updating`; detalle en
+  `docs/PROYECTO.md` §6.1. No cambió ningún paso que el sistema ya hacía. Por defecto mío (**falta confirmar**): en
+  producción un paso raro solo se anota en el log (`[estado-orden]`) y no frena; se vuelve estricto cuando el log
+  lleve semanas limpio. Lo siguiente: lo mismo para producción y surtidos, y después permisos en una tabla (§3.2).
 
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración

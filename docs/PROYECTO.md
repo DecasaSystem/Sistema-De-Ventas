@@ -295,6 +295,27 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   y la hoja de ruta ya lo cobran en el saldo. Lo del mostrador o una entrega directa no
   cuenta como viaje. Todo en `AppServicesFleteDeViaje`.
 
+**Estados de la orden: una sola tabla (2026-12-22).** `App\Support\EstadosOrden`:
+`NOMBRES` (como en pantalla), `PASOS` (todo lo que el sistema puede hacer, por cualquier
+camino: entregas, Despacho, Devoluciones, Garantías, taller, cambio de producto) y `A_MANO`
+(lo que se pide desde el detalle con `PATCH /ordenes/{id}/estado`; antes estaba escrita
+dentro de `updateEstado` y copiada en `OrdenDetalleView`). `PASOS` salió de anotar cada
+cambio real mientras corría toda la suite y de leer lo que las pruebas no cubren (Despacho
+pone "en camino"). De `cancelado` no se sale.
+
+- **Vigilante:** `Orden` llama `EstadosOrden::vigilar` antes de guardar. Todo cambio de
+  `ordenes.estado` pasa por el modelo (no hay `DB::table('ordenes')` que lo toque): no
+  escribirlo de otra forma. Un paso que no está en `PASOS`: en las pruebas revienta
+  (`ESTADOS_ORDEN_ESTRICTO=true` en `phpunit.xml`); en producción se guarda igual y queda
+  en el log de Render como `[estado-orden]` con la línea del código que lo hizo
+  (`config('app.estados_orden_estricto')`, de fábrica `false`). Cuando el log lleve semanas
+  sin ese aviso, se pone `ESTADOS_ORDEN_ESTRICTO=true` en Render.
+- **Un camino nuevo que cambie el estado** se agrega a `PASOS` con su porqué; si una persona
+  lo pide a mano, también a `A_MANO` (`EstadosOrdenTest` exige que `A_MANO` esté dentro de
+  `PASOS`). Quién y cuándo lo cambió ya lo guarda la bitácora (`Auditable`).
+- El detalle (`GET /ordenes/{id}`) manda `estados_a_mano`; la pantalla lo usa para el menú
+  de "Cambiar estado" y deja su copia solo para una respuesta de un servidor viejo.
+
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean
 producción ni comisión, no gastan consecutivo (usan COT-N), cliente opcional.

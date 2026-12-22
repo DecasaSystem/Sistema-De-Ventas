@@ -22,13 +22,14 @@ decidir**, no como un error: en este proyecto casi siempre es una decisión del 
 
 | Fecha | Qué | Estado |
 |---|---|---|
-| 2026-12-21 | CI en GitHub: pruebas + build en cada subida (`.github/workflows/ci.yml`) | Hecho; no se pudo subir: la llave de este equipo no tiene el permiso `workflow` de GitHub |
+| 2026-12-21 | CI en GitHub: pruebas + build en cada subida (`.github/workflows/ci.yml`) | En `develop` (subido por el usuario con el permiso `workflow`) |
 | 2026-12-21 | Tiempo real solo desde el dominio de la app (`REVERB_ALLOWED_ORIGINS`) | En `develop` |
 | 2026-12-21 | Respaldo diario cifrado con AES-256 (`RESPALDO_CLAVE`) | En `develop`; falta poner la clave en Render |
 | 2026-12-21 | Quitar la librería `xlsx` (todo con exceljs) | En `develop` |
 | 2026-12-21 | Bitácora de auditoría general (Gestión → Auditoría) | En `develop`; trae migración (solo crea tabla) |
-| 2026-12-21 | Kardex: libro único del stock con saldo, documento y quién; revisión cada noche; pestaña en Inventario (§3.1, pasos 1, 3 y 4) | Hecho, sin subir; trae migración (crea tabla y anota el saldo de hoy) |
-| 2026-12-21 | Arreglo en la bitácora y el kardex: no perder lo pendiente si a mitad de la transacción se limpian las memorias o se deshace otra sub-transacción | Hecho, sin subir |
+| 2026-12-21 | Kardex: libro único del stock con saldo, documento y quién; revisión cada noche; pestaña en Inventario (§3.1, pasos 1, 3 y 4) | En `develop`; trae migración (crea tabla y anota el saldo de hoy) |
+| 2026-12-21 | Arreglo en la bitácora y el kardex: no perder lo pendiente si a mitad de la transacción se limpian las memorias o se deshace otra sub-transacción | En `develop` |
+| 2026-12-22 | Estados de la orden en una sola tabla (`EstadosOrden`) con vigilante en el modelo: en las pruebas frena, en producción avisa en el log (§3.5, órdenes) | Hecho, sin subir; sin migración |
 | — | Mudanza a Virginia, separar procesos, Redis, Sentry, cerrar Aiven | Lo hace el usuario en los paneles (Render, Aiven) |
 
 ---
