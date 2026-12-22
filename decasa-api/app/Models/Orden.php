@@ -142,6 +142,9 @@ class Orden extends Model
         });
 
         static::updating(function (Orden $o) {
+            // Por dónde se puede pasar de un estado a otro: ver EstadosOrden.
+            \App\Support\EstadosOrden::vigilar($o);
+
             if ($o->isDirty('vendedor_id') && ! $o->isDirty('tienda_vendedor_id') && self::guardaTiendaVendedor()) {
                 $o->tienda_vendedor_id = $o->vendedor_id
                     ? Usuario::where('id', $o->vendedor_id)->value('tienda_default_id')

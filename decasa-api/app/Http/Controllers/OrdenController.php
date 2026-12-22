@@ -1876,6 +1876,9 @@ class OrdenController extends Controller
         // sigue mirando la pantalla.
         $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
         $orden->puede_editar = $orden->laPuedeEditar($usuario);
+        // A qué estados se puede pedir pasar a mano desde aquí (la misma tabla
+        // que revisa updateEstado). La pantalla tenía su propia copia.
+        $orden->estados_a_mano = \App\Support\EstadosOrden::aMano($orden->estado) ?? [];
 
         // El anexo firmado, para mandárselo al cliente por WhatsApp (usuario,
         // 2026-12-04). Un enlace wa.me no lleva archivos: va el enlace con que
@@ -4084,39 +4087,17 @@ class OrdenController extends Controller
             return response()->json($orden, 200);
         }
 
-        // Transiciones válidas (despacho controla listo_entrega y en_camino).
-        //
-        // 'entregado' directo es para cuando el cliente se llevó el producto de
-        // la tienda al pagar y no se marcó entrega inmediata al hacer la orden.
-        // No pasa por despacho porque no hubo transporte: nadie lo llevó.
-        // Descuenta inventario igual que una entrega normal.
-        $transiciones = [
-            'borrador'              => ['cancelado'],
-            'pendiente_cotizacion'  => ['cancelado'],
-            'pendiente_anticipo'    => ['en_produccion', 'listo_entrega', 'entregado', 'cancelado'],
-            'en_produccion'         => ['listo_entrega', 'entregado', 'cancelado'],
-            // Se puede desmarcar (volver a la espera) o cancelar, las dos
-            // solo sin despacho activo (ver arriba); lo demás lo maneja Despacho.
-            'listo_entrega'         => ['pendiente_anticipo', 'en_produccion', 'cancelado'],
-            'en_camino'             => [],
-            // Volvió algo en el camión. De aquí se sale por la decisión que se
-            // tome en Devoluciones —vuelve al taller o se cancela—, no a mano
-            // desde la orden: cambiarlo por este lado dejaría la devolución
-            // abierta para siempre y a nadie esperándola.
-            'devuelto'              => [],
-            // Estados finales: de aquí no se sale
-            'entregado'             => [],
-            'cancelado'             => [],
-        ];
-
+        // Lo que se puede pedir a mano (despacho controla listo_entrega y
+        // en_camino). La tabla y sus porqués viven en EstadosOrden::A_MANO.
         // Se mira si la clave existe, no si la lista trae algo: una lista vacía
         // significa "de este estado no se sale", no "vale cualquier cosa". Con
         // la comprobación anterior una orden CANCELADA se podía marcar como
         // entregada, y eso descuenta inventario que ya se había liberado.
-        $permitidos = $transiciones[$estadoAnterior] ?? null;
+        $permitidos = \App\Support\EstadosOrden::aMano($estadoAnterior);
         if ($permitidos !== null && !in_array($estadoNuevo, $permitidos, true)) {
             return response()->json([
-                'message' => "No se puede pasar de \"{$estadoAnterior}\" a \"{$estadoNuevo}\".",
+                'message' => 'No se puede pasar de "' . \App\Support\EstadosOrden::nombre($estadoAnterior)
+                    . '" a "' . \App\Support\EstadosOrden::nombre($estadoNuevo) . '".',
             ], 422);
         }
 

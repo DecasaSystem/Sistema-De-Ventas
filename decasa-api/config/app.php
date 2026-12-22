@@ -81,6 +81,12 @@ return [
 
     'timezone' => 'UTC',
 
+    // Un paso de estado de una orden que no está en EstadosOrden::PASOS:
+    // false = se anota en el log "[estado-orden]" y sigue (producción, mientras
+    // se confirma que ningún camino real se sale de la tabla); true = se frena
+    // con un error (las pruebas, ver phpunit.xml).
+    'estados_orden_estricto' => (bool) env('ESTADOS_ORDEN_ESTRICTO', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
