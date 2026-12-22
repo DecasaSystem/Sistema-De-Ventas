@@ -477,7 +477,7 @@ escribiendo precios (Fase 1b).
   frenan); lo mueve quien maneja Materiales (Costos o ebanista), el interruptor solo un supervisor; las unidades son las
   de Costos (no hay todavía unidad de compra distinta de la de uso). **Ojo:** la receta tiene que estar bien enlazada a
   los materiales (renglones con `material_id`); los escritos a mano no descuentan nada.
-  **Fase 2, paso 2: ciclo de compras** (2026-12-22, **sin subir**, trae **migración**
+  **Fase 2, paso 2: ciclo de compras** (2026-12-22, **subido a `develop`** ese día, trae **migración**
   `2026_12_23_000001_ciclo_de_compras`, solo agrega). Detalle en `docs/PROYECTO.md` §6.17. Decisiones del usuario:
   la OC la aprueba un supervisor si pasa de un tope (**$2.000.000**, editable); la lista de Compras de siempre ES la
   solicitud (se pasan varias a una OC, y lo chico de contado se sigue marcando "Ya lo compré"); la factura del
