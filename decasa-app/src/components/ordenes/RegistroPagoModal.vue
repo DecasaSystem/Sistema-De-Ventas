@@ -2,6 +2,7 @@
 import IconoS from '@/components/common/IconoS.vue'
 import { ref, watch, computed, onMounted } from 'vue'
 import { registrarPago, getTiendas } from '@/api/ordenes'
+import { useAuthStore } from '@/stores/auth'
 import api from '@/api'
 import { comprimirImagen, comprimirAlTomar, esPdf, nombreParaSubir } from '@/utils/comprimirImagen'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
@@ -46,6 +47,15 @@ const notas         = ref('')
 // efectivo entra a la caja de donde abona, no a la de la orden.
 const tiendas  = ref([])
 const tiendaId = ref(null)
+const auth     = useAuthStore()
+
+// Quien hoy cubre o apoya en otra tienda recibe la plata allá: si cobra una
+// venta suya de su tienda de siempre, el efectivo entra por defecto a la caja
+// de donde está (usuario, 2026-12-22). Se puede cambiar abajo, como siempre.
+function tiendaPorDefecto() {
+  const dondeEsta = auth.usuario?.reemplazo ? auth.usuario?.tienda_default_id : null
+  return dondeEsta ?? props.tiendaOrdenId
+}
 
 const esOtraTienda = computed(() =>
   tiendaId.value && props.tiendaOrdenId && Number(tiendaId.value) !== Number(props.tiendaOrdenId)
@@ -120,7 +130,7 @@ watch(() => props.show, (val) => {
     notas.value            = ''
     error.value            = ''
     avisoDescuento.value   = null
-    tiendaId.value         = props.tiendaOrdenId
+    tiendaId.value         = tiendaPorDefecto()
     comprobantes.value.forEach(c => c.preview && URL.revokeObjectURL(c.preview))
     comprobantes.value = []
   }

@@ -26,16 +26,17 @@ import {
   getRecomendaciones,
 } from '@/api/surtidos'
 import { getStockTienda, crearTraslado, getTraslados } from '@/api/traslados'
-import { getTiendas } from '@/api/ordenes'
+import { getTiendasConCerradas } from '@/api/ordenes'
 import { getReservaInfo, getReservaStockLote } from '@/api/reserva'
 import { getVariantes } from '@/api/inventario'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import { useTelaFotos } from '@/composables/useTelaFotos'
-import { TELAS_CATALOGO, marcasOrdenadas, tiposTelaDeM, coloresDeTela, asegurarCatalogoDB } from '@/data/telasCatalogo'
+import { asegurarCatalogoDB } from '@/data/telasCatalogo'
 import { pesos } from '@/utils/pesos'
-// Lee TELAS_CATALOGO directo: las telas de la base se piden al entrar.
+// Las telas de la base se piden al entrar (las usa el selector de tela).
 asegurarCatalogoDB()
 
 const toast = useToast()
@@ -43,7 +44,7 @@ const auth  = useAuthStore()
 const route = useRoute()
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
-const { cargarFotosTela, fotosPorColor } = useTelaFotos()
+const { cargarFotosTela } = useTelaFotos()
 cargarFotosTela()
 
 function thumbUrl(url, size = 80) {
@@ -108,9 +109,19 @@ function motivoInfo(m) {
   return MOTIVO_INFO[m] ?? { texto: m, cls: 'bg-gray-100 text-gray-600' }
 }
 
-function agregarDesdeRecom(prod) {
+/**
+ * Cuánto llevar de una recomendación: lo que falta, sin pasar de lo que hay en la Reserva
+ * (2026-12-22, reabastecimiento; antes entraba de a 1 y había que subirlo a mano).
+ */
+function cantidadRecom(prod) {
+  const falta = Math.max(1, Number(prod.faltante) || 1)
+  return prod.en_reserva > 0 ? Math.min(falta, prod.en_reserva) : falta
+}
+
+function agregarDesdeRecom(prod, cantidad = null) {
   const yaEsta = productosAgr.value.some(p => p.producto.id === prod.producto_id)
   if (!yaEsta) {
+    if (prod.en_reserva != null) fabricaStockMap.value[prod.producto_id] = prod.en_reserva
     productosAgr.value.push({
       producto: {
         id:        prod.producto_id,
@@ -118,10 +129,32 @@ function agregarDesdeRecom(prod) {
         categoria: prod.categoria,
         foto_url:  prod.foto_url,
       },
-      cantidad: 1,
+      cantidad: cantidad ?? cantidadRecom(prod),
       especificaciones: { marca: '', tela: '', color: '', medidas: '', acabado: '', medida: '' },
     })
   }
+}
+
+/**
+ * "Pasar al surtido": todo lo que esa tienda necesita y hay en la Reserva, desde la fábrica y con
+ * la tienda ya escogida. Queda en el paso 1 para revisarlo: no se manda nada solo.
+ */
+function pasarTiendaAlSurtido(tienda) {
+  if (!desdeFabrica.value) {
+    desdeFabrica.value = true
+    productosAgr.value = []
+    resultados.value = []
+    busquedaProd.value = ''
+    fabricaStockMap.value = {}
+  }
+  for (const p of tienda.para_surtir ?? []) agregarDesdeRecom(p, p.cantidad)
+  tiendasSelec.value = [tienda.tienda_id]
+  mismasCantidades.value = true
+  tabActivo.value = 'nuevo'
+  paso.value = 1
+  recomVisible.value = false
+  const n = tienda.para_surtir.length
+  toast.success(`${n} ${n === 1 ? 'producto' : 'productos'} para ${tienda.tienda_nombre}: revisa las cantidades y sigue.`)
 }
 
 // ── Telas — solo para productos tapizados ────────────────────────────────────
@@ -149,39 +182,6 @@ function tallaSeleccionadaPrecio(item) {
   if (!medida || !variantesTallaMap.value[pid]) return null
   const v = variantesTallaMap.value[pid].find(x => x.medida === medida)
   return v?.precio_variante ? Number(v.precio_variante) : null
-}
-
-// ── Telas — opciones en cascada ───────────────────────────────────────────────
-const _todosTipos = (() => {
-  const s = new Set()
-  Object.values(TELAS_CATALOGO).forEach(m => Object.keys(m).forEach(t => s.add(t)))
-  return [...s].sort()
-})()
-
-function tiposParaEsp(esp) {
-  const tipos = esp.marca ? tiposTelaDeM(esp.marca) : _todosTipos
-  return tipos
-}
-
-function coloresParaEsp(esp) {
-  if (esp.marca && esp.tela) return coloresDeTela(esp.marca, esp.tela)
-  if (esp.tela) {
-    const s = new Set()
-    Object.values(TELAS_CATALOGO).forEach(m => (m[esp.tela] ?? []).forEach(c => s.add(c)))
-    return [...s].sort()
-  }
-  return []
-}
-
-function onMarcaChange(item, v) {
-  item.especificaciones.marca = v
-  item.especificaciones.tela  = ''
-  item.especificaciones.color = ''
-}
-
-function onTelaChange(item, v) {
-  item.especificaciones.tela  = v
-  item.especificaciones.color = ''
 }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
@@ -464,6 +464,9 @@ const productosAgrIds = computed(() => new Set(productosAgr.value.map(p =>
 
 // ── Paso 2 — Tiendas ──────────────────────────────────────────────────────────
 const tiendas              = ref([])
+// Cerradas con algo adentro: solo como origen de un traslado (supervisor), para
+// sacar lo que quedó (Circunvalar cerró con 109 unidades que no se podían mover).
+const tiendasCerradas      = ref([])
 const tiendasSelec         = ref([])     // [tienda_id, ...]
 const mismasCantidades     = ref(true)
 const cantidadesPorTienda  = ref({})     // { tienda_id: [{producto_id, cantidad}] }
@@ -528,6 +531,22 @@ const paso3Valido = computed(() =>
 
 function nombreTienda(id) {
   return tiendas.value.find(t => t.id === id)?.nombre ?? `Tienda #${id}`
+}
+
+/**
+ * Lo que va al lado del nombre de quien puede recibir en la tienda `tid`.
+ * Quien hoy cubre o apoya ahí sale con los de la tienda ("cubriendo aquí"), y
+ * quien hoy está en otra tienda lo dice ("hoy en Norte"): ese no está para
+ * recibir (usuario, 2026-12-22). `trabaja_aqui` y `tienda_hoy_nombre` los manda
+ * el servidor; uno viejo no los trae y se ve como antes.
+ */
+function dondeEstaReceptor(v, tid) {
+  if (v.rol === 'supervisor') return 'Supervisor'
+  if (v.trabaja_aqui === undefined) {
+    return Number(v.tienda_default_id) !== Number(tid) ? (v.tienda_default?.nombre ?? 'otra tienda') : ''
+  }
+  if (v.trabaja_aqui) return v.tienda_hoy_nombre ? 'cubriendo aquí' : ''
+  return v.tienda_hoy_nombre ? `hoy en ${v.tienda_hoy_nombre}` : (v.tienda_default?.nombre ?? 'otra tienda')
 }
 
 // ── Paso 4 — Revisión ────────────────────────────────────────────────────────
@@ -878,8 +897,9 @@ const tAReserva = computed(() => !!fabricaId.value && String(tDestinoId.value) =
 
 function tNombreTienda(id) {
   if (fabricaId.value && String(id) === String(fabricaId.value)) return `${fabricaNombre.value} (Reserva)`
-  return tiendas.value.find(t => String(t.id) === String(id))?.nombre
+  return [...tiendas.value, ...tiendasCerradas.value].find(t => String(t.id) === String(id))?.nombre
 }
+const tOrigenCerrado = computed(() => tiendasCerradas.value.some(t => String(t.id) === String(tOrigenId.value)))
 const tPaso3Valido = computed(() => !tEsVendedor.value || !!tValidadorId.value)
 
 // Paso de confirmación: 3 para supervisor, 4 para vendedor
@@ -948,12 +968,17 @@ async function cargarHistorialTraslados() {
 }
 
 onMounted(async () => {
-  const { data } = await getTiendas()
-  tiendas.value = data.filter(t => !t.es_fabrica)
+  const { data } = await getTiendasConCerradas()
+  // Un servidor viejo no conoce `con_cerradas` y manda solo abiertas, sin el
+  // campo: `activa !== false` las deja todas como abiertas.
+  tiendas.value         = data.filter(t => !t.es_fabrica && t.activa !== false)
+  tiendasCerradas.value = auth.isSupervisor ? data.filter(t => !t.es_fabrica && t.activa === false) : []
   if (tEsVendedor.value && auth.usuario?.tienda_default_id) {
     await tSeleccionarOrigen(auth.usuario.tienda_default_id)
-  } else if (route.query.origen && tiendas.value.some(t => String(t.id) === String(route.query.origen))) {
-    // Desde "Cerrar tienda" de Gestión: el stock de esa tienda ya escogido.
+  } else if (route.query.origen && [...tiendas.value, ...tiendasCerradas.value].some(t => String(t.id) === String(route.query.origen))) {
+    // Desde "Cerrar tienda" de Gestión o desde Inventario ("En tiendas cerradas"):
+    // el stock de esa tienda ya escogido. La de Gestión ya está cerrada cuando
+    // llega aquí; antes no estaba en la lista y abría vacío.
     await tSeleccionarOrigen(Number(route.query.origen))
   } else {
     cargarRecomendaciones()
@@ -1052,6 +1077,10 @@ onMounted(async () => {
 
               <!-- Productos de la tienda -->
               <div v-if="recomAbiertas[tienda.tienda_id]" class="px-3 pb-3 bg-gray-50">
+                <button v-if="tienda.para_surtir?.length && auth.puedeSurtir" @click="pasarTiendaAlSurtido(tienda)"
+                  class="mt-2 w-full bg-blue-600 text-white text-xs font-semibold rounded-lg py-2 hover:bg-blue-700">
+                  Pasar al surtido desde la Reserva ({{ tienda.para_surtir.length }})
+                </button>
 
                 <!-- Cargando página -->
                 <div v-if="recomCargandoPag[tienda.tienda_id]" class="flex justify-center py-5">
@@ -1083,6 +1112,9 @@ onMounted(async () => {
                       </p>
                       <p v-if="prod.ventas_periodo" class="text-[10px] text-gray-500 leading-tight">
                         Vendió {{ prod.ventas_periodo }} en {{ ventanaDias }} días
+                      </p>
+                      <p v-if="prod.en_reserva != null" :class="['text-[10px] leading-tight', prod.en_reserva > 0 ? 'text-purple-700' : 'text-gray-400']">
+                        {{ prod.en_reserva > 0 ? `En la Reserva: ${prod.en_reserva}` : 'No hay en la Reserva' }}
                       </p>
 
                       <div class="flex items-center justify-between gap-1">
@@ -1203,7 +1235,7 @@ onMounted(async () => {
           </button>
 
           <!-- Resultados del servidor -->
-          <div v-if="resultados.length" class="absolute inset-x-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-gray-200 z-20 max-h-52 overflow-y-auto">
+          <div v-if="resultados.length" class="mt-1 bg-white rounded-xl border border-gray-200 max-h-72 overflow-y-auto divide-y divide-gray-100">
             <button
               v-for="p in resultados"
               :key="p.id"
@@ -1293,42 +1325,7 @@ onMounted(async () => {
 
               <!-- Tela/color — solo para productos tapizados -->
               <template v-if="necesitaTela(item.producto)">
-                <!-- Fila 1: Marca + Tipo de tela -->
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="text-[11px] font-medium text-gray-500">Marca de tela</label>
-                    <ComboInput
-                      :model-value="item.especificaciones.marca"
-                      :options="marcasOrdenadas"
-                      placeholder="Ej: Visual, Arthometextil…"
-                      class="mt-0.5"
-                      @update:model-value="v => onMarcaChange(item, v)"
-                    />
-                  </div>
-                  <div>
-                    <label class="text-[11px] font-medium text-gray-500">Tipo de tela</label>
-                    <ComboInput
-                      :model-value="item.especificaciones.tela"
-                      :options="tiposParaEsp(item.especificaciones)"
-                      placeholder="Ej: Bistro, Kanvas…"
-                      class="mt-0.5"
-                      @update:model-value="v => onTelaChange(item, v)"
-                    />
-                  </div>
-                </div>
-
-                <!-- Fila 2: Color (ancho completo) -->
-                <div>
-                  <label class="text-[11px] font-medium text-gray-500">Color</label>
-                  <ComboInput
-                    :model-value="item.especificaciones.color"
-                    :options="coloresParaEsp(item.especificaciones)"
-                    :images="fotosPorColor(item.especificaciones.marca, item.especificaciones.tela, coloresParaEsp(item.especificaciones))"
-                    :placeholder="coloresParaEsp(item.especificaciones).length ? 'Selecciona o escribe un color…' : 'Ej: Marfil, Beige…'"
-                    class="mt-0.5"
-                    @update:model-value="v => item.especificaciones.color = v"
-                  />
-                </div>
+                <EscogerTela :form="item.especificaciones" :claves="{ marca: 'marca', tipo: 'tela', color: 'color' }" compacto />
               </template>
 
               <!-- Talla — solo para productos con tallas (ej: colchones) -->
@@ -1506,7 +1503,7 @@ onMounted(async () => {
                 :key="v.id"
                 :value="v.id"
               >
-                {{ v.nombre }}{{ v.rol === 'supervisor' ? ' — Supervisor' : (v.tienda_default_id !== tid ? ` — ${v.tienda_default?.nombre ?? 'otra tienda'}` : '') }}
+                {{ v.nombre }}{{ dondeEstaReceptor(v, tid) ? ` — ${dondeEstaReceptor(v, tid)}` : '' }}
               </option>
             </select>
             <p v-if="cargandoVendedores" class="text-xs text-gray-400 mt-1.5">Cargando vendedores...</p>
@@ -1646,7 +1643,14 @@ onMounted(async () => {
         >
           <option value="">Seleccionar tienda origen...</option>
           <option v-for="t in tiendas" :key="t.id" :value="t.id">{{ t.nombre }}</option>
+          <optgroup v-if="tiendasCerradas.length" label="Tiendas cerradas (sacar lo que quedó)">
+            <option v-for="t in tiendasCerradas" :key="t.id" :value="t.id">{{ t.nombre }} (cerrada)</option>
+          </optgroup>
         </select>
+        <p v-if="tOrigenCerrado" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Esta tienda está cerrada. Pasa lo que quedó a la tienda donde de verdad está el mueble (o a la Reserva);
+          si ya no existe, dale salida desde Inventario.
+        </p>
 
         <!-- Vendedor: muestra su tienda como origen (auto) -->
         <div v-else class="flex items-center gap-2 bg-blue-50 rounded-xl px-4 py-2.5 border border-blue-100">
@@ -1850,7 +1854,8 @@ onMounted(async () => {
             <input type="radio" :value="v.id" v-model="tValidadorId" class="w-4 h-4 text-blue-600" />
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-gray-800">{{ v.nombre }}</p>
-              <p v-if="v.tienda_default?.nombre" class="text-xs text-gray-400">{{ v.tienda_default.nombre }}</p>
+              <p v-if="v.rol !== 'supervisor' && dondeEstaReceptor(v, Number(tDestinoId))" class="text-xs text-gray-400">{{ dondeEstaReceptor(v, Number(tDestinoId)) }}</p>
+              <p v-else-if="v.tienda_default?.nombre" class="text-xs text-gray-400">{{ v.tienda_default.nombre }}</p>
             </div>
             <span v-if="v.rol === 'supervisor'" class="rounded-full text-xs font-semibold px-2 py-0.5 bg-purple-100 text-purple-700 flex-shrink-0">Supervisor</span>
           </label>

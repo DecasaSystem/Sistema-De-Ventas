@@ -23,7 +23,9 @@ class CuentaPorPagarController extends Controller
     /** GET /api/finanzas/cuentas-por-pagar?estado=pendiente */
     public function index(Request $request)
     {
-        $q = CuentaPorPagar::with(['proveedor:id,nombre', 'categoria:id,nombre,icono', 'tienda:id,nombre', 'abonos'])
+        $con = ['proveedor:id,nombre', 'categoria:id,nombre,icono', 'tienda:id,nombre', 'abonos'];
+        if (\App\Support\Esquema::columna('cuentas_por_pagar', 'orden_compra_id')) $con[] = 'ordenCompra:id,numero';
+        $q = CuentaPorPagar::with($con)
             ->when($request->query('estado', 'pendiente') !== 'todas', fn ($q) => $q->where('estado', $request->query('estado', 'pendiente')))
             ->orderBy('fecha_vencimiento')->limit(200);
 
@@ -80,25 +82,7 @@ class CuentaPorPagarController extends Controller
         }
         $fecha = Carbon::parse($data['fecha_pago'] ?? Periodo::hoy()->toDateString())->toDateString();
 
-        DB::transaction(function () use ($f, $monto, $fecha, $data, $request, $saldo) {
-            Gasto::create([
-                'categoria_gasto_id'  => $f->categoria_gasto_id,
-                'cuenta_por_pagar_id' => $f->id,
-                'tienda_id'           => $f->tienda_id,
-                'proveedor_id'        => $f->proveedor_id,
-                'concepto'            => 'Pago factura ' . ($f->numero_factura ?: $f->concepto),
-                'monto'               => $monto,
-                'estado'              => Gasto::PAGADO,
-                'fecha_pago'          => $fecha,
-                'cubre_desde'         => $f->fecha_factura,
-                'cubre_hasta'         => $f->fecha_factura,
-                'metodo_pago'         => $data['metodo_pago'] ?? 'transferencia',
-                'comprobante_fotos'   => $data['comprobante_fotos'] ?? null,
-                'comprobante_url'     => $data['comprobante_fotos'][0] ?? null,
-                'registrado_por'      => $request->user()->id,
-            ]);
-            if ($monto >= $saldo - 0.5) $f->update(['estado' => 'pagada']);
-        });
+        DB::transaction(fn () => $f->registrarAbono($monto, $fecha, $data['metodo_pago'] ?? null, $data['comprobante_fotos'] ?? null, $request->user()->id));
 
         return response()->json($this->comoJson($f->fresh(['proveedor', 'categoria', 'tienda', 'abonos'])));
     }
@@ -112,7 +96,12 @@ class CuentaPorPagarController extends Controller
             throw ValidationException::withMessages(['estado' => ['Ya tiene abonos: anula primero los abonos en Gastos.']]);
         }
         Cierres::exigirAbierto(Periodo::mesDe($f->fecha_factura));
-        $f->update(['estado' => 'anulada', 'motivo_anulacion' => $data['motivo']]);
+        DB::transaction(function () use ($f, $data, $request) {
+            // La de una orden de compra: la OC deja de tenerla por facturada y se devuelve la
+            // corrección del costo promedio que hizo (ciclo de compras, 2026-12-22).
+            if ($f->orden_compra_id ?? null) \App\Services\Compras\CicloDeCompras::anularFactura($f, $request->user());
+            $f->update(['estado' => 'anulada', 'motivo_anulacion' => $data['motivo']]);
+        });
 
         return response()->json(['ok' => true]);
     }
@@ -125,6 +114,8 @@ class CuentaPorPagarController extends Controller
             'id'                 => $f->id,
             'proveedor_id'       => $f->proveedor_id,
             'proveedor'          => $f->nombreProveedor(),
+            'orden_compra_id'    => $f->orden_compra_id ?? null,
+            'orden_compra'       => ($f->orden_compra_id ?? null) ? $f->ordenCompra?->referencia() : null,
             'concepto'           => $f->concepto,
             'numero_factura'     => $f->numero_factura,
             'categoria_gasto_id' => $f->categoria_gasto_id,

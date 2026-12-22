@@ -199,7 +199,9 @@ class VarianteController extends Controller
         } else {
             // Todas las tiendas: el total de cada talla o tela, y dónde está.
             // Antes llegaban sin stock y en la vista global todas salían en 0.
+            // Solo tiendas abiertas, como el total del producto en Inventario.
             $filas = InventarioVariante::whereIn('variante_id', $variantes->pluck('id'))
+                ->whereIn('tienda_id', DB::table('tiendas')->where('activa', true)->select('id'))
                 ->get(['variante_id', 'tienda_id', 'cantidad_disponible', 'cantidad_reservada'])
                 ->groupBy('variante_id');
             $nombres = DB::table('tiendas')->pluck('nombre', 'id');
@@ -319,7 +321,7 @@ class VarianteController extends Controller
         // Quien maneja la Reserva crea variantes para la fábrica, que no es su tienda.
         if ($user->rol === 'vendedor' && ! $user->tienePermiso('acceso_reserva')) {
             $existeEnTienda = Inventario::where('producto_id', $productoId)
-                ->where('tienda_id', $user->tienda_default_id)
+                ->where('tienda_id', $user->tiendaDeTrabajo())
                 ->exists();
             if (!$existeEnTienda) {
                 return response()->json(['message' => 'El producto no existe en tu tienda.'], 403);

@@ -107,4 +107,37 @@ class InventarioOrdenStockTest extends TestCase
         $u = Usuario::first();
         $this->actingAs($u)->getJson('/api/inventario?tienda_id=todas&existencia=agotados')->assertJsonPath('total', 1);
     }
+
+    /**
+     * Caso del usuario (2026-12-22): "5 sofás, Unicentro 1, 5 disponibles…
+     * ¿dónde están los otros 4?". Estaban en una tienda cerrada: el total los
+     * sumaba y "En cada tienda" no los mostraba. Ahora el total es solo lo de
+     * las abiertas (lo mismo que el desglose) y lo de la cerrada sale aparte.
+     */
+    public function test_todas_no_suma_tiendas_cerradas_y_las_dice_aparte(): void
+    {
+        DB::table('tiendas')->insert(['id' => 3, 'nombre' => 'Circunvalar', 'activa' => false]);
+        DB::table('inventario')->insert([
+            ['producto_id' => 2, 'tienda_id' => 3, 'cantidad_disponible' => 4, 'cantidad_reservada' => 1, 'stock_minimo' => 0],
+            // Solo en la cerrada: en la vista global queda agotado.
+            ['producto_id' => 3, 'tienda_id' => 3, 'cantidad_disponible' => 2, 'cantidad_reservada' => 0, 'stock_minimo' => 0],
+        ]);
+
+        $u = Usuario::create(['nombre' => 'Jefa', 'email' => 'j@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+        $data = collect($this->actingAs($u)->getJson('/api/inventario?tienda_id=todas')->assertOk()->json('data'))
+            ->keyBy('producto.nombre');
+
+        $avioneta = $data['Avioneta'];
+        $this->assertSame(1, $avioneta['cantidad_disponible']);
+        $this->assertSame(1, $avioneta['stock_libre']);
+        $this->assertSame(1, collect($avioneta['por_tienda'])->sum('stock_libre'));
+        $this->assertSame([['tienda_nombre' => 'Circunvalar', 'cantidad_disponible' => 4, 'cantidad_reservada' => 1]],
+            collect($avioneta['en_cerradas'])->map(fn ($t) => collect($t)->only('tienda_nombre', 'cantidad_disponible', 'cantidad_reservada')->all())->all());
+
+        $this->assertSame(0, $data['Banca']['cantidad_disponible']);
+        $this->assertSame([], $data['Armonia']['en_cerradas']);
+
+        // Los filtros y el orden tampoco cuentan la cerrada.
+        $this->assertSame(['Banca'], $this->nombres('todas', '&existencia=agotados'));
+    }
 }

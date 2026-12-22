@@ -56,7 +56,7 @@ class GarantiaService
     /** Decide quien gestiona el taller o un supervisor (como las devoluciones). */
     public static function puedeDecidir(?Usuario $u): bool
     {
-        return $u && ($u->rol === 'supervisor' || (bool) $u->gestiona_produccion);
+        return (bool) $u?->puede('garantias.decidir');
     }
 
     /**
@@ -65,7 +65,7 @@ class GarantiaService
      */
     public static function puedeDecidirConPlata(?Usuario $u): bool
     {
-        return $u && $u->rol === 'supervisor';
+        return (bool) $u?->puede('garantias.decidir_con_plata');
     }
 
     // ── Reportar ─────────────────────────────────────────────────────────────
@@ -845,6 +845,7 @@ class GarantiaService
             // La tela se aparta sin frenar la garantía: si no alcanza, los
             // metros quedan en negativo y en Telas se ve que hay que comprar.
             ConsumoTelas::sincronizarItem($nuevo, $orden, false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarItem($nuevo, $orden);
         } else {
             self::apartar($nuevo, $tiendaId, $quien, "Reposición por garantía — orden {$orden->referencia}");
         }

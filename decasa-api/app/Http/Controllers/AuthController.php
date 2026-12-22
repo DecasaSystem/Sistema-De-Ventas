@@ -213,7 +213,17 @@ class AuthController extends Controller
             'tiene_pasos_produccion' => count($usuario->procesosQuePuedeTrabajar()) > 0,
             // Ver el taller: por permiso, o por llevar algún paso.
             've_produccion'      => $usuario->veProduccion(),
-            'tienda_default_id'  => $usuario->tienda_default_id,
+            // Las acciones de la tabla de permisos que tiene (App\Support\Permisos):
+            // la app pregunta `auth.puede('produccion.manejar')` en vez de
+            // repetir la regla. El servidor lo vuelve a mirar siempre.
+            'permisos'           => \App\Support\Permisos::deLaSesion($usuario),
+            // La tienda con la que trabaja HOY: la de su ficha o la que está
+            // cubriendo (Usuario::tiendaDeTrabajo). La app la usa en todo el
+            // día a día —Nueva orden, Inventario, Surtir, Traslado, Caja— sin
+            // saber de reemplazos. La de la ficha va aparte.
+            'tienda_default_id'  => $usuario->tiendaDeTrabajo(),
+            'tienda_ficha_id'    => $usuario->tienda_default_id,
+            'reemplazo'          => $this->reemplazoDeHoy($usuario),
             // Con qué cuentas alterna (hasta tres), en el orden en que las
             // agregó. Aquí viaja el QUIÉN; la sesión de los autorizados la
             // entrega aparte POST /auth/perfiles-alternos/sesiones.
@@ -253,7 +263,7 @@ class AuthController extends Controller
             'ver_valor'         => 'required_without:ver_valor_reserva|boolean',
             'ver_valor_reserva' => 'nullable|boolean',
         ]);
-        if (array_key_exists('ver_valor', $data) && $u->rol !== 'supervisor') {
+        if (array_key_exists('ver_valor', $data) && ! $u->puede('inventario.ver_valor')) {
             return response()->json(['message' => 'Solo los supervisores ven el valor del inventario.'], 403);
         }
 
@@ -432,6 +442,28 @@ class AuthController extends Controller
     }
 
     /** Con quiénes alterna, en orden, y si cada uno ya autorizó. */
+    /**
+     * Si hoy trabaja en otra tienda (reemplazo o apoyo), lo que la app dice en
+     * su franja de arriba: "Estás cubriendo a Paola en Norte hasta el 30/12".
+     * Un traslado no: es su tienda nueva, no algo de unos días.
+     */
+    private function reemplazoDeHoy(Usuario $usuario): ?array
+    {
+        $r = $usuario->movimientoDeHoy();
+        if (! $r || $r->tipo === \App\Models\TiendaReemplazo::TRASLADO) return null;
+
+        $r->loadMissing('tienda:id,nombre', 'reemplazaA:id,nombre');
+
+        return [
+            'id'            => $r->id,
+            'tipo'          => $r->tipo,
+            'tienda_id'     => (int) $r->tienda_id,
+            'tienda_nombre' => $r->tienda?->nombre,
+            'reemplaza_a'   => $r->reemplazaA?->nombre,
+            'hasta'         => $r->hasta?->toDateString(),
+        ];
+    }
+
     private function listaDeAlternos(Usuario $usuario): array
     {
         return $usuario->perfilesAlternos

@@ -33,6 +33,7 @@ import { piezasPorJuego, piezasDeOpcion, enJuegos, precioPieza } from '@/utils/j
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promoParaItem, rebajaDePromo, promosDelProducto, textoRebaja, textoHasta, textoAlcance } from '@/utils/promociones'
+import { avisarAlTestigo } from '@/utils/testigoPrecios'
 import { ArrowPathIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/solid'
 import { ArrowPathIcon as ArrowPathOutlineIcon, PhotoIcon, UserGroupIcon, BuildingStorefrontIcon, ArrowPathIcon as ConvertIcon, ExclamationTriangleIcon, PencilIcon, MapPinIcon, SwatchIcon, TruckIcon, CurrencyDollarIcon, PlusIcon, GiftIcon, ChevronDownIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import { getReceptores, crearConsulta } from '@/api/consultas'
@@ -52,6 +53,7 @@ import CampoOpciones from '@/components/common/CampoOpciones.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import FechaSugeridaTaller from '@/components/common/FechaSugeridaTaller.vue'
 import { confirmar } from '@/composables/useConfirmar'
+import { fechaCorta as fechaCortaCal } from '@/utils/calendario'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 
 const router = useRouter()
@@ -2006,6 +2008,28 @@ const notas                = ref('')
 // Fecha que el vendedor le prometió al cliente. Referencia para el supervisor,
 // que es quien pone la fecha de entrega real de cada ítem.
 const fechaSugeridaVendedor = ref('')
+// Para cuándo alcanza el taller (FechaSugeridaTaller) y si ya se confirmó prometer antes
+// (capacidad del taller, Fase 2 paso 5; 2026-12-22).
+const tallerSugerida        = ref(null)
+const fechaTallerConfirmada = ref('')
+const prometeAntesDelTaller = computed(() => {
+  const s = tallerSugerida.value
+  const f = fechaSugeridaVendedor.value
+  return !!(s && f && !separadoActivo.value && f < s.fecha)
+})
+
+/** Si la fecha es antes de lo que alcanza el taller, se pregunta una vez; queda anotado en la orden. */
+async function confirmarFechaDelTaller() {
+  if (!prometeAntesDelTaller.value) return true
+  const llave = `${fechaSugeridaVendedor.value}|${tallerSugerida.value.fecha}`
+  if (fechaTallerConfirmada.value === llave) return true
+  const ok = await confirmar(
+    `¿Prometer para el ${fechaCortaCal(fechaSugeridaVendedor.value)}? El taller alcanza para el ${fechaCortaCal(tallerSugerida.value.fecha)}: puede quedar atrasada. Si sigue, queda anotado en la orden.`,
+    { titulo: 'La fecha es antes de lo que alcanza el taller', boton: 'Prometer igual', tono: 'aviso' },
+  )
+  if (ok) fechaTallerConfirmada.value = llave
+  return ok
+}
 const esCompartida         = ref(false)
 const covendedorId         = ref(null)
 
@@ -3183,7 +3207,29 @@ async function revisarAntesDeCrear() {
   if (submitting.value || subiendoFactura.value || cooldown.value > 0) return
   modoGuardarBorrador.value = false
   if (!(await validarParaCrear())) return
+  if (!(await confirmarFechaDelTaller())) return
   mostrarResumen.value = true
+  // Por detrás: el servidor hace la misma cuenta y anota si no cuadra (utils/testigoPrecios).
+  avisarAlTestigo({
+    tiendaId:     tiendaId.value,
+    items:        items.value,
+    precioDe:     precioEfectivo,
+    descuento:    { modo: descuentoModo.value, valor: Number(descuentoInput.value) || 0 },
+    condicionado: { modo: descuentoCondModo.value, valor: Number(descuentoCondInput.value) || 0 },
+    anticipo: {
+      monto:  Number(anticipo_monto.value) || 0,
+      // Como anticipoPierdeDescuento: en dos medios, cada uno cuenta solo si lleva plata.
+      medios: pagoSplit.value
+        ? [
+            (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo.value : null,
+            Number(anticipo_monto.value) - (Number(anticipo_monto1_input.value) || 0) > 0 ? anticipo_metodo2.value : null,
+          ].filter(Boolean)
+        : [anticipo_metodo.value],
+    },
+    borrador:   modoGuardarBorrador.value,
+    costoEnvio: costoEnvio.value,
+    total:      valorTotal.value,
+  })
 }
 
 function confirmarYCrear() {
@@ -3445,6 +3491,8 @@ function armarPayload() {
       costo_envio:          costoEnvio.value,
       notas:                notas.value || undefined,
       fecha_sugerida_vendedor: separadoActivo.value ? undefined : (fechaSugeridaVendedor.value || undefined),
+      // Prometió antes de lo que alcanza el taller y lo confirmó: el servidor lo anota.
+      fecha_taller_sugerida: (prometeAntesDelTaller.value && !modoGuardarBorrador.value) ? tallerSugerida.value.fecha : undefined,
       es_separado:          separadoActivo.value || undefined,
       es_compartida:        esCompartida.value || undefined,
       tienda_abonada_id:    (tiendaAbonadaId.value && !esCompartida.value) ? tiendaAbonadaId.value : undefined,
@@ -5020,7 +5068,7 @@ onBeforeUnmount(() => {
                  se escoge aquí en vez de escribirlo otra vez. -->
             <ul
               v-if="productoCustomForm.unico && mostrarUnicos && unicosSugeridos.length"
-              class="absolute z-20 left-0 right-0 mt-1 bg-white border border-emerald-200 rounded-xl shadow-lg max-h-64 overflow-y-auto divide-y divide-gray-100"
+              class="mt-1 bg-white border border-emerald-200 rounded-xl max-h-64 overflow-y-auto divide-y divide-gray-100"
             >
               <li class="px-3 py-1.5 text-[11px] text-gray-400">Ya vendidos — escoge si es el mismo</li>
               <li
@@ -6859,7 +6907,7 @@ onBeforeUnmount(() => {
             :class="['input', !fechaSugeridaVendedor ? 'border-amber-300 bg-amber-50' : '']"
           />
           <AvisoDiaCerrado :fecha="fechaSugeridaVendedor" que="La entrega" @usar="f => fechaSugeridaVendedor = f" />
-          <FechaSugeridaTaller :muebles="mueblesParaElTaller" :fecha="fechaSugeridaVendedor" @usar="f => fechaSugeridaVendedor = f" />
+          <FechaSugeridaTaller :muebles="mueblesParaElTaller" :fecha="fechaSugeridaVendedor" @usar="f => fechaSugeridaVendedor = f" @sugerida="s => tallerSugerida = s" />
           <p v-if="fechaSugeridaVendedor" class="text-xs text-gray-500 mt-1">
             Esta queda como la fecha de entrega de la orden. Producción trabaja con ella.
           </p>

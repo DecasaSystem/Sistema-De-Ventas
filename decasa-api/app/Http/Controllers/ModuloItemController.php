@@ -277,11 +277,11 @@ class ModuloItemController extends Controller
 
     private function puedeRecargar(Usuario $usuario): bool
     {
-        return $usuario->rol === 'supervisor' || (bool) $usuario->recarga_telas;
+        return $usuario->puede('telas.recargar');
     }
 
     private function puedeDescontar(Usuario $usuario): bool
     {
-        return $usuario->rol === 'supervisor' || (bool) $usuario->acceso_telas;
+        return $usuario->puede('telas.descontar');
     }
 }

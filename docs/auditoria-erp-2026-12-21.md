@@ -22,13 +22,24 @@ decidir**, no como un error: en este proyecto casi siempre es una decisión del 
 
 | Fecha | Qué | Estado |
 |---|---|---|
-| 2026-12-21 | CI en GitHub: pruebas + build en cada subida (`.github/workflows/ci.yml`) | Hecho; no se pudo subir: la llave de este equipo no tiene el permiso `workflow` de GitHub |
+| 2026-12-21 | CI en GitHub: pruebas + build en cada subida (`.github/workflows/ci.yml`) | En `develop` (subido por el usuario con el permiso `workflow`) |
 | 2026-12-21 | Tiempo real solo desde el dominio de la app (`REVERB_ALLOWED_ORIGINS`) | En `develop` |
 | 2026-12-21 | Respaldo diario cifrado con AES-256 (`RESPALDO_CLAVE`) | En `develop`; falta poner la clave en Render |
 | 2026-12-21 | Quitar la librería `xlsx` (todo con exceljs) | En `develop` |
 | 2026-12-21 | Bitácora de auditoría general (Gestión → Auditoría) | En `develop`; trae migración (solo crea tabla) |
-| 2026-12-21 | Kardex: libro único del stock con saldo, documento y quién; revisión cada noche; pestaña en Inventario (§3.1, pasos 1, 3 y 4) | Hecho, sin subir; trae migración (crea tabla y anota el saldo de hoy) |
-| 2026-12-21 | Arreglo en la bitácora y el kardex: no perder lo pendiente si a mitad de la transacción se limpian las memorias o se deshace otra sub-transacción | Hecho, sin subir |
+| 2026-12-21 | Kardex: libro único del stock con saldo, documento y quién; revisión cada noche; pestaña en Inventario (§3.1, pasos 1, 3 y 4) | En `develop`; trae migración (crea tabla y anota el saldo de hoy) |
+| 2026-12-21 | Arreglo en la bitácora y el kardex: no perder lo pendiente si a mitad de la transacción se limpian las memorias o se deshace otra sub-transacción | En `develop` |
+| 2026-12-22 | Estados de la orden en una sola tabla (`EstadosOrden`) con vigilante en el modelo: en las pruebas frena, en producción avisa en el log (§3.5, órdenes) | En `develop`; sin migración |
+| 2026-12-22 | Estados del taller (`EstadosProduccion`) y de los surtidos (`EstadosSurtido`, `EstadosSurtidoTienda`) con el mismo vigilante (§3.5) | En `develop`; sin migración |
+| 2026-12-22 | Arreglo: la tela de una pieza para la Reserva no se descontaba al entrar a la Reserva (hallado al armar `EstadosProduccion`) | En `develop`; sin migración |
+| 2026-12-22 | Permisos en una tabla: `App\Support\Permisos` (acciones con su regla, registradas como Gates, `$u->puede()`, `auth.puede()` en la app); 39 sitios pasados, sin cambiar quién puede qué (§3.2) | En `develop`; sin migración |
+| 2026-12-22 | Motor de precios en el servidor: `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden en un solo sitio, y testigo en Nueva orden que anota `[precio-testigo]` si no cuadra (§4.1) | En `develop`; sin migración |
+| 2026-12-22 | Inicio con números por permisos: el negocio y las metas (Reportes), lo de quien vende, taller y despacho; cada número con la cuenta de su módulo (§4.16) | En `develop`; sin migración |
+| 2026-12-22 | **Fase 2, paso 1.** Existencias de materias primas: los materiales que se marquen llevan existencias con costo promedio y libro de movimientos; Compras las sube; Producción aparta la receta al mandar a fabricar y la descuenta al terminar (interruptor); entradas, salidas y conteos a mano (§4.6, §4.9) | En `develop`; **migración** `2026_12_22_000001_existencias_de_materiales` (solo agrega) |
+| 2026-12-22 | **Fase 2, paso 2.** Ciclo de compras: solicitud (la lista de siempre) → orden de compra con aprobación sobre un tope → recepción parcial o total que entra a existencias con costo → factura del proveedor emparejada con la OC y lo recibido (avisa si no cuadra) → la cuenta por pagar de Finanzas (una sola); historial de precios por material y evaluación de proveedores (§4.8) | En `develop`; **migración** `2026_12_23_000001_ciclo_de_compras` (solo agrega) |
+| 2026-12-22 | **Fase 2, paso 3.** Orden de producción (OP-N = cada pieza del taller) con hoja imprimible; al terminar se confirma lo que de verdad se gastó (eso es lo que se descuenta); costo real contra el estimado con aviso si pasa del 10 % (editable) e informe en Costos → Costo real | En `develop`; **migración** `2026_12_24_000001_orden_de_produccion_y_costo_real` (solo agrega) |
+| 2026-12-22 | **Fase 2, paso 4.** Reabastecimiento sugerido: "Sugerido para comprar" en Compras (bajo el mínimo o no alcanza, según el gasto del mes) que pasa a una OC; "Qué fabricar" para la Reserva en Producción; surtido sugerido por tienda desde la Reserva en Surtir. Nada se mueve solo | En `develop`; sin migración |
+| 2026-12-22 | **Fase 2, paso 5.** Capacidad del taller en piezas por semana por paso (ritmo real de 4 semanas, ajustable en Gestión → Ajustes); Nueva orden pide confirmar si se promete antes de lo que alcanza el taller y la orden lo anota | En `develop`; usa la misma migración del paso 3 (`ordenes.fecha_taller_sugerida`) |
 | — | Mudanza a Virginia, separar procesos, Redis, Sentry, cerrar Aiven | Lo hace el usuario en los paneles (Render, Aiven) |
 
 ---

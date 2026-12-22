@@ -32,7 +32,7 @@ class FacturacionElectronicaController extends Controller
 {
     public static function puedeFacturar(?Usuario $u): bool
     {
-        return $u && $u->activo !== false && ($u->rol === 'supervisor' || (bool) $u->facturacion);
+        return (bool) $u?->puede('facturacion.usar');
     }
 
     private function exigir(Request $request): Usuario

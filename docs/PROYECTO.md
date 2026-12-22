@@ -189,7 +189,7 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 
 | Ruta | Vista | Para qué |
 |---|---|---|
-| `/` | `DashboardView` | Inicio con accesos según permisos |
+| `/` | `DashboardView` | Inicio: números de lo que hace cada uno (§6.18) y accesos según permisos |
 | `/ordenes`, `/ordenes/:id`, `/ordenes/nueva`, `/ordenes/eliminadas` | `OrdenesView`, `OrdenDetalleView` (4.3k), `NuevaOrdenView` (6.2k), `OrdenesEliminadasView` | Ventas |
 | `/cotizaciones`, `/cotizaciones/:id` | `CotizacionesView`, `CotizacionDetalleView` | Cotizaciones |
 | `/clientes`, `/clientes/:id` | `ClientesView`, `ClienteDetalleView` | Clientes |
@@ -294,6 +294,70 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   quedó: deshacer la entrega lo quita exacto. Mientras tanto el conductor, la hoja de entrega
   y la hoja de ruta ya lo cobran en el saldo. Lo del mostrador o una entrega directa no
   cuenta como viaje. Todo en `AppServicesFleteDeViaje`.
+
+**Estados de la orden: una sola tabla (2026-12-22).** `App\Support\EstadosOrden`:
+`NOMBRES` (como en pantalla), `PASOS` (todo lo que el sistema puede hacer, por cualquier
+camino: entregas, Despacho, Devoluciones, Garantías, taller, cambio de producto) y `A_MANO`
+(lo que se pide desde el detalle con `PATCH /ordenes/{id}/estado`; antes estaba escrita
+dentro de `updateEstado` y copiada en `OrdenDetalleView`). `PASOS` salió de anotar cada
+cambio real mientras corría toda la suite y de leer lo que las pruebas no cubren (Despacho
+pone "en camino"). De `cancelado` no se sale.
+
+- **Vigilante:** `Orden` llama `EstadosOrden::vigilar` antes de guardar. Todo cambio de
+  `ordenes.estado` pasa por el modelo (no hay `DB::table('ordenes')` que lo toque): no
+  escribirlo de otra forma. Un paso que no está en `PASOS`: en las pruebas revienta
+  (`ESTADOS_ORDEN_ESTRICTO=true` en `phpunit.xml`); en producción se guarda igual y queda
+  en el log de Render como `[estado-orden]` con la línea del código que lo hizo
+  (`config('app.estados_orden_estricto')`, de fábrica `false`). Cuando el log lleve semanas
+  sin ese aviso, se pone `ESTADOS_ORDEN_ESTRICTO=true` en Render.
+- **Un camino nuevo que cambie el estado** se agrega a `PASOS` con su porqué; si una persona
+  lo pide a mano, también a `A_MANO` (`EstadosOrdenTest` exige que `A_MANO` esté dentro de
+  `PASOS`). Quién y cuándo lo cambió ya lo guarda la bitácora (`Auditable`).
+- El detalle (`GET /ordenes/{id}`) manda `estados_a_mano`; la pantalla lo usa para el menú
+  de "Cambiar estado" y deja su copia solo para una respuesta de un servidor viejo.
+- **Taller y surtidos, igual (2026-12-22):** `EstadosProduccion` (`produccion.estado`),
+  `EstadosSurtido` y `EstadosSurtidoTienda`, con el mismo vigilante (base `TablaDeEstados`,
+  un solo interruptor `ESTADOS_ORDEN_ESTRICTO`; en el log salen como `[estado-produccion]`,
+  `[estado-surtido]`, `[estado-surtido_tienda]`). Las tablas salieron igual que la de órdenes:
+  anotando cada cambio real con toda la suite. `EstadosTallerYSurtidosTest` revisa que tengan los
+  mismos estados que los ENUM de la base: un estado nuevo en una migración va también en su tabla.
+- **Lo que el vigilante no ve** (consultas `Modelo::where()->update()`, no pasan por el modelo):
+  las cancelaciones de piezas en bloque (`CancelacionDeOrden`, Devoluciones, cancelar lo que
+  falta en `OrdenController`), todas filtrando que no esté cancelada ni entregada, y
+  `Produccion::moverFechaCompromiso` (retrasado → en proceso). Están dentro de la tabla. El
+  cierre del surtido (`SurtidoController::recalcularEstadoSurtido`) ya pasa por el modelo.
+- **El cambio a mano de una pieza** (`PATCH /produccion/{id}`) deja escoger cualquier estado
+  desde cualquiera; no se cerró (es decisión del usuario). Lo que no está en la tabla sale en el log.
+
+**Motor de precios** (2026-12-22, auditoría ERP §4.1). El precio de una venta lo calculaba solo
+Nueva orden y mandaba el precio ya rebajado; eso ya causó el bucle de la firma. Ahora la misma
+cuenta está en el servidor, en un solo sitio: `App\Services\Precios\MotorDePrecios`, que se pide
+con `POST /api/precios/cotizar` (`PrecioController`; quien tiene Nueva orden, Cotizaciones u
+Órdenes; solo calcula, no guarda ni aparta).
+- **Qué recibe:** la tienda de la venta y cada línea (producto, cantidad, opciones o tela, juego o
+  pieza, fabricar, personalizado, restauración, obsequio, esperando precio, tienda de donde sale, el
+  precio si no es del catálogo y el descuento del producto en pesos o %), más el descuento al total,
+  el 5 % por efectivo, el anticipo con sus medios, si es borrador y el flete.
+- **Qué devuelve:** por línea, el precio de lista, la promoción que le toca y cuánto rebaja, el
+  descuento, el precio final y `enviar` (cantidad y precio en piezas, `descuento_unitario`,
+  `descuento_pct`, `promocion_id`, como los guarda `OrdenController::store`); y los totales.
+- **Las reglas son las de la pantalla**, paso por paso (cada una dice de qué función salió):
+  precio de la versión (completo, en 0 = el del producto; varias opciones suman), de la tela o del
+  producto; pieza suelta con su precio propio o el juego repartido hacia abajo al centavo; la
+  promoción de la versión gana a la del producto y entre iguales la que más rebaja; solo las de la
+  tienda de la venta, con su alcance (existencia, fabricar, pieza puntual con cupo); el descuento
+  del producto va sobre lo que deja la promoción; el descuento al total y el 5 % nunca pasan de la
+  base; con anticipo en tarjeta, Addi u "otro" el 5 % no se da (salvo borrador o algo esperando
+  precio); el flete va entero al final.
+- **Lo ya pactado se respeta:** una línea de un borrador o una cotización guardados (`sin_promo` +
+  `precio`) va con su precio y su promoción, sin volver a mirar el catálogo.
+- **Testigo:** al abrir el resumen de Nueva orden, la pantalla manda por detrás el carrito y sus
+  propias cifras (`utils/testigoPrecios.js`); si no cuadran, el servidor lo anota en el log como
+  `[precio-testigo]` con todo el detalle. El vendedor no ve nada distinto. Cuando el log lleve
+  semanas limpio, Nueva orden (y después cotizaciones, Editar orden y Elena) pueden pedir el precio
+  al motor en vez de calcularlo.
+- Pruebas en `MotorDePreciosTest` (cifras sacadas a mano de las funciones de la pantalla). **Si una
+  cambia, cambió una regla de plata: preguntar antes.**
 
 ### 6.2 Cotizaciones
 `CotizacionController`. Propuestas que **no** reservan stock, no crean
@@ -548,6 +612,10 @@ descontar).
 - **Surtido** (`SurtidoController`): fábrica → tiendas. Lo crea quien tenga
   `acceso_surtir`; lo validan vendedores de la tienda destino (aceptar/rechazar).
   Recomendaciones de surtido, remisión en PDF, surtidos programados (job).
+  Desde 2026-12-22 (Fase 2 paso 4) las recomendaciones no listan la fábrica, cada producto dice
+  cuánto hay libre en la Reserva, "+" agrega lo que falta (hasta lo que hay) y cada tienda tiene
+  **Pasar al surtido desde la Reserva**: arma el surtido desde la fábrica con lo que le falta y esa
+  tienda escogida. Una persona lo revisa y lo manda; nada se mueve solo.
 - **Traslado** (`TrasladoController` + `MovimientoTraslado`): entre tiendas, con
   tela. Supervisor lo ejecuta en el acto; otros quedan pendientes de aceptar;
   pueden programarse (job `EjecutarTrasladoProgramado`).
@@ -636,6 +704,10 @@ descontar).
   (metros por producto; interruptor `telas_consumo_activo`).
 - `ConsumoTelas`: al mandar al taller un producto tapizado con tela del
   catálogo, aparta metros (`tela_reservas`); al terminar descuenta; al cancelar suelta.
+  "Terminar" es pasar a listo o entregado (gancho de `Produccion`) y, en una pieza para la
+  Reserva, entrar a la Reserva (`depositarEnReserva` lo descuenta él: va de "en proceso" a "en la
+  Reserva" sin pasar por listo; hasta el 2026-12-22 la tela se quedaba apartada). Lo que entra a
+  Prefabricados suelta la tela en vez de descontarla.
 - **Módulos clonados** (`PersonalizacionController`, `ModuloItemController`):
   la empresa crea "Espumas", "Hilos"… a partir de la plantilla Telas, con los
   mismos permisos (`modulo_items`).
@@ -647,7 +719,7 @@ descontar).
 - Cada ítem que se fabrica crea una `produccion` con **pasos** según los
   `tipos_proceso` configurables (ebanistería, tapizado, laca, costura,
   despacho…). Estados de producción: `pendiente, en_proceso, listo, retrasado,
-  entregado, cancelado, pendiente_despachador, en_reserva`; pasos:
+  entregado, cancelado, pendiente_despachador, en_reserva` (por dónde se pasa: `EstadosProduccion`, §6.1); pasos:
   `pendiente, en_proceso, completado`.
 - Encargados por proceso (`proceso_trabajadores`), opcionalmente separados por
   **línea** (restauración vs mueble nuevo).
@@ -674,6 +746,35 @@ descontar).
 - Cuando todas las producciones de una orden quedan `listo` → `listo_entrega`.
 - Permisos: `acceso_produccion` (ver tablero), `gestiona_produccion` (mover),
   o tener pasos asignados. Job diario marca retrasos.
+- **Orden de producción, consumo real y costo real** (auditoría ERP, Fase 2 paso 3; usuario
+  2026-12-22; migración `2026_12_24_000001_orden_de_produccion_y_costo_real`, solo agrega).
+  Cada pieza del taller es una **OP** (`OP-{id}`, sin tabla nueva): chip en la tarjeta de
+  Producción que abre la hoja (datos, especificaciones, materiales de la receta × cantidad,
+  pasos) y **Imprimir** (`GET /produccion/{id}/orden-produccion/pdf`, sin plata). Cuando el
+  taller termina, "Mis pasos" pregunta **¿Qué se gastó?** (`ConsumoRealHoja`): la receta viene
+  llena, se corrige y se agregan materiales que no estaban; eso se guarda en
+  `produccion_consumos` y es lo que se descuenta (`ConsumoMateriales::ajustarAlConsumoReal`:
+  si ya se había descontado, mueve solo la diferencia con `consumo`/`devolucion`). Costo real =
+  materiales reales (promedio de existencias o precio del catálogo) + mano de obra de la receta
+  + indirectos (`AjustesCostos`, sin desperdicio); el estimado es el costo congelado del renglón
+  de la orden o el de la ficha. Si el real pasa al estimado en más del % de
+  `produccion_alerta_costo_pct` (10 de fábrica) llega `costo_real_alto` (grupo Costo real) a los
+  supervisores y a quien tiene Costos; Costos → **Costo real** compara por producto y pieza por
+  pieza. Regla en `Services/Produccion/OrdenDeProduccion`; permisos `produccion.consumo` y
+  `produccion.ver_costo`. No pide consumo: restauración/retapizado sin receta, piezas canceladas
+  o que entraron a Prefabricados. Con el descuento automático apagado, lo gastado solo cuenta
+  para el costo.
+- **Qué fabricar para la Reserva** (Fase 2 paso 4, 2026-12-22, sin migración): botón en
+  Producción (`GET /produccion/sugerido`, `Services/Reabastecimiento::fabricar`): lo que se vende
+  y no alcanza para 4 semanas (`QueFabricar`) más lo que está bajo el mínimo de la fábrica;
+  "Mandar a producir" abre Producir con el producto y la cantidad. Nada se fabrica solo.
+- **Capacidad del taller** (Fase 2 paso 5, 2026-12-22): Gestión → Ajustes → Capacidad del taller
+  (`GET/PUT /taller/capacidad`, supervisor) pone las piezas por semana de cada paso; sin cifra va
+  el ritmo real de 4 semanas (`PlantillasTaller::capacidad`/`esperaPorPaso`,
+  `configuracion.capacidad_taller`). De ahí sale "El taller alcanza para el…" de Nueva orden.
+  Si el vendedor promete antes, al crear la orden se le pide confirmar y la orden guarda
+  `ordenes.fecha_taller_sugerida` con una nota del sistema en su chat; el detalle lo dice debajo
+  de la fecha prometida. Solo avisa: no frena la venta.
 
 ### 6.8b Carga de trabajo (órdenes + taller)
 `CargaTrabajoController` (`GET /api/carga-trabajo?tienda_id=`), `Services/CargaDeTrabajo`,
@@ -1288,6 +1389,31 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
     todo en una transacción; las fichas se enlazan con `camposAlVincular` (toman nombre y foto del
     producto). Solo productos nuevos: cambiar el precio de uno que ya existe sigue en Inventario.
 
+**Existencias de materias primas** (2026-12-22, auditoría ERP Fase 2; Costos → Materiales →
+Existencias). Decisiones del usuario: solo llevan existencias los materiales que se marquen
+(`materiales.lleva_existencias`); el costo es el **promedio ponderado** de lo comprado
+(`costo_promedio`; las recetas siguen con `precio_unitario`, el de la última factura); Telas y los
+módulos clonados de Telas siguen aparte; y el taller descuenta solo, con interruptor.
+- **Una sola puerta:** `Services/Materiales/MovimientoMaterial` (entrada, salida, conteo, consumo).
+  Cada movimiento queda en `material_movimientos` con su costo, el saldo y el promedio que dejó.
+  Las existencias pueden quedar en negativo (falta comprar o contar); nunca frenan una venta.
+- **Compras:** marcar comprada una compra enlazada a un material que lleva existencias le entra la
+  cantidad con costo = precio ÷ cantidad (`CompraController::marcarComprado`).
+- **Producción** (`Services/Materiales/ConsumoMateriales`, la misma idea que `ConsumoTelas`, con
+  sus mismos ganchos): al mandar al taller (orden confirmada o editada, "Producir" para la Reserva) se
+  **aparta** (`materiales.apartado`, `material_reservas`) lo que dice la receta × cantidad; al
+  terminar (listo, entregado o entra a la Reserva) se **descuenta**; si se cancela o entra a
+  Prefabricados, se **suelta**. La receta es la de `CostoDeItem` (congelada en el renglón o la de la
+  medida vendida o la general; el promedio de varias no cuenta). Solo renglones enlazados a un
+  material que lleva existencias; la mano de obra no. Un cambio de tela (retapizar) no aparta.
+- **Interruptor** `configuracion.materiales_consumo_auto` (de fábrica apagado; lo cambia un
+  supervisor). Apagarlo suelta lo apartado; prenderlo no aparta lo que ya estaba en el taller.
+  Entradas, salidas y conteos a mano funcionan siempre (salida y conteo piden motivo).
+- **API:** `GET /materiales/existencias`, `PATCH /materiales/{id}/existencias` (llevarlas o no y el
+  mínimo; no se dejan de llevar con material apartado), `GET|POST /materiales/{id}/movimientos`,
+  `PUT /materiales/consumo-automatico`. Quien maneja Materiales (`acceso_costos` o ebanista).
+- Tests en `ExistenciasDeMaterialesTest`.
+
 ### 6.12 Chat de IA (asistente)
 `AgentChat.vue` → `POST /agent/chat`. GPT-4o con tools sobre los datos reales:
 fichas, comisiones, inventario, variantes, telas, promociones, órdenes, producción,
@@ -1591,8 +1717,66 @@ firmaba para lo que no está en el catálogo, ahora en el sistema. `Support/Decl
 
 ### 6.17 Proveedores y compras
 `ProveedorController` (libreta; crear/editar con `acceso_proveedores`, borrar
-supervisor). `CompraController`: lista de "hay que comprar", marcar comprado con
+supervisor; desde el 2026-12-22 cada proveedor lleva `dias_credito`, "días para pagarle").
+`CompraController`: lista de "hay que comprar", marcar comprado con
 costo y factura (`acceso_compras`, sin excepción para supervisor).
+
+**Ciclo de compras** (2026-12-22, auditoría ERP Fase 2 paso 2; migración
+`2026_12_23_000001_ciclo_de_compras`, solo agrega). Pantalla Compras con tres pestañas:
+Por comprar · Órdenes · Historial. Toda la regla vive en `Services/Compras/CicloDeCompras`
+(una sola puerta); `OrdenCompraController` solo valida y responde.
+
+- **Solicitud = la lista de siempre** (`compras`). Se marcan varias y "Pasar N a orden de
+  compra" arma una OC con ellas (`compras.orden_compra_id`). Lo chico de contado se sigue
+  marcando "Ya lo compré" como antes. Una solicitud que ya está en una OC no se marca
+  comprada ni se borra a mano (422): la cierra la OC.
+- **Orden de compra** (`ordenes_compra`, `orden_compra_items`; número OC-N con
+  `lockForUpdate`): proveedor de la libreta o escrito, fecha de entrega, días para pagar
+  (del proveedor por defecto), renglones con material de Costos o texto libre, cantidad y
+  precio pactado. "+ N bajo el mínimo" sugiere los materiales con existencias por debajo del
+  mínimo (pide `ceil(mínimo × 2 − libre)`).
+- **Aprobación:** si el total pasa del tope (`configuracion.compras_tope_aprobacion`, de
+  fábrica $2.000.000, se cambia en la misma pantalla) queda `por_aprobar` y aprueba un
+  supervisor (`Permisos` → `compras.aprobar`). "No aprobar" la anula con motivo y las
+  solicitudes vuelven a la lista. Estados: por_aprobar → aprobada → parcial → recibida, o
+  cerrada (con lo que llegó, motivo obligatorio) / anulada (solo si no llegó nada ni hay factura).
+- **Mandar al proveedor:** texto armado para WhatsApp (`wa.me`) y marca `enviada_at`.
+- **Recepción** (`recepciones_compra`, parcial o total): cada renglón con material que lleva
+  existencias entra con `MovimientoMaterial::entrada` (`recepcion_compra_id`). Costo de
+  entrada: el de la factura si llegó con la mercancía; si no, el ya facturado o el pactado.
+  Se puede recibir de más (queda como aviso). Al llegar todo (o cerrarla) las solicitudes
+  quedan "comprado" **sin precio**: la plata va por la factura, así Finanzas no cuenta doble
+  (`FuenteGastos` no cuenta compras con `orden_compra_id`).
+- **Factura del proveedor** = una `cuentas_por_pagar` (la misma de Finanzas, con
+  `orden_compra_id`, concepto "OC-N · proveedor", categoría "Insumos de taller") + sus
+  renglones (`factura_proveedor_items`). Vence en fecha de factura + días de crédito; de
+  contado queda pagada ahí mismo (`CuentaPorPagar::registrarAbono`, el mismo de Finanzas). Se
+  paga desde Finanzas → Por pagar. Exige el mes abierto en Finanzas.
+- **Cuadre de tres vías:** si la factura no cuadra con la OC o con lo recibido (precio fuera de
+  max($0,5; 0,5 %), cantidad facturada distinta de la recibida) responde 409 con la lista
+  (`DiferenciasEnFactura`) y la pantalla pregunta "Corregir / Guardar igual"
+  (`confirmar_diferencias`). El detalle de la OC muestra los avisos vivos (`cuadre`).
+- **Factura después de la mercancía con otro precio:** corrige el costo promedio con un
+  movimiento `ajuste_costo` (cantidad 0, `costo_unitario` = diferencia por unidad) solo sobre
+  lo que sigue en existencias (`MovimientoMaterial::ajusteDeCosto`). Anular la factura en
+  Finanzas devuelve lo facturado en la OC y deshace el ajuste (`deshacerAjusteDeCosto`).
+- **Precio en las recetas:** casilla en cada factura, solo con `compras.precio_en_recetas`
+  (Costos o ebanista; `PrecioDeMaterial::aplicar`). Las existencias siempre toman el costo.
+- **Historial de precios** por material (`GET /compras/materiales/{id}/precios`, factura por
+  factura) y **evaluación de proveedores** de 12 meses (`GET /compras/proveedores/evaluacion`):
+  % a tiempo (las abiertas vencidas cuentan como tarde), cuánto se alejó la factura del precio
+  pactado, y cuánto subió su precio de cada material (primera vs última factura).
+- **Avisos** (grupo `compras` de `TiposNotificacion`): `compra_por_aprobar` a los
+  supervisores (urgente), `compra_aprobada` y `compra_recibida` a quien la creó; abren
+  `/compras?oc=N`.
+- Rutas en `routes/api.php` dentro de `permiso:acceso_compras` (`/compras/ordenes…`,
+  `/compras/ajustes`, `/compras/materiales`). Tests en `CicloDeComprasTest`.
+- **Sugerido para comprar** (Fase 2 paso 4, 2026-12-22, sin migración): tarjeta arriba de "Por
+  comprar" (`GET /compras/sugerido`, `Services/Reabastecimiento::materiales`). Sale lo que lleva
+  existencias y está bajo el mínimo o no alcanza para lo apartado, contando lo que ya viene en
+  OC abiertas. Cuánto pedir = gasto de los últimos 30 días + mínimo (sin gasto, 2 × mínimo) −
+  libre − en camino. Con las casillas se pasa a una OC: los renglones llegan llenos con el
+  último precio y, si todos tienen el mismo último proveedor, se escoge solo.
 
 ### 6.18 Reportes y estadísticas
 `ReporteController` (ventas, vendedores, productos top, pendientes, interesados,
@@ -1607,6 +1791,24 @@ tienda (Reportes → Ventas y su Excel, cobranza del panel y su gráfico, cobros
 Tiendas, cobrado y flujo de caja de Finanzas, asistente) va
 `Orden::ESTADOS_FUERA_DE_LO_COBRADO`: el anticipo de una cancelada cuenta el día
 que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
+
+**Números del Inicio** (2026-12-22, auditoría ERP §4.16). `GET /api/inicio/indicadores`
+(`InicioController` → `Services/IndicadoresInicio`) y `components/inicio/IndicadoresInicio.vue`
+encima de los accesos. Solo lee. Cada número sale de la cuenta de su módulo, no de una propia:
+vendido como Estadísticas (sin canceladas ni flete), cobrado como Reportes → Ventas (por fecha del
+pago, con las canceladas), por cobrar con `Cartera::de`, atrasadas con `Orden::atrasadas` +
+`visiblesPara`, la meta con `ComisionController::avanceDeMetas` (lo del 50 % pagado; se guarda 5
+minutos en caché porque es la cuenta de Bonificaciones) y las cotizaciones por vencer con la regla del
+aviso diario (3 días). Secciones por permisos, no por rol:
+- **El negocio** (vendido, cobrado, por cobrar, atrasadas) y **Metas del mes** de todas las tiendas:
+  quien ve Reportes (`reportes.ver`).
+- **Lo tuyo**: quien vende (Nueva orden o Cotizaciones). Sus cotizaciones por vencer; si no ve
+  Reportes, además la meta de su tienda, atrasadas, para entregar esta semana y por cobrar (lo de su
+  tienda, como Cartera).
+- **Taller** (`produccion.ver`): piezas atrasadas, sin arrancar y el paso con más piezas ahora.
+- **Despacho** (`acceso_despacho`): listas para entregar, rutas de hoy y devoluciones sin decidir.
+"Ocultar números" los esconde en ese aparato (`localStorage`). Tests en `IndicadoresInicioTest`.
+Un número nuevo del Inicio sale de la cuenta que ya tiene su módulo; si no hay, primero se hace ahí.
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,
@@ -1779,6 +1981,55 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
 ---
 
 ## 7. Usuarios, roles y permisos
+
+- **Reemplazos y apoyos: la tienda con la que trabaja hoy (2026-12-22).** Trabajadores →
+  ficha → "Va a otra tienda": **cubre a alguien** (`tienda_reemplazos.tipo = reemplazo`, el
+  mismo renglón de Bonificaciones → Reemplazos, que ya no hay que poner a mano) o **va a
+  apoyar** (`apoyo`, tipo nuevo, sin columna nueva: solo cambia la tienda, nunca la
+  bonificación; `TiendaReemplazo::queSolapan` y `scopeQueCuentan` lo dejan fuera). Fecha de
+  regreso obligatoria; "Cambiar fechas", "Ya volvió" (cierra ayer) y "Quitar". Lo registra
+  quien puede administrar a esa persona (`RangoDeUsuarios`); no a supervisores ni
+  independientes. Rutas `GET|POST /usuarios/{id}/reemplazos`, `PATCH|DELETE …/{rid}`,
+  `POST …/{rid}/ya-volvio`, `GET /usuarios/reemplazos/equipo` (`UsuarioReemplazoController`,
+  que llama `ComisionController::registrarMovimiento` / `editarMovimiento` / `quitarMovimiento`).
+  Aviso `reemplazo_asignado` (grupo "Reemplazos") a quien va, a quien cubre y a la tienda.
+  - **`tienda_default_id` (la ficha) no se toca.** `Usuario::tiendaDeTrabajo()` = la tienda de
+    un movimiento vigente hoy en Bogotá (reemplazo, traslado o apoyo), si no, la ficha. Al día
+    siguiente del regreso vuelve sola. Para consultas: `Usuario::trabajanHoyEn($tienda)`.
+  - **Usan la tienda de hoy:** visibilidad, cobrar, editar y entregar órdenes (`Orden`), venta
+    digital (`tienda_vendedor_id` al crear), inventario y stock por variante (`QuienMueveStock`,
+    Kardex, Productos), Traslado, Surtir (lista de receptores con `trabaja_aqui` /
+    `tienda_hoy_nombre`), Caja, Cartera, Citas, Visitas, Clientes, Redes, chat de la orden,
+    facturadores de la tienda y `/auth/me` (`tienda_default_id` = la de hoy; `tienda_ficha_id`
+    y `reemplazo` aparte; la app pinta la franja "Estás cubriendo a…" con `AvisoReemplazo`).
+  - **Siguen con la ficha:** reportes y estadísticas por tienda (historial), Usuarios, Tiendas,
+    rentabilidad y el asistente de IA (`AgentService`).
+  - Lo que se le mandó a quien está cubierto (surtidos y traslados por aceptar) también lo
+    acepta quien lo cubre hoy en esa tienda (`TiendaReemplazo::puedeValidar` / `dondeValida`);
+    no se reasignan filas.
+  - Reasignar una orden a quien está cubriendo: cuenta para la tienda donde estaba **el día de
+    la venta** (`Orden::tiendaDelVendedorEnLaFecha`), no la de hoy.
+  - Registrar un pago estando de reemplazo: la caja que viene escogida es la de donde está.
+
+- **Tabla de acciones (2026-12-22): `App\Support\Permisos`.** Cada acción tiene clave
+  (`produccion.manejar`, `cambios_plata.aprobar`, `orden.cobrar`…), lo que ve la gente, quién
+  la hace en palabras y, si aplica, sobre qué registro (`Orden`). Cada módulo por persona es
+  además la acción `modulo.<columna>` (lee `tienePermiso`). Se pregunta con
+  `$usuario->puede('produccion.manejar')` / `puede('orden.cobrar', $orden)`; cada acción está
+  registrada como Gate (`$u->can(...)`, `Gate::allows(...)`). Una clave que no existe revienta.
+  La sesión (`/auth/me`, login) manda `permisos` = las acciones sin registro que tiene la
+  persona, y la app pregunta `auth.puede('telas.recargar', respaldo)` (el respaldo es la regla
+  de antes para una sesión guardada sin la lista).
+  - **No cambió quién puede qué:** cada regla es la que estaba copiada en su sitio;
+    `PermisosTest` las compara con las expresiones de antes en ~1.200 combinaciones de rol y
+    marcas. 39 sitios ya preguntan a la tabla (Producción, Carga de trabajo, Procesos, Roles,
+    Auditoría, Devoluciones, Garantías, Facturación, Telas, Prefabricados, valor del
+    inventario, saldo a favor, reasignar vendedor, cambios de plata).
+  - **Los módulos por persona no se movieron:** qué trae cada rol y lo que se agrega o quita
+    sigue en `ModulosDeVenta` / `roles.modulos_venta` / `usuarios.modulos_ajustados`.
+  - **Una regla de "quién puede" nueva va en la tabla**, nunca otra comparación de rol suelta.
+    Quedan ~110 comparaciones de rol por pasar; muchas no son permisos sino alcance de datos
+    ("el vendedor ve su tienda"), que se quedan donde están.
 
 - `usuarios.rol` (string) — sincronizado vía `rol_id` con `Rol::rolEnElCodigo()`: en
   los roles de fábrica (`Rol::CLAVES_DE_FABRICA`: vendedor, supervisor, conductor,

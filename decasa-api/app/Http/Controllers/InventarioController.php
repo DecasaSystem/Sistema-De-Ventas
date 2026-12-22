@@ -308,7 +308,7 @@ class InventarioController extends Controller
         // (antes multiplicaba todo por el precio base: una cama de 1.60 valía
         // como la de 1.40). La pantalla no lo pide: son 3 consultas más.
         // La plata del inventario es solo para el supervisor (dueño, 2026-11-06).
-        $conValor = $request->boolean('con_valor') && $request->user()?->rol === 'supervisor';
+        $conValor = $request->boolean('con_valor') && (bool) $request->user()?->puede('inventario.ver_valor');
 
         if ($tiendaId === 'todas') {
             return $this->inventarioTodas($search, $categoria, $perPage, $orden, $existencia, $conValor);
@@ -394,8 +394,16 @@ class InventarioController extends Controller
      */
     private function inventarioTodas($search = null, $categoria = null, $perPage = 20, $orden = null, $existencia = null, bool $conValor = false)
     {
+        // Solo las tiendas abiertas, como el desglose "En cada tienda", el total de
+        // la categoría y la plata. Antes el total sumaba también las cerradas
+        // (Circunvalar): salía "5 sofás, 5 disponibles" con solo "Unicentro 1"
+        // debajo, y los otros 4 no se veían en ningún lado ni se podían vender.
+        // Lo que quedó en una cerrada se dice aparte (`en_cerradas`).
         $query = DB::table('productos')
-            ->leftJoin('inventario', 'inventario.producto_id', '=', 'productos.id')
+            ->leftJoin('inventario', function ($j) {
+                $j->on('inventario.producto_id', '=', 'productos.id')
+                  ->whereIn('inventario.tienda_id', DB::table('tiendas')->where('activa', true)->select('id'));
+            })
             ->where('productos.activo', true)
             ->select(
                 'productos.id as producto_id',
@@ -453,14 +461,15 @@ class InventarioController extends Controller
         // preguntarlo producto por producto serían 20 viajes a la base.
         $idsPagina = collect($pagina->items())->pluck('producto_id')->all();
         $desglose  = $this->stockPorTienda($idsPagina);
+        $cerradas  = $this->stockPorTienda($idsPagina, false);
         $valores   = $conValor ? $this->valoresDe($idsPagina, null) : null;
 
         return response()->json($pagina
-            ->through(function ($inv) use ($desglose, $valores) {
+            ->through(function ($inv) use ($desglose, $cerradas, $valores) {
                 $disp = (int) $inv->cantidad_disponible;
                 $res  = (int) $inv->cantidad_reservada;
                 $porTienda = $desglose[$inv->producto_id] ?? [];
-                $extra = [];
+                $extra = ['en_cerradas' => $cerradas[$inv->producto_id] ?? []];
                 if ($valores !== null) {
                     $v = $valores[$inv->producto_id] ?? ['valor' => 0.0, 'por_tienda' => []];
                     $extra['valor'] = $v['valor'];
@@ -523,14 +532,17 @@ class InventarioController extends Controller
      * Ordenado de mayor a menor stock libre, que es el orden en que le sirve a
      * quien busca de dónde sacar el producto.
      */
-    private function stockPorTienda(array $productoIds): array
+    private function stockPorTienda(array $productoIds, bool $abiertas = true): array
     {
         if (empty($productoIds)) return [];
 
+        // $abiertas = false: lo que quedó en tiendas cerradas. No cuenta en el
+        // total (no se puede vender desde ahí), pero se muestra para que no se
+        // pierda de vista.
         return DB::table('inventario as inv')
             ->join('tiendas as t', 't.id', '=', 'inv.tienda_id')
             ->whereIn('inv.producto_id', $productoIds)
-            ->where('t.activa', true)
+            ->where('t.activa', $abiertas)
             // Solo donde hay algo. Casi todo producto tiene fila en las seis
             // tiendas, así que listar los ceros llenaría la tarjeta de ruido
             // justo cuando lo que se busca es de dónde traerlo.
@@ -683,7 +695,7 @@ class InventarioController extends Controller
         ]);
 
         $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tienda_default_id != $data['tienda_id']) {
+        if ($user->rol === 'vendedor' && $user->tiendaDeTrabajo() != $data['tienda_id']) {
             abort(403, 'Solo puedes quitar stock de tu propia tienda.');
         }
 
@@ -759,7 +771,7 @@ class InventarioController extends Controller
 
     public function movimientos(Request $request, int $productoId)
     {
-        $tiendaId = $request->user()->tienda_default_id;
+        $tiendaId = $request->user()->tiendaDeTrabajo();
 
         if ($request->user()->rol === 'supervisor' && $request->query('tienda_id')) {
             $tiendaId = (int) $request->query('tienda_id');
@@ -889,9 +901,14 @@ class InventarioController extends Controller
         // que no hay nada": la pantalla comparaba el apartado de Norte con la
         // lista (vacía) de la tienda de quien miraba, y concluía que no había
         // nada. Ahora, cuando el detalle se recorta, se dice.
-        $tiendaDetalle = $usuario->rol === 'supervisor'
+        // Quien maneja la Reserva ve el detalle de la fábrica (usuario,
+        // 2026-12-22: "ver los reservados y las órdenes, como en Inventario").
+        $fabricaId     = Tienda::where('es_fabrica', true)->value('id');
+        $veLaFabrica   = $fabricaId && $tiendaPedida === (int) $fabricaId
+            && $usuario->tienePermiso('acceso_reserva');
+        $tiendaDetalle = ($usuario->rol === 'supervisor' || $veLaFabrica)
             ? $tiendaPedida
-            : (int) $usuario->tienda_default_id;
+            : (int) $usuario->tiendaDeTrabajo();
 
         $detalleLimitado = $tiendaDetalle !== $tiendaPedida;
         $tiendaId        = $tiendaDetalle;
@@ -982,8 +999,18 @@ class InventarioController extends Controller
             ->when($tiendaPedida, fn ($q) => $q->where('tienda_id', $tiendaPedida))
             ->sum('cantidad_reservada'), "lo apartado por tapizado del producto {$productoId}");
 
+        // En la fábrica no solo apartan las órdenes: un surtido pendiente
+        // también retiene stock hasta que la tienda lo acepte o lo rechace (la
+        // misma cuenta de descuadres()). Sin esto, en la Reserva se veía
+        // "apartado sin orden" donde lo que había era un surtido en camino.
+        $surtidos = ($fabricaId && ($tiendaId === null || $tiendaId === (int) $fabricaId))
+            ? $this->sinReventar(fn () => $this->surtidosQueApartan($productoId, (int) $fabricaId),
+                "los surtidos que apartan el producto {$productoId}")
+            : [];
+
         return response()->json([
             'ordenes'          => $reservas,
+            'surtidos'         => $surtidos ?? [],
             'reservado_actual' => $reservadoActual,
             'reservado_variantes' => $reservadoVariantes,
             'por_tienda'       => $porTienda,
@@ -1020,6 +1047,39 @@ class InventarioController extends Controller
      * puede leer después. Un dato de más que falla no puede costar el dato
      * principal.
      */
+    /**
+     * Los surtidos de la fábrica que todavía esperan respuesta y llevan este
+     * producto: cada uno tiene apartado en la Reserva lo que manda, hasta que
+     * la tienda lo acepte, lo rechace o se cancele (ver SurtidoController).
+     */
+    private function surtidosQueApartan(int $productoId, int $fabricaId): array
+    {
+        return SurtidoTienda::where('estado', 'pendiente')
+            ->whereHas('surtido', fn ($q) => $q->where('fuente_fabrica', true))
+            ->whereHas('items', fn ($q) => $q->where('producto_id', $productoId))
+            ->with([
+                'surtido:id,estado,programado_para,created_at',
+                'tienda:id,nombre',
+                'vendedorValidador:id,nombre',
+                'items' => fn ($q) => $q->where('producto_id', $productoId),
+            ])
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($st) => [
+                'surtido_id'      => (int) $st->surtido_id,
+                'surtido_tienda_id' => (int) $st->id,
+                'tienda_id'       => $fabricaId,
+                'destino_nombre'  => $st->tienda?->nombre,
+                'recibe_nombre'   => $st->vendedorValidador?->nombre,
+                'cantidad'        => (int) $st->items->sum('cantidad'),
+                'programado_para' => $st->surtido?->estado === 'programado'
+                    ? $st->surtido->programado_para?->toIso8601String() : null,
+                'enviado_en'      => $st->surtido?->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+    }
+
     private function sinReventar(callable $fn, string $que)
     {
         try {

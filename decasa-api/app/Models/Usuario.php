@@ -216,6 +216,65 @@ class Usuario extends Authenticatable
         return $this->belongsTo(Tienda::class, 'tienda_default_id');
     }
 
+    /**
+     * La tienda donde trabaja hoy: la de un reemplazo, apoyo o traslado vigente
+     * (Trabajadores o Bonificaciones → Reemplazos) y, si no tiene ninguno, la
+     * de su ficha.
+     *
+     * Es la que manda en lo del día a día —qué órdenes de tienda ve y cobra,
+     * qué inventario mueve, desde dónde traslada, qué caja ve— (usuario,
+     * 2026-12-22: quien va a cubrir a otra tienda trabaja con esa tienda, y
+     * sus propias ventas las sigue viendo porque son suyas). La ficha
+     * (`tienda_default_id`) sigue siendo a qué tienda pertenece: Reportes,
+     * Estadísticas y Finanzas la usan y no se mueven con un reemplazo.
+     */
+    public function tiendaDeTrabajo(): ?int
+    {
+        return self::tiendaDeTrabajoDe((int) $this->id, $this->tienda_default_id ? (int) $this->tienda_default_id : null);
+    }
+
+    /**
+     * Lo mismo para alguien de quien solo se tiene el id (y, si ya se sabe, su
+     * ficha), un día cualquiera. Sin fecha, hoy en Bogotá.
+     */
+    public static function tiendaDeTrabajoDe(int $usuarioId, ?int $ficha = null, ?string $fecha = null): ?int
+    {
+        $movimiento = TiendaReemplazo::deLaPersonaEl($usuarioId, $fecha);
+        if ($movimiento) return (int) $movimiento->tienda_id;
+
+        if (func_num_args() < 2) {
+            $ficha = ($v = self::where('id', $usuarioId)->value('tienda_default_id')) ? (int) $v : null;
+        }
+
+        return $ficha;
+    }
+
+    /** El movimiento que hoy lo tiene en otra tienda, si tiene uno. */
+    public function movimientoDeHoy(): ?TiendaReemplazo
+    {
+        return TiendaReemplazo::deLaPersonaEl((int) $this->id);
+    }
+
+    /**
+     * Quienes trabajan hoy en esa tienda: los de la ficha que no andan en otra
+     * parte, y los que vinieron de reemplazo, apoyo o trasladados. Es la
+     * versión para consultas de `tiendaDeTrabajo()`: a quién avisar que llegó
+     * mercancía, a quién se puede arrobar, quién recibe un surtido…
+     */
+    public function scopeTrabajanHoyEn($query, ?int $tiendaId)
+    {
+        $vigentes = TiendaReemplazo::vigentesEl();
+        $llegaron = $vigentes->filter(fn ($r) => (int) $r->tienda_id === (int) $tiendaId)
+            ->pluck('usuario_id')->map(fn ($v) => (int) $v)->all();
+        $afuera = $vigentes->filter(fn ($r) => (int) $r->tienda_id !== (int) $tiendaId)
+            ->pluck('usuario_id')->map(fn ($v) => (int) $v)->all();
+
+        return $query->where(fn ($q) => $q
+            ->where(fn ($q2) => $q2->where('tienda_default_id', $tiendaId)
+                ->when($afuera, fn ($q3) => $q3->whereNotIn('id', $afuera)))
+            ->when($llegaron, fn ($q2) => $q2->orWhereIn('id', $llegaron)));
+    }
+
 
     // ── Nómina ───────────────────────────────────────────────────────────────
     // Lo que antes vivía en el modelo Empleado, que era una segunda tabla de
@@ -461,6 +520,17 @@ class Usuario extends Authenticatable
      */
     public const PERMISOS_ESPECIALES = ['asigna_fechas', 'edita_catalogo'];
 
+    /**
+     * ¿Puede hacer esta acción? La tabla de acciones y sus reglas vive en
+     * App\Support\Permisos (ej. `puede('produccion.manejar')`,
+     * `puede('orden.cobrar', $orden)`). Una regla de "quién puede" nueva va
+     * allá, no como otra comparación de rol suelta.
+     */
+    public function puede(string $accion, mixed $registro = null): bool
+    {
+        return \App\Support\Permisos::tiene($this, $accion, $registro);
+    }
+
     public function tienePermiso(string $columna): bool
     {
         // Reportes y pagar bonificaciones: el supervisor siempre, como antes;
@@ -596,7 +666,7 @@ class Usuario extends Authenticatable
     {
         return $query->where('facturacion', true)->where('activo', true)
             ->where(fn ($q) => $q->where('rol', '!=', 'vendedor')->where('rol', '!=', 'supervisor')
-                ->orWhere(fn ($q2) => $q2->where('rol', 'vendedor')->where('tienda_default_id', $tiendaId)));
+                ->orWhere(fn ($q2) => $q2->where('rol', 'vendedor')->trabajanHoyEn($tiendaId)));
     }
 
     public function scopeAptoProduccion($query)

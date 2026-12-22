@@ -36,6 +36,14 @@ final class PlantillasTaller
 
     private const MAX_DIAS = 180;
 
+    /**
+     * Capacidad de cada paso en piezas por semana, puesta a mano (auditoría ERP, Fase 2 paso 5;
+     * usuario 2026-12-22: "arranca con el ritmo real de 4 semanas y se ajusta en Gestión"). JSON
+     * en `configuracion.capacidad_taller`: { "tapizado": 6, … }. Un paso sin cifra va con su ritmo
+     * real. Sirve para la fecha que alcanza el taller (esperaPorPaso).
+     */
+    public const CLAVE_CAPACIDAD = 'capacidad_taller';
+
     /** @return array<string, array{pasos: string[], dias: ?int}> */
     public static function todas(): array
     {
@@ -100,6 +108,24 @@ final class PlantillasTaller
      */
     public static function esperaPorPaso(): array
     {
+        [$carga, $hechos] = self::cargaYRitmo();
+        $ajustada = self::capacidadAjustada();
+
+        $espera = [];
+        foreach ($carga as $paso => $n) {
+            // Por día: la capacidad puesta en Gestión (piezas por semana ÷ 7) o el ritmo real.
+            $porDia = isset($ajustada[$paso])
+                ? $ajustada[$paso] / 7
+                : ((int) ($hechos[$paso] ?? 0)) / self::DIAS_DE_RITMO;
+            if ($porDia > 0 && $n > 0) $espera[$paso] = round($n / $porDia, 1);
+        }
+
+        return $espera;
+    }
+
+    /** @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection} lo que tiene encima cada paso y lo que sacó en 4 semanas */
+    private static function cargaYRitmo(): array
+    {
         $carga = ProduccionPaso::query()
             ->whereIn('estado', ['pendiente', 'en_proceso'])
             ->whereHas('produccion', fn ($q) => $q
@@ -118,13 +144,70 @@ final class PlantillasTaller
             ->groupBy('tipo_proceso')
             ->pluck('n', 'tipo_proceso');
 
-        $espera = [];
-        foreach ($carga as $paso => $n) {
-            $ritmo = (int) ($hechos[$paso] ?? 0);
-            if ($ritmo > 0 && $n > 0) $espera[$paso] = round($n / ($ritmo / self::DIAS_DE_RITMO), 1);
+        return [$carga, $hechos];
+    }
+
+    /** @return array<string, float> piezas por semana puestas a mano, por paso */
+    public static function capacidadAjustada(): array
+    {
+        if (! Esquema::tabla('configuracion')) return [];
+        $mapa = json_decode((string) Configuracion::valor(self::CLAVE_CAPACIDAD), true);
+        if (! is_array($mapa)) return [];
+
+        $out = [];
+        foreach ($mapa as $paso => $v) {
+            if (is_string($paso) && preg_match('/^[a-z0-9_\-]{1,40}$/', $paso) && is_numeric($v) && $v > 0) {
+                $out[$paso] = round(min((float) $v, 1000), 1);
+            }
         }
 
-        return $espera;
+        return $out;
+    }
+
+    /** Guarda la capacidad; un paso en blanco o en 0 vuelve a su ritmo real. */
+    public static function definirCapacidad(array $mapa): array
+    {
+        $limpio = [];
+        $existen = Esquema::tabla('tipos_proceso') ? TipoProceso::pluck('clave')->all() : null;
+        foreach ($mapa as $paso => $v) {
+            if (! is_string($paso) || ! is_numeric($v) || $v <= 0) continue;
+            if ($existen !== null && ! in_array($paso, $existen, true)) continue;
+            $limpio[$paso] = round(min((float) $v, 1000), 1);
+        }
+        ksort($limpio);
+        DB::table('configuracion')->updateOrInsert(['clave' => self::CLAVE_CAPACIDAD], ['valor' => json_encode((object) $limpio)]);
+        Configuracion::olvidar();
+
+        return $limpio;
+    }
+
+    /**
+     * Cada paso del taller con lo que tiene encima, su ritmo real (piezas por semana en las últimas
+     * 4) y la capacidad puesta a mano, para Gestión.
+     *
+     * @return array<int, array{clave:string, nombre:string, carga:int, real:float, ajustada:?float, espera_dias:?float}>
+     */
+    public static function capacidad(): array
+    {
+        [$carga, $hechos] = self::cargaYRitmo();
+        $ajustada = self::capacidadAjustada();
+        $espera = self::esperaPorPaso();
+        $pasos = Esquema::tabla('tipos_proceso')
+            ? TipoProceso::when(Esquema::columna('tipos_proceso', 'activo'), fn ($q) => $q->where('activo', true))->orderBy('orden')->get(['clave', 'nombre'])->map(fn ($t) => [$t->clave, $t->nombre])->all()
+            : [];
+        $claves = array_column($pasos, 0);
+        foreach (array_keys($carga->all() + $hechos->all()) as $k) {
+            if (! in_array($k, $claves, true)) $pasos[] = [$k, ProduccionPaso::labelProceso($k)];
+        }
+
+        return array_map(fn ($p) => [
+            'clave'       => $p[0],
+            'nombre'      => $p[1],
+            'carga'       => (int) ($carga[$p[0]] ?? 0),
+            'real'        => round(((int) ($hechos[$p[0]] ?? 0)) / (self::DIAS_DE_RITMO / 7), 1),
+            'ajustada'    => $ajustada[$p[0]] ?? null,
+            'espera_dias' => $espera[$p[0]] ?? null,
+        ], $pasos);
     }
 
     /**

@@ -397,4 +397,58 @@ class ReservasInventarioTest extends TestCase
         $unaTienda = $this->actingAs($sup)->getJson('/api/inventario/5/reservas?tienda_id=1')->assertOk();
         $this->assertSame(2, $unaTienda->json('reservado_actual'));
     }
+
+    /**
+     * En la Reserva (usuario, 2026-12-22): quien la maneja ve qué órdenes y qué
+     * surtidos pendientes tienen apartado cada producto de la fábrica. Los
+     * surtidos también apartan hasta que la tienda los recibe.
+     */
+    public function test_en_la_reserva_salen_las_ordenes_y_los_surtidos_que_apartan(): void
+    {
+        Schema::table('tiendas', fn (Blueprint $t) => $t->boolean('es_fabrica')->default(false));
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('acceso_reserva')->default(false));
+        Schema::create('surtidos', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('supervisor_id')->nullable(); $t->boolean('fuente_fabrica')->default(false);
+            $t->string('estado')->default('enviado'); $t->timestamp('programado_para')->nullable(); $t->timestamps();
+        });
+        Schema::create('surtido_tiendas', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('surtido_id'); $t->unsignedBigInteger('tienda_id');
+            $t->unsignedBigInteger('vendedor_validador_id')->nullable(); $t->string('estado')->default('pendiente');
+        });
+        Schema::create('surtido_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('surtido_tienda_id'); $t->unsignedBigInteger('producto_id');
+            $t->integer('cantidad');
+        });
+        DB::table('tiendas')->insert(['id' => 9, 'nombre' => 'Bodega Fábrica', 'es_fabrica' => true]);
+        DB::table('clientes')->insert(['id' => 1, 'nombre' => 'Cliente', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('inventario')->insert(['producto_id' => 5, 'tienda_id' => 9, 'cantidad_disponible' => 6, 'cantidad_reservada' => 3]);
+
+        // Una orden de Norte que saca la mesa de la fábrica, y un surtido pendiente
+        // de 2 para Sur. Otro ya aceptado no aparta nada.
+        $this->ordenConItem(['numero_orden' => 4400], ['tienda_origen_id' => 9]);
+        $this->ordenConItem(['numero_orden' => 4401]); // de Norte: no es de la Reserva
+        $gladys = $this->usuario(['nombre' => 'Gladys', 'rol' => 'vendedor', 'tienda_default_id' => 2]);
+        foreach ([['pendiente', 2], ['aceptado', 4]] as [$estado, $cant]) {
+            $s  = DB::table('surtidos')->insertGetId(['fuente_fabrica' => true, 'estado' => 'enviado', 'created_at' => now(), 'updated_at' => now()]);
+            $st = DB::table('surtido_tiendas')->insertGetId(['surtido_id' => $s, 'tienda_id' => 2, 'vendedor_validador_id' => $gladys->id, 'estado' => $estado]);
+            DB::table('surtido_items')->insert(['surtido_tienda_id' => $st, 'producto_id' => 5, 'cantidad' => $cant]);
+        }
+
+        // No es supervisor, su tienda es Norte, pero maneja la Reserva.
+        $reserva = $this->usuario(['nombre' => 'Bodeguero', 'rol' => 'ebanista', 'tienda_default_id' => 1, 'acceso_reserva' => true]);
+        $r = $this->actingAs($reserva)->getJson('/api/inventario/5/reservas?tienda_id=9')->assertOk();
+
+        $this->assertFalse($r->json('detalle_limitado'));
+        $this->assertSame(3, $r->json('reservado_actual'));
+        $this->assertSame(['#4400'], collect($r->json('ordenes'))->pluck('orden_referencia')->all());
+        $this->assertCount(1, $r->json('surtidos'));
+        $this->assertSame('Sur', $r->json('surtidos.0.destino_nombre'));
+        $this->assertSame('Gladys', $r->json('surtidos.0.recibe_nombre'));
+        $this->assertSame(2, $r->json('surtidos.0.cantidad'));
+
+        // Sin Reserva no ve el detalle de la fábrica; en otra tienda no hay surtidos.
+        $otro = $this->usuario(['nombre' => 'Otro', 'rol' => 'vendedor', 'tienda_default_id' => 1]);
+        $this->actingAs($otro)->getJson('/api/inventario/5/reservas?tienda_id=9')->assertOk()
+            ->assertJsonPath('detalle_limitado', true)->assertJsonPath('surtidos', []);
+    }
 }

@@ -46,6 +46,27 @@ const primerError = (e) => e.response?.data?.message || Object.values(e.response
 // ── Lista ───────────────────────────────────────────────────────────────
 const lista      = ref([])
 const sueltos    = ref([])        // los que no están en el inventario
+
+// Una sola lista de más a menos prefabricados, también en "Todos" (usuario,
+// 2026-12-22: "que se acomoden por cantidad en stock en todas las categorías,
+// como en Reserva e Inventario"). Antes los que no están en el inventario iban
+// en un bloque aparte arriba, aunque tuvieran 0, y empujaban hacia abajo a los
+// productos con más unidades. Los sueltos llegan todos en la primera página y
+// los productos página por página (ya ordenados): cada suelto se mete antes del
+// primer producto con menos unidades; si ninguno de los cargados tiene menos y
+// faltan páginas, espera a que lleguen (si no, quedaría fuera de su sitio).
+const elementos = computed(() => {
+  const out = []
+  const pend = [...sueltos.value].sort((a, b) => b.cantidad - a.cantidad)
+  for (const p of lista.value) {
+    while (pend.length && pend[0].cantidad > p.prefabricados) {
+      const x = pend.shift(); out.push({ clave: 's' + x.id, suelto: x })
+    }
+    out.push({ clave: 'p' + p.id, producto: p })
+  }
+  if (!hayMas.value) for (const x of pend) out.push({ clave: 's' + x.id, suelto: x })
+  return out
+})
 const resumen    = ref({ productos: 0, unidades: 0 })
 const etapas     = ref([])
 const categorias = ref([])
@@ -611,75 +632,70 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       </button>
     </div>
 
-    <!-- No están en el inventario -->
-    <section v-if="sueltos.length" class="space-y-2">
-      <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">No están en el inventario</h3>
-      <ul class="space-y-2">
-        <li v-for="x in sueltos" :key="'s' + x.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border-l-4 border-purple-300">
-          <div class="flex items-start gap-3">
-            <div class="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center">
-              <img v-if="x.foto_url" :src="cloudinaryOpt(x.foto_url, 160)" :alt="x.nombre" class="w-full h-full object-cover" />
-              <PhotoIcon v-else class="w-6 h-6 text-gray-300" />
-            </div>
-            <div class="flex-1 min-w-0">
-              <p class="font-medium text-sm text-gray-800 line-clamp-2">{{ x.nombre }}</p>
-              <p class="text-xs text-gray-400">Sin producto en el inventario</p>
-            </div>
-            <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
-              <button type="button" @click="abrirEditarSuelto(x)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
-                <PencilSquareIcon class="w-4 h-4" /> Editar
-              </button>
-              <button type="button" @click="abrirHistorial(x, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1">
-                <ArchiveBoxIcon class="w-4 h-4" /> Historial
-              </button>
-            </div>
-          </div>
-          <div class="flex items-center gap-3 rounded-lg bg-gray-50 px-3 py-2">
-            <div class="text-center flex-shrink-0">
-              <p :class="['text-lg font-bold leading-none', x.cantidad > 0 ? 'text-purple-700' : 'text-gray-300']">{{ x.cantidad }}</p>
-              <p class="text-xs text-gray-400 mt-0.5">Prefabricados</p>
-            </div>
-            <div class="flex flex-wrap gap-1 min-w-0">
-              <span v-if="x.medida" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">{{ x.medida }}</span>
-              <span v-if="x.etapa" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">hasta {{ nombreEtapa(x.etapa) }}</span>
-            </div>
-          </div>
-          <div class="flex gap-2">
-            <button type="button" @click="abrirMovSuelto(x, 'entrada')"
-              class="flex-1 flex items-center justify-center gap-1.5 bg-green-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-green-700">
-              <PlusIcon class="w-4 h-4" /> Agregar
-            </button>
-            <button type="button" @click="abrirMovSuelto(x, 'salida')" :disabled="!x.cantidad"
-              class="flex-1 flex items-center justify-center gap-1.5 bg-red-50 text-red-600 rounded-lg py-2 text-sm font-semibold hover:bg-red-100 disabled:opacity-40">
-              <XMarkIcon class="w-4 h-4" /> Quitar
-            </button>
-            <button type="button" @click="abrirMovSuelto(x, 'ajuste')"
-              class="flex-shrink-0 bg-gray-100 text-gray-700 rounded-lg px-3 py-2 text-sm font-semibold">
-              Contar
-            </button>
-          </div>
-          <div v-if="x.cantidad > 0 && (puedeMandar || puedeTerminar)" class="flex gap-2">
-            <button v-if="puedeMandar" type="button" @click="mandarSueltoAProduccion(x)" :disabled="preparando === x.id"
-              class="flex-1 bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2">
-              <IconoS v-if="preparando === x.id" class="w-4 h-4" /> Mandar a producción
-            </button>
-            <button v-if="puedeTerminar" type="button" @click="abrirTerminarSuelto(x)"
-              class="flex-1 bg-white border border-green-600 text-green-700 rounded-lg py-2 text-sm font-semibold hover:bg-green-50">
-              Pasar a terminados
-            </button>
-          </div>
-          <p v-if="x.cantidad > 0" class="text-xs text-gray-400">Al pasar a terminados o a producción se crea su producto con este nombre; después se completa con precio y datos.</p>
-        </li>
-      </ul>
-      <h3 v-if="lista.length" class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1 pt-2">Productos del inventario</h3>
-    </section>
 
     <!-- Lista -->
-    <div v-if="cargando && !lista.length" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-purple-500" /></div>
-    <EmptyState v-else-if="!lista.length"
+    <div v-if="cargando && !elementos.length" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-purple-500" /></div>
+    <EmptyState v-else-if="!elementos.length"
       :message="(busqueda || categoria || existencia) ? 'Ningún producto coincide con el filtro.' : 'No hay productos en el inventario.'" />
     <ul v-else class="space-y-2" :class="{ 'opacity-60': cargando }">
-      <li v-for="p in lista" :key="p.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+      <template v-for="e in elementos" :key="e.clave">
+      <li v-if="e.suelto" :key="'s' + e.suelto.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border-l-4 border-purple-300">
+        <div class="flex items-start gap-3">
+          <div class="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center">
+            <img v-if="e.suelto.foto_url" :src="cloudinaryOpt(e.suelto.foto_url, 160)" :alt="e.suelto.nombre" class="w-full h-full object-cover" />
+            <PhotoIcon v-else class="w-6 h-6 text-gray-300" />
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="font-medium text-sm text-gray-800 line-clamp-2">{{ e.suelto.nombre }}</p>
+            <p class="text-xs text-gray-400">Sin producto en el inventario</p>
+          </div>
+          <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
+            <button type="button" @click="abrirEditarSuelto(e.suelto)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
+              <PencilSquareIcon class="w-4 h-4" /> Editar
+            </button>
+            <button type="button" @click="abrirHistorial(e.suelto, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1">
+              <ArchiveBoxIcon class="w-4 h-4" /> Historial
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 rounded-lg bg-gray-50 px-3 py-2">
+          <div class="text-center flex-shrink-0">
+            <p :class="['text-lg font-bold leading-none', e.suelto.cantidad > 0 ? 'text-purple-700' : 'text-gray-300']">{{ e.suelto.cantidad }}</p>
+            <p class="text-xs text-gray-400 mt-0.5">Prefabricados</p>
+          </div>
+          <div class="flex flex-wrap gap-1 min-w-0">
+            <span v-if="e.suelto.medida" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">{{ e.suelto.medida }}</span>
+            <span v-if="e.suelto.etapa" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">hasta {{ nombreEtapa(e.suelto.etapa) }}</span>
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" @click="abrirMovSuelto(e.suelto, 'entrada')"
+            class="flex-1 flex items-center justify-center gap-1.5 bg-green-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-green-700">
+            <PlusIcon class="w-4 h-4" /> Agregar
+          </button>
+          <button type="button" @click="abrirMovSuelto(e.suelto, 'salida')" :disabled="!e.suelto.cantidad"
+            class="flex-1 flex items-center justify-center gap-1.5 bg-red-50 text-red-600 rounded-lg py-2 text-sm font-semibold hover:bg-red-100 disabled:opacity-40">
+            <XMarkIcon class="w-4 h-4" /> Quitar
+          </button>
+          <button type="button" @click="abrirMovSuelto(e.suelto, 'ajuste')"
+            class="flex-shrink-0 bg-gray-100 text-gray-700 rounded-lg px-3 py-2 text-sm font-semibold">
+            Contar
+          </button>
+        </div>
+        <div v-if="e.suelto.cantidad > 0 && (puedeMandar || puedeTerminar)" class="flex gap-2">
+          <button v-if="puedeMandar" type="button" @click="mandarSueltoAProduccion(e.suelto)" :disabled="preparando === e.suelto.id"
+            class="flex-1 bg-purple-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2">
+            <IconoS v-if="preparando === e.suelto.id" class="w-4 h-4" /> Mandar a producción
+          </button>
+          <button v-if="puedeTerminar" type="button" @click="abrirTerminarSuelto(e.suelto)"
+            class="flex-1 bg-white border border-green-600 text-green-700 rounded-lg py-2 text-sm font-semibold hover:bg-green-50">
+            Pasar a terminados
+          </button>
+        </div>
+        <p v-if="e.suelto.cantidad > 0" class="text-xs text-gray-400">Al pasar a terminados o a producción se crea su producto con este nombre; después se completa con precio y datos.</p>
+      </li>
+      <template v-else>
+      <li v-for="p in [e.producto]" :key="p.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <div class="flex items-start gap-3">
           <div class="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center">
             <img v-if="p.foto_url" :src="cloudinaryOpt(p.foto_url, 160)" :alt="p.nombre" class="w-full h-full object-cover" />
@@ -756,12 +772,14 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
           </button>
         </div>
       </li>
+      </template>
+      </template>
     </ul>
 
     <!-- Marcador del final: al acercarse a la pantalla pide la página siguiente. -->
     <div v-if="lista.length" ref="finalLista" class="py-4 text-center">
       <div v-if="cargandoMas" class="flex items-center justify-center gap-2 text-sm text-gray-400"><IconoS class="w-4 h-4" />Cargando más...</div>
-      <div v-else-if="!hayMas" class="text-xs text-gray-300">{{ lista.length }} productos</div>
+      <div v-else-if="!hayMas" class="text-xs text-gray-300">{{ elementos.length }} productos</div>
     </div>
 
     <!-- Hoja: agregar / quitar / contar -->

@@ -280,7 +280,7 @@ class PrefabricadoController extends Controller
         $u = $request->user();
         $prod = \App\Models\Producto::findOrFail($productoId);
         $porCompletar = (bool) ($prod->por_completar ?? false);
-        if (! $porCompletar && $u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo')) {
+        if (! $porCompletar && ! $u->puede('catalogo.editar')) {
             abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien edita el catálogo.');
         }
 
@@ -398,7 +398,7 @@ class PrefabricadoController extends Controller
     public function datosProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo') && ! $u->vePrefabricados()) {
+        if (! $u->puede('catalogo.editar') && ! $u->puede('prefabricados.ver')) {
             abort(403);
         }
         $p = \App\Models\Producto::findOrFail($productoId);
@@ -574,7 +574,10 @@ class PrefabricadoController extends Controller
             ->join('prefabricados as qf', 'qf.id', '=', 'qp.prefabricado_id')
             ->whereColumn('qp.producto_id', 'productos.id'), 'qf'));
 
-        $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')
+        // De más a menos prefabricados en todas las categorías y en Todos, como la
+        // Reserva (OrdenExistencias). El id al final fija el orden entre empates:
+        // sin él, al cargar la página siguiente un producto podía salir dos veces y otro ninguna.
+        $pag = $q->orderByDesc(DB::raw('COALESCE(t.total, 0)'))->orderBy('productos.nombre')->orderBy('productos.id')
             ->paginate(20, ['*'], 'page', (int) $request->query('page', 1));
 
         // Las filas (una por medida) de los productos de esta página.
@@ -617,7 +620,7 @@ class PrefabricadoController extends Controller
             if ($ex === 'sin') $sq->where('cantidad', '<=', 0);
             if ($ex === 'bajo') $sq->whereRaw('1 = 0');   // un suelto no lleva mínimo
             if ($ex === 'quieto') $sq->where(fn ($w) => $quieta($w, 'prefabricados'));
-            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->limit(100)->get()
+            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->orderBy('id')->limit(100)->get()
                 ->map(fn ($p) => [
                     'id' => $p->id, 'nombre' => $p->nombre, 'foto_url' => $p->foto_url, 'medida' => $p->medida,
                     'etapa' => $p->etapa, 'notas' => $p->notas, 'cantidad' => (int) $p->cantidad,
@@ -735,7 +738,7 @@ class PrefabricadoController extends Controller
     {
         $this->autorizar($request);
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+        if (! $u->puede('reserva.manejar')) {
             abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
         }
         $producto = DB::table('productos')->where('id', $productoId)->first(['id', 'nombre']);
@@ -935,7 +938,7 @@ class PrefabricadoController extends Controller
     {
         $this->autorizar($request);
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->acceso_reserva) {
+        if (! $u->puede('reserva.manejar')) {
             abort(403, 'Pasar a Terminados lo hace un supervisor o quien maneja la Reserva.');
         }
         $d = $request->validate([
@@ -960,7 +963,7 @@ class PrefabricadoController extends Controller
     public function completarProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if ($u->rol !== 'supervisor' && ! $u->edita_catalogo) {
+        if (! $u->puede('catalogo.editar')) {
             abort(403, 'Completar el producto lo hace un supervisor o quien edita el catálogo.');
         }
         $prod = \App\Models\Producto::findOrFail($productoId);

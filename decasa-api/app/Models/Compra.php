@@ -16,7 +16,7 @@ class Compra extends Model
     protected $fillable = [
         'item', 'cantidad', 'notas', 'solicitado_por_id',
         'estado', 'comprador_nombre', 'precio', 'fecha_compra',
-        'factura_foto_url', 'registrado_por_id',
+        'factura_foto_url', 'registrado_por_id', 'orden_compra_id',
         'material_id', 'cantidad_material', 'precio_material_actualizado',
     ];
 
@@ -37,6 +37,12 @@ class Compra extends Model
     public function material()
     {
         return $this->belongsTo(Material::class);
+    }
+
+    /** La orden de compra a la que se pasó esta solicitud (ciclo de compras, 2026-12-22). */
+    public function ordenCompra()
+    {
+        return $this->belongsTo(OrdenCompra::class, 'orden_compra_id');
     }
 
     public function registradoPor()

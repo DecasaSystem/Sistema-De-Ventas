@@ -48,7 +48,7 @@ class CitaController extends Controller
 
         // Ni un día que la tienda no abre ni fuera de su horario (CalendarioNegocio).
         // La pantalla pregunta y puede mandar `aunque_este_cerrado` para agendarla igual.
-        $tiendaCita = $usuario->tienda_default_id ?? null;
+        $tiendaCita = $usuario->tiendaDeTrabajo();
         \App\Support\CalendarioNegocio::frenarSiCerrado($data['fecha_cita'], $tiendaCita, 'fecha_cita', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO), 'La tienda ese día');
         \App\Support\CalendarioNegocio::frenarHoraFuera($data['fecha_cita'], $data['hora'], $tiendaCita, 'hora', $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO));
 
@@ -59,7 +59,7 @@ class CitaController extends Controller
 
         $cita = Cita::create([
             'asesor_id'      => $usuario->id,
-            'tienda_id'      => $usuario->tienda_default_id ?? null,
+            'tienda_id'      => $tiendaCita,
             'nombre_cliente' => $data['nombre_cliente'],
             'telefono'       => $data['telefono'] ?? null,
             'fuente'         => 'manual',

@@ -34,11 +34,27 @@ class TiendaReemplazo extends Model
     /** Se cambió de tienda: desde ese día el equipo es uno más grande. */
     public const TRASLADO = 'traslado';
 
+    /**
+     * Va a otra tienda a ayudar unos días sin cubrir a nadie (usuario,
+     * 2026-12-22). Solo le cambia lo que ve —trabaja con esa tienda: sus
+     * órdenes, su inventario, sus surtidos—, nunca la bonificación: sus ventas
+     * de allá suman a la meta de allá como cualquier venta, y no entra a
+     * ningún reparto. Por eso las cuentas de Bonificaciones no lo leen
+     * (queSolapan) y solo se registra desde Trabajadores.
+     */
+    public const APOYO = 'apoyo';
+
     protected $fillable = ['tienda_id', 'tipo', 'usuario_id', 'reemplaza_a_id', 'desde', 'hasta', 'nota'];
 
     protected function casts(): array
     {
         return ['desde' => 'date', 'hasta' => 'date'];
+    }
+
+    /** Los que cuentan en Bonificaciones: todos menos los apoyos. */
+    public function scopeQueCuentan($query)
+    {
+        return $query->where('tipo', '!=', self::APOYO);
     }
 
     public function tienda()      { return $this->belongsTo(Tienda::class, 'tienda_id'); }
@@ -246,7 +262,9 @@ class TiendaReemplazo extends Model
         // meses (ver docs/plan-rendimiento.md).
         self::$todos ??= static::query()->get();
 
+        // Un apoyo no toca la bonificación: no suma días en ningún reparto.
         return self::$cache[$clave] ??= self::$todos
+            ->filter(fn ($r) => ($r->tipo ?? self::REEMPLAZO) !== self::APOYO)
             ->filter(fn ($r) => Carbon::parse($r->desde)->toDateString() <= $hasta
                 && ($r->hasta === null || Carbon::parse($r->hasta)->toDateString() >= $desde))
             ->values();
@@ -260,6 +278,103 @@ class TiendaReemplazo extends Model
     {
         self::$cache = [];
         self::$todos = null;
+        self::$vigentes = [];
+    }
+
+    // ── La tienda donde trabaja cada quien (todo el programa) ───────────────
+    //
+    // Antes un reemplazo solo lo leía Bonificaciones: quien iba a cubrir a
+    // Paola en el Norte seguía viendo en Órdenes, Inventario, Surtir y Traslado
+    // su tienda de siempre, y para que viera la otra había que cambiarle la
+    // sede de la ficha —que el sistema toma como traslado definitivo— y
+    // acordarse de devolverla (usuario, 2026-12-22). Ahora el renglón del
+    // movimiento manda mientras dura: empieza y termina solo con sus fechas,
+    // sin tocar la ficha. Ver Usuario::tiendaDeTrabajo().
+
+    /** [fecha => colección de movimientos vigentes ese día]. */
+    private static array $vigentes = [];
+
+    /**
+     * Los movimientos vigentes un día (hoy en Bogotá si no se dice): de
+     * cualquier tipo, porque los tres dicen dónde está la persona ese día.
+     * Una consulta por día y por petición. Sin la tabla (pruebas con esquema a
+     * mano), ninguno.
+     */
+    public static function vigentesEl(?string $fecha = null): \Illuminate\Support\Collection
+    {
+        $fecha ??= \App\Services\RangoFechas::hoyTexto();
+
+        if (! array_key_exists($fecha, self::$vigentes)) {
+            self::$vigentes[$fecha] = \App\Support\Esquema::tabla('tienda_reemplazos')
+                ? static::query()
+                    ->whereDate('desde', '<=', $fecha)
+                    ->where(fn ($q) => $q->whereNull('hasta')->orWhereDate('hasta', '>=', $fecha))
+                    ->orderByDesc('desde')->orderByDesc('id')
+                    ->get()
+                : collect();
+        }
+
+        return self::$vigentes[$fecha];
+    }
+
+    /** El movimiento de esta persona vigente ese día, si tiene uno. */
+    public static function deLaPersonaEl(int $usuarioId, ?string $fecha = null): ?self
+    {
+        return self::vigentesEl($fecha)->first(fn ($r) => (int) $r->usuario_id === $usuarioId);
+    }
+
+    /**
+     * ¿Hoy `$usuarioId` está cubriendo a `$cubiertoId` en esa tienda? Es lo que
+     * le deja aceptar los surtidos y traslados que esperaban a la persona que
+     * cubre: si el validador sale a vacaciones, lo que le mandaron se quedaba
+     * trabado (un surtido no lo acepta ni el supervisor).
+     */
+    public static function loCubreHoy(int $usuarioId, ?int $cubiertoId, ?int $tiendaId): bool
+    {
+        if (! $cubiertoId || ! $tiendaId) return false;
+
+        return self::vigentesEl()->contains(fn ($r) => (int) $r->usuario_id === $usuarioId
+            && (int) $r->reemplaza_a_id === $cubiertoId
+            && (int) $r->tienda_id === $tiendaId
+            && ($r->tipo ?? self::REEMPLAZO) === self::REEMPLAZO);
+    }
+
+    /**
+     * ¿Puede aceptar o rechazar lo que espera a `$validadorId` en esa tienda?
+     * Sí si es el validador, o si hoy lo está cubriendo ahí. No se cambia de
+     * dueño nada: al volver, lo que siga pendiente es otra vez solo suyo.
+     */
+    public static function puedeValidar(int $usuarioId, ?int $validadorId, ?int $tiendaId): bool
+    {
+        return (int) $validadorId === $usuarioId || self::loCubreHoy($usuarioId, $validadorId, $tiendaId);
+    }
+
+    /**
+     * Lo mismo para la lista de pendientes: lo que espera a esta persona, y lo
+     * que espera en esa tienda a quien hoy cubre. `$columnaTienda` es la tienda
+     * que recibe (surtido_tiendas.tienda_id, traslados.tienda_destino_id).
+     */
+    public static function dondeValida($query, int $usuarioId, string $columnaTienda)
+    {
+        $cubre = self::aQuienCubreHoy($usuarioId);
+
+        return $query->where(function ($q) use ($usuarioId, $cubre, $columnaTienda) {
+            $q->where('vendedor_validador_id', $usuarioId);
+            foreach ($cubre as [$cubierto, $tienda]) {
+                $q->orWhere(fn ($q2) => $q2->where('vendedor_validador_id', $cubierto)->where($columnaTienda, $tienda));
+            }
+        });
+    }
+
+    /** A quiénes está cubriendo hoy, por tienda: [[cubierto_id, tienda_id], …]. */
+    public static function aQuienCubreHoy(int $usuarioId): array
+    {
+        return self::vigentesEl()
+            ->filter(fn ($r) => (int) $r->usuario_id === $usuarioId
+                && (int) $r->reemplaza_a_id
+                && ($r->tipo ?? self::REEMPLAZO) === self::REEMPLAZO)
+            ->map(fn ($r) => [(int) $r->reemplaza_a_id, (int) $r->tienda_id])
+            ->values()->all();
     }
 
     /**

@@ -431,8 +431,98 @@ escribiendo precios (Fase 1b).
   entre la migración y el arranque de la nueva sale como descuadre esa noche (esperable). Por defecto mío (**falta
   confirmar**): el kardex no lleva costo todavía (no hay costo por unidad confiable); prefabricados no entran (tienen
   su propio registro). Arreglado de paso en la bitácora y el kardex: `olvidarTodo()` a mitad de una transacción
-  (Bonificaciones lo hace) se llevaba lo pendiente. Lo siguiente del plan: permisos en una tabla y Policies (§3.2).
+  (Bonificaciones lo hace) se llevaba lo pendiente. **Kardex y CI subidos a `develop`** el 2026-12-21 (el CI lo
+  subió el usuario tras volver a entrar a GitHub con el navegador: el acceso guardado no tenía `workflow`).
+  **Estados de la orden** (usuario, 2026-12-22: "Start state machine", **subido a `develop`** ese día, sin migración): tabla única
+  `EstadosOrden` (PASOS del sistema y A_MANO de la persona) y vigilante en `Orden::updating`; detalle en
+  `docs/PROYECTO.md` §6.1. No cambió ningún paso que el sistema ya hacía. Por defecto mío (**falta confirmar**): en
+  producción un paso raro solo se anota en el log (`[estado-orden]`) y no frena; se vuelve estricto cuando el log
+  lleve semanas limpio. **Producción y surtidos, igual** (usuario, 2026-12-22, sin migración):
+  `EstadosProduccion`, `EstadosSurtido`, `EstadosSurtidoTienda` sobre la base `TablaDeEstados` (**subido a `develop`** ese día). Sin decidir: el
+  cambio a mano de una pieza (`PATCH /produccion/{id}`) deja ir de cualquier estado a cualquiera (de Cancelado a
+  Listo). **Arreglado** (usuario, mismo día: "Yes, fix it", **subido a `develop`** ese día, sin migración): una pieza para la Reserva que
+  termina su último paso va de "en proceso" a "en la Reserva" y no descontaba la tela apartada (el gancho de
+  `Produccion` solo descuenta en listo/entregado; la prueba lo tapaba pasando antes por "listo"). Ahora
+  `depositarEnReserva` la descuenta. Las piezas ya depositadas antes siguen con su tela apartada (`tela_reservas`
+  vivas con `produccion_id` de una pieza `en_reserva` sin `prefabricado_id`): no se revisó producción (falta
+  permiso); si hay, se corrigen con una migración de datos.
+  **Permisos en una tabla** (usuario, 2026-12-22: "sigue con los permisos en una tabla", **subido a `develop`** ese día, sin migración):
+  `App\Support\Permisos`, acciones con su regla registradas como Gates; `$u->puede('accion')` y `auth.puede()` en la app.
+  Detalle en `docs/PROYECTO.md` §7. No cambió quién puede qué (`PermisosTest`). Decidido por mí (**falta confirmar**):
+  no se crearon tablas en la base, porque los módulos por rol y por persona ya se guardan (`roles.modulos_venta`,
+  `usuarios.modulos_ajustados`) y las reglas de las acciones no se cambian desde la app (aprobar cambios de plata
+  sigue siendo solo de supervisores). Si un día se quiere escoger por rol quién hace cada acción, sería el paso
+  siguiente sobre esta tabla.
+  **Motor de precios** (usuario, 2026-12-22: "sigue con el motor de precios en el servidor", **subido a `develop`** ese día, sin
+  migración): `MotorDePrecios` + `POST /precios/cotizar`, la misma cuenta de Nueva orden; detalle en
+  `docs/PROYECTO.md` §6.1. No cambió ninguna regla ni ninguna pantalla: Nueva orden sigue calculando y, al abrir el
+  resumen, manda por detrás sus cifras al motor; si no cuadran queda `[precio-testigo]` en el log de Render. Por
+  defecto mío (**falta confirmar**): primero testigo y después pasar las pantallas a pedirle el precio al motor (como
+  con los estados). Trampa: lo de un borrador o una cotización va con su precio pactado (`sin_promo`), no con el del
+  catálogo de hoy.
+  **Números en el Inicio** (usuario, 2026-12-22: "sigue con el inicio con indicadores por rol", **sin subir**, sin
+  migración): `IndicadoresInicio` + `GET /inicio/indicadores`; detalle en `docs/PROYECTO.md` §6.18. Por defecto mío
+  (**falta confirmar**): van encima de los accesos con "Ocultar números" (recordado en el aparato); la plata de la
+  empresa solo la ve quien ve Reportes; al vendedor, la meta, atrasadas y lo que deben de su tienda; "por vencer" = 3
+  días; no se puso margen (no hay costo confiable) ni la caja de hoy (su saldo tiene reglas propias). Con esto queda
+  hecha la Fase 1 de la auditoría. **Subido a `develop`** el 2026-12-22.
+  **Fase 2, paso 1: existencias de materias primas** (usuario, 2026-12-22: "sigue con la fase 2", **subido a `develop`**, trae
+  **migración** `2026_12_22_000001_existencias_de_materiales`, solo agrega). Decisiones del usuario: solo los materiales
+  que se marquen; costo **promedio** de lo comprado; Telas y sus clones se quedan como están; y "conectarlo con producción
+  y con costos": al mandar a fabricar (orden o para la Reserva) se aparta lo de la receta, al terminar se descuenta, con
+  un interruptor para dejarlo **a mano** (las salidas a mano existen siempre). Detalle en `docs/PROYECTO.md` §6.11. Por
+  defecto mío (**falta confirmar**): el interruptor nace apagado y prenderlo no aparta lo que ya está en el taller; lo que
+  entra a Prefabricados suelta el material (se descuenta cuando se termina el mueble que lo usa, como la tela); un
+  retapizado no aparta materiales; las existencias pueden quedar en negativo y nunca frenan una venta (las telas sí
+  frenan); lo mueve quien maneja Materiales (Costos o ebanista), el interruptor solo un supervisor; las unidades son las
+  de Costos (no hay todavía unidad de compra distinta de la de uso). **Ojo:** la receta tiene que estar bien enlazada a
+  los materiales (renglones con `material_id`); los escritos a mano no descuentan nada.
+  **Fase 2, paso 2: ciclo de compras** (2026-12-22, **subido a `develop`** ese día, trae **migración**
+  `2026_12_23_000001_ciclo_de_compras`, solo agrega). Detalle en `docs/PROYECTO.md` §6.17. Decisiones del usuario:
+  la OC la aprueba un supervisor si pasa de un tope (**$2.000.000**, editable); la lista de Compras de siempre ES la
+  solicitud (se pasan varias a una OC, y lo chico de contado se sigue marcando "Ya lo compré"); la factura del
+  proveedor **crea la cuenta por pagar de Finanzas** (una sola tabla, se paga desde Finanzas; de contado queda pagada);
+  el precio en las recetas se pregunta en cada factura (las existencias siempre toman el costo); la OC queda abierta
+  hasta recibir todo o cerrarla con motivo; la mercancía entra al precio de la factura si vino con ella, si no al de la
+  OC, y si la factura llega después con otro precio se corrige el promedio con un ajuste (`ajuste_costo`). Por defecto
+  mío (**falta confirmar**): la OC de un supervisor queda aprobada aunque pase del tope; "No aprobar" la anula con motivo
+  y devuelve las solicitudes; anular solo sin nada recibido ni facturado; el ajuste de costo solo cubre lo que sigue en
+  existencias; tolerancia de precio max($0,5; 0,5 %); se puede recibir de más (aviso); categoría "Insumos de taller";
+  la factura la registra quien tiene Compras (Finanzas solo paga); `/compras/materiales` le muestra precios de
+  materiales a quien tiene Compras sin Costos; al llegar todo, las solicitudes quedan "comprado" **sin precio** (la plata
+  va por la factura: Finanzas no cuenta doble); anular la factura en Finanzas deshace lo facturado y el ajuste;
+  evaluación de proveedores de 12 meses (abiertas vencidas = tarde); "bajo el mínimo" sugiere `ceil(mínimo×2 − libre)`;
+  `proveedores.dias_credito` da el vencimiento. **Trampa:** una solicitud con `orden_compra_id` no se marca comprada
+  ni se borra a mano (la cierra la OC); el costo de una factura tardía va por `MovimientoMaterial::ajusteDeCosto`,
+  nunca escribiendo el promedio a mano.
+  **Fase 2, pasos 3 a 5** (usuario, 2026-12-22: "sigue con la siguiente fase y sus pasos", **subido a `develop`** ese día, trae **migración**
+  `2026_12_24_000001_orden_de_produccion_y_costo_real`, solo agrega). Detalle en `docs/PROYECTO.md` §6.8, §6.6 y §6.17.
+  Decisiones del usuario (escogió todo lo recomendado): cada pieza del taller es una OP (OP-N = id) con hoja imprimible;
+  el consumo real se confirma al terminar (la receta viene llena y se corrige) y **eso es lo que se descuenta**; costo
+  real = materiales reales + mano de obra de la receta; aviso si pasa al estimado en más del **10 %** (editable, a
+  supervisores y a quien tiene Costos) e informe Costos → Costo real; "Sugerido para comprar" en Compras que pasa a una
+  OC; qué fabricar para la Reserva y qué surtir a cada tienda, **listas que una persona confirma (nada se mueve solo)**;
+  capacidad del taller en piezas por semana por paso (ritmo real de 4 semanas, ajustable en Gestión → Ajustes); si el
+  vendedor promete antes de lo que alcanza el taller, Nueva orden pide confirmar y queda anotado
+  (`ordenes.fecha_taller_sugerida` + nota del sistema en el chat). Por defecto mío (**falta confirmar**): con el
+  descuento automático apagado, lo gastado solo cuenta para el costo; indirectos sin desperdicio; lo de la receta que no
+  se anota queda en 0; una pieza que entró a Prefabricados no pide consumo; las recomendaciones de Surtir ya no listan
+  la fábrica y "+" agrega lo que falta (antes 1); sugerido de materiales = gasto de 30 días + mínimo (sin gasto, 2 ×
+  mínimo); la fecha que alcanza el taller solo avisa, no frena; la capacidad la ajusta solo un supervisor. **Trampa:** el
+  estimado de una OP es el costo congelado del renglón de la orden (`orden_items.costo_unitario`), no la ficha de hoy.
 
+- **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
+  y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
+  → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
+  persona trabaja con esa tienda en Órdenes, Inventario, Surtir, Traslado, Caja y lo demás; sus ventas las sigue viendo.
+  Detalle en `docs/PROYECTO.md` §7 y `docs/plan-reemplazos-en-todo-el-sistema.md`. **Regla:** "su tienda" del día a día
+  es `Usuario::tiendaDeTrabajo()` / `trabajanHoyEn()`, nunca `tienda_default_id` a secas (esa es la ficha, para
+  historial y reportes). Por defecto mío (**falta confirmar**): tipo nuevo **apoyo** (va a ayudar sin cubrir a nadie: no
+  toca la bonificación); lo registra quien puede administrar a esa persona; la fecha de regreso es obligatoria; una venta
+  digital mientras cubre cuenta para la tienda que cubre; al pasarle una orden vieja cuenta donde estaba el día de la
+  venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
+  Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
+  personas les cambia la pantalla de una. No visto en el navegador.
 - **Venta de independiente abonada a una tienda** (`docs/plan-venta-abonada-a-tienda.md`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en
@@ -969,6 +1059,10 @@ escribiendo precios (Fase 1b).
   - un prefabricado solo adelanta la fecha si hay unidades para toda la cantidad del renglón;
   - Reponer no ofrece "¿Usar un prefabricado?".
 
+  **Orden de la lista** (usuario, 2026-12-22, **sin subir**, sin migración): de más a menos prefabricados en cada categoría y en
+  Todos, como la Reserva. El servidor ya ordenaba los productos así (ahora con desempate por id); lo que se veía mal eran los
+  sueltos (sin producto) en un bloque aparte arriba aunque tuvieran 0. Ahora van en la misma lista, cada uno en su lugar por
+  unidades (`elementos` en `PrefabricadosPanel.vue`). Test en `PrefabricadosTest`.
   Trampa: `produccion.prefabricado_id` = a qué fila ENTRÓ (la pantalla lo usa para "En prefabricados");
   `para_prefabricado_id` = a cuál VA. No juntarlos.
   **"Nuevo" crea el producto, sin precio ni tiendas, y se edita después** (usuario, 2026-12-21, **sin subir**, sin
@@ -2052,6 +2146,27 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **La Reserva muestra quién tiene apartado cada producto** (usuario, 2026-12-22, **sin subir**, sin migración: "ver los
+  reservados como las órdenes donde están reservados, como en inventario"). "Reservado" de cada tarjeta abre la misma
+  lista de Inventario (`components/inventario/FilasApartado.vue`). **En la fábrica también apartan los surtidos
+  pendientes** (hasta que la tienda acepta, rechaza o se cancela): `GET /inventario/{id}/reservas` ahora trae
+  `surtidos` (en la fábrica o en "todas") y quien tiene `acceso_reserva` ve el detalle de la fábrica aunque no sea su
+  tienda. Antes Inventario contaba lo de un surtido como "apartado sin orden" (los descuadres del servidor ya lo
+  contaban bien). En la Reserva, lo que no sostiene ni orden ni surtido manda al supervisor a Inventario → Descuadres.
+
+- **"Todas las tiendas" sumaba las tiendas cerradas** (usuario, 2026-12-22, **en `develop`** ese día (097ea9a0), no en `main`, sin migración: "5 sofás,
+  Unicentro 1, 5 disponibles… ¿dónde están los otros 4?"). El total de cada producto (`inventarioTodas`) sumaba el
+  inventario de todas las tiendas, también las cerradas; "En cada tienda", el total de la categoría y la plata solo
+  las abiertas. Lo de una cerrada no se veía ni se podía mover (Traslado solo lista tiendas abiertas: `/tiendas`).
+  Ahora el total, los filtros y el orden cuentan solo tiendas abiertas (también tallas/telas y medidas en la vista
+  global) y la tarjeta dice aparte "En tiendas cerradas" (`en_cerradas`). **Un total de stock nuevo va con
+  `tiendas.activa`.** Revisado en producción (solo lectura, ese día): solo Circunvalar está cerrada (27 ago) y tiene
+  109 unidades de 66 productos, ninguna apartada. Mismo día (usuario: "sí, agrégalo"): Traslado ofrece al supervisor
+  las tiendas cerradas como **origen** (`GET /tiendas?con_cerradas=1`, cada una con `activa`) y el servidor no deja
+  mandar **a** una cerrada (422). La tarjeta de Inventario lleva "Pasarlo con Traslado". De paso: "Cerrar tienda" de
+  Gestión mandaba a Traslado con `?origen=` de la tienda ya cerrada y abría vacío; ahora la trae escogida. Falta que
+  alguien decida, mueble por mueble, a qué tienda pasarlos o darles salida.
+
 - **Un módulo nuevo va también en Gestión → Módulos** (usuario, 2026-12-12: "no aparecen todos"). La lista sale de la
   tabla `modulos`, llenada una vez el 2026-09-12; lo que se hizo después no salía (Carga de trabajo, Fact. electrónica)
   y la fila "facturacion" era de la Facturación vieja (quitada el 2026-11-14). Arreglado con la **migración**
@@ -2068,6 +2183,24 @@ Decisiones del dueño del 2026-10-08:
   que puso la empresa) y quita la de `fabrica`. No volver a darle a un rol otra clave para la misma pantalla: si un rol
   lo ve en otro orden, se repite el acceso con la misma clave (como en `DashboardView` CATALOGO).
 
+- **Tela paso a paso con `EscogerTela`** (usuario, 2026-12-22, en `develop` lo de Reserva/Surtir/Producir; lo de abajo **sin subir**; sin migración, solo front: "en móvil aparece abajo y
+  no se ve nada"). El `ComboInput` cuelga su lista debajo del campo; dentro de una hoja inferior, en el celular, queda fuera de la
+  pantalla. Reserva (nueva variante), Surtir (especificaciones) y Producir (nueva tela) usan ahora `components/common/EscogerTela.vue`:
+  marca → tela → color con `ListaEscoger` y foto del color. `claves` dice cómo se llaman los campos de cada pantalla; con
+  `marcaManual`… "Otro" deja 'Otro' y lo escrito va aparte (Reserva); sin ellos lo escrito va en el mismo campo. Surtir ya no ofrece
+  tipos de tela sin escoger marca. Mismo día (usuario: "busca dónde más hay selectores así feos"), **sin subir**: `TelaPicker`
+  (Nueva orden, Editar orden, formulario de producto) también usa `EscogerTela`, con `fuente` (solo telas con metros) y
+  `detalleColor` ("12 m libres"); las listas de resultados de garantía (otro producto), Editar orden (cambiar producto), mueble
+  único de Nueva orden, material de Consultas y producto de Surtir ya no flotan (`absolute`): salen dentro de la hoja. `ComboInput`
+  ahora es `fixed`, abre hacia arriba si abajo no cabe (mira `visualViewport`, por el teclado) y tiene campo y renglones más grandes.
+  **Una lista de resultados nueva va dentro del flujo, no `absolute`.** Grupo 2 (mismo día, **sin subir**): ya no hay `<datalist>`;
+  Telas (tipo, referencia, proveedor), categoría de Costos (ficha nueva, ficha, pasar a inventario), sección de Herramientas y
+  marca/tipo del catálogo de telas usan `components/common/CampoSugerencias.vue` (texto libre + pastillas filtradas debajo, hasta 8).
+  En el catálogo de telas los colores que ya existen salen como "Ya tiene:" (solo se miran: ahí se agregan colores nuevos).
+  **Para sugerir valores existentes, `CampoSugerencias`; nunca `<datalist>`.** Grupo 3 (mismo día, **sin subir**): los `<select>` (153 en 40 pantallas) tienen
+  un solo cuadro en `main.css`, sin capa para ganarle a las clases de cada pantalla: borde gris 300, esquinas 10 px, alto mínimo 40 px
+  (32 px con `text-xs`), anillo azul al enfocar, apagado si está deshabilitado; en oscuro, borde azul al enfocar. **Un select nuevo no
+  necesita clases de borde, esquinas ni foco**: solo ancho, padding y tamaño de letra.
 - **Lista con buscador en vez de `<select>`** (usuario, 2026-12-09, **subido a `main`** ese día, sin migración: "algo más bonito
   que un select todo feo, una lista con buscador"). `components/common/ListaEscoger.vue` (v-model, opciones
   `{ id, nombre, detalle?, foto?, chip?, chipTono?, buscar? }`; el buscador sale con más de 5; sin tildes; Enter

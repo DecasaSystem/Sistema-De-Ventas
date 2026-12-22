@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { ref, computed } from 'vue'
 import { XMarkIcon, PlusIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { TELAS_CATALOGO, marcasOrdenadas, tiposTelaDeM, coloresDeTela, cargarCatalogoDB } from '@/data/telasCatalogo'
@@ -159,31 +160,25 @@ async function eliminar(id, marcaN, tipoN, colorN) {
             <!-- Marca -->
             <div>
               <label class="text-xs font-medium text-gray-600 mb-1 block">Marca</label>
-              <input
+              <CampoSugerencias
                 v-model="form.marca"
-                list="dl-marcas"
+                :options="marcasSugeridas"
                 placeholder="Ej: Visual"
                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                 @change="form.tipo = ''; coloresChips = []"
               />
-              <datalist id="dl-marcas">
-                <option v-for="m in marcasSugeridas" :key="m" :value="m" />
-              </datalist>
             </div>
 
             <!-- Tipo -->
             <div>
               <label class="text-xs font-medium text-gray-600 mb-1 block">Tipo de tela</label>
-              <input
+              <CampoSugerencias
                 v-model="form.tipo"
-                list="dl-tipos"
+                :options="tiposSugeridos"
                 placeholder="Ej: Bistro"
                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                 @change="coloresChips = []"
               />
-              <datalist id="dl-tipos">
-                <option v-for="t in tiposSugeridos" :key="t" :value="t" />
-              </datalist>
             </div>
           </div>
 
@@ -215,20 +210,22 @@ async function eliminar(id, marcaN, tipoN, colorN) {
               <input
                 ref="colorInputEl"
                 v-model="colorInput"
-                list="dl-colores"
                 placeholder="Escribe un color…"
                 class="flex-1 min-w-[120px] text-sm outline-none bg-transparent py-0.5"
                 :class="colorInputDuplicado ? 'text-amber-600' : 'text-gray-800'"
                 @keydown="onColorKeydown"
                 @blur="agregarChip"
               />
-              <datalist id="dl-colores">
-                <option
-                  v-for="c in coloresDeTela(form.marca, form.tipo)"
-                  :key="c"
-                  :value="c"
-                />
-              </datalist>
+            </div>
+            <!-- Los colores que esa tela ya tiene, para no repetirlos (antes era un
+                 datalist del navegador: en el celular casi no se veía). Solo se miran:
+                 aquí se agregan colores nuevos. -->
+            <div v-if="coloresDeTela(form.marca, form.tipo).length" class="mt-1.5">
+              <p class="text-xs text-gray-500 mb-1">Ya tiene:</p>
+              <div class="flex flex-wrap gap-1">
+                <span v-for="c in coloresDeTela(form.marca, form.tipo)" :key="c"
+                  class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">{{ c }}</span>
+              </div>
             </div>
             <p v-if="chipsDuplicados.size > 0" class="text-xs text-amber-600 mt-1">
               Los chips en naranja ya existen y se omitirán al guardar.

@@ -139,7 +139,7 @@ class ClienteRedController extends Controller
         $usuario = $request->user();
         $tiendaId = $usuario?->rol === 'supervisor'
             ? ($data['tienda_id'] ?? null)
-            : ($usuario?->tienda_default_id ?: null);
+            : ($usuario?->tiendaDeTrabajo() ?: null);
 
         $usuarioRed = trim((string) ($data['usuario_red'] ?? ''));
         if ($usuarioRed !== '' && ! str_starts_with($usuarioRed, '@')) $usuarioRed = '@' . $usuarioRed;
@@ -237,7 +237,7 @@ class ClienteRedController extends Controller
                     default     => 'otro',   // llamada, referido, otro
                 },
                 'tipo'          => 'interesado',
-                'tienda_id'     => $ficha->tienda_id ?? $request->user()?->tienda_default_id,
+                'tienda_id'     => $ficha->tienda_id ?? $request->user()?->tiendaDeTrabajo(),
                 'notas_interes' => mb_substr($notas, 0, 1000) ?: null,
             ]);
             $ficha->update(['cliente_id' => $cliente->id]);
@@ -272,9 +272,9 @@ class ClienteRedController extends Controller
     {
         $usuario = $request->user();
         $q = ClienteRed::query();
-        if ($usuario?->rol === 'vendedor' && $usuario->tienda_default_id) {
-            $q->where(function ($w) use ($usuario) {
-                $w->where('tienda_id', $usuario->tienda_default_id)->orWhereNull('tienda_id');
+        if ($usuario?->rol === 'vendedor' && ($suTienda = $usuario->tiendaDeTrabajo())) {
+            $q->where(function ($w) use ($suTienda) {
+                $w->where('tienda_id', $suTienda)->orWhereNull('tienda_id');
             });
         }
         return $q;

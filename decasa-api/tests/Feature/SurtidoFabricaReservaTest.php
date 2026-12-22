@@ -385,4 +385,29 @@ class SurtidoFabricaReservaTest extends TestCase
         $this->actingAs($vendedor)->postJson('/api/inventario/variantes/salida', ['variante_id' => 30, 'tienda_id' => self::FABRICA, 'cantidad' => 1])
             ->assertForbidden();
     }
+
+    // ── Recomendaciones de surtido con lo que hay en la Reserva (Fase 2 paso 4, 2026-12-22) ──
+
+    public function test_las_recomendaciones_dicen_cuanto_hay_en_la_reserva_y_no_recomiendan_la_fabrica(): void
+    {
+        Schema::table('tiendas', fn (Blueprint $t) => $t->boolean('activa')->default(true));
+        Schema::table('productos', function (Blueprint $t) { $t->string('categoria')->nullable(); $t->string('foto_url')->nullable(); });
+        Schema::create('ordenes', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('tienda_id'); $t->string('estado'); $t->timestamps(); });
+        Schema::create('orden_items', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('producto_id')->nullable(); $t->integer('cantidad'); });
+
+        // Norte vendió 9 en 90 días (3 al mes), tiene 0; la Reserva tiene 10 libres (y un mínimo propio)
+        $o = DB::table('ordenes')->insertGetId(['tienda_id' => self::NORTE, 'estado' => 'entregado', 'created_at' => now()->subDays(20)]);
+        DB::table('orden_items')->insert(['orden_id' => $o, 'producto_id' => self::PRODUCTO, 'cantidad' => 9]);
+        Inventario::create(['producto_id' => self::PRODUCTO, 'tienda_id' => self::NORTE, 'cantidad_disponible' => 0, 'cantidad_reservada' => 0]);
+        DB::table('inventario')->where('tienda_id', self::FABRICA)->update(['stock_minimo' => 50]);
+
+        $r = $this->actingAs($this->supervisor())->getJson('/api/inventario/recomendaciones')->assertOk()->json();
+
+        $this->assertCount(1, $r['tiendas']);
+        $norte = $r['tiendas'][0];
+        $this->assertSame(self::NORTE, $norte['tienda_id']);
+        $this->assertSame(3, $norte['productos'][0]['faltante']);
+        $this->assertSame(10, $norte['productos'][0]['en_reserva']);
+        $this->assertSame(3, $norte['para_surtir'][0]['cantidad']);
+    }
 }

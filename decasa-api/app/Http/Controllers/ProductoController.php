@@ -247,7 +247,7 @@ class ProductoController extends Controller
         ]);
 
         $tiendaIds = $user->rol === 'vendedor'
-            ? [$user->tienda_default_id]
+            ? [$user->tiendaDeTrabajo()]
             : $data['tiendas'];
 
         foreach ($tiendaIds as $tiendaId) {

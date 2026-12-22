@@ -203,6 +203,27 @@ class PrefabricadosTest extends TestCase
 
     // ── Por producto: la pantalla es la lista de productos, como la Reserva ──
 
+    /** Usuario, 2026-12-22: de más a menos stock en cada categoría y en Todos, como la Reserva. */
+    public function test_se_acomodan_de_mas_a_menos_prefabricados_en_cada_categoria_y_en_todos(): void
+    {
+        $u = $this->usuario(['acceso_reserva' => true]);
+        DB::table('productos')->where('id', 1)->update(['categoria' => 'Sillas']);
+        DB::table('productos')->where('id', 2)->update(['categoria' => 'Sillas']);
+        DB::table('productos')->insert([
+            ['id' => 3, 'nombre' => 'Cama Toscana', 'categoria' => 'Camas'],
+            ['id' => 4, 'nombre' => 'Cama Alba',    'categoria' => 'Camas'],
+            ['id' => 5, 'nombre' => 'Cama Bruma',   'categoria' => 'Camas'],
+        ]);
+        foreach ([2 => 3, 3 => 7, 5 => 1] as $id => $n) {
+            $this->actingAs($u)->postJson("/api/prefabricados/productos/{$id}/stock", ['tipo' => 'entrada', 'cantidad' => $n])->assertOk();
+        }
+
+        $ids = fn (string $q) => array_column($this->actingAs($u)->getJson('/api/prefabricados/productos' . $q)->json('lista.data'), 'id');
+        $this->assertSame([3, 2, 5, 4, 1], $ids(''));                  // los de 0, por nombre
+        $this->assertSame([3, 5, 4], $ids('?categoria=Camas'));
+        $this->assertSame([2, 1], $ids('?categoria=Sillas'));
+    }
+
     public function test_lista_todos_los_productos_y_el_stock_se_carga_en_cada_uno_por_medida(): void
     {
         $u = $this->usuario(['acceso_reserva' => true]);

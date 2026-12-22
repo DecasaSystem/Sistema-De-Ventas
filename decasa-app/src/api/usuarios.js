@@ -16,3 +16,11 @@ export const setMisUrgentes = (urgentes) => api.put('/auth/mis-notificaciones', 
 export const setResumenUsuario = (id, resumen) => api.put(`/usuarios/${id}/notificaciones`, { resumen })
 export const setMisResumen = (resumen) => api.put('/auth/mis-notificaciones', { resumen })
 export const resetPassword =(id, password) => api.post(`/usuarios/${id}/reset-password`, { password })
+// Va a reemplazar a alguien en otra tienda, o a apoyar (Trabajadores → ficha).
+// Ver UsuarioReemplazoController en el servidor.
+export const getReemplazosUsuario = (id) => api.get(`/usuarios/${id}/reemplazos`)
+export const getEquipoParaReemplazo = (tiendaId, desde) => api.get('/usuarios/reemplazos/equipo', { params: { tienda_id: tiendaId, desde } })
+export const crearReemplazo = (id, data) => api.post(`/usuarios/${id}/reemplazos`, data)
+export const editarReemplazo = (id, rid, data) => api.patch(`/usuarios/${id}/reemplazos/${rid}`, data)
+export const yaVolvioReemplazo = (id, rid) => api.post(`/usuarios/${id}/reemplazos/${rid}/ya-volvio`)
+export const quitarReemplazo = (id, rid) => api.delete(`/usuarios/${id}/reemplazos/${rid}`)

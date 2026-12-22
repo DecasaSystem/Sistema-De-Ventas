@@ -99,7 +99,9 @@ class FuenteGastos
 
         // Las compras del taller: en el mes en que se compraron.
         if (! $tiendaId && \App\Support\Esquema::tabla('compras')) {
+            // Las de una orden de compra no: su plata va por la factura del proveedor (cuentas por pagar).
             $compras = DB::table('compras')->where('estado', 'comprado')->whereNotNull('precio')
+                ->when(\App\Support\Esquema::columna('compras', 'orden_compra_id'), fn ($q) => $q->whereNull('orden_compra_id'))
                 ->whereDate('fecha_compra', '>=', $ini->toDateString())->whereDate('fecha_compra', '<=', $fin->toDateString())
                 ->get(['fecha_compra', 'precio']);
             foreach ($compras as $c) {

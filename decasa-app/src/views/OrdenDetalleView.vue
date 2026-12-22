@@ -477,6 +477,9 @@ const variasFechasEntrega = computed(() => {
   return new Set(fechas).size > 1
 })
 
+// A qué estados se puede pedir pasar a mano. Lo manda el servidor
+// (`estados_a_mano`, de EstadosOrden::A_MANO, la misma tabla que revisa al
+// guardar); esta copia solo queda para una respuesta de un servidor viejo.
 // 'entregado' directo: el cliente se llevó el producto de la tienda al pagar y
 // no se marcó entrega inmediata al hacer la orden. No pasa por despacho porque
 // nadie lo transportó, pero descuenta inventario igual.
@@ -1053,8 +1056,13 @@ const puedeRegistrarPago = computed(() => {
 
 const opcionesNuevoEstado = computed(() => {
   if (!orden.value) return []
-  return (transicionesValidas[orden.value.estado] ?? [])
+  const deLaTabla = Array.isArray(orden.value.estados_a_mano)
+    ? orden.value.estados_a_mano
+    : (transicionesValidas[orden.value.estado] ?? [])
+  return deLaTabla
     .filter((e) => {
+      // Desmarcar una orden lista va por su propio botón ("Devolver a espera").
+      if (orden.value.estado === 'listo_entrega' && e !== 'cancelado') return false
       // Con algo en el taller, el avance lo marca Producción; desde aquí
       // solo se cancela la venta.
       if (tienePersonalizados.value && e !== 'cancelado') return false
@@ -2436,6 +2444,10 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           </p>
           <p v-if="orden.fecha_sugerida_vendedor" class="text-[11px] mt-1" :class="todasFechasAsignadas ? 'text-blue-600' : 'text-amber-700'">
             Prometida al cliente: <span class="font-semibold">{{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>
+          </p>
+          <!-- Se prometió antes de lo que alcanzaba el taller y se confirmó (capacidad del taller, 2026-12-22) -->
+          <p v-if="orden.fecha_taller_sugerida" class="text-xs mt-1 text-amber-700">
+            Se prometió antes de lo que alcanzaba el taller ({{ formatFecha(orden.fecha_taller_sugerida) }}).
           </p>
         </div>
 

@@ -8,14 +8,15 @@ import {
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
 import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo, getReservaResumen } from '@/api/reserva'
-import { getVariantes, crearVariante } from '@/api/inventario'
-import { marcasOrdenadas, tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
+import { getVariantes, crearVariante, getReservas } from '@/api/inventario'
+import FilasApartado from '@/components/inventario/FilasApartado.vue'
+import { tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/common/EmptyState.vue'
-import ComboInput from '@/components/common/ComboInput.vue'
+import EscogerTela from '@/components/common/EscogerTela.vue'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 import api from '@/api'
 import { pesos } from '@/utils/pesos'
@@ -32,7 +33,7 @@ const auth       = useAuthStore()
 const soloLectura = computed(() => !auth.isSupervisor && !auth.puedeReserva)
 
 // Fotos de tela (cargadas una sola vez, cacheadas y optimizadas)
-const { cargarFotosTela, fotosPorColor } = useTelaFotos()
+const { cargarFotosTela } = useTelaFotos()
 cargarFotosTela()
 
 const fabricaId             = ref(null)
@@ -116,6 +117,47 @@ const errSalida       = ref('')
 
 // Modal historial
 const mostrarHistorial  = ref(false)
+
+// ── Quién tiene apartado cada producto (como en Inventario, usuario 2026-12-22) ──
+// Las órdenes que lo esperan y los surtidos que todavía no recibe la tienda.
+const mostrarApartado   = ref(false)
+const apartadoDe        = ref(null)   // { producto_id, nombre, en_pantalla }
+const apartadoOrdenes   = ref([])
+const apartadoSurtidos  = ref([])
+const apartadoActual    = ref(0)
+const apartadoCargando  = ref(false)
+const apartadoError     = ref(false)
+// Cuánto del contador no lo sostiene ni una orden ni un surtido.
+const apartadoSinDueno = computed(() => {
+  const sostenido = [...apartadoOrdenes.value, ...apartadoSurtidos.value]
+    .reduce((t, r) => t + (Number(r.cantidad) || 0), 0)
+  return Math.max(0, apartadoActual.value - sostenido)
+})
+
+async function abrirApartado(item) {
+  apartadoDe.value = { producto_id: item.producto_id, nombre: item.producto?.nombre, en_pantalla: Number(item.cantidad_reservada) || 0 }
+  apartadoOrdenes.value = []
+  apartadoSurtidos.value = []
+  apartadoActual.value = 0
+  apartadoError.value = false
+  apartadoCargando.value = true
+  mostrarApartado.value = true
+  try {
+    const { data } = await getReservas(item.producto_id, fabricaId.value)
+    apartadoOrdenes.value  = data.ordenes ?? []
+    apartadoSurtidos.value = data.surtidos ?? []
+    apartadoActual.value   = Number(data.reservado_actual) || 0
+  } catch {
+    apartadoError.value = true
+  } finally {
+    apartadoCargando.value = false
+  }
+}
+
+function irAOrdenApartada(r) {
+  mostrarApartado.value = false
+  router.push({ name: 'orden-detalle', params: { id: r.orden_id } })
+}
 const itemHistorial     = ref(null)
 const movimientos       = ref([])
 const loadMovimientos   = ref(false)
@@ -996,10 +1038,15 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               <p class="text-lg font-bold text-gray-800">{{ item.cantidad_disponible }}</p>
               <p class="text-xs text-gray-400">Disponible</p>
             </div>
-            <div class="bg-gray-50 rounded-lg p-1.5">
+            <button
+              type="button"
+              @click="abrirApartado(item)"
+              class="bg-gray-50 rounded-lg p-1.5 hover:bg-gray-100 transition-colors"
+              title="Ver qué órdenes y surtidos lo tienen apartado"
+            >
               <p class="text-lg font-bold text-amber-600">{{ item.cantidad_reservada }}</p>
-              <p class="text-xs text-gray-400">Reservado</p>
-            </div>
+              <p class="text-xs text-gray-400 underline">Reservado</p>
+            </button>
             <div class="bg-gray-50 rounded-lg p-1.5">
               <p class="text-lg font-bold" :class="item.stock_libre > 0 ? 'text-green-600' : 'text-red-500'">{{ item.stock_libre }}</p>
               <p class="text-xs text-gray-400">Libre</p>
@@ -1195,7 +1242,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <Transition name="fade">
       <div v-if="mostrarNuevaVariante" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="mostrarNuevaVariante = false">
         <div class="absolute inset-0 bg-black/40" />
-        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm p-5 space-y-3">
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-5 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-base font-bold text-gray-800">{{ varianteTipoTalla ? 'Nueva talla' : 'Nueva variante de tela' }}</h3>
             <button @click="mostrarNuevaVariante = false" class="text-gray-400 text-2xl leading-none">&times;</button>
@@ -1222,51 +1269,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
 
           <!-- Formulario tela -->
           <template v-else>
-          <!-- Marca -->
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Marca fabricante *</label>
-            <ComboInput
-              :model-value="formVariante.marca"
-              :options="[...marcasOrdenadas, 'Otro']"
-              placeholder="Buscar marca..."
-              @update:model-value="v => { formVariante.marca = v; formVariante.marca_tela = ''; formVariante.nombre_color = '' }"
-            />
-            <input v-if="formVariante.marca === 'Otro'" v-model="formVariante.marcaManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la marca..." />
-          </div>
-
-          <!-- Tipo tela -->
-          <div v-if="formVariante.marca">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Tipo de tela *</label>
-            <ComboInput
-              v-if="tiposTelaOpciones.length"
-              :model-value="formVariante.marca_tela"
-              :options="[...tiposTelaOpciones, 'Otro']"
-              placeholder="Buscar tipo de tela..."
-              @update:model-value="v => { formVariante.marca_tela = v; formVariante.nombre_color = '' }"
-            />
-            <input v-else v-model="formVariante.telaManual"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la tela..." />
-            <input v-if="formVariante.marca_tela === 'Otro'" v-model="formVariante.telaManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre de la tela..." />
-          </div>
-
-          <!-- Color -->
-          <div v-if="formVariante.marca && (formVariante.marca_tela || formVariante.marca === 'Otro')">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Color *</label>
-            <ComboInput
-              v-if="coloresOpciones.length"
-              :model-value="formVariante.nombre_color"
-              :options="[...coloresOpciones, 'Otro']"
-              :images="fotosPorColor(formVariante.marca, formVariante.marca_tela, coloresOpciones)"
-              placeholder="Buscar color..."
-              @update:model-value="v => formVariante.nombre_color = v"
-            />
-            <input v-else v-model="formVariante.colorManual"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre del color..." />
-            <input v-if="formVariante.nombre_color === 'Otro'" v-model="formVariante.colorManual"
-              class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="Nombre del color..." />
-          </div>
+          <EscogerTela :form="formVariante" />
 
           <!-- Cantidad inicial -->
           <div v-if="marcaFinal && telaFinal && colorFinal">
@@ -1547,6 +1550,50 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
                 <p class="text-xs text-gray-400">{{ new Date(m.created_at).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }}</p>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Quién lo tiene apartado: la misma hoja de Inventario -->
+    <Transition name="fade">
+      <div v-if="mostrarApartado" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center" @click.self="mostrarApartado = false">
+        <div class="absolute inset-0 bg-black/40" />
+        <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[80vh] flex flex-col">
+          <div class="flex items-center justify-between px-5 pt-5 pb-3 border-b border-gray-100 flex-shrink-0">
+            <div class="min-w-0">
+              <h3 class="text-lg font-bold text-gray-800">Reservado</h3>
+              <p class="text-xs text-gray-500 mt-0.5 truncate">{{ apartadoDe?.nombre }} · Reserva</p>
+            </div>
+            <button @click="mostrarApartado = false" class="text-gray-400 text-2xl leading-none">&times;</button>
+          </div>
+          <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
+            <div v-if="apartadoCargando" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
+            <div v-else-if="apartadoError" class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-3">
+              No se pudo cargar quién lo tiene apartado.
+              <button type="button" @click="abrirApartado({ producto_id: apartadoDe.producto_id, producto: { nombre: apartadoDe.nombre }, cantidad_reservada: apartadoDe.en_pantalla })"
+                      class="font-medium underline">Intentar otra vez</button>
+            </div>
+            <template v-else>
+              <div v-if="!apartadoOrdenes.length && !apartadoSurtidos.length && apartadoActual === 0"
+                   class="text-sm text-gray-400 text-center py-8">
+                No hay nada apartado<span v-if="apartadoDe?.en_pantalla > 0"> (la tarjeta decía {{ apartadoDe.en_pantalla }}: ya se soltó)</span>
+              </div>
+              <!-- El contador dice más de lo que sostienen las órdenes y los surtidos. -->
+              <div v-if="apartadoSinDueno > 0"
+                   class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                De los {{ apartadoActual }} reservados, <span class="font-semibold">{{ apartadoSinDueno }}</span>
+                no los sostiene ninguna orden ni surtido.
+                <span v-if="auth.isSupervisor">Revísalo en Inventario → Descuadres.</span>
+                <span v-else>Avísale a un supervisor.</span>
+              </div>
+              <FilasApartado
+                :ordenes="apartadoOrdenes"
+                :surtidos="apartadoSurtidos"
+                :mostrar-tienda="false"
+                @ir-orden="irAOrdenApartada"
+              />
+            </template>
           </div>
         </div>
       </div>

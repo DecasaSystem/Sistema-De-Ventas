@@ -38,6 +38,8 @@ class ProveedorController extends Controller
             'productos'        => 'nullable|string|max:500',
             'direccion'        => 'nullable|string|max:200',
             'notas'            => 'nullable|string|max:500',
+            // Ciclo de compras: plazo para pagarle (0 = de contado); la orden de compra lo trae solo.
+            'dias_credito'     => 'nullable|integer|min:0|max:365',
         ]);
 
         $proveedor = Proveedor::create($data + ['activo' => true]);
@@ -63,6 +65,7 @@ class ProveedorController extends Controller
             'productos'        => 'sometimes|nullable|string|max:500',
             'direccion'        => 'sometimes|nullable|string|max:200',
             'notas'            => 'sometimes|nullable|string|max:500',
+            'dias_credito'     => 'sometimes|nullable|integer|min:0|max:365',
             'activo'           => 'sometimes|boolean',
         ]);
 

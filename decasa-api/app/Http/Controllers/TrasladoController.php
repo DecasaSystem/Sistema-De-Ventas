@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\EjecutarTrasladoProgramado;
 use App\Models\Inventario;
 use App\Models\InventarioMovimiento;
+use App\Models\TiendaReemplazo;
 use App\Models\Traslado;
 use App\Models\TrasladoItem;
 use App\Services\AvisoTraslado;
@@ -39,7 +40,7 @@ class TrasladoController extends Controller
         // No es "vendedor": es "no supervisor". Con acceso_surtir esto ya no
         // lo usa solo el rol vendedor, y todo el que no sea supervisor tiene
         // que quedarse mirando su propia tienda.
-        if ($user->rol !== 'supervisor' && $user->tienda_default_id != $tiendaId) {
+        if ($user->rol !== 'supervisor' && $user->tiendaDeTrabajo() != $tiendaId) {
             abort(403, 'Solo puedes ver el stock de tu propia tienda.');
         }
 
@@ -102,6 +103,12 @@ class TrasladoController extends Controller
             'items.*.combo_config_id' => 'nullable|integer',
         ]);
 
+        // De una tienda cerrada sí se saca (lo que quedó en ella, 2026-12-22); a
+        // una cerrada no se manda: allá no se vende ni hay quién lo reciba.
+        if (! DB::table('tiendas')->where('id', $data['tienda_destino_id'])->value('activa')) {
+            return response()->json(['message' => 'Esa tienda está cerrada: no se le puede mandar mercancía.'], 422);
+        }
+
         $user      = $request->user();
         // Igual que en stockTienda(): ya no es solo el rol vendedor. Cualquiera
         // que no sea supervisor -por rol o por tener acceso_surtir- entra por
@@ -110,7 +117,7 @@ class TrasladoController extends Controller
         $esVendedor = $user->rol !== 'supervisor';
 
         if ($esVendedor) {
-            if ($user->tienda_default_id != $data['tienda_origen_id']) {
+            if ($user->tiendaDeTrabajo() != $data['tienda_origen_id']) {
                 abort(403, 'Solo puedes trasladar desde tu propia tienda.');
             }
             if (empty($data['vendedor_validador_id'])) {
@@ -271,8 +278,9 @@ class TrasladoController extends Controller
 
         if ($user->rol !== 'supervisor') {
             $q->where(function ($q) use ($user) {
-                $q->where('tienda_origen_id', $user->tienda_default_id)
-                  ->orWhere('tienda_destino_id', $user->tienda_default_id);
+                $suTienda = $user->tiendaDeTrabajo();
+                $q->where('tienda_origen_id', $suTienda)
+                  ->orWhere('tienda_destino_id', $suTienda);
             });
         }
 
@@ -289,7 +297,7 @@ class TrasladoController extends Controller
 
         $traslados = Traslado::with($this->withRelaciones())
             ->where('estado', 'pendiente')
-            ->where('vendedor_validador_id', $user->id)
+            ->where(fn ($q) => TiendaReemplazo::dondeValida($q, (int) $user->id, 'tienda_destino_id'))
             ->orderByDesc('created_at')
             ->get();
 
@@ -309,7 +317,7 @@ class TrasladoController extends Controller
         if ($traslado->estado !== 'pendiente') {
             return response()->json(['message' => 'Este traslado ya fue procesado.'], 422);
         }
-        if ($traslado->vendedor_validador_id !== $user->id && $user->rol !== 'supervisor') {
+        if (! TiendaReemplazo::puedeValidar((int) $user->id, $traslado->vendedor_validador_id, $traslado->tienda_destino_id) && $user->rol !== 'supervisor') {
             abort(403, 'No tienes permiso para aceptar este traslado.');
         }
 
@@ -387,7 +395,7 @@ class TrasladoController extends Controller
         // un supervisor, la gente de esa tienda no se ha enterado de que le
         // llegó mercancía: se le avisa como cuando el supervisor traslada.
         $esDeAlla = $user->rol !== 'supervisor' && (
-            (int) $user->tienda_default_id === (int) $traslado->tienda_destino_id
+            (int) $user->tiendaDeTrabajo() === (int) $traslado->tienda_destino_id
             || DB::table('tiendas')->where('id', $traslado->tienda_destino_id)->where('es_fabrica', true)->exists()
         );
         $traslado->load('items');   // con las cantidades aceptadas
@@ -426,7 +434,7 @@ class TrasladoController extends Controller
         if ($traslado->estado !== 'pendiente') {
             return response()->json(['message' => 'Este traslado ya fue procesado.'], 422);
         }
-        if ($traslado->vendedor_validador_id !== $user->id && $user->rol !== 'supervisor') {
+        if (! TiendaReemplazo::puedeValidar((int) $user->id, $traslado->vendedor_validador_id, $traslado->tienda_destino_id) && $user->rol !== 'supervisor') {
             abort(403, 'No tienes permiso para rechazar este traslado.');
         }
 

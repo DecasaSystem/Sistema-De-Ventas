@@ -444,6 +444,9 @@ class OrdenController extends Controller
             // "2026"— pasa como fecha valida y queda guardado, y luego
             // encabeza cualquier lista ordenada por entrega.
             'fecha_sugerida_vendedor'       => 'nullable|date|after:2020-01-01|before:2100-01-01',
+            // Para cuándo alcanzaba el taller cuando el vendedor prometió antes y lo confirmó
+            // (capacidad del taller, Fase 2 paso 5; 2026-12-22). Solo se anota.
+            'fecha_taller_sugerida'         => 'nullable|date|after:2020-01-01|before:2100-01-01',
             // Separado: pagó pero todavía no dice para cuándo (usuario, 2026-12-11).
             'es_separado'                   => 'nullable|boolean',
             'notas'                              => 'nullable|string|max:1000',
@@ -1045,6 +1048,12 @@ class OrdenController extends Controller
                 }
             }
 
+            // Prometió antes de lo que alcanza el taller y lo confirmó (Fase 2 paso 5): queda anotado.
+            $tallerAlcanza = ! empty($data['fecha_taller_sugerida']) && ! empty($data['fecha_sugerida_vendedor'])
+                && substr((string) $data['fecha_sugerida_vendedor'], 0, 10) < substr((string) $data['fecha_taller_sugerida'], 0, 10)
+                && \App\Support\Esquema::columna('ordenes', 'fecha_taller_sugerida')
+                ? substr((string) $data['fecha_taller_sugerida'], 0, 10) : null;
+
             // --- 2. Crear la orden (o rellenar el borrador que se sigue) ---
             $campos = [
                 // Única en la base: dos envíos iguales que lleguen a la vez no
@@ -1075,6 +1084,7 @@ class OrdenController extends Controller
                 // Lo que el vendedor le prometió al cliente pasa a ser la fecha
                 // de entrega de una vez (ver abajo, al crear los ítems).
                 'fecha_sugerida_vendedor' => $data['fecha_sugerida_vendedor'] ?? null,
+                ...($tallerAlcanza ? ['fecha_taller_sugerida' => $tallerAlcanza] : []),
                 ...(\App\Support\Esquema::columna('ordenes', 'es_separado') ? ['es_separado' => $esSeparado] : []),
                 'es_compartida'     => $data['es_compartida'] ?? false,
                 'covendedor_id'     => ($data['es_compartida'] ?? false) ? ($data['covendedor_id'] ?? null) : null,
@@ -1120,6 +1130,16 @@ class OrdenController extends Controller
                 $orden = $borrador;
             } else {
                 $orden = Orden::create($campos);
+            }
+
+            if ($tallerAlcanza && \App\Support\Esquema::tabla('orden_mensajes')) {
+                $dia = fn ($f) => \Carbon\Carbon::parse($f)->locale('es')->isoFormat('D [de] MMMM');
+                \App\Models\OrdenMensaje::delSistema([
+                    'orden_id'   => $orden->id,
+                    'usuario_id' => $request->user()->id,
+                    'mensaje'    => 'Se prometió para el ' . $dia($data['fecha_sugerida_vendedor']) . ' y el taller alcanzaba para el '
+                        . $dia($tallerAlcanza) . '. Quien vendió lo confirmó así.',
+                ]);
             }
 
             // Los ítems que ya tenía el borrador, para actualizarlos en su sitio.
@@ -1318,6 +1338,7 @@ class OrdenController extends Controller
             // no le alcanzan los metros esto tumba la orden con el motivo.
             if (! $guardarBorrador) {
                 ConsumoTelas::sincronizarOrden($orden);
+                \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden);
             }
 
             // --- 4. Registrar anticipo solo en órdenes confirmadas (no borradores) ---
@@ -1533,7 +1554,7 @@ class OrdenController extends Controller
 
                 $productosIds = $itemsOrigen->pluck('producto_id')->values();
 
-                $vendedoresOrigen = Usuario::where('tienda_default_id', $origenId)
+                $vendedoresOrigen = Usuario::trabajanHoyEn($origenId)
                     ->where('rol', 'vendedor')
                     ->where('activo', true)
                     ->pluck('id');
@@ -1876,6 +1897,9 @@ class OrdenController extends Controller
         // sigue mirando la pantalla.
         $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
         $orden->puede_editar = $orden->laPuedeEditar($usuario);
+        // A qué estados se puede pedir pasar a mano desde aquí (la misma tabla
+        // que revisa updateEstado). La pantalla tenía su propia copia.
+        $orden->estados_a_mano = \App\Support\EstadosOrden::aMano($orden->estado) ?? [];
 
         // El anexo firmado, para mandárselo al cliente por WhatsApp (usuario,
         // 2026-12-04). Un enlace wa.me no lleva archivos: va el enlace con que
@@ -2304,7 +2328,7 @@ class OrdenController extends Controller
         $reasignando        = collect($camposReasignacion)->contains(fn ($c) => array_key_exists($c, $data));
         $ajustandoAbono     = array_key_exists('tienda_abonada_id', $data);
 
-        if ($reasignando && $usuario->rol !== 'supervisor') {
+        if ($reasignando && ! $usuario->puede('ordenes.reasignar_vendedor')) {
             return response()->json(['message' => 'Solo un supervisor puede reasignar vendedor/tienda.'], 403);
         }
 
@@ -2525,7 +2549,12 @@ class OrdenController extends Controller
                     // el 5% entero y su compañero nada, cuando en El Edén las
                     // restauraciones se reparten entre el equipo. Si el
                     // supervisor escoge otra tienda a mano, manda la suya.
-                    $tiendaDelNuevo = (int) Usuario::where('id', $data['vendedor_id'])->value('tienda_default_id');
+                    // Donde trabajaba la persona nueva el día de la venta: si hoy
+                    // está cubriendo en otra tienda, una venta vieja no se va para
+                    // allá (usuario, 2026-12-22, ver Orden::tiendaDelVendedorEnLaFecha).
+                    $tiendaDelNuevo = (int) Orden::tiendaDelVendedorEnLaFecha(
+                        (clone $orden)->forceFill(['vendedor_id' => $data['vendedor_id']])
+                    );
                     if ($tiendaDelNuevo
                         && $tiendaDelNuevo !== (int) $orden->tienda_id
                         && ! (array_key_exists('tienda_id', $data) && (int) $data['tienda_id'] !== (int) $orden->tienda_id)) {
@@ -2927,6 +2956,7 @@ class OrdenController extends Controller
                     // La tela que tenía apartada vuelve a estar libre. Antes
                     // de borrar el ítem: su reserva se va con él.
                     ConsumoTelas::liberarItem((int) $item->id);
+                    \App\Services\Materiales\ConsumoMateriales::liberarItem((int) $item->id);
 
                     // Soltar lo que el ítem tenía apartado, por la misma puerta que
                     // cancelar y eliminar la orden (soltarApartadoItem). Antes se
@@ -3114,6 +3144,7 @@ class OrdenController extends Controller
             // ítem nuevo para fabricar. Sin estricto: una edición no se cae
             // porque falten metros, se aparta igual y en Telas se ve que falta.
             ConsumoTelas::sincronizarOrden($orden->fresh(), estricto: false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden->fresh());
 
             // Se marcó "lo recoge en la tienda" y ahora lleva algo que se
             // fabrica: eso sale del taller y lo lleva el camión, así que la
@@ -3605,6 +3636,7 @@ class OrdenController extends Controller
             // Y la tela de lo que va al taller, por la misma razón: el
             // borrador no la apartó, la venta sí.
             ConsumoTelas::sincronizarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($orden);
 
             if (($data['anticipo_monto'] ?? 0) > 0) {
                 if (!empty($data['anticipo_pagos'])) {
@@ -4021,7 +4053,7 @@ class OrdenController extends Controller
                    || (int) $orden->covendedor_id === (int) $usuario->id;
             $puedeMarcarLista = $data['estado'] === 'listo_entrega'
                 && $usuario->acceso_entregas && $esSuya
-                && (int) $orden->tienda_id === (int) $usuario->tienda_default_id;
+                && (int) $orden->tienda_id === (int) $usuario->tiendaDeTrabajo();
 
             if (! $puedeMarcarLista) {
                 return response()->json(['message' => 'Solo el supervisor puede cambiar el estado de las órdenes.'], 403);
@@ -4084,39 +4116,17 @@ class OrdenController extends Controller
             return response()->json($orden, 200);
         }
 
-        // Transiciones válidas (despacho controla listo_entrega y en_camino).
-        //
-        // 'entregado' directo es para cuando el cliente se llevó el producto de
-        // la tienda al pagar y no se marcó entrega inmediata al hacer la orden.
-        // No pasa por despacho porque no hubo transporte: nadie lo llevó.
-        // Descuenta inventario igual que una entrega normal.
-        $transiciones = [
-            'borrador'              => ['cancelado'],
-            'pendiente_cotizacion'  => ['cancelado'],
-            'pendiente_anticipo'    => ['en_produccion', 'listo_entrega', 'entregado', 'cancelado'],
-            'en_produccion'         => ['listo_entrega', 'entregado', 'cancelado'],
-            // Se puede desmarcar (volver a la espera) o cancelar, las dos
-            // solo sin despacho activo (ver arriba); lo demás lo maneja Despacho.
-            'listo_entrega'         => ['pendiente_anticipo', 'en_produccion', 'cancelado'],
-            'en_camino'             => [],
-            // Volvió algo en el camión. De aquí se sale por la decisión que se
-            // tome en Devoluciones —vuelve al taller o se cancela—, no a mano
-            // desde la orden: cambiarlo por este lado dejaría la devolución
-            // abierta para siempre y a nadie esperándola.
-            'devuelto'              => [],
-            // Estados finales: de aquí no se sale
-            'entregado'             => [],
-            'cancelado'             => [],
-        ];
-
+        // Lo que se puede pedir a mano (despacho controla listo_entrega y
+        // en_camino). La tabla y sus porqués viven en EstadosOrden::A_MANO.
         // Se mira si la clave existe, no si la lista trae algo: una lista vacía
         // significa "de este estado no se sale", no "vale cualquier cosa". Con
         // la comprobación anterior una orden CANCELADA se podía marcar como
         // entregada, y eso descuenta inventario que ya se había liberado.
-        $permitidos = $transiciones[$estadoAnterior] ?? null;
+        $permitidos = \App\Support\EstadosOrden::aMano($estadoAnterior);
         if ($permitidos !== null && !in_array($estadoNuevo, $permitidos, true)) {
             return response()->json([
-                'message' => "No se puede pasar de \"{$estadoAnterior}\" a \"{$estadoNuevo}\".",
+                'message' => 'No se puede pasar de "' . \App\Support\EstadosOrden::nombre($estadoAnterior)
+                    . '" a "' . \App\Support\EstadosOrden::nombre($estadoNuevo) . '".',
             ], 422);
         }
 
@@ -4407,6 +4417,7 @@ class OrdenController extends Controller
             }
 
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             $orden->refresh();
             $estadoAntes = $orden->estado;
@@ -5040,6 +5051,7 @@ class OrdenController extends Controller
                 \App\Services\AvisoProduccion::ordenCancelada($orden, $usuario);
             }
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             // El número: si se corre, antes de borrar, que es cuando la orden
             // todavía lo tiene.
@@ -5175,6 +5187,7 @@ class OrdenController extends Controller
             // se comprueba igual: al borrar los ítems sus reservas se van
             // con ellos, y una viva se llevaría los metros apartados.
             ConsumoTelas::liberarOrden($orden);
+            \App\Services\Materiales\ConsumoMateriales::liberarOrden($orden);
 
             $itemIds = $orden->items->pluck('id');
             Produccion::borrarConLoQueCuelga(Produccion::whereIn('orden_item_id', $itemIds)->pluck('id'));

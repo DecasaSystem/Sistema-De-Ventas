@@ -36,6 +36,10 @@ class CompraController extends Controller
             'material_nombre'   => $c->material?->nombre,
             'cantidad_material' => isset($c->cantidad_material) ? (float) $c->cantidad_material : null,
             'precio_material_actualizado' => (bool) ($c->precio_material_actualizado ?? false),
+            // Ciclo de compras: la solicitud se pasó a una orden de compra (2026-12-22).
+            'orden_compra_id'     => $c->orden_compra_id ?? null,
+            'orden_compra'        => $c->orden_compra_id ? $c->ordenCompra?->referencia() : null,
+            'orden_compra_estado' => $c->orden_compra_id ? $c->ordenCompra?->estado : null,
         ];
     }
 
@@ -44,6 +48,7 @@ class CompraController extends Controller
     {
         $q = Compra::with('solicitante:id,nombre', 'registradoPor:id,nombre');
         if (\App\Support\Esquema::columna('compras', 'material_id')) $q->with('material:id,nombre');
+        if (\App\Support\Esquema::columna('compras', 'orden_compra_id')) $q->with('ordenCompra:id,numero,estado');
 
         if ($estado = $request->query('estado')) {
             $q->where('estado', $estado);
@@ -90,6 +95,9 @@ class CompraController extends Controller
         if ($compra->estaComprado()) {
             return response()->json(['message' => 'Esto ya estaba marcado como comprado.'], 422);
         }
+        if ($compra->orden_compra_id ?? null) {
+            return response()->json(['message' => 'Esta solicitud va en una orden de compra: se marca sola al recibir la mercancía.'], 422);
+        }
 
         $data = $request->validate([
             'comprador_nombre' => 'required|string|max:120',
@@ -114,7 +122,7 @@ class CompraController extends Controller
         ]);
         $usuario = $request->user();
         $conMaterial = ! empty($enlace['material_id']) && \App\Support\Esquema::columna('compras', 'material_id');
-        if ($conMaterial && ! ($usuario->tienePermiso('acceso_costos') || $usuario->rol === 'ebanista')) {
+        if ($conMaterial && ! $usuario->puede('compras.precio_en_recetas')) {
             return response()->json(['message' => 'Solo quien maneja Costos puede enlazar la compra con un material.'], 403);
         }
 
@@ -138,6 +146,17 @@ class CompraController extends Controller
                 'estado'            => 'comprado',
                 'registrado_por_id' => $usuario->id,
             ]);
+
+            // Si el material lleva existencias, lo comprado entra con su costo y mueve el
+            // promedio (auditoría ERP, Fase 2, 2026-12-22). Lo de las recetas no cambia aquí.
+            if ($conMaterial && \App\Support\Esquema::columna('materiales', 'lleva_existencias')
+                && \App\Models\Material::where('id', $enlace['material_id'])->value('lleva_existencias')) {
+                $cant = (float) $enlace['cantidad_material'];
+                \App\Services\Materiales\MovimientoMaterial::entrada(
+                    (int) $enlace['material_id'], $cant, round((float) $data['precio'] / $cant, 2),
+                    'Compra: ' . mb_substr((string) $compra->item, 0, 150), ['compra_id' => $compra->id],
+                );
+            }
         });
 
         return response()->json($this->comoJson($compra->fresh(['solicitante:id,nombre', 'registradoPor:id,nombre'])));
@@ -155,6 +174,9 @@ class CompraController extends Controller
 
         if ($compra->estaComprado()) {
             return response()->json(['message' => 'Ya se compró: es historial y no se puede borrar.'], 422);
+        }
+        if ($compra->orden_compra_id ?? null) {
+            return response()->json(['message' => 'Está en una orden de compra: anula la orden o quítala de ahí primero.'], 422);
         }
 
         $compra->delete();

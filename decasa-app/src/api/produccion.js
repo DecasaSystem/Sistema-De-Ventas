@@ -49,3 +49,12 @@ export const getTrabajadoresTaller = (proceso, linea) =>
 // Apuntar quién está haciendo el paso, sin cerrarlo todavía.
 export const asignarTrabajadoresPaso = (pasoId, trabajadores) =>
   api.patch(`/produccion/pasos/${pasoId}/trabajadores`, { trabajadores })
+
+// Orden de producción de una pieza, lo que de verdad se gastó y el costo real (2026-12-22).
+export const getOrdenProduccion  = (id) => api.get(`/produccion/${id}/orden-produccion`)
+export const pdfOrdenProduccion  = (id) => api.get(`/produccion/${id}/orden-produccion/pdf`, { responseType: 'blob' })
+export const confirmarConsumo    = (id, lineas) => api.post(`/produccion/${id}/consumo`, { lineas })
+export const getMaterialesTaller = () => api.get('/produccion/materiales')
+export const getSugeridoFabricar = () => api.get('/produccion/sugerido')
+export const getCostoReal        = (params) => api.get('/costos/costo-real', { params })
+export const guardarAlertaCosto  = (alerta_pct) => api.put('/costos/costo-real/ajustes', { alerta_pct })

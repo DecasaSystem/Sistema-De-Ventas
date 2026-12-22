@@ -505,6 +505,7 @@ class CambioDeProducto
             Produccion::where('orden_item_id', $nuevo->id)->update(['motivo_retraso' => 'Cambio de producto: ' . $motivo]);
             // La tela se aparta sin frenar el cambio (ver crearReemplazo).
             ConsumoTelas::sincronizarItem($nuevo, $orden, false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarItem($nuevo, $orden);
         }
 
         return [$r['items'], $r['origenes']];
@@ -674,6 +675,7 @@ class CambioDeProducto
             // La tela se aparta sin frenar el cambio: si no alcanza, los
             // metros quedan en negativo y en Telas se ve que hay que comprar.
             ConsumoTelas::sincronizarItem($nuevo, $orden, false);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarItem($nuevo, $orden);
         } else {
             GarantiaService::apartar($nuevo, $tiendaId, $quien, "Cambio de producto — orden {$orden->referencia}");
         }

@@ -6,6 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class SurtidoTienda extends Model
 {
+    /** Por dónde se puede pasar de un estado a otro: ver EstadosSurtidoTienda. */
+    protected static function booted(): void
+    {
+        static::updating(fn (SurtidoTienda $m) => \App\Support\EstadosSurtidoTienda::vigilar($m));
+    }
+
     protected $table = 'surtido_tiendas';
 
     public $timestamps = false;

@@ -22,6 +22,9 @@ class Produccion extends Model
      */
     protected static function booted(): void
     {
+        // Por dónde se puede pasar de un estado a otro: ver EstadosProduccion.
+        static::updating(fn (Produccion $p) => \App\Support\EstadosProduccion::vigilar($p));
+
         static::updated(function (Produccion $p) {
             if (! $p->wasChanged('estado')) return;
 
@@ -45,6 +48,14 @@ class Produccion extends Model
                 $termino
                     ? \App\Services\ConsumoTelas::consumirProduccion((int) $p->id)
                     : \App\Services\ConsumoTelas::liberarProduccion((int) $p->id);
+            }
+
+            // Los materiales de la receta (madera, espuma, herrajes…), igual que la tela.
+            $mat = \App\Services\Materiales\ConsumoMateriales::class;
+            if ($p->orden_item_id) {
+                $termino ? $mat::consumirItem((int) $p->orden_item_id) : $mat::liberarItem((int) $p->orden_item_id);
+            } elseif ($p->esReserva()) {
+                $termino ? $mat::consumirProduccion((int) $p->id) : $mat::liberarProduccion((int) $p->id);
             }
         });
 
@@ -105,6 +116,8 @@ class Produccion extends Model
             'fecha_real'        => 'date',
             'specs'             => 'array',
             'depositado_at'     => 'datetime',
+            // Orden de producción (2026-12-22): cuándo el taller dijo lo que de verdad gastó.
+            'consumo_confirmado_at' => 'datetime',
         ];
     }
 

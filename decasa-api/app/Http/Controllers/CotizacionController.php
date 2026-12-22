@@ -703,6 +703,7 @@ class CotizacionController extends Controller
             // que el stock de arriba. Va después de cambiarle el estado,
             // porque una 'cotizacion' no aparta nada.
             ConsumoTelas::sincronizarOrden($cotizacion);
+            \App\Services\Materiales\ConsumoMateriales::sincronizarOrden($cotizacion);
 
             // 5. Anticipo
             if (($data['anticipo_monto'] ?? 0) > 0) {

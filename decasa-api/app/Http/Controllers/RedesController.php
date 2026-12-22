@@ -29,9 +29,9 @@ class RedesController extends Controller
             ->orderBy('created_at', 'desc');
 
         // Solo vendedores ven limitado a su tienda; supervisores y admin ven todo
-        if ($usuario->rol === 'vendedor' && $usuario->tienda_default_id) {
-            $q->where(function ($query) use ($usuario) {
-                $query->where('tienda_id', $usuario->tienda_default_id)
+        if ($usuario->rol === 'vendedor' && ($suTienda = $usuario->tiendaDeTrabajo())) {
+            $q->where(function ($query) use ($suTienda) {
+                $query->where('tienda_id', $suTienda)
                       ->orWhereNull('tienda_id');
             });
         }
@@ -142,7 +142,7 @@ class RedesController extends Controller
         if ($conv->tipo === 'cita' && $conv->tienda_id) {
             $queryUsuarios->where(function ($q) use ($conv) {
                 $q->where('rol', 'supervisor')
-                  ->orWhere('tienda_default_id', $conv->tienda_id);
+                  ->orWhere(fn ($q2) => $q2->trabajanHoyEn((int) $conv->tienda_id));
             });
         }
         $usuarios = $queryUsuarios->get();

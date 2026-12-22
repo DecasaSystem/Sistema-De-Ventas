@@ -535,7 +535,7 @@ watch(() => consulta.value?.estado, (estado) => {
                     <!-- Dropdown de resultados -->
                     <div
                       v-if="fila._abierto && materialesFiltrados(fila._busqueda).length"
-                      class="absolute z-30 top-full left-0 right-0 bg-white border border-gray-200 rounded-xl shadow-lg mt-0.5 max-h-44 overflow-y-auto"
+                      class="bg-white border border-gray-200 rounded-xl mt-1 max-h-60 overflow-y-auto"
                     >
                       <button
                         v-for="m in materialesFiltrados(fila._busqueda)"

@@ -122,6 +122,11 @@ class TiposNotificacion
             ],
             'aviso'       => 'Si es quien valida lo que llega a su tienda, sin este aviso tiene que revisarlo a mano.',
         ],
+        'reemplazos' => [
+            'nombre'      => 'Reemplazos',
+            'descripcion' => 'Cuando alguien va a cubrir o a apoyar en otra tienda: a quien va, a quien cubre y a los de esa tienda.',
+            'tipos'       => ['reemplazo_asignado'],
+        ],
         'agotados' => [
             'nombre'      => 'Producto agotado',
             'descripcion' => 'Cuando se vende la última unidad de un producto. Le llega solo a quien lo tenga prendido (normalmente quien surte).',
@@ -159,6 +164,16 @@ class TiposNotificacion
             'descripcion' => 'Gastos por vencer y el resumen financiero del mes.',
             'tipos'       => ['finanzas'],
         ],
+        'costos' => [
+            'nombre'      => 'Costo real',
+            'descripcion' => 'Cuando una pieza del taller sale más cara que lo estimado en su receta.',
+            'tipos'       => ['costo_real_alto'],
+        ],
+        'compras' => [
+            'nombre'      => 'Compras',
+            'descripcion' => 'Órdenes de compra que esperan aprobación, las aprobadas o devueltas, y lo que llegó del proveedor.',
+            'tipos'       => ['compra_por_aprobar', 'compra_aprobada', 'compra_recibida'],
+        ],
     ];
 
     private static ?array $grupoDeTipo = null;
@@ -177,6 +192,7 @@ class TiposNotificacion
         'telas'            => 'telas',
         'comisiones'       => 'comisiones',
         'finanzas'         => 'finanzas',
+        'compras'          => 'compras',
     ];
 
     /** El módulo del que es este tipo de aviso, o null si sale siempre. */
@@ -299,6 +315,8 @@ class TiposNotificacion
             'encargos'         => $encargos,
             'comisiones'       => (bool) $u->acceso_comisiones,
             'finanzas'         => (bool) $u->acceso_finanzas,
+            'compras'          => (bool) ($u->acceso_compras ?? false),
+            'costos'           => (bool) ($u->acceso_costos ?? false),
             default            => true,
         };
     }

@@ -66,6 +66,8 @@ export const getOrdenesEliminadas = (params = {}) => api.get('/ordenes-eliminada
 export const buscarProductos = (search = '', tiendaId = null) =>
   api.get('/productos', { params: { search, ...(tiendaId ? { tienda_id: tiendaId } : {}) } })
 export const getTiendas = () => api.get('/tiendas')
+/** Con las cerradas (cada una trae `activa`): solo para sacar lo que quedó en ellas. */
+export const getTiendasConCerradas = () => api.get('/tiendas', { params: { con_cerradas: 1 } })
 
 // Fijar una orden para tenerla de primeras. Es un marcador personal:
 // cada quien arma el suyo y no ve el de los demás.

@@ -116,9 +116,6 @@ class AuditoriaController extends Controller
 
     public static function puedeVer($usuario): bool
     {
-        if (! $usuario) return false;
-        if (RangoDeUsuarios::esSuperAdmin($usuario)) return true;
-
-        return $usuario->rol === 'supervisor' && RangoDeUsuarios::superAdmins()->isEmpty();
+        return (bool) $usuario?->puede('auditoria.ver');
     }
 }

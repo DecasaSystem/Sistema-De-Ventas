@@ -17,6 +17,7 @@ import TabTarifas from '@/components/costos/TabTarifas.vue'
 import TabMargenes from '@/components/costos/TabMargenes.vue'
 import TabPrecision from '@/components/costos/TabPrecision.vue'
 import TabSimulador from '@/components/costos/TabSimulador.vue'
+import TabCostoReal from '@/components/costos/TabCostoReal.vue'
 import ArchivadosCostos from '@/components/costos/ArchivadosCostos.vue'
 import FichaDetalle from '@/components/costos/FichaDetalle.vue'
 import FichaNueva from '@/components/costos/FichaNueva.vue'
@@ -31,6 +32,7 @@ const PESTANAS = [
   { id: 'materiales', label: 'Materiales' },
   { id: 'tarifas',    label: 'Tarifas' },
   { id: 'margenes',   label: 'Márgenes' },
+  { id: 'real',       label: 'Costo real' },
   { id: 'simulador',  label: 'Simulador' },
   { id: 'precision',  label: 'Precisión IA' },
 ]
@@ -136,6 +138,7 @@ watch(pestana, () => { fichaAbierta.value = null; productoAbierto.value = null }
     <TabTarifas    v-if="pestana === 'tarifas'" ref="refTarifas" @fichas-cambiaron="fichasCambiaron" />
     <TabMargenes   v-if="pestana === 'margenes'" ref="refMargenes" @abrir="id => fichaAbierta = id" />
     <TabSimulador  v-if="pestana === 'simulador'" @abrir="id => fichaAbierta = id" />
+    <TabCostoReal  v-if="pestana === 'real'" />
     <TabPrecision  v-if="pestana === 'precision'" />
 
     <ArchivadosCostos v-if="archivados" :key="archivados" :tipo="archivados" @cerrar="archivados = null" @devuelto="fichasCambiaron" />

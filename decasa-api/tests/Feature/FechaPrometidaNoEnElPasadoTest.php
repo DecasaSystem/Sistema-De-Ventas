@@ -298,4 +298,37 @@ class FechaPrometidaNoEnElPasadoTest extends TestCase
         $this->expectException(ValidationException::class);
         FechaPrometida::frenarSiYaPaso('2026-11-01', ['2026-11-02'], 'f');
     }
+
+    /**
+     * Capacidad del taller (Fase 2 paso 5, 2026-12-22): si el vendedor promete antes de lo que
+     * alcanza el taller y lo confirma, la orden lo guarda y lo dice en su chat.
+     */
+    public function test_prometer_antes_de_lo_que_alcanza_el_taller_queda_anotado(): void
+    {
+        $this->esLaMananaDel2();
+        Schema::table('ordenes', fn (Blueprint $t) => $t->date('fecha_taller_sugerida')->nullable());
+        Schema::create('orden_mensajes', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->text('mensaje'); $t->string('imagen_url')->nullable(); $t->json('mencionados')->nullable(); $t->timestamps();
+        });
+        $v = $this->vendedor();
+
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'fecha_sugerida_vendedor' => '2026-12-05', 'fecha_taller_sugerida' => '2026-12-12',
+        ]))->assertCreated();
+        $orden = Orden::latest('id')->first();
+        $this->assertSame('2026-12-12', substr((string) DB::table('ordenes')->where('id', $orden->id)->value('fecha_taller_sugerida'), 0, 10));
+        $msg = DB::table('orden_mensajes')->where('orden_id', $orden->id)->value('mensaje');
+        $this->assertStringContainsString('5 de diciembre', $msg);
+        $this->assertStringContainsString('12 de diciembre', $msg);
+
+        // Si la fecha prometida no es antes (o no vino nada), no se anota.
+        $this->travel(1)->minutes();
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'fecha_sugerida_vendedor' => '2026-12-20', 'fecha_taller_sugerida' => '2026-12-12',
+        ]))->assertCreated();
+        $otra = Orden::latest('id')->first();
+        $this->assertNull(DB::table('ordenes')->where('id', $otra->id)->value('fecha_taller_sugerida'));
+        $this->assertSame(0, DB::table('orden_mensajes')->where('orden_id', $otra->id)->count());
+    }
 }

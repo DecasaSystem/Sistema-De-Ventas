@@ -163,6 +163,50 @@ class PlantillasTallerTest extends TestCase
             ->assertJsonPath('sugerida.dias_fabricacion', 3);
     }
 
+    /** Fase 2 paso 5 (2026-12-22): la capacidad puesta en Gestión manda sobre el ritmo real. */
+    public function test_la_capacidad_ajustada_cambia_la_espera(): void
+    {
+        Carbon::setTestNow('2026-12-11 15:00:00');
+        DB::table('ordenes')->insert(['id' => 1, 'estado' => 'en_produccion']);
+        DB::table('orden_items')->insert(['id' => 1, 'orden_id' => 1]);
+        DB::table('produccion')->insert([['id' => 1, 'estado' => 'en_proceso', 'orden_item_id' => 1], ['id' => 2, 'estado' => 'en_proceso', 'orden_item_id' => null]]);
+        foreach ([1, 2] as $p) {
+            DB::table('produccion_pasos')->insert(['produccion_id' => $p, 'tipo_proceso' => 'tapizado', 'estado' => 'pendiente']);
+        }
+        for ($i = 0; $i < 14; $i++) {   // 14 en 28 días = 3,5 por semana → 2 en cola = 4 días
+            DB::table('produccion_pasos')->insert(['produccion_id' => 9, 'tipo_proceso' => 'tapizado', 'estado' => 'completado',
+                'completado_at' => now()->subDays($i + 1)]);
+        }
+        $this->assertSame(['tapizado' => 4.0], PlantillasTaller::esperaPorPaso());
+
+        // Se contrató otro tapicero: 7 por semana → 2 días. Un paso inventado no se guarda.
+        $this->assertSame(['tapizado' => 7.0], PlantillasTaller::definirCapacidad(['tapizado' => 7, 'pintura' => 3, 'laca' => 0]));
+        $this->assertSame(['tapizado' => 2.0], PlantillasTaller::esperaPorPaso());
+
+        $tap = collect(PlantillasTaller::capacidad())->firstWhere('clave', 'tapizado');
+        $this->assertSame(['clave' => 'tapizado', 'nombre' => 'Tapizado', 'carga' => 2, 'real' => 3.5, 'ajustada' => 7.0, 'espera_dias' => 2.0], $tap);
+        $this->assertSame(['esqueleto', 'tapizado', 'lijado', 'laca'], array_column(PlantillasTaller::capacidad(), 'clave'));
+    }
+
+    public function test_solo_un_supervisor_ajusta_la_capacidad(): void
+    {
+        // veProduccion() mira a qué pasos está apuntado el vendedor.
+        Schema::create('proceso_trabajadores', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id'); $t->unsignedBigInteger('tipo_proceso_id'); $t->string('linea')->default('ambas');
+        });
+        $v = Usuario::create(['nombre' => 'Ana', 'rol' => 'vendedor', 'activo' => true]);
+        $s = Usuario::create(['nombre' => 'Sup', 'rol' => 'supervisor', 'activo' => true]);
+        $cuerpo = ['capacidad' => ['tapizado' => 5, 'laca' => null]];
+
+        $this->actingAs($v, 'sanctum')->getJson('/api/taller/capacidad')->assertForbidden();
+        $this->actingAs($v, 'sanctum')->putJson('/api/taller/capacidad', $cuerpo)->assertForbidden();
+        $this->actingAs($s, 'sanctum')->putJson('/api/taller/capacidad', $cuerpo)
+            ->assertOk()
+            ->assertJsonPath('puede_editar', true)
+            ->assertJsonPath('pasos.1.ajustada', 5);
+        $this->actingAs($s, 'sanctum')->getJson('/api/taller/capacidad')->assertOk()->assertJsonCount(4, 'pasos');
+    }
+
     public function test_solo_un_supervisor_cambia_las_plantillas(): void
     {
         $v = Usuario::create(['nombre' => 'Ana', 'rol' => 'vendedor', 'activo' => true]);

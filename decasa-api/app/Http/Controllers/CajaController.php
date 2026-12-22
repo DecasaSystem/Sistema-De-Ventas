@@ -19,7 +19,9 @@ class CajaController extends Controller
             return (int) $request->input('tienda_id');
         }
 
-        return $user->tienda_default_id ? (int) $user->tienda_default_id : null;
+        // La tienda donde trabaja hoy: quien cubre a otra tienda ve y anota en
+        // la caja de allá (Usuario::tiendaDeTrabajo, usuario 2026-12-22).
+        return $user->tiendaDeTrabajo();
     }
 
     /**

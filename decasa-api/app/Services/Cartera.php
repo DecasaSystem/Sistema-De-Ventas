@@ -65,8 +65,8 @@ class Cartera
             $q->where(function ($w) use ($usuario) {
                 $w->where('o.vendedor_id', $usuario->id)
                   ->orWhere('o.covendedor_id', $usuario->id);
-                if ($usuario->rol === 'vendedor' && ! $usuario->independiente && $usuario->tienda_default_id) {
-                    $w->orWhere('o.tienda_id', $usuario->tienda_default_id);
+                if ($usuario->rol === 'vendedor' && ! $usuario->independiente && $usuario->tiendaDeTrabajo()) {
+                    $w->orWhere('o.tienda_id', $usuario->tiendaDeTrabajo());
                 }
             });
         } elseif ($tiendaId) {

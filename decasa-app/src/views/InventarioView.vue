@@ -47,6 +47,7 @@ import { getTiendas } from '@/api/ordenes'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
+import FilasApartado from '@/components/inventario/FilasApartado.vue'
 import ListaEscoger from '@/components/common/ListaEscoger.vue'
 import api from '@/api'
 import { comprimirImagen } from '@/utils/comprimirImagen'
@@ -608,6 +609,10 @@ const movimientosLoading = ref(false)
 const mostrarReservas = ref(false)
 const itemReservas = ref(null)
 const reservas = ref([])
+// Surtidos de la fábrica que esperan respuesta: también apartan (solo en la fábrica).
+const surtidosApartan = ref([])
+// Hay alguien que lo sostiene (una orden o un surtido).
+const hayQuienLoAparte = computed(() => reservas.value.length > 0 || surtidosApartan.value.length > 0)
 const reservasLoading = ref(false)
 
 /**
@@ -633,11 +638,13 @@ async function abrirReservas(item, tiendaId = null, tiendaNombre = null, reserva
     reservado_en_pantalla: Number(reservadoEnPantalla) || 0,
   }
   reservas.value = []
+  surtidosApartan.value = []
   reservasLoading.value = true
   mostrarReservas.value = true
   try {
     const { data } = await getReservas(item.producto_id, tiendaId)
     reservas.value = data.ordenes ?? []
+    surtidosApartan.value = data.surtidos ?? []
     // El contador fresco que devuelve el backend — NO el que tenía la
     // tarjeta cacheada. Si un borrador se acaba de liberar, la tarjeta
     // puede decir "1" cuando ya es 0, y no queremos gritar "descuadre".
@@ -711,7 +718,7 @@ function textoSinLaOrden(motivo) {
 const apartadoSinOrden = computed(() => {
   const i = itemReservas.value
   if (!i || i.detalle_limitado) return 0
-  const sostenido = reservas.value.reduce((s, r) => s + (Number(r.cantidad) || 0), 0)
+  const sostenido = [...reservas.value, ...surtidosApartan.value].reduce((s, r) => s + (Number(r.cantidad) || 0), 0)
   return Math.max(0, (Number(i.reservado_actual) || 0) - sostenido)
 })
 
@@ -3273,6 +3280,26 @@ onMounted(async () => {
             </div>
           </div>
 
+          <!-- Lo que quedó en una tienda cerrada: no suma arriba (desde ahí no se
+               vende), pero se dice para que no se pierda de vista. -->
+          <p
+            v-if="esVistaGlobal && item.en_cerradas?.length"
+            class="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1"
+          >
+            En tiendas cerradas (no se cuentan arriba):
+            <span v-for="(t, i) in item.en_cerradas" :key="t.tienda_id">
+              <strong>{{ nombreCorto(t.tienda_nombre) }} {{ t.cantidad_disponible }}</strong><span v-if="t.cantidad_reservada > 0"> ({{ t.cantidad_reservada }} apartado{{ t.cantidad_reservada === 1 ? '' : 's' }})</span>{{ i < item.en_cerradas.length - 1 ? ' · ' : '' }}
+            </span>
+            <!-- Sacarlo de ahí: Traslado con esa tienda ya escogida de origen
+                 (solo supervisor: nadie más manda desde una tienda que no es la suya). -->
+            <button
+              v-if="auth.isSupervisor && auth.puedeTrasladar"
+              type="button"
+              @click="router.push({ path: '/surtir', query: { tab: 'traslado', origen: item.en_cerradas[0].tienda_id } })"
+              class="ml-1 font-semibold underline"
+            >Pasarlo con Traslado</button>
+          </p>
+
           <!-- Precio, badge bajo stock y Copiar (el producto para el cliente) -->
           <div class="flex justify-between items-center gap-2">
             <MoneyDisplay :amount="parseFloat(item.producto?.precio_base ?? 0)" bold />
@@ -4611,7 +4638,7 @@ onMounted(async () => {
             <!-- Si el servidor no dice de qué tienda habla, ningún otro aviso
                  de abajo puede sostenerse — un cero suyo podría ser el dos de
                  otra tienda. -->
-            <div v-else-if="! itemReservas?.respuesta_fiable && reservas.length === 0 && itemReservas?.reservado_en_pantalla > 0"
+            <div v-else-if="! itemReservas?.respuesta_fiable && !hayQuienLoAparte && itemReservas?.reservado_en_pantalla > 0"
                  class="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-3 py-3">
               La pantalla dice {{ itemReservas.reservado_en_pantalla }} apartado(s)
               y el servidor no devolvió de quién son. No quiere decir que no haya
@@ -4639,10 +4666,10 @@ onMounted(async () => {
                   {{ i ? ' · ' : '' }}{{ t.tienda_nombre }}: {{ t.reservado }}
                 </span>
               </p>
-              <p v-if="reservas.length" class="text-xs">Abajo salen solo las de tu tienda.</p>
+              <p v-if="hayQuienLoAparte" class="text-xs">Abajo salen solo las de tu tienda.</p>
             </div>
 
-            <div v-else-if="reservas.length === 0 && itemReservas?.reservado_actual > 0" class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-3 space-y-2">
+            <div v-else-if="!hayQuienLoAparte && itemReservas?.reservado_actual > 0" class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-3 space-y-2">
               <!-- En qué tienda está ese apartado que nadie sostiene. Sin esto
                    había que salir a buscarlo tienda por tienda, que es justo lo
                    que uno quiere saber al abrir esto desde el total. -->
@@ -4696,7 +4723,7 @@ onMounted(async () => {
 
             <!-- El producto no tiene nada apartado pero una tela o medida suya
                  sí: son dos contadores distintos y se mueven aparte. -->
-            <div v-else-if="reservas.length === 0 && itemReservas?.reservado_variantes > 0"
+            <div v-else-if="!hayQuienLoAparte && itemReservas?.reservado_variantes > 0"
                  class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-3">
               <p>
                 El producto no tiene nada apartado, pero sus tapizados o medidas
@@ -4712,7 +4739,7 @@ onMounted(async () => {
                  de la tarjeta quedó viejo. Decirlo es la diferencia entre
                  entender lo que pasa y quedarse mirando un "no hay nada
                  apartado" con un 1 dibujado al lado. -->
-            <div v-else-if="reservas.length === 0 && itemReservas?.reservado_en_pantalla > 0"
+            <div v-else-if="!hayQuienLoAparte && itemReservas?.reservado_en_pantalla > 0"
                  class="text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-3">
               Ya no hay nada apartado
               <span v-if="itemReservas.tienda_nombre">en {{ itemReservas.tienda_nombre }}</span>.
@@ -4723,15 +4750,15 @@ onMounted(async () => {
                       class="font-medium underline">Actualizar la lista →</button>
             </div>
 
-            <div v-else-if="reservas.length === 0" class="text-sm text-gray-400 text-center py-8">No hay nada apartado</div>
+            <div v-else-if="!hayQuienLoAparte" class="text-sm text-gray-400 text-center py-8">No hay nada apartado</div>
 
             <!-- Hay órdenes, pero no alcanzan a explicar todo el contador:
                  parte del apartado sobra y sin esto no se notaba. -->
-            <div v-if="apartadoSinOrden > 0 && reservas.length"
+            <div v-if="apartadoSinOrden > 0 && hayQuienLoAparte"
                  class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
               <p>
                 De los {{ itemReservas.reservado_actual }} apartados,
-                <span class="font-semibold">{{ apartadoSinOrden }}</span> no los sostiene ninguna orden.
+                <span class="font-semibold">{{ apartadoSinOrden }}</span> no los sostiene ninguna orden ni surtido.
               </p>
               <!-- La misma pregunta de siempre, también cuando el apartado
                    sobra solo en parte: ¿esa unidad sigue en la tienda o ya se
@@ -4752,27 +4779,12 @@ onMounted(async () => {
                       class="font-medium underline text-xs">Revisar los descuadres →</button>
             </div>
 
-            <button
-              v-for="r in reservas"
-              :key="r.orden_id"
-              type="button"
-              @click="irAOrdenReservada(r)"
-              class="w-full text-left flex items-start gap-3 py-2.5 border-b border-gray-50 last:border-0 hover:bg-gray-50 rounded-lg px-1 -mx-1 transition-colors"
-            >
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-sm font-semibold text-gray-800">{{ r.orden_referencia }}</span>
-                  <BadgeEstado :estado="r.estado" />
-                  <span class="text-xs text-gray-400">{{ r.cantidad }} unidad{{ r.cantidad === 1 ? '' : 'es' }}</span>
-                </div>
-                <p class="text-xs text-gray-600 truncate mt-0.5">{{ r.cliente_nombre ?? 'Sin cliente' }}</p>
-                <p class="text-xs text-gray-400 truncate">
-                  {{ r.vendedor_nombre ?? 'Sin vendedor' }}<span v-if="r.covendedor_nombre"> + {{ r.covendedor_nombre }}</span>
-                  <span v-if="!itemReservas?.tienda_nombre && r.tienda_nombre"> · {{ r.tienda_nombre }}</span>
-                </p>
-              </div>
-              <ChevronRightIcon class="w-4 h-4 text-gray-300 flex-shrink-0 mt-1" />
-            </button>
+            <FilasApartado
+              :ordenes="reservas"
+              :surtidos="surtidosApartan"
+              :mostrar-tienda="!itemReservas?.tienda_nombre"
+              @ir-orden="irAOrdenReservada"
+            />
           </div>
         </div>
       </div>

@@ -11,7 +11,7 @@ class Proveedor extends Model
 
     protected $fillable = [
         'nombre', 'contacto', 'telefono', 'usuario_whatsapp', 'correo',
-        'productos', 'direccion', 'notas', 'activo',
+        'productos', 'direccion', 'notas', 'activo', 'dias_credito',
     ];
 
     protected function casts(): array

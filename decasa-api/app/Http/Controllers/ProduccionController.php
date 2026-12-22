@@ -405,7 +405,26 @@ class ProduccionController extends Controller
             $this->cerrarProduccion($produccion, $orden, $usuario, $productoNombre, $vendedorId);
         }
 
-        return response()->json(['message' => 'Paso completado.']);
+        return response()->json([
+            'message'       => 'Paso completado.',
+            // Orden de producción (2026-12-22): si con este paso el taller terminó la pieza, la
+            // pantalla abre "¿Qué se gastó?" con la receta llena. Cerrar el despacho no lo pide.
+            'pedir_consumo' => $paso->tipo_proceso !== ProduccionPaso::DESPACHO ? $this->pedirConsumo($produccion) : null,
+        ]);
+    }
+
+    /** El id de la pieza si ya se puede decir lo que gastó y nadie lo ha dicho; si no, null. */
+    private function pedirConsumo(Produccion $produccion): ?int
+    {
+        try {
+            $p = Produccion::with('ordenItem')->find($produccion->id);
+            if (! $p || ! \App\Support\Esquema::columna('produccion', 'consumo_confirmado_at') || $p->consumo_confirmado_at) return null;
+            if (\App\Services\Produccion\OrdenDeProduccion::porQueNoConfirmar($p) !== null) return null;
+
+            return \App\Services\Produccion\OrdenDeProduccion::planeado($p) ? (int) $p->id : null;
+        } catch (\Throwable $e) {
+            return null;   // nunca frena cerrar un paso
+        }
     }
 
     /**
@@ -770,6 +789,14 @@ class ProduccionController extends Controller
             'depositado_at' => now(),
         ]);
 
+        // Terminada la pieza, la tela que se apartó al pedirla se descuenta.
+        // El gancho de Produccion solo lo hace al pasar a listo o entregado, y
+        // esta pieza va directo de "en proceso" a "en la Reserva": la tela se
+        // quedaba apartada para siempre (hallado el 2026-12-22 al armar
+        // EstadosProduccion). Prefabricados la suelta en vez de descontarla.
+        \App\Services\ConsumoTelas::consumirProduccion((int) $produccion->id);
+        \App\Services\Materiales\ConsumoMateriales::consumirProduccion((int) $produccion->id);
+
         $detalle = $produccion->variante_detalle ? " ({$produccion->variante_detalle})" : '';
 
         if ($produccion->creado_por) {
@@ -851,6 +878,7 @@ class ProduccionController extends Controller
         });
 
         \App\Services\ConsumoTelas::liberarProduccion((int) $produccion->id);
+        \App\Services\Materiales\ConsumoMateriales::liberarProduccion((int) $produccion->id);
 
         $texto = "\"{$productoNombre}\" x{$produccion->cantidad} entró a Prefabricados como \"{$prefabricado->nombre}\"";
 
@@ -945,7 +973,7 @@ class ProduccionController extends Controller
     public function descancelar(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Descancelar lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -970,7 +998,7 @@ class ProduccionController extends Controller
     public function quitarDeLaOrden(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -1000,7 +1028,7 @@ class ProduccionController extends Controller
     public function destroy(Request $request, int $id)
     {
         $usuario = $request->user();
-        if ($usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if (! $usuario->puede('produccion.manejar')) {
             return response()->json(['message' => 'Eliminar una pieza lo hace un supervisor o quien maneja Producción.'], 403);
         }
 
@@ -1065,7 +1093,7 @@ class ProduccionController extends Controller
 
         // Quitar un producto cambia el total de la venta: lo decide quien
         // maneja el taller o un supervisor, no el vendedor solo.
-        if ($saleDeLaOrden && $usuario->rol !== 'supervisor' && ! $usuario->gestionaProduccion()) {
+        if ($saleDeLaOrden && ! $usuario->puede('produccion.manejar')) {
             return response()->json([
                 'message' => 'Quitar un producto de la orden lo hace un supervisor o quien maneja Producción.',
             ], 403);
@@ -1411,6 +1439,7 @@ class ProduccionController extends Controller
             //    que lleva el producto con la variante elegida. Si no
             //    alcanza, esto tumba la producción con el motivo.
             \App\Services\ConsumoTelas::reservarProduccion($produccion);
+            \App\Services\Materiales\ConsumoMateriales::reservarProduccion($produccion);
 
             return [$produccion, $producto, $primerPaso];
         });

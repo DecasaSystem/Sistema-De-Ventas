@@ -173,6 +173,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/calendario', [\App\Http\Controllers\CalendarioController::class, 'index']);
     // Fecha prometida sugerida por lo que tarda el taller (PlantillasTaller).
     Route::get('/calendario/fecha-sugerida', [\App\Http\Controllers\CalendarioController::class, 'fechaSugerida']);
+    // Capacidad del taller por paso (Fase 2 paso 5, 2026-12-22): ritmo real o ajustado en Gestión.
+    Route::get('/taller/capacidad', [\App\Http\Controllers\CapacidadTallerController::class, 'index']);
+    Route::put('/taller/capacidad', [\App\Http\Controllers\CapacidadTallerController::class, 'guardar']);
 
     // Bitácora de auditoría (auditoría ERP 2026-12-21): solo lectura, la regla de
     // quién la ve está en el controlador (super admin; supervisores si no hay ninguno).
@@ -370,6 +373,23 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/compras',                [CompraController::class, 'store']);
         Route::patch('/compras/{id}/comprar',  [CompraController::class, 'marcarComprado'])->whereNumber('id');
         Route::delete('/compras/{id}',         [CompraController::class, 'destroy'])->whereNumber('id')->middleware('role:supervisor');
+
+        // Ciclo de compras (auditoría ERP, Fase 2; 2026-12-22): orden de compra → recepción → factura.
+        // Rutas literales antes de las de {id}.
+        Route::get('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'ajustes']);
+        Route::put('/compras/ajustes',                    [\App\Http\Controllers\OrdenCompraController::class, 'guardarAjustes']);
+        Route::get('/compras/materiales',                 [\App\Http\Controllers\OrdenCompraController::class, 'materiales']);
+        // Lo sugerido para comprar (Fase 2 paso 4, 2026-12-22).
+        Route::get('/compras/sugerido',                   [\App\Http\Controllers\ReabastecimientoController::class, 'materiales']);
+        Route::get('/compras/materiales/{id}/precios',    [\App\Http\Controllers\OrdenCompraController::class, 'precios'])->whereNumber('id');
+        Route::get('/compras/proveedores/evaluacion',     [\App\Http\Controllers\OrdenCompraController::class, 'evaluacion']);
+        Route::get('/compras/ordenes',                    [\App\Http\Controllers\OrdenCompraController::class, 'index']);
+        Route::post('/compras/ordenes',                   [\App\Http\Controllers\OrdenCompraController::class, 'store']);
+        Route::get('/compras/ordenes/{id}',               [\App\Http\Controllers\OrdenCompraController::class, 'show'])->whereNumber('id');
+        foreach (['aprobar', 'rechazar', 'enviada', 'cerrar', 'anular', 'recibir'] as $accion) {
+            Route::post("/compras/ordenes/{id}/{$accion}", [\App\Http\Controllers\OrdenCompraController::class, $accion])->whereNumber('id');
+        }
+        Route::post('/compras/ordenes/{id}/facturas',     [\App\Http\Controllers\OrdenCompraController::class, 'factura'])->whereNumber('id');
     });
 
     // Encargos: de qué responde cada trabajador (herramientas, equipos) y la
@@ -710,6 +730,15 @@ Route::middleware('auth:sanctum')->group(function () {
     // Promociones por tienda: las programa un supervisor; Nueva orden lee las
     // que corren hoy en la tienda de la venta.
     Route::get('/promociones/vigentes', [PromocionController::class, 'vigentes']);
+
+    // El precio de una venta lo calcula el servidor (MotorDePrecios): misma
+    // cuenta que Nueva orden, en un solo sitio. Solo calcula.
+    Route::post('/precios/cotizar', [\App\Http\Controllers\PrecioController::class, 'cotizar'])
+        ->middleware('permiso:acceso_nueva_orden|acceso_cotizaciones|acceso_ordenes');
+
+    // Los números del Inicio (IndicadoresInicio): cada sección sale de los
+    // permisos de quien pregunta, así que no lleva middleware propio.
+    Route::get('/inicio/indicadores', [\App\Http\Controllers\InicioController::class, 'indicadores']);
     Route::middleware('role:supervisor')->group(function () {
         Route::get('/promociones',            [PromocionController::class, 'index']);
         Route::post('/promociones',           [PromocionController::class, 'store']);
@@ -793,6 +822,15 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Usuarios (solo supervisor)
     Route::middleware('role:supervisor')->group(function () {
+        // Va a reemplazar a alguien en otra tienda, o a apoyar (Trabajadores →
+        // ficha). Ver UsuarioReemplazoController. La ruta literal va primero.
+        Route::get('/usuarios/reemplazos/equipo',                       [\App\Http\Controllers\UsuarioReemplazoController::class, 'equipo']);
+        Route::get('/usuarios/{id}/reemplazos',                         [\App\Http\Controllers\UsuarioReemplazoController::class, 'index'])->whereNumber('id');
+        Route::post('/usuarios/{id}/reemplazos',                        [\App\Http\Controllers\UsuarioReemplazoController::class, 'store'])->whereNumber('id');
+        Route::patch('/usuarios/{id}/reemplazos/{rid}',                 [\App\Http\Controllers\UsuarioReemplazoController::class, 'update'])->whereNumber(['id', 'rid']);
+        Route::post('/usuarios/{id}/reemplazos/{rid}/ya-volvio',        [\App\Http\Controllers\UsuarioReemplazoController::class, 'yaVolvio'])->whereNumber(['id', 'rid']);
+        Route::delete('/usuarios/{id}/reemplazos/{rid}',                [\App\Http\Controllers\UsuarioReemplazoController::class, 'destroy'])->whereNumber(['id', 'rid']);
+
         Route::get('/usuarios',                      [UsuarioController::class, 'index']);
         Route::get('/usuarios/{id}',                 [UsuarioController::class, 'show']);
         Route::post('/usuarios',                     [UsuarioController::class, 'store']);
@@ -818,6 +856,16 @@ Route::middleware('auth:sanctum')->group(function () {
     // Carga de trabajo: órdenes por entregar, piezas sin arrancar, cola de
     // cada paso. Solo lee (ver App\Services\CargaDeTrabajo).
     Route::get('/carga-trabajo', [\App\Http\Controllers\CargaTrabajoController::class, 'index']);
+
+    // Orden de producción de cada pieza, lo que de verdad se gastó y el costo real contra el
+    // estimado (auditoría ERP, Fase 2 paso 3; 2026-12-22). Los permisos los revisa el controlador.
+    Route::get('/produccion/{id}/orden-produccion',     [\App\Http\Controllers\OrdenProduccionController::class, 'show'])->whereNumber('id');
+    Route::get('/produccion/{id}/orden-produccion/pdf', [\App\Http\Controllers\OrdenProduccionController::class, 'pdf'])->whereNumber('id');
+    Route::get('/produccion/sugerido',                  [\App\Http\Controllers\ReabastecimientoController::class, 'fabricar']);
+    Route::get('/produccion/materiales',                [\App\Http\Controllers\OrdenProduccionController::class, 'materiales']);
+    Route::post('/produccion/{id}/consumo',             [\App\Http\Controllers\OrdenProduccionController::class, 'consumo'])->whereNumber('id');
+    Route::get('/costos/costo-real',                    [\App\Http\Controllers\OrdenProduccionController::class, 'informe']);
+    Route::put('/costos/costo-real/ajustes',            [\App\Http\Controllers\OrdenProduccionController::class, 'guardarAjustes']);
 
     // Producción — flujo de pasos (ebanista y tapicero-supervisor)
     Route::get('/produccion/mis-pasos',                        [ProduccionController::class, 'misPasos']);
@@ -993,6 +1041,12 @@ Route::middleware('auth:sanctum')->group(function () {
         // Colores para marcar materiales y su significado (literal: antes de {material})
         Route::get('/materiales/colores',       [MaterialController::class, 'colores']);
         Route::put('/materiales/colores',       [MaterialController::class, 'guardarColores']);
+        // Existencias de materias primas (Fase 2 de la auditoría ERP)
+        Route::get('/materiales/existencias',   [\App\Http\Controllers\ExistenciaMaterialController::class, 'index']);
+        Route::put('/materiales/consumo-automatico', [\App\Http\Controllers\ExistenciaMaterialController::class, 'automatico'])->middleware('role:supervisor');
+        Route::patch('/materiales/{material}/existencias', [\App\Http\Controllers\ExistenciaMaterialController::class, 'configurar']);
+        Route::get('/materiales/{material}/movimientos',   [\App\Http\Controllers\ExistenciaMaterialController::class, 'movimientos']);
+        Route::post('/materiales/{material}/movimientos',  [\App\Http\Controllers\ExistenciaMaterialController::class, 'mover']);
         Route::get('/materiales/{material}/usos', [MaterialController::class, 'usos']);
         Route::get('/materiales/{material}/historial', [MaterialController::class, 'historial']);
         Route::post('/materiales',             [MaterialController::class, 'store']);

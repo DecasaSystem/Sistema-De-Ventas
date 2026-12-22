@@ -27,7 +27,7 @@ class VariantesEnTodasLasTiendasTest extends TestCase
             $t->id(); $t->string('nombre'); $t->string('email')->nullable(); $t->string('password')->nullable();
             $t->string('rol')->nullable(); $t->boolean('activo')->default(true); $t->timestamp('created_at')->nullable();
         });
-        Schema::create('tiendas', function (Blueprint $t) { $t->id(); $t->string('nombre'); });
+        Schema::create('tiendas', function (Blueprint $t) { $t->id(); $t->string('nombre'); $t->boolean('activa')->default(true); });
         Schema::create('tipos_variante', function (Blueprint $t) {
             $t->id(); $t->string('nombre'); $t->boolean('afecta_precio')->default(true); $t->timestamps();
         });

@@ -27,6 +27,7 @@ class Material extends Model
     {
         return [
             'precio_unitario' => 'decimal:2',
+            'lleva_existencias' => 'boolean',
         ];
     }
 

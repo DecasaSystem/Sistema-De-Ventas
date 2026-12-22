@@ -60,8 +60,8 @@ class ClienteController extends Controller
         $data = self::datosFiscales($data);
 
         // Auto-asignar tienda del vendedor si no se proporcionó
-        if (empty($data['tienda_id']) && $request->user()?->tienda_default_id) {
-            $data['tienda_id'] = $request->user()->tienda_default_id;
+        if (empty($data['tienda_id']) && $request->user()?->tiendaDeTrabajo()) {
+            $data['tienda_id'] = $request->user()->tiendaDeTrabajo();
         }
 
         $cliente = Cliente::create($data);

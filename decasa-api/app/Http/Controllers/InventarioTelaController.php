@@ -96,7 +96,7 @@ class InventarioTelaController extends Controller
     {
         $usuario = $request->user();
         // Por permiso, no por rol (fase 5): quien tenga "recargar telas".
-        $puedeRecargar = $usuario->recarga_telas || $usuario->rol === 'supervisor';
+        $puedeRecargar = $usuario->puede('telas.recargar');
 
         if (!$puedeRecargar) {
             return response()->json(['message' => 'No autorizado.'], 403);
