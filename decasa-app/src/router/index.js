@@ -91,21 +91,23 @@ const routes = [
 ]
 
 /**
- * Si se llegó a esta pantalla con el botón "atrás" del navegador.
+ * Si se llegó a esta pantalla con "atrás" (o adelante), y desde cuál.
  *
- * vue-router solo entrega `savedPosition` cuando la navegación es hacia atrás
- * o hacia adelante en el historial, así que sirve de señal. Las listas la usan
- * para saber si tienen que restaurar donde iba el usuario o empezar de cero.
+ * Las listas lo usan para saber si tienen que restaurar donde iba el usuario o
+ * empezar de cero. Se anota en `afterEach`, que corre ANTES de montar la
+ * pantalla: `scrollBehavior` corre después, y ahí la lista ya habría pintado
+ * vacía.
  */
+let _atras = false
 let _volviendo = false
+let _llegoDe = null
 export const seVolvioAtras = () => _volviendo
+export const pantallaAnterior = () => _llegoDe
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(to, from, savedPosition) {
-    _volviendo = !!savedPosition
-
     // Las listas que cargan por scroll se restauran solas: al volver todavía
     // no existe el contenido que había, así que el navegador no tiene a dónde
     // ir y terminaría dejándote al final de la primera página.
@@ -121,6 +123,15 @@ const router = createRouter({
       setTimeout(() => resolve(savedPosition), 120)
     })
   },
+})
+
+router.options.history.listen((_a, _de, info) => { _atras = info.type === 'pop' })
+router.afterEach((_a, de, fallo) => {
+  if (! fallo) {
+    _volviendo = _atras
+    _llegoDe   = de.name ?? null
+  }
+  _atras = false
 })
 
 // Cuando un chunk lazy falla por cache stale (deployment nuevo), navegar directamente.

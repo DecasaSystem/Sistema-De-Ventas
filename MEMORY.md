@@ -2271,6 +2271,16 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **Órdenes volvía arriba al salir de una orden** (usuario, 2026-12-23, **subido a `develop`** ese día, sin migración, solo front). La
+  restauración ya existía pero nunca corrió: `let dondeIba` estaba dentro de `<script setup>`, que nace de nuevo en cada
+  montaje. **Lo que tenga que sobrevivir a la pantalla va en un `<script>` normal aparte (o en un módulo), no en el setup.**
+  Ahora la lista vuelve a la misma altura con lo ya cargado y se pone al día por debajo (varios bloques si bajó más de 200;
+  el servidor da máximo 200). El sitio se apunta en `onBeforeRouteLeave`, y `seVolvioAtras()` / `pantallaAnterior()` se
+  saben antes de montar (`router.afterEach`). También si la app se recargó dentro de la orden (sessionStorage). Por defecto
+  mío (**falta confirmar**): regresar de la orden tocando Órdenes en la barra también vuelve al sitio; desde otra pantalla
+  por el menú, arranca arriba. Trampa de pruebas: con el panel del navegador escondido casi no hay cuadros y el scroll
+  infinito no carga; usar Chrome headless.
+
 - **La Reserva muestra quién tiene apartado cada producto** (usuario, 2026-12-22, **sin subir**, sin migración: "ver los
   reservados como las órdenes donde están reservados, como en inventario"). "Reservado" de cada tarjeta abre la misma
   lista de Inventario (`components/inventario/FilasApartado.vue`). **En la fábrica también apartan los surtidos

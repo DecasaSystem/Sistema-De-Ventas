@@ -1,11 +1,31 @@
-﻿<script setup>
+﻿<script>
+/**
+ * Dónde iba el usuario la última vez que estuvo en esta lista.
+ *
+ * Va en este bloque y NO en el `<script setup>`: al entrar a una orden la
+ * pantalla se destruye, y lo que se declara allá (también un `let`) nace de
+ * nuevo cada vez. Así estuvo, y por eso al volver siempre arrancaba arriba
+ * (usuario, 2026-12-23).
+ */
+let dondeIba = null
+
+// Lo mínimo queda además en la pestaña: si la app se recargó estando dentro de
+// la orden (versión nueva, el celular la cerró al abrir la cámara), se vuelven a
+// pedir las que ya había bajado y se deja a la misma altura.
+const LLAVE_SITIO = 'ordenes:donde-iba'
+function sitioGuardado() {
+  try { return JSON.parse(sessionStorage.getItem(LLAVE_SITIO) || 'null') } catch { return null }
+}
+</script>
+
+<script setup>
 import IconoS from '@/components/common/IconoS.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
-import { seVolvioAtras } from '@/router'
+import { seVolvioAtras, pantallaAnterior } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { MagnifyingGlassIcon, Cog6ToothIcon, ArrowDownTrayIcon, MapPinIcon, CalendarIcon } from '@heroicons/vue/24/outline'
 import { XMarkIcon, MapPinIcon as MapPinSolid } from '@heroicons/vue/24/solid'
 import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getSugerenciasOrdenes, getChatsSinLeer, getVendedoresOrdenes } from '@/api/ordenes'
@@ -14,7 +34,6 @@ import { ChatBubbleLeftRightIcon } from '@heroicons/vue/24/solid'
 import { useRealtime } from '@/composables/useRealtime'
 import { useToast } from '@/composables/useToast'
 import { exportarExcel } from '@/utils/exportarExcel'
-import { sinPerderElSitio, tamanoParaRecargar } from '@/utils/scroll'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -25,19 +44,6 @@ const router = useRouter()
 const route  = useRoute()
 const toast = useToast()
 const auth = useAuthStore()
-
-/**
- * Dónde iba el usuario la última vez que estuvo en esta lista.
- *
- * Vive fuera del componente a propósito: al entrar a una orden esta pantalla
- * se destruye, así que un `ref` de adentro se perdería. Antes, al volver, la
- * lista arrancaba en la primera página y en el tope, y si la orden estaba
- * abajo tocaba bajar otra vez todo.
- *
- * Solo se restaura si se volvió con el botón "atrás". Si el usuario entra a
- * Órdenes por el menú, espera la lista fresca y desde arriba.
- */
-let dondeIba = null
 
 const ordenes = ref([])
 const loading = ref(true)
@@ -101,6 +107,37 @@ useFiltrosRecordados('ordenes', { filtros, busqueda, porEntregar, sentidoEntrega
     porEntregar.value = false
     router.replace({ query: {} })
   }
+}
+
+/**
+ * ¿Hay que dejar la lista donde iba?
+ *
+ * Sí, si se volvió con "atrás", o si se salió de aquí a una orden y se regresa
+ * desde la orden por cualquier camino (también tocando Órdenes en la barra).
+ * Desde otra pantalla por el menú, se espera la lista fresca y desde arriba.
+ * Tiene que ser la misma persona con los mismos filtros: si no, es otra lista.
+ */
+function claveDeLaLista() {
+  return JSON.stringify([auth.usuario?.id ?? null, filtros.value, busqueda.value, porEntregar.value, sentidoEntrega.value])
+}
+
+const sitio = (() => {
+  const s = dondeIba ?? sitioGuardado()
+  if (!s || !s.cuantas || s.clave !== claveDeLaLista()) return null
+  const vuelveDeUnaOrden = s.salioA === 'orden-detalle' && pantallaAnterior() === 'orden-detalle'
+  return seVolvioAtras() || vuelveDeUnaOrden ? s : null
+})()
+
+// Se pinta de una con lo que ya se tenía, antes de montar: sin spinner y con la
+// altura completa. Tiendas y filtros abiertos van arriba de la lista y también
+// cuentan para que quede a la misma altura.
+if (sitio?.ordenes) {
+  ordenes.value     = sitio.ordenes
+  currentPage.value = sitio.page
+  hasMore.value     = sitio.hasMore
+  tiendas.value     = sitio.tiendas
+  showFilters.value = sitio.showFilters
+  loading.value     = false
 }
 
 // Como ahora se quedan puestos, el botón avisa: si no, una lista corta parece
@@ -180,17 +217,27 @@ async function loadTiendas() {
   } catch {}
 }
 
-/**
- * @param {number}  porPagina  Cuántas traer; más de 20 sirve para rehacer de
- *   una vez lo que el usuario ya había bajado con el scroll.
- */
 // Cada búsqueda nueva lleva su número. Si una respuesta vieja llega después
 // de la nueva (se escribió rápido, o la red tardó), se bota: antes pisaba la
 // lista y salían las órdenes de lo que se había escrito antes (usuario,
 // 2026-12-01: "a veces es raro"). Bajar más páginas no abre búsqueda nueva.
 let pedidoLista = 0
 
-async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
+// Los filtros puestos, como los espera el servidor.
+function parametrosDeLaLista() {
+  const params = {}
+  if (filtros.value.estado) params.estado = filtros.value.estado
+  if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
+  if (filtros.value.vendedor_id) params.vendedor_id = filtros.value.vendedor_id
+  if (filtros.value.desde) params.desde = filtros.value.desde
+  if (filtros.value.hasta) params.hasta = filtros.value.hasta
+  if (filtros.value.serie) params.serie = filtros.value.serie
+  if (filtros.value.atrasados) params.atrasados = 1
+  if (busqueda.value) params.search = busqueda.value
+  return Object.assign(params, ordenPorEntrega())
+}
+
+async function fetchOrdenes(page = 1, append = false) {
   const este = append ? pedidoLista : ++pedidoLista
   // Sin lista que mostrar, el spinner. Con lista, se recarga por debajo: si se
   // ocultara, la página se quedaría sin altura y el navegador devolvería el
@@ -202,19 +249,7 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
   }
 
   try {
-    const params = { page }
-    if (porPagina !== 20) params.per_page = porPagina
-    if (filtros.value.estado) params.estado = filtros.value.estado
-    if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
-    if (filtros.value.vendedor_id) params.vendedor_id = filtros.value.vendedor_id
-    if (filtros.value.desde) params.desde = filtros.value.desde
-    if (filtros.value.hasta) params.hasta = filtros.value.hasta
-    if (filtros.value.serie) params.serie = filtros.value.serie
-    if (filtros.value.atrasados) params.atrasados = 1
-    if (busqueda.value) params.search = busqueda.value
-    Object.assign(params, ordenPorEntrega())
-
-    const { data } = await getOrdenes(params)
+    const { data } = await getOrdenes({ ...parametrosDeLaLista(), page })
     if (este !== pedidoLista) return
 
     const list = data.data ?? []
@@ -227,8 +262,6 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     if (!append) pedirSugerencias(list.length)
 
     hasMore.value = data.current_page < data.last_page
-    // Con varias páginas de golpe, la actual es la última que ya se tiene: si
-    // no, el scroll infinito volvería a pedir las que acaba de traer.
     currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
   } catch (e) {
     if (este === pedidoLista && page === 1 && ! ordenes.value.length) ordenes.value = []
@@ -244,14 +277,43 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
 /**
  * Volver a pedir la lista sin sacar al usuario de donde estaba.
  *
- * Se piden todas las páginas que ya había bajado: devolverle solo las primeras
- * 20 haría desaparecer el sitio donde iba.
+ * Se piden todas las que ya había bajado: devolverle solo las primeras 20 haría
+ * desaparecer el sitio donde iba. El servidor da máximo 200 por vez; si bajó
+ * más, se piden varios bloques.
  */
-async function refrescarEnElSitio() {
-  await sinPerderElSitio(() =>
-    fetchOrdenes(1, false, tamanoParaRecargar(currentPage.value))
-  )
-  setupObserver()
+const MAXIMO_POR_PAGINA = 200
+let refrescando = 0   // el pedido de lista que es un refresco en curso
+
+async function refrescarEnElSitio(cuantas = ordenes.value.length) {
+  const este = refrescando = ++pedidoLista
+  const bloques  = Math.max(1, Math.ceil(cuantas / MAXIMO_POR_PAGINA))
+  const per_page = bloques > 1 ? MAXIMO_POR_PAGINA : Math.max(1, Math.ceil(cuantas / 20)) * 20
+
+  try {
+    const params = parametrosDeLaLista()
+    const respuestas = await Promise.all(
+      Array.from({ length: bloques }, (_, i) => getOrdenes({ ...params, page: i + 1, per_page }, { silencioso: true }))
+    )
+    if (este !== pedidoLista) return
+
+    // La altura se mira ahora y no al empezar: mientras llegaba la respuesta
+    // pudo seguir bajando, y devolverlo a la de antes sería otro salto.
+    const y = window.scrollY
+    ordenes.value = respuestas.flatMap(r => r.data.data ?? [])
+    const ultima = respuestas.at(-1).data
+    hasMore.value     = ultima.current_page < ultima.last_page
+    currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
+    await nextTick()
+    if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' })
+  } catch { /* se queda la lista que ya se veía */ }
+  finally {
+    if (refrescando === este) refrescando = 0
+    if (este === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+      setupObserver()
+    }
+  }
 }
 
 function applyFilters() {
@@ -313,7 +375,9 @@ watch(busqueda, () => {
 })
 
 async function loadMore() {
-  if (loadingMore.value || !hasMore.value) return
+  // Con un refresco en curso no: al terminar pisaría la página recién traída.
+  // El refresco vuelve a mirar el final de la lista cuando acaba.
+  if (loadingMore.value || !hasMore.value || (refrescando && refrescando === pedidoLista)) return
   await fetchOrdenes(currentPage.value + 1, true)
 }
 
@@ -491,56 +555,73 @@ async function cargarChatsSinLeer() {
 }
 watch(() => notif.noLeidas, () => cargarChatsSinLeer())
 
+// Dos pasadas: si algo terminó de pintarse tarde, la primera se queda corta.
+function irALaAltura(y) {
+  window.scrollTo({ top: y, behavior: 'instant' })
+  requestAnimationFrame(() => {
+    if (!desmontada) window.scrollTo({ top: y, behavior: 'instant' })
+  })
+}
+
+let desmontada = false
+
 onMounted(async () => {
   cargarChatsSinLeer()
   cargarTipos()   // nombres y colores de los procesos
   loadVendedores()
-  await loadTiendas()
 
-  if (seVolvioAtras() && dondeIba) {
-    // Se devuelve la pantalla tal como estaba, sin volver a pedir nada: la
-    // lista entera, los filtros y la altura. Pedirla de nuevo la reordenaría
-    // y el usuario perdería el sitio igual.
-    ordenes.value     = dondeIba.ordenes
-    currentPage.value = dondeIba.page
-    hasMore.value     = dondeIba.hasMore
-    filtros.value     = { ...dondeIba.filtros }
-    busqueda.value    = dondeIba.busqueda
-    loading.value     = false
-    // Dos pasadas: con una sola, el navegador todavía no ha medido las
-    // tarjetas y recorta el salto a la altura que tenía la página vacía.
-    const y = dondeIba.scrollY
-    await nextTick()
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: y, behavior: 'instant' })
-      requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }))
-    })
+  if (sitio?.ordenes) {
+    irALaAltura(sitio.y)
+    setupObserver()
+    loadTiendas()
+    // Ya está donde iba; por debajo se pone al día, que en la orden pudo
+    // haber cobrado, editado o cancelado algo.
+    refrescarEnElSitio()
   } else {
-    dondeIba = null
-    await fetchOrdenes(1, false)
+    // El router no toca el scroll de esta pantalla (`restauraSolo`).
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    await loadTiendas()
+    if (sitio) {
+      await refrescarEnElSitio(sitio.cuantas)
+      if (!desmontada) irALaAltura(sitio.y)
+    } else {
+      await fetchOrdenes(1, false)
+      setupObserver()
+    }
   }
-
-  setupObserver()
+  // Salió mientras cargaba: suscribirse ahora dejaría la escucha colgada.
+  if (desmontada) return
 
   // Que otra persona mueva una orden no puede mandarte al principio de la
   // lista mientras estás mirando: se refresca por debajo, sin moverte.
   listen('ordenes', 'orden.actualizada', () => refrescarEnElSitio())
 })
 
+// Se apunta ANTES de salir: al desmontarse, la pantalla nueva ya puede haber
+// movido el scroll y se guardaría el de ella.
+onBeforeRouteLeave((to) => {
+  const s = {
+    clave:   claveDeLaLista(),
+    salioA:  to.name,
+    y:       window.scrollY,
+    cuantas: ordenes.value.length,
+  }
+  try { sessionStorage.setItem(LLAVE_SITIO, JSON.stringify(s)) } catch {}
+  dondeIba = {
+    ...s,
+    ordenes:     ordenes.value,
+    page:        currentPage.value,
+    hasMore:     hasMore.value,
+    tiendas:     tiendas.value,
+    showFilters: showFilters.value,
+  }
+})
+
 onUnmounted(() => {
+  desmontada = true
+  pedidoLista++   // lo que venga en camino ya no toca nada (ni el scroll de otra pantalla)
   if (observer) observer.disconnect()
   clearTimeout(searchTimer)
-
-  // Se guarda todo lo que hace falta para dejar la pantalla igual: las órdenes
-  // ya cargadas, por qué página iba, los filtros y la altura del scroll.
-  dondeIba = {
-    ordenes:  ordenes.value,
-    page:     currentPage.value,
-    hasMore:  hasMore.value,
-    filtros:  { ...filtros.value },
-    busqueda: busqueda.value,
-    scrollY:  window.scrollY,
-  }
 })
 </script>
 

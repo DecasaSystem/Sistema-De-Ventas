@@ -1,6 +1,6 @@
 import api from './index'
 
-export const getOrdenes = (params = {}) => api.get('/ordenes', { params })
+export const getOrdenes = (params = {}, opciones = {}) => api.get('/ordenes', { params, ...opciones })
 // Cuántos mensajes del chat tiene sin leer cada orden (marca en la lista).
 export const getChatsSinLeer = () => api.get('/mensajes-de-ordenes/sin-leer', { silencioso: true })
 // "¿Quisiste decir…?" del buscador: en segundo plano, sin encender la barra.
