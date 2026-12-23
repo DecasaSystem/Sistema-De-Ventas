@@ -81,8 +81,8 @@ class AvisarCotizacionesPorVencer implements ShouldQueue, ShouldBeUnique
             NotificacionService::crear(
                 'cotizacion_vencida',
                 'Cotización vencida',
-                "{$cot->cotizacion_ref} — {$cot->contacto_display}: venció sin respuesta. "
-                    . 'Puedes marcarla como perdida o renovar los precios.',
+                "{$cot->cotizacion_ref} — {$cot->contacto_display}: venció sin venderse. "
+                    . 'Ábrela y di si se perdió y por qué, o renueva los precios.',
                 ['orden_id' => $cot->id, 'cotizacion_id' => $cot->id, 'orden_ref' => $cot->cotizacion_ref, 'cliente' => $cot->contacto_display, 'fecha' => (string) $cot->cotizacion_valida_hasta],
                 $cot->vendedor_id,
             );

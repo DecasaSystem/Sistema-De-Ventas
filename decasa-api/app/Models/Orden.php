@@ -91,6 +91,8 @@ class Orden extends Model
         'cotizacion_numero',
         'cotizacion_valida_hasta',
         'motivo_perdida',
+        // Embudo (2026-12-23): motivo de la lista, cuándo se marcó y de qué chat salió.
+        'motivo_perdida_lista', 'perdida_at', 'conversacion_wa_id',
         'contacto_nombre',
         'contacto_telefono',
         'contacto_email',

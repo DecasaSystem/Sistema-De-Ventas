@@ -36,6 +36,11 @@ class AjustesSistemaController extends Controller
             // Los trabajos que se escogen al agregar una restauración.
             'trabajos_restauracion'          => 'sometimes|array|max:40',
             'trabajos_restauracion.*'        => 'nullable|string|max:60',
+            // Embudo: cómo nos conoció el cliente y por qué se pierde una cotización.
+            'origenes_cliente'               => 'sometimes|array|min:1|max:30',
+            'origenes_cliente.*'             => 'nullable|string|max:60',
+            'motivos_perdida'                => 'sometimes|array|min:1|max:30',
+            'motivos_perdida.*'              => 'nullable|string|max:60',
             // Las listas de fabricación de Nueva orden (material, patas…): todas
             // las cambiadas juntas, clave plantilla:campo.
             'opciones_fabricacion'           => 'sometimes|array|max:80',
@@ -63,6 +68,9 @@ class AjustesSistemaController extends Controller
         }
         if (array_key_exists('opciones_fabricacion', $data)) {
             AjustesSistema::definirOpcionesFabricacion($data['opciones_fabricacion'] ?? []);
+        }
+        foreach (['origenes_cliente' => AjustesSistema::ORIGENES_CLIENTE, 'motivos_perdida' => AjustesSistema::MOTIVOS_PERDIDA] as $k => $clave) {
+            if (array_key_exists($k, $data)) AjustesSistema::definirLista($clave, $data[$k] ?? []);
         }
         if (array_key_exists('trabajos_restauracion', $data)) {
             AjustesSistema::definirTrabajosRestauracion($data['trabajos_restauracion'] ?? []);

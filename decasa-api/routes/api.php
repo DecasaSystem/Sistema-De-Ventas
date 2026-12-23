@@ -996,6 +996,10 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/pendientes',                [ReporteController::class, 'pendientes']);
             Route::get('/interesados',               [ReporteController::class, 'interesados']);
             Route::get('/canales',                   [ReporteController::class, 'canalVentas']);
+            // El Tablero: los números del negocio (antes en el Inicio, usuario 2026-12-23).
+            Route::get('/tablero',                   [\App\Http\Controllers\InicioController::class, 'tablero']);
+            Route::get('/tablero/correo',            [\App\Http\Controllers\InicioController::class, 'correo']);
+            Route::put('/tablero/correo',            [\App\Http\Controllers\InicioController::class, 'guardarCorreo']);
             Route::get('/resumen-mensual',           [ReporteController::class, 'resumenMensual']);
             Route::get('/resumen-mensual/exportar',  [ReporteController::class, 'exportarResumenMensual']);
         });

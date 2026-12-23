@@ -296,3 +296,41 @@ Artisan::command('produccion:arrancar-programadas', function () {
     $n = \App\Services\Produccion\ProgramacionDelTaller::arrancarLasDeHoy();
     $this->info($n ? "Arrancaron $n piezas programadas." : 'No había piezas programadas para hoy.');
 })->purpose('Arranca en el taller lo programado para hoy (o antes) que siga esperando');
+
+// El resumen del negocio por correo (Fase 4, usuario 2026-12-23): el lunes el
+// de la semana que pasó y el día 1 el del mes, a quien se escoja en Reportes →
+// Tablero (solo personas que siguen viendo Reportes y tienen correo).
+Artisan::command('reportes:resumen-correo {tipo=semana}', function (string $tipo) {
+    $tipo = $tipo === 'mes' ? 'mes' : 'semana';
+    $ids  = \App\Services\TableroDireccion::destinatarios();
+    $personas = \App\Models\Usuario::whereIn('id', $ids)->where('activo', true)->whereNotNull('email')->get()
+        ->filter(fn ($u) => $u->puede('reportes.ver'));
+    if ($personas->isEmpty()) { $this->info('Nadie escogido para el resumen.'); return; }
+
+    $enviados = 0;
+    foreach ($personas as $u) {
+        try {
+            // Se arma con quien lo recibe (las atrasadas salen con su visibilidad).
+            $datos = (new \App\Services\TableroDireccion($u))->paraCorreo($tipo);
+            \Illuminate\Support\Facades\Mail::to($u->email)->send(new \App\Mail\ResumenNegocioMail($datos));
+            $enviados++;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("[resumen-correo] No se pudo mandar a {$u->email}: " . $e->getMessage());
+        }
+    }
+    $this->info("Resumen ({$tipo}) enviado a {$enviados} de {$personas->count()}.");
+})->purpose('Manda por correo el resumen del negocio (semana o mes) a quien se escogió en Reportes → Tablero');
+
+Schedule::command('reportes:resumen-correo semana')
+    ->weeklyOn(1, '07:00')
+    ->timezone('America/Bogota')
+    ->name('reportes-resumen-semana')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('reportes'))
+    ->withoutOverlapping();
+
+Schedule::command('reportes:resumen-correo mes')
+    ->monthlyOn(1, '07:05')
+    ->timezone('America/Bogota')
+    ->name('reportes-resumen-mes')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('reportes'))
+    ->withoutOverlapping();

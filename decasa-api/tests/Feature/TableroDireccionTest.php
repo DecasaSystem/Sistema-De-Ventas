@@ -11,12 +11,13 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Los números del Inicio (IndicadoresInicio, 2026-12-22): cada persona ve lo
- * de lo que hace, y cada número dice lo mismo que su módulo (vendido como
+ * El Tablero de Reportes (TableroDireccion). Nació como los números del Inicio
+ * (2026-12-22); el 2026-12-23 el usuario los pasó a Reportes: solo quien ve
+ * Reportes, y cada número dice lo mismo que su módulo (vendido como
  * Estadísticas, cobrado como Reportes, atrasadas como Órdenes, meta como
  * Bonificaciones).
  */
-class IndicadoresInicioTest extends TestCase
+class TableroDireccionTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -140,7 +141,7 @@ class IndicadoresInicioTest extends TestCase
 
     private function indicadores(Usuario $u): array
     {
-        return $this->actingAs($u)->getJson('/api/inicio/indicadores')->assertOk()->json();
+        return $this->actingAs($u)->getJson('/api/reportes/tablero')->assertOk()->json();
     }
 
     /** [clave_seccion => [clave_tarjeta => tarjeta]] */
@@ -180,30 +181,12 @@ class IndicadoresInicioTest extends TestCase
         $this->assertArrayHasKey('taller', $c);
     }
 
-    public function test_el_vendedor_ve_su_tienda_y_lo_suyo_sin_la_plata_de_la_empresa(): void
+    public function test_el_inicio_ya_no_trae_numeros_y_el_vendedor_no_ve_el_tablero(): void
     {
         $gladys = $this->usuario('vendedor', ['tienda_default_id' => 1]);
-        // Una cotización suya que vence pasado mañana y una de otra persona.
-        DB::table('ordenes')->insert([
-            ['estado' => 'cotizacion', 'vendedor_id' => $gladys->id, 'tienda_id' => 1, 'cotizacion_estado' => 'abierta', 'cotizacion_valida_hasta' => '2026-12-24'],
-            ['estado' => 'cotizacion', 'vendedor_id' => 999, 'tienda_id' => 1, 'cotizacion_estado' => 'abierta', 'cotizacion_valida_hasta' => '2026-12-24'],
-        ]);
-
-        $r = $this->indicadores($gladys);
-        $c = $this->porClave($r);
-
-        $this->assertArrayNotHasKey('negocio', $c);
-        $this->assertArrayNotHasKey('metas', $c);
-        $this->assertArrayNotHasKey('despacho', $c);
-        // Solo la meta de El Edén.
-        $this->assertArrayHasKey('meta_1', $c['mio']);
-        $this->assertArrayNotHasKey('meta_2', $c['mio']);
-        $this->assertSame(1, $c['mio']['cotizaciones']['valor']);
-        // Atrasadas y lo que deben: lo de su tienda (#2 atrasada; #1 debe $3.100.000).
-        $this->assertSame(1, $c['mio']['atrasadas']['valor']);
-        $this->assertEquals(3100000, $c['mio']['por_cobrar']['valor']);
-        // La #3 de Norte (esta semana) no es de su tienda.
-        $this->assertSame(0, $c['mio']['entregas_semana']['valor']);
+        $this->actingAs($gladys)->getJson('/api/inicio/indicadores')->assertOk()->assertJsonPath('secciones', []);
+        $this->actingAs($gladys)->getJson('/api/reportes/tablero')->assertForbidden();
+        $this->actingAs($this->usuario('supervisor'))->getJson('/api/inicio/indicadores')->assertOk()->assertJsonPath('secciones', []);
     }
 
     public function test_el_taller_ve_sus_piezas_y_el_paso_mas_cargado(): void
@@ -219,10 +202,8 @@ class IndicadoresInicioTest extends TestCase
             DB::table('produccion_pasos')->insert(['produccion_id' => $id, 'tipo_proceso' => $paso, 'estado' => 'en_proceso']);
         }
 
-        $jefe = $this->usuario('operario', ['gestiona_produccion' => true, 'acceso_produccion' => true]);
-        $s = $this->porClave($this->indicadores($jefe));
+        $s = $this->porClave($this->indicadores($this->usuario('supervisor')));
 
-        $this->assertSame(['taller'], array_keys($s));
         $this->assertSame(2, $s['taller']['piezas_atrasadas']['valor']);
         $this->assertStringContainsString('De 4 en el taller', $s['taller']['piezas_atrasadas']['detalle']);
         $this->assertSame(1, $s['taller']['sin_arrancar']['valor']);
@@ -230,9 +211,127 @@ class IndicadoresInicioTest extends TestCase
         $this->assertStringStartsWith('Tapicería', $s['taller']['cuello']['detalle']);
     }
 
-    public function test_quien_no_vende_ni_maneja_nada_no_ve_numeros(): void
+    public function test_quien_no_ve_reportes_no_entra_al_tablero(): void
     {
-        $r = $this->indicadores($this->usuario('conductor'));
-        $this->assertSame([], $r['secciones']);
+        $this->actingAs($this->usuario('conductor'))->getJson('/api/reportes/tablero')->assertForbidden();
+        $jefe = $this->usuario('operario', ['gestiona_produccion' => true, 'acceso_produccion' => true]);
+        $this->actingAs($jefe)->getJson('/api/reportes/tablero')->assertForbidden();
+    }
+
+    public function test_cada_tarjeta_dice_como_se_calcula(): void
+    {
+        foreach ($this->indicadores($this->usuario('supervisor'))['secciones'] as $s) {
+            foreach ($s['tarjetas'] as $t) {
+                $this->assertNotEmpty($t['ayuda'], "La tarjeta {$t['clave']} no tiene ayuda en el diccionario");
+            }
+        }
+    }
+
+    // ── Embudo comercial (Fase 4, usuario 2026-12-23) ────────────────────────
+
+    private function conEmbudo(): void
+    {
+        Schema::table('ordenes', fn (Blueprint $t) => $t->string('motivo_perdida', 300)->nullable());
+        (require base_path('database/migrations/2026_12_26_000001_embudo_comercial.php'))->up();
+        Schema::create('configuracion', function (Blueprint $t) { $t->id(); $t->string('clave')->unique(); $t->text('valor')->nullable(); $t->timestamps(); });
+        Schema::create('conversaciones_wa', function (Blueprint $t) { $t->id(); $t->string('telefono')->nullable(); });
+        \App\Support\Esquema::olvidar();
+        \App\Support\Configuracion::olvidar();
+    }
+
+    public function test_el_tablero_dice_como_van_las_cotizaciones_de_donde_llegan_y_lo_de_elena(): void
+    {
+        $this->conEmbudo();
+        $hoy = Carbon::parse('2026-12-10 10:00', 'America/Bogota')->utc();
+        $cot = fn (string $estado, array $extra = []) => DB::table('ordenes')->insert(array_merge([
+            'estado' => $estado === 'convertida' ? 'entregado' : 'cotizacion', 'cotizacion_estado' => $estado,
+            'cotizacion_valida_hasta' => '2026-12-30', 'valor_total' => 1000000, 'tienda_id' => 1,
+            'created_at' => $hoy, 'updated_at' => $hoy,
+        ], $extra));
+        $cot('convertida');
+        $cot('perdida', ['motivo_perdida_lista' => 'Precio']);
+        $cot('perdida', ['motivo_perdida_lista' => 'Precio']);
+        $cot('abierta');
+        $cot('abierta', ['cotizacion_valida_hasta' => '2026-12-15']);   // venció sin respuesta
+        DB::table('clientes')->insert([
+            ['nombre' => 'A', 'origen' => 'Instagram', 'created_at' => $hoy], ['nombre' => 'B', 'origen' => 'Instagram', 'created_at' => $hoy],
+            ['nombre' => 'C', 'origen' => 'Referido', 'created_at' => $hoy],
+        ]);
+        $chat = DB::table('conversaciones_wa')->insertGetId(['telefono' => '300']);
+        DB::table('ordenes')->where('id', 1)->update(['conversacion_wa_id' => $chat]);
+
+        $c = $this->porClave($this->indicadores($this->usuario('supervisor')));
+
+        $this->assertSame(5, (int) explode(' ', $c['embudo']['cotizado']['detalle'])[0]);
+        $this->assertStringContainsString('1 ganadas · 2 perdidas · 1 abiertas', $c['embudo']['cotizado']['detalle']);
+        // 1 ganada de 4 decididas (2 perdidas + 1 vencida).
+        $this->assertEquals(25.0, $c['embudo']['cierre']['valor']);
+        $this->assertStringStartsWith('Precio: 2', $c['embudo']['motivos']['detalle']);
+        $this->assertSame(3, $c['embudo']['origen']['valor']);
+        $this->assertStringStartsWith('Instagram 2', $c['embudo']['origen']['detalle']);
+        $this->assertEquals(5000000, $c['embudo']['elena']['valor'], 'la #1 sin el flete');
+    }
+
+    public function test_perder_una_cotizacion_pide_el_motivo_de_la_lista(): void
+    {
+        $this->conEmbudo();
+        $sup = $this->usuario('supervisor');
+        $id = DB::table('ordenes')->insertGetId(['estado' => 'cotizacion', 'cotizacion_estado' => 'abierta', 'vendedor_id' => $sup->id, 'tienda_id' => 1]);
+
+        $this->actingAs($sup)->patchJson("/api/cotizaciones/{$id}/estado", ['cotizacion_estado' => 'perdida', 'motivo_lista' => ''])
+            ->assertStatus(422);
+        $this->actingAs($sup)->patchJson("/api/cotizaciones/{$id}/estado", ['cotizacion_estado' => 'perdida', 'motivo_lista' => 'Tiempo de entrega', 'motivo_perdida' => 'Lo necesitaba en una semana'])
+            ->assertOk();
+
+        $o = DB::table('ordenes')->find($id);
+        $this->assertSame('Tiempo de entrega', $o->motivo_perdida_lista);
+        $this->assertSame('Lo necesitaba en una semana', $o->motivo_perdida);
+        $this->assertNotNull($o->perdida_at);
+    }
+
+    public function test_las_listas_del_embudo_se_cambian_en_ajustes(): void
+    {
+        $this->conEmbudo();
+        $sup = $this->usuario('supervisor');
+        $r = $this->actingAs($sup)->getJson('/api/ajustes-sistema')->assertOk();
+        $this->assertContains('Referido', $r->json('origenes_cliente'));
+        $this->assertContains('Precio', $r->json('motivos_perdida'));
+
+        $this->actingAs($sup)->patchJson('/api/ajustes-sistema', ['origenes_cliente' => ['Feria', ' feria ', 'TikTok']])->assertOk()
+            ->assertJsonPath('origenes_cliente', ['Feria', 'TikTok']);
+        $this->actingAs($sup)->patchJson('/api/ajustes-sistema', ['motivos_perdida' => []])->assertStatus(422);
+    }
+
+    public function test_el_resumen_por_correo_va_a_quien_se_escogio_y_ve_reportes(): void
+    {
+        $this->conEmbudo();
+        \Illuminate\Support\Facades\Mail::fake();
+        $sup = $this->usuario('supervisor', ['email' => 'jefe@decasa.test']);
+        $vend = $this->usuario('vendedor', ['email' => 'vende@decasa.test']);
+
+        // Solo un supervisor escoge, y solo entre quienes ven Reportes.
+        $this->actingAs($sup)->getJson('/api/reportes/tablero/correo')->assertOk()
+            ->assertJsonPath('personas.0.email', 'jefe@decasa.test')->assertJsonCount(1, 'personas');
+        $this->actingAs($sup)->putJson('/api/reportes/tablero/correo', ['usuarios' => [$sup->id, $vend->id]])->assertOk();
+
+        $this->artisan('reportes:resumen-correo', ['tipo' => 'semana'])->assertSuccessful();
+
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\ResumenNegocioMail::class, 1);
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\ResumenNegocioMail::class, function ($m) {
+            // Semana pasada: lunes 14 al domingo 20 de diciembre.
+            return $m->hasTo('jefe@decasa.test') && $m->datos['rango'] === '14 de diciembre al 20 de diciembre';
+        });
+    }
+
+    public function test_el_cliente_nuevo_guarda_como_nos_conocio(): void
+    {
+        $this->conEmbudo();
+        Schema::table('clientes', function (Blueprint $t) {
+            foreach (['cedula', 'email', 'direccion', 'canal_pref', 'tipo', 'categorias_interes', 'notas_interes', 'tipo_documento', 'dv', 'tipo_persona', 'regimen', 'ciudad'] as $c) $t->string($c)->nullable();
+            $t->unsignedBigInteger('tienda_id')->nullable();
+        });
+        \App\Support\Esquema::olvidar();
+        $this->actingAs($this->usuario('vendedor'))->postJson('/api/clientes', ['nombre' => 'Laura', 'origen' => 'Referido'])
+            ->assertCreated()->assertJsonPath('origen', 'Referido');
     }
 }

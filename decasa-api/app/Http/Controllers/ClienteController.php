@@ -56,8 +56,12 @@ class ClienteController extends Controller
             'categorias_interes' => 'nullable|array',
             'categorias_interes.*' => 'string|max:50',
             'notas_interes'    => 'nullable|string|max:1000',
+            // Cómo nos conoció (lista de Gestión). La pantalla lo pide al crear; el
+            // servidor no lo exige para no frenar a una app vieja abierta.
+            'origen'           => 'nullable|string|max:60',
         ] + self::REGLAS_FISCALES);
         $data = self::datosFiscales($data);
+        if (isset($data['origen']) && ! \App\Support\Esquema::columna('clientes', 'origen')) unset($data['origen']);
 
         // Auto-asignar tienda del vendedor si no se proporcionó
         if (empty($data['tienda_id']) && $request->user()?->tiendaDeTrabajo()) {
@@ -96,8 +100,10 @@ class ClienteController extends Controller
             'categorias_interes' => 'sometimes|nullable|array',
             'categorias_interes.*' => 'string|max:50',
             'notas_interes'     => 'sometimes|nullable|string|max:1000',
+            'origen'            => 'sometimes|nullable|string|max:60',
         ] + self::REGLAS_FISCALES);
         $data = self::datosFiscales($data, $cliente);
+        if (array_key_exists('origen', $data) && ! \App\Support\Esquema::columna('clientes', 'origen')) unset($data['origen']);
 
         $cliente->update($data);
 

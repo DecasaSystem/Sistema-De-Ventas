@@ -11,6 +11,7 @@ import { useToast } from '@/composables/useToast'
 import { getAjustesSistema, guardarAjustesSistema } from '@/api/ajustes'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import HorarioAtencionPanel from './HorarioAtencionPanel.vue'
+import ListaEmbudoPanel from './ListaEmbudoPanel.vue'
 import ListasFabricacionPanel from './ListasFabricacionPanel.vue'
 import PlantillasTallerPanel from './PlantillasTallerPanel.vue'
 import CapacidadTallerPanel from './CapacidadTallerPanel.vue'
@@ -280,6 +281,21 @@ onMounted(cargar)
           >Agregar</button>
         </form>
       </div>
+
+      <!-- Embudo comercial (usuario, 2026-12-23): las dos listas que dicen
+           Reportes → Tablero de dónde llegan los clientes y por qué se pierden. -->
+      <ListaEmbudoPanel
+        clave="origenes_cliente" titulo="Cómo nos conoció el cliente"
+        explicacion="Se pregunta al crear un cliente nuevo (Nueva orden y Clientes). Cambiar la lista no toca los clientes que ya están."
+        ejemplo="Nuevo origen (ej: Feria del mueble)"
+        :lista="ajustes.origenes_cliente ?? []" @guardado="ajustes = $event"
+      />
+      <ListaEmbudoPanel
+        clave="motivos_perdida" titulo="Por qué se pierde una cotización"
+        explicacion="Se escoge al marcar una cotización como perdida. Cambiar la lista no toca las que ya se marcaron."
+        ejemplo="Nuevo motivo (ej: Se demoró la respuesta)"
+        :lista="ajustes.motivos_perdida ?? []" @guardado="ajustes = $event"
+      />
 
       <!-- Lo que se escoge en Nueva orden para lo personalizado y los diseños
            nuevos (usuario, 2026-12-12). -->

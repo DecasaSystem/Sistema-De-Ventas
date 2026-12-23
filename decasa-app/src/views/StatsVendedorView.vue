@@ -431,8 +431,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Barra de meta mensual -->
-      <div v-if="stats.meta_mes?.meta" class="bg-white rounded-xl shadow-sm p-4">
+      <!-- Lo pendiente de la persona (antes en el Inicio, usuario 2026-12-23):
+           solo lo que vendió o le compartieron. -->
+      <div v-if="stats.pendientes" class="grid grid-cols-2 gap-3">
+        <router-link :to="{ name: 'cotizaciones' }" class="bg-white rounded-xl shadow-sm p-3 hover:bg-blue-50 transition-colors">
+          <p class="text-xs text-gray-500">Cotizaciones por vencer</p>
+          <p :class="['text-lg font-bold tabular-nums', stats.pendientes.cotizaciones_por_vencer ? 'text-amber-700' : 'text-gray-900']">{{ stats.pendientes.cotizaciones_por_vencer }}</p>
+          <p class="text-xs text-gray-500 mt-0.5 leading-snug">
+            {{ stats.pendientes.cotizaciones_vencidas ? `${stats.pendientes.cotizaciones_vencidas} vencidas: di si se perdieron` : 'En los próximos 3 días' }}
+          </p>
+        </router-link>
+        <router-link :to="{ name: 'ordenes', query: { retrasadas: 1 } }" class="bg-white rounded-xl shadow-sm p-3 hover:bg-blue-50 transition-colors">
+          <p class="text-xs text-gray-500">Tus órdenes atrasadas</p>
+          <p :class="['text-lg font-bold tabular-nums', stats.pendientes.atrasadas ? 'text-red-600' : 'text-green-700']">{{ stats.pendientes.atrasadas }}</p>
+          <p class="text-xs text-gray-500 mt-0.5 leading-snug">{{ stats.pendientes.entregas_semana }} para entregar esta semana</p>
+        </router-link>
+      </div>
+
+      <!-- Barra de meta mensual. Quien no ve Reportes la ve solo en % (usuario,
+           2026-12-23: el vendedor no ve el total de su tienda). -->
+      <div v-if="stats.meta_mes?.pct != null" class="bg-white rounded-xl shadow-sm p-4">
         <div class="flex items-center justify-between mb-1">
           <div>
             <p class="text-sm font-semibold text-gray-700">Meta mensual · {{ stats.meta_mes.mes }}</p>
@@ -458,7 +476,10 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Montos -->
-        <div class="flex items-center justify-between text-xs text-gray-500">
+        <p v-if="stats.meta_mes.solo_pct" class="text-xs text-gray-500">
+          Tu tienda va en el {{ formatPct(stats.meta_mes.pct) }} % de la meta del mes.
+        </p>
+        <div v-else class="flex items-center justify-between text-xs text-gray-500">
           <span>
             Cuenta para la meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.total_tienda) }}</span>
           </span>

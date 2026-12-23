@@ -239,7 +239,11 @@ class ClienteRedController extends Controller
                 'tipo'          => 'interesado',
                 'tienda_id'     => $ficha->tienda_id ?? $request->user()?->tiendaDeTrabajo(),
                 'notas_interes' => mb_substr($notas, 0, 1000) ?: null,
-            ]);
+            ] + (\App\Support\Esquema::columna('clientes', 'origen') ? ['origen' => match ($ficha->canal) {
+                // Viene de las redes: el origen ya se sabe.
+                'whatsapp' => 'WhatsApp', 'instagram' => 'Instagram', 'visita' => 'Pasó por la tienda',
+                'referido' => 'Referido', default => null,
+            }] : []));
             $ficha->update(['cliente_id' => $cliente->id]);
 
             return response()->json(['cliente_id' => $cliente->id, 'creado' => true], 201);

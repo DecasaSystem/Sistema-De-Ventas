@@ -431,6 +431,9 @@ class OrdenController extends Controller
             'cliente_id'                    => 'required|exists:clientes,id',
             'tienda_id'                     => 'required|exists:tiendas,id',
             'canal'                         => 'required|in:fisica,whatsapp,instagram,facebook,pagina,red_social,otro',
+            // De qué chat de Elena salió (embudo, 2026-12-23): lo manda Nueva orden
+            // cuando se abrió desde "Armar orden" en la tarjeta de Redes.
+            'conversacion_wa_id'            => 'nullable|integer|min:1',
             'tipo'                          => 'nullable|in:venta,restauracion',
             // 0 es válido: el formulario ofrece "$0 — sin anticipo" y la orden
             // queda pendiente de pago. Con min:1 esa opción devolvía un error de
@@ -1063,6 +1066,12 @@ class OrdenController extends Controller
                 'vendedor_id'       => $request->user()->id,
                 'tienda_id'         => $tiendaId,
                 'canal'             => $data['canal'],
+                // Solo si vino de un chat que existe; si no, no se toca (un
+                // borrador que se sigue conserva el suyo).
+                ...(! empty($data['conversacion_wa_id']) && Esquema::columna('ordenes', 'conversacion_wa_id')
+                    && Esquema::tabla('conversaciones_wa')
+                    && DB::table('conversaciones_wa')->where('id', $data['conversacion_wa_id'])->exists()
+                    ? ['conversacion_wa_id' => (int) $data['conversacion_wa_id']] : []),
                 'tipo'              => $data['tipo'] ?? 'venta',
                 // Nace como venta normal aunque se lleve algo: la entrega del
                 // mostrador se registra abajo, por la misma puerta que las demás,

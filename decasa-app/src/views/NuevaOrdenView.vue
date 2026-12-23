@@ -15,6 +15,7 @@ import { getVariantes } from '@/api/inventario'
 import { getReservaInfo, getReservaStockLote } from '@/api/reserva'
 import { updateCliente, verificarDuplicadoCliente } from '@/api/clientes'
 import AvisosCliente from '@/components/clientes/AvisosCliente.vue'
+import OrigenCliente from '@/components/clientes/OrigenCliente.vue'
 import ClientesRepetidosLista from '@/components/clientes/ClientesRepetidosLista.vue'
 import ClienteRepetidoHoja from '@/components/clientes/ClienteRepetidoHoja.vue'
 import { digitoVerificacion } from '@/utils/revisarCliente'
@@ -136,7 +137,7 @@ const clienteResultados = ref([])
 const clienteSeleccionado = ref(null)
 const buscandoCliente   = ref(false)
 const modoNuevoCliente  = ref(false)
-const nuevoCliente = ref({ nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '' })
+const nuevoCliente = ref({ nombre: '', cedula: '', telefono: '', email: '', direccion: '', tipo: 'oficial', categorias_interes: [], notas_interes: '', tipo_persona: 'natural', tipo_documento: 'CC', dv: '', origen: '' })
 const creandoCliente = ref(false)
 const errCliente = ref('')
 
@@ -239,7 +240,7 @@ function esEmpresa(c) {
 function ponerTipoCliente(empresa) {
   Object.assign(nuevoCliente.value, empresa
     ? { tipo_persona: 'juridica', tipo_documento: 'NIT' }
-    : { tipo_persona: 'natural', tipo_documento: 'CC', dv: '' })
+    : { tipo_persona: 'natural', tipo_documento: 'CC', dv: '', origen: '' })
 }
 const dvNuevoCliente = computed(() => {
   const d = String(nuevoCliente.value.cedula || '').replace(/\D/g, '')
@@ -354,7 +355,9 @@ function abrirNuevoCliente() {
 
 function nuevoClienteValido() {
   const c = nuevoCliente.value
-  if (c.tipo === 'interesado') return true  // todo opcional para interesado
+  // Cómo nos conoció: obligatorio en todo cliente nuevo (embudo, usuario 2026-12-23).
+  if (!c.origen) return false
+  if (c.tipo === 'interesado') return true  // lo demás es opcional para interesado
   // Oficial: todos los campos requeridos
   return c.nombre.trim() && c.cedula.trim() && c.telefono.trim() && c.direccion.trim()
 }
@@ -369,6 +372,7 @@ async function crearCliente({ esOtro = false } = {}) {
     if (!c.telefono.trim())  { errCliente.value = 'El teléfono es obligatorio.';  return }
     if (!c.direccion.trim()) { errCliente.value = 'La dirección es obligatoria.'; return }
   }
+  if (!c.origen) { errCliente.value = 'Escoge cómo nos conoció.'; return }
   repetidosAlGuardar.value = []
   creandoCliente.value = true
   try {
@@ -3450,6 +3454,8 @@ function armarPayload() {
       cliente_id:           clienteSeleccionado.value.id,
       tienda_id:            tiendaId.value,
       canal:                canal.value,
+      // De qué chat de Elena salió la venta (Reportes → Tablero, "Vendido desde Elena").
+      conversacion_wa_id:   desdeRedes.value?.id || undefined,
       tipo:                 tipoOrden.value,
       anticipo_pct:         anticipo_pct.value,
       anticipo_monto:       (modoGuardarBorrador.value || hayItemsCotizar.value) ? 0 : anticipo_monto.value,
@@ -4192,7 +4198,9 @@ onMounted(() => {
   if (!r) return
   // Los teléfonos de clientes se guardan sin el +57: se busca por los últimos 10.
   const tel = String(r.telefono ?? '').replace(/\D/g, '').slice(-10)
-  nuevoCliente.value = { ...nuevoCliente.value, nombre: r.nombre ?? '', telefono: tel }
+  // Si el cliente es nuevo, ya se sabe cómo llegó: por el chat.
+  const origen = r.fuente === 'instagram' ? 'Instagram' : 'WhatsApp'
+  nuevoCliente.value = { ...nuevoCliente.value, nombre: r.nombre ?? '', telefono: tel, origen }
   if (tel) {
     clienteQuery.value = tel
     buscarCliente()
@@ -4657,6 +4665,7 @@ onBeforeUnmount(() => {
           :placeholder="nuevoCliente.tipo === 'oficial' ? 'Dirección *' : 'Dirección (opcional)'"
         />
         <AvisosCliente :cliente="nuevoCliente" @aplicar="arreglarNuevoCliente" />
+        <OrigenCliente v-model="nuevoCliente.origen" />
 
         <!-- Ya existe alguien con estos datos. Va debajo de los campos: arriba
              quedaba fuera de la pantalla del celular y corría lo que se escribía. -->

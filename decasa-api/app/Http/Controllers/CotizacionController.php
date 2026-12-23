@@ -367,7 +367,13 @@ class CotizacionController extends Controller
         $data = $request->validate([
             'cotizacion_estado' => 'required|in:abierta,enviada,perdida',
             'motivo_perdida'    => 'nullable|string|max:300',
+            // El motivo de la lista de Gestión (embudo, 2026-12-23). Obligatorio al marcarla perdida.
+            'motivo_lista'      => 'nullable|string|max:60',
         ]);
+        $hayLista = \App\Support\Esquema::columna('ordenes', 'motivo_perdida_lista');
+        if ($data['cotizacion_estado'] === 'perdida' && $hayLista && empty($data['motivo_lista']) && $request->has('motivo_lista')) {
+            return response()->json(['message' => 'Escoge por qué se perdió.'], 422);
+        }
 
         $cotizacion = Orden::cotizaciones()->findOrFail($id);
 
@@ -386,7 +392,10 @@ class CotizacionController extends Controller
             'motivo_perdida'    => $data['cotizacion_estado'] === 'perdida'
                 ? ($data['motivo_perdida'] ?? null)
                 : null,
-        ]);
+        ] + ($hayLista ? [
+            'motivo_perdida_lista' => $data['cotizacion_estado'] === 'perdida' ? ($data['motivo_lista'] ?? null) : null,
+            'perdida_at'           => $data['cotizacion_estado'] === 'perdida' ? now() : null,
+        ] : []));
 
         return response()->json($cotizacion->fresh());
     }

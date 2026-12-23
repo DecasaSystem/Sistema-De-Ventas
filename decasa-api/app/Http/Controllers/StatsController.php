@@ -565,6 +565,11 @@ class StatsController extends Controller
             );
         }
 
+        // Las tarjetas de tienda traen lo que vendió toda la tienda: solo para
+        // quien ve Reportes (usuario, 2026-12-23: el vendedor no ve el total de
+        // la tienda; su parte está en su resumen).
+        if (! $user->puede('reportes.ver')) return response()->json([]);
+
         $mesActual = Carbon::now(self::TZ_NEGOCIO)->format('Y-m');
         $tiendaHoy = $this->tiendaParaMetaDe($user->id, $user->tienda_default_id, $mesActual)['id'];
 
@@ -1286,8 +1291,24 @@ class StatsController extends Controller
 
     public function statsMe(Request $request)
     {
-        $f = $this->parseFechas($request);
-        return response()->json($this->perfilVendedor($request->user()->id, $f));
+        $f    = $this->parseFechas($request);
+        $user = $request->user();
+        $data = $this->perfilVendedor($user->id, $f);
+
+        // Lo pendiente de la persona (antes en el Inicio, usuario 2026-12-23):
+        // sus cotizaciones por vencer, sus atrasadas, lo suyo de esta semana.
+        $data['pendientes'] = (new \App\Services\TableroDireccion($user))->pendientesDe($user);
+
+        // "Los vendedores no pueden ver el total de la tienda" (usuario,
+        // 2026-12-23): quien no ve Reportes ve cuánto va la meta en %, sin los
+        // pesos de la tienda. Lo general está en Reportes → Tablero.
+        if (! $user->puede('reportes.ver') && isset($data['meta_mes'])) {
+            $data['meta_mes'] = array_merge($data['meta_mes'], [
+                'meta' => null, 'total_tienda' => null, 'sin_mitad' => null, 'solo_pct' => true,
+            ]);
+        }
+
+        return response()->json($data);
     }
 
     // ─── GET /api/stats/vendedor/{id} ────────────────────────────────────────
