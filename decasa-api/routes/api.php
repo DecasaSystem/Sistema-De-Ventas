@@ -1043,6 +1043,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('/rutas/{id}/ordenes/{itemId}',       [DespachoController::class, 'quitarOrdenDeRuta'])->whereNumber('id')->whereNumber('itemId');
             // El flete de un viaje extra ya programado (entrega por partes).
             Route::patch('/entregas/{despachoItemId}/flete',    [DespachoController::class, 'fijarFlete'])->whereNumber('despachoItemId');
+            // La nota de una parada, también con la ruta ya enviada.
+            Route::patch('/entregas/{despachoItemId}/nota',     [DespachoController::class, 'fijarNota'])->whereNumber('despachoItemId');
             Route::patch('/rutas/{id}/reordenar',               [DespachoController::class, 'reordenarRuta'])->whereNumber('id');
             Route::patch('/rutas/{id}/enviar',                  [DespachoController::class, 'enviarRuta'])->whereNumber('id');
             Route::get('/{id}',          [DespachoController::class, 'show'])->whereNumber('id');

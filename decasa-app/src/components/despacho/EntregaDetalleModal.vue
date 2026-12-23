@@ -12,6 +12,8 @@ import { useTextosNegocio, rellenar } from '@/utils/textosNegocio'
 import { CheckCircleIcon, MapPinIcon, ClockIcon, ExclamationTriangleIcon, CameraIcon, XMarkIcon, PrinterIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import InputPesos from '@/components/common/InputPesos.vue'
 import ComoLlegar from '@/components/despacho/ComoLlegar.vue'
+import NotaConductor from '@/components/despacho/NotaConductor.vue'
+import { textoPagada } from '@/utils/formasDePago'
 import { comprimirImagen, esPdf } from '@/utils/comprimirImagen'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { confirmar } from '@/composables/useConfirmar'
@@ -748,7 +750,7 @@ async function guardarPagoYEntregar() {
               <span v-if="!esEntregado && tieneSaldo" class="text-orange-600 font-semibold">
                 Cobra: <MoneyDisplay :amount="montoACobrar" />
               </span>
-              <span v-else-if="!esEntregado" class="text-green-600 text-xs font-semibold">✓ Ya pagado</span>
+              <span v-else-if="!esEntregado" class="text-green-600 text-xs font-semibold">{{ textoPagada(item.orden?.formas_pago) }}</span>
             </div>
             <!-- Flete de un viaje extra (entrega por partes): el servidor ya lo
                  suma al saldo y se le carga a la orden al entregar. -->
@@ -761,6 +763,8 @@ async function guardarPagoYEntregar() {
               Entregado el {{ fmtFecha(item.entregado_at) }}
             </div>
           </div>
+
+          <NotaConductor :nota="item.nota" />
 
           <!-- Notas del supervisor -->
           <div v-if="item.despacho?.notas" class="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">

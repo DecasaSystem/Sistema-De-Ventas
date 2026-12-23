@@ -2034,6 +2034,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   factura. Sin municipio, el facturador tiene que escogerlo. La dirección de la factura sigue solo con
   la lista oficial (la DIAN no acepta otra cosa): no ponerle `permite-otro`.
 
+- **Nota por parada en Despacho** (usuario, 2026-12-23, **hecho, sin subir**, trae **migración**
+  `2026_12_26_000001_nota_por_parada_en_despacho_items`, solo agrega la columna). Pidió poner a cada
+  entrega una nota opcional ("está paga con tarjeta", "llega a las 11 que la señora no está") y aprobó
+  la propuesta: nota por parada, visible al conductor y en la hoja de ruta, no en los papeles del
+  cliente; lo de "pagada con tarjeta" lo pone solo el sistema. De paso se corrigió (aprobado) que la
+  lista del conductor mostraba "Cobra" en entregas parciales y sin el flete del viaje extra, y que
+  Despacho llamaba "parcial" a la última entrega por contar productos. Detalle en `docs/PROYECTO.md` §6.9.
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

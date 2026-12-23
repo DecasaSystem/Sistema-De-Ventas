@@ -5,6 +5,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import ProductosParaRuta from '@/components/despacho/ProductosParaRuta.vue'
 import FleteDelViaje from '@/components/despacho/FleteDelViaje.vue'
+import NotaParada from '@/components/despacho/NotaParada.vue'
 
 const props = defineProps({
   orden: { type: Object, required: true },
@@ -17,9 +18,11 @@ const props = defineProps({
   permiteRetorno: { type: Boolean, default: false },
   /** El flete de este viaje si la orden ya tuvo uno (ver FleteDelViaje). null = no se pide. */
   flete: { type: [Number, String], default: null },
+  /** La nota para el conductor de este viaje; null = aquí no se pide. */
+  nota: { type: String, default: null },
 })
 
-const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'update:flete', 'devolver-al-taller', 'orden-entrega'])
+const emit = defineEmits(['toggle', 'ver-detalle', 'update:lineas', 'update:flete', 'update:nota', 'devolver-al-taller', 'orden-entrega'])
 
 /**
  * Lo que se puede mandar de vuelta al taller: lo que el taller ya dio por
@@ -91,6 +94,13 @@ function formatFecha(iso) {
         <p v-else-if="orden.items?.length && orden.items.some(i => !i.entregable && (i.pendiente_entregar ?? 0) > 0)" class="mt-1.5 text-[11px] text-purple-700">
           Solo va lo que está listo; lo del taller queda para otra ruta.
         </p>
+
+        <NotaParada
+          v-if="nota !== null && seleccionado"
+          class="mt-2"
+          :model-value="nota"
+          @update:model-value="v => emit('update:nota', v)"
+        />
       </div>
     </div>
 

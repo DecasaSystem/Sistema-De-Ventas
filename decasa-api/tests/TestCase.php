@@ -135,6 +135,8 @@ abstract class TestCase extends BaseTestCase
         // Flete de cada viaje extra (2026_12_10_000003).
         $agregar('despacho_items', 'flete',              fn ($t) => $t->decimal('flete', 15, 2)->default(0));
         $agregar('despacho_items', 'flete_cobrado',      fn ($t) => $t->decimal('flete_cobrado', 15, 2)->default(0));
+        // La nota de Despacho por parada (2026_12_26_000001).
+        $agregar('despacho_items', 'nota',               fn ($t) => $t->string('nota', 500)->nullable());
         $agregar('orden_items',    'retapizar',          fn ($t) => $t->boolean('retapizar')->default(false));
         // Declaración de diseños especiales (2026_10_25_000001).
         $agregar('orden_items',    'ficha_especial',     fn ($t) => $t->json('ficha_especial')->nullable());
@@ -174,6 +176,7 @@ abstract class TestCase extends BaseTestCase
                 $t->string('observaciones_entrega')->nullable(); $t->string('foto_novedad_url')->nullable();
                 $t->string('firma_omitida_motivo')->nullable(); $t->timestamp('entregado_at')->nullable();
                 $t->decimal('flete', 15, 2)->default(0); $t->decimal('flete_cobrado', 15, 2)->default(0);
+                $t->string('nota', 500)->nullable();
             });
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('inventario_movimientos')) {

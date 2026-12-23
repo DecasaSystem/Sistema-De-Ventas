@@ -42,6 +42,8 @@ class DespachoItem extends Model
         // sumado a la orden (ver FleteDeViaje).
         'flete',
         'flete_cobrado',
+        // Lo que Despacho le anota al conductor sobre ESTA parada.
+        'nota',
     ];
 
     protected function casts(): array
@@ -111,9 +113,15 @@ class DespachoItem extends Model
      */
     public function completaLaOrden(): bool
     {
-        $orden  = $this->orden()->with('items')->first();
-        $lineas = $this->lineas()->get();
+        return self::lineasCubren($this->orden()->with('items')->first(), $this->lineas()->get());
+    }
 
+    /**
+     * La misma pregunta con la orden y las líneas ya cargadas: la lista del
+     * conductor la hace por cada parada y no puede consultar una por una.
+     */
+    public static function lineasCubren(Orden $orden, \Illuminate\Support\Collection $lineas): bool
+    {
         if ($lineas->isEmpty()) return true;
 
         $vaAhora = $lineas->whereIn('resultado', EntregaLinea::SE_QUEDO)

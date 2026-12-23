@@ -18,6 +18,8 @@ export const agregarOrdenARuta       = (id, d)  => api.post(`/despacho/rutas/${i
 export const quitarOrdenDeRuta       = (id, iid) => api.delete(`/despacho/rutas/${id}/ordenes/${iid}`)
 // El flete de un viaje extra ya programado (entrega por partes).
 export const fijarFleteViaje         = (entregaId, flete) => api.patch(`/despacho/entregas/${entregaId}/flete`, { flete })
+// La nota de una parada (vacía = quitarla).
+export const fijarNotaParada         = (entregaId, nota) => api.patch(`/despacho/entregas/${entregaId}/nota`, { nota })
 export const reordenarRuta           = (id, d)  => api.patch(`/despacho/rutas/${id}/reordenar`, d)
 export const enviarRuta              = (id, d)  => api.patch(`/despacho/rutas/${id}/enviar`, d)
 export const historialDespacho       = (params) => api.get('/despacho/historial', { params })

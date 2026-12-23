@@ -950,6 +950,18 @@ Pedido del dueño (2026-10-28): "saber cuánto trabajo tenemos y vamos a tener".
 
 - **Rutas**: el supervisor (o quien tenga `acceso_despacho`) arma rutas
   (borrador → enviada), asigna conductor y camión, reordena paradas, imprime hoja de ruta.
+- **Nota por parada** (`despacho_items.nota`, hasta 500 caracteres): "llega después de las 11",
+  "timbrar en la portería". Se escribe al marcar la orden en la cola, al agregarla a una ruta, en la
+  parada (borrador) o con la ruta ya enviada (`PATCH /despacho/entregas/{id}/nota`, solo quien tiene
+  Despacho y mientras no se haya entregado); si la ruta ya salió del borrador, al conductor le llega
+  aviso al cambiarla o quitarla. Es de ese viaje: la siguiente entrega de la orden empieza en blanco,
+  y quitar la parada o borrar la ruta la pierde (la pantalla lo pregunta o lo advierte). El conductor
+  la ve en la tarjeta (aun sin iniciar la ruta) y en el detalle, y sale en la **hoja de ruta**; no en
+  la orden de entrega ni en el acta, que son del cliente. No confundir con `instrucciones` (toda la
+  ruta) ni con `ordenes.notas` (de la venta, sale en los papeles del cliente).
+- **Lo que se cobra en la parada**: el servidor manda `es_parcial` (`DespachoItem::lineasCubren`;
+  contar productos no sirve en el segundo viaje) y los totales de la ruta no suman las parciales. Si no
+  debe nada, el conductor ve "✓ Pagada · tarjeta" (`formas_pago`), sin que nadie lo anote.
 - **Conductor** (`MisEntregasView`): inicia la ruta, registra pago, fotos, acta
   firmada, devoluciones, y entrega.
 - **Entrega directa** (`acceso_entregas`): el vendedor entrega sin ruta

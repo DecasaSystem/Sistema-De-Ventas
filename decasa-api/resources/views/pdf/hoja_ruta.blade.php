@@ -56,6 +56,11 @@
                     &nbsp;&nbsp;<strong>Tel:</strong> {{ $p['telefono'] ?: '—' }}
                     @if($p['cedula']) &nbsp;&nbsp;<strong>C.C.:</strong> {{ $p['cedula'] }} @endif
                     &nbsp;&nbsp;<strong>Asesor:</strong> {{ $p['asesor'] ?: '—' }}
+                    @if($p['nota'])
+                        <div style="margin-top: 4px; padding: 3px 6px; background: #fef3c7; border: 1px solid #b45309; font-weight: bold;">
+                            NOTA: {{ $p['nota'] }}
+                        </div>
+                    @endif
                 </td>
             </tr>
             <tr>
@@ -100,7 +105,7 @@
                     @elseif($p['saldo'] > 0)
                         <span style="font-weight: bold; font-size: 12.5px;">COBRAR: $ {{ number_format($p['saldo'], 0, ',', '.') }}</span>
                     @else
-                        <span style="font-weight: bold;">PAGADO</span>
+                        <span style="font-weight: bold;">PAGADO{{ $p['formas'] ? ' (' . implode(' y ', $p['formas']) . ')' : '' }}</span>
                     @endif
                     @if($p['notas'])
                         <br><span style="color: #555;"><strong>Notas:</strong> {{ $p['notas'] }}</span>
