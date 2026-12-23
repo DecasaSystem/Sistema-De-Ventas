@@ -2034,7 +2034,7 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   factura. Sin municipio, el facturador tiene que escogerlo. La dirección de la factura sigue solo con
   la lista oficial (la DIAN no acepta otra cosa): no ponerle `permite-otro`.
 
-- **Nota por parada en Despacho** (usuario, 2026-12-23, **hecho, sin subir**, trae **migración**
+- **Nota por parada en Despacho** (usuario, 2026-12-23, **subido a `develop`** ese día (8a52357c), no a `main`, trae **migración**
   `2026_12_26_000001_nota_por_parada_en_despacho_items`, solo agrega la columna). Pidió poner a cada
   entrega una nota opcional ("está paga con tarjeta", "llega a las 11 que la señora no está") y aprobó
   la propuesta: nota por parada, visible al conductor y en la hoja de ruta, no en los papeles del
