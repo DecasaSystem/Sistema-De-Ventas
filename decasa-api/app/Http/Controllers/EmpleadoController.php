@@ -55,6 +55,14 @@ class EmpleadoController extends Controller
             'valor_seguridad_social_mes_efectivo' => $e->valorSeguridadSocialMesEfectivo(),
             'nomina_tipo_contrato'        => $e->nomina_tipo_contrato,
             'nomina_fondo_cesantias'      => $e->nomina_fondo_cesantias,
+            'nomina_fin_contrato'         => $e->nomina_fin_contrato ? \Carbon\Carbon::parse($e->nomina_fin_contrato)->toDateString() : null,
+            'nomina_eps'                  => $e->nomina_eps,
+            'nomina_fondo_pension'        => $e->nomina_fondo_pension,
+            'nomina_caja_compensacion'    => $e->nomina_caja_compensacion,
+            'nomina_arl'                  => $e->nomina_arl,
+            'nomina_banco'                => $e->nomina_banco,
+            'nomina_tipo_cuenta'          => $e->nomina_tipo_cuenta,
+            'nomina_cuenta'               => $e->nomina_cuenta,
             'nomina_retiro'               => $e->nomina_retiro?->toDateString(),
             // Lo que paga la empresa por detrás, concepto por concepto: si le
             // aplica, con qué porcentaje y si es una excepción suya.
@@ -136,6 +144,15 @@ class EmpleadoController extends Controller
             // Contrato y fondo de cesantías: los usa la liquidación y la consignación.
             'nomina_tipo_contrato'   => ['sometimes', 'nullable', Rule::in(array_keys(\App\Models\NominaLiquidacion::CONTRATOS))],
             'nomina_fondo_cesantias' => 'sometimes|nullable|string|max:120',
+            // Ficha completa: la usan el desprendible, el certificado y la PILA.
+            'nomina_fin_contrato'      => 'sometimes|nullable|date',
+            'nomina_eps'               => 'sometimes|nullable|string|max:120',
+            'nomina_fondo_pension'     => 'sometimes|nullable|string|max:120',
+            'nomina_caja_compensacion' => 'sometimes|nullable|string|max:120',
+            'nomina_arl'               => 'sometimes|nullable|string|max:120',
+            'nomina_banco'             => 'sometimes|nullable|string|max:120',
+            'nomina_tipo_cuenta'       => ['sometimes', 'nullable', Rule::in(['ahorros', 'corriente', 'billetera'])],
+            'nomina_cuenta'            => 'sometimes|nullable|string|max:40',
             'conceptos_empleador'                => 'sometimes|array',
             'conceptos_empleador.*.concepto_id'  => 'required|integer|exists:nomina_conceptos_empleador,id',
             'conceptos_empleador.*.aplica'       => 'nullable|boolean',

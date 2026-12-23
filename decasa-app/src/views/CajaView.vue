@@ -5,6 +5,7 @@ import { cloudinaryOpt } from '@/utils/cloudinary'
 import { ref, computed, reactive, onMounted, watch } from 'vue'
 import api from '@/api'
 import { getBalance, getMovimientos, registrarMovimiento, eliminarMovimiento } from '@/api/caja'
+import { hoyBogota } from '@/utils/fechas'
 import { useAuthStore } from '@/stores/auth'
 import {
   BanknotesIcon,
@@ -90,10 +91,30 @@ function toggleExpand(id) {
   expandidos[id] = !expandidos[id]
 }
 
+// Filtro de días (2026-12-22): sin días, los últimos 60; con días, todo lo de
+// esos días (días de Colombia, los cuenta el servidor).
+const filtroDesde = ref('')
+const filtroHasta = ref('')
+const hayFiltro   = computed(() => !!(filtroDesde.value || filtroHasta.value))
+const filtroMal   = computed(() => !!(filtroDesde.value && filtroHasta.value && filtroHasta.value < filtroDesde.value))
+function quitarFiltro() {
+  filtroDesde.value = ''
+  filtroHasta.value = ''
+  cargarMovimientos()
+}
+function aplicarFiltro() {
+  if (filtroMal.value) return
+  mostrarTodos.value = false
+  cargarMovimientos()
+}
+
 async function cargarMovimientos() {
   cargandoMovs.value = true
   try {
-    const { data } = await getMovimientos(buildParams())
+    const params = { ...buildParams() }
+    if (filtroDesde.value) params.desde = filtroDesde.value
+    if (filtroHasta.value) params.hasta = filtroHasta.value
+    const { data } = await getMovimientos(params)
     movimientos.value = data
   } finally {
     cargandoMovs.value = false
@@ -431,7 +452,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
       <!-- Lista de movimientos -->
       <div>
         <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-semibold text-gray-600">Movimientos recientes</h2>
+          <h2 class="text-sm font-semibold text-gray-600">{{ hayFiltro ? 'Movimientos de esos días' : 'Movimientos recientes' }}</h2>
           <div class="flex items-center gap-3">
             <button
               v-if="movimientos.length"
@@ -446,11 +467,33 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
           </div>
         </div>
 
+        <!-- Filtro por días -->
+        <div class="bg-white rounded-xl shadow-sm p-3 mb-2 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="min-w-0">
+              <span class="block text-xs font-semibold text-gray-500 mb-1">Desde</span>
+              <input v-model="filtroDesde" type="date" :max="hoyBogota()" @change="aplicarFiltro"
+                class="w-full min-w-0 rounded-lg border border-gray-200 px-2 py-1.5 text-sm" />
+            </label>
+            <label class="min-w-0">
+              <span class="block text-xs font-semibold text-gray-500 mb-1">Hasta</span>
+              <input v-model="filtroHasta" type="date" :max="hoyBogota()" :min="filtroDesde || undefined" @change="aplicarFiltro"
+                class="w-full min-w-0 rounded-lg border border-gray-200 px-2 py-1.5 text-sm" />
+            </label>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs" :class="filtroMal ? 'text-red-600' : 'text-gray-400'">
+              {{ filtroMal ? '"Hasta" no puede ser antes de "Desde".' : hayFiltro ? 'Todo lo de esos días.' : 'Sin días escogidos se ven los últimos 60.' }}
+            </p>
+            <button v-if="hayFiltro" @click="quitarFiltro" class="shrink-0 text-xs font-semibold text-blue-600">Quitar</button>
+          </div>
+        </div>
+
         <div v-if="cargandoMovs" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
         <div v-else-if="movimientos.length === 0" class="bg-white rounded-xl border border-gray-200 p-8 text-center">
           <BanknotesIcon class="w-10 h-10 text-gray-300 mx-auto mb-2" />
-          <p class="text-sm text-gray-400">Sin movimientos aún</p>
+          <p class="text-sm text-gray-400">{{ hayFiltro ? 'Sin movimientos esos días' : 'Sin movimientos aún' }}</p>
         </div>
 
         <div v-else class="space-y-2">

@@ -20,6 +20,8 @@ export const registrarPagosFE = (facturaId, confirmoNoEstan = false) =>
   api.post(`${base}/facturas/${facturaId}/registrar-pagos`, { confirmo_no_estan: confirmoNoEstan })
 export const diferenciaResueltaFE = (facturaId, nota) =>
   api.post(`${base}/facturas/${facturaId}/diferencia-resuelta`, { nota })
+export const notaCreditoFE     = (facturaId) => api.get(`${base}/facturas/${facturaId}/nota-credito`)
+export const hacerNotaCreditoFE = (facturaId, datos) => api.post(`${base}/facturas/${facturaId}/nota-credito`, datos)
 
 export const reglasFE         = () => api.get(`${base}/reglas`)
 export const guardarReglasFE  = (reglas) => api.put(`${base}/reglas`, { reglas })

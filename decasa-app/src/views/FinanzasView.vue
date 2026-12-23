@@ -13,6 +13,7 @@ import ProyeccionFinanzas from '@/components/finanzas/ProyeccionFinanzas.vue'
 import TiendasFinanzas from '@/components/finanzas/TiendasFinanzas.vue'
 import GastoForm from '@/components/finanzas/GastoForm.vue'
 import AjustesFinanzas from '@/components/finanzas/AjustesFinanzas.vue'
+import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +25,7 @@ const PESTANAS = [
   { id: 'flujo',      label: 'Flujo de caja' },
   { id: 'proyeccion', label: 'Proyección' },
   { id: 'tiendas',    label: 'Tiendas y canales' },
+  { id: 'conciliacion', label: 'Conciliación' },
 ]
 
 const pestana = ref(PESTANAS.some(p => p.id === route.query.pestana) ? route.query.pestana : 'resumen')
@@ -101,6 +103,7 @@ function guardado() {
     <FlujoFinanzas v-else-if="pestana === 'flujo'" :version="version" @ajustes="mostrarAjustes = true" />
     <ProyeccionFinanzas v-else-if="pestana === 'proyeccion'" :version="version" />
     <TiendasFinanzas v-else-if="pestana === 'tiendas'" :mes="mes" :version="version" @ajustes="mostrarAjustes = true" />
+    <ConciliacionBancaria v-else-if="pestana === 'conciliacion'" />
 
     <GastoForm v-if="mostrarGasto" :obligacion="obligacion" @cerrar="mostrarGasto = false" @guardado="guardado" />
     <AjustesFinanzas v-if="mostrarAjustes" @cerrar="mostrarAjustes = false" @guardado="version++" />

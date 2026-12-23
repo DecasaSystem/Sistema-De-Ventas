@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import CuentaDelPago from '@/components/common/CuentaDelPago.vue'
 import { ref, watch, computed, onMounted } from 'vue'
 import { registrarPago, getTiendas } from '@/api/ordenes'
 import { useAuthStore } from '@/stores/auth'
@@ -40,6 +41,7 @@ const metodosOpts = [
 const monto         = ref('')
 const metodo        = ref('efectivo')
 const referencia    = ref('')
+const cuentaId      = ref(null)   // a qué cuenta entró (solo si hay varias)
 const notas         = ref('')
 
 // ── Tienda donde se recibe el dinero ─────────────────────────────────────────
@@ -225,6 +227,7 @@ async function submit() {
       comprobante_url:  comprobanteUrl.value,
       comprobante_fotos: comprobantes.value.map(c => c.url).filter(Boolean),
       tienda_id:        tiendaId.value || undefined,
+      cuenta_bancaria_id: cuentaId.value || undefined,
       // El vendedor ya vio el aviso y le informó al cliente
       aceptar_perdida_descuento: avisoDescuento.value ? true : undefined,
     })
@@ -362,6 +365,9 @@ async function submit() {
             notifica a supervisión.
           </p>
         </div>
+
+        <!-- A qué cuenta entró (conciliación): solo si hay varias -->
+        <CuentaDelPago v-model="cuentaId" :metodo="metodo" />
 
         <!-- Referencia -->
         <div v-if="metodo !== 'efectivo'">

@@ -525,6 +525,33 @@ class NominaPagoController extends Controller
         return $empleado;
     }
 
+    /** GET /nomina/pagos/{id}/desprendible — la colilla en PDF. */
+    public function desprendible(int $id)
+    {
+        $p = NominaPago::with(['trabajador.rolAsignado', 'ajustes', 'producciones'])->findOrFail($id);
+        $d = \App\Services\Nomina\Desprendible::de($p);
+        $nombre = \Illuminate\Support\Str::slug($d['trabajador']['nombre'] ?? 'trabajador', '_');
+
+        return \App\Support\TextoPdf::vista('pdf.desprendible_nomina', ['d' => $d])
+            ->setPaper('letter')
+            ->download("desprendible_{$nombre}_{$p->fecha_fin?->toDateString()}.pdf");
+    }
+
+    /** GET /nomina/empleados/{id}/certificado?salario=1&dirigido_a= — certificado laboral en PDF. */
+    public function certificado(Request $request, int $id)
+    {
+        $datos = $request->validate(['salario' => 'sometimes|boolean', 'dirigido_a' => 'nullable|string|max:120']);
+        $u = Usuario::findOrFail($id);
+        if (! $u->nomina_sueldo_id && ! $u->nomina_desde && ! $u->nomina_retiro) {
+            return response()->json(['message' => 'Esta persona no está en nómina.'], 422);
+        }
+        $c = \App\Services\Nomina\Desprendible::certificado($u, $request->boolean('salario'), $datos['dirigido_a'] ?? null);
+
+        return \App\Support\TextoPdf::vista('pdf.certificado_laboral', ['c' => $c])
+            ->setPaper('letter')
+            ->download('certificado_laboral_' . \Illuminate\Support\Str::slug($u->nombre, '_') . '.pdf');
+    }
+
     private function comoJson(NominaPago $p): array
     {
         return [

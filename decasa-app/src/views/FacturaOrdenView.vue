@@ -11,6 +11,7 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
 import DireccionColombia from '@/components/DireccionColombia.vue'
 import InputPesos from '@/components/common/InputPesos.vue'
+import NotaCreditoFactura from '@/components/facturacion/NotaCreditoFactura.vue'
 import { useToast } from '@/composables/useToast'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { esUrlDePdf, cloudinaryOpt } from '@/utils/cloudinary'
@@ -374,19 +375,22 @@ onMounted(cargar)
         <div v-if="factura.diferencia !== null && factura.diferencia !== undefined" class="border border-amber-200 rounded-lg p-3 space-y-2">
           <p v-if="factura.orden_cancelada" class="text-sm text-amber-800">
             La orden se <b>canceló</b> después de facturar: la factura sigue valiendo ante la DIAN.
-            Anúlala en Alegra con una nota crédito y anótala aquí.
+            Anúlala con una nota crédito.
           </p>
           <p v-else class="text-sm text-amber-800">
             La orden cambió <b>{{ pesos(factura.diferencia) }}</b> después de facturar
             ({{ pesos(factura.valor_sistema) }} → {{ pesos(factura.valor_sistema + factura.diferencia) }}).
-            La factura no cambia sola: si bajó, nota crédito; si subió, factura por la diferencia. Hazla en Alegra y anótala aquí.
+            La factura no cambia sola: si bajó, nota crédito; si subió, factura por la diferencia.
           </p>
+          <NotaCreditoFactura v-if="factura.orden_cancelada || factura.diferencia < 0" :factura="factura" bajo @hecha="cargar" />
+          <p class="text-xs text-gray-500">¿La hiciste en Alegra? Anótala aquí:</p>
           <div class="flex gap-2">
             <input v-model="notaDif" placeholder="Ej.: nota crédito NC-3" class="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
             <button @click="resolverDiferencia" :disabled="!notaDif.trim()" class="px-3 bg-blue-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">Resuelta</button>
           </div>
         </div>
         <p v-if="factura.diferencia_nota" class="text-xs text-gray-500">Diferencia anterior resuelta: {{ factura.diferencia_nota }}</p>
+        <NotaCreditoFactura v-if="(factura.diferencia === null || factura.diferencia === undefined) && factura.alegra_id" :factura="factura" />
       </div>
 
       <!-- Alertas -->

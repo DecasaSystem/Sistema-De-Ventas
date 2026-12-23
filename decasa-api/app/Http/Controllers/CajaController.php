@@ -7,6 +7,7 @@ use App\Models\CajaCierre;
 use App\Models\CajaMovimiento;
 use App\Models\Pago;
 use App\Models\Tienda;
+use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Services\RangoFechas;
 use App\Support\Esquema;
@@ -40,10 +41,40 @@ class CajaController extends Controller
         return (bool) ($u?->independiente);
     }
 
-    /** Filtro reutilizable: pagos de quien lleva caja propia. */
-    private static function esDeCajaPropia($q)
+    /**
+     * Filtro reutilizable: usuarios que llevan caja propia.
+     *
+     * Con `$colFecha` (la fecha del pago o del movimiento) solo cuenta si ya
+     * era independiente entonces. Decisión del usuario (2026-12-22): lo que
+     * cobró antes de volverse independiente se queda en la caja de la tienda
+     * donde entró. Antes se miraba quién es independiente HOY, y marcar a
+     * Margarita, Juan Peláez y Nicolás (13 nov) sacó de sus tiendas todo su
+     * efectivo viejo. `independiente_desde` null = desde siempre (los de antes).
+     */
+    private static function esDeCajaPropia($q, ?string $colFecha = null)
     {
-        return $q->where('independiente', true);
+        $q->where('independiente', true);
+        if ($colFecha && self::hayDesde()) {
+            $q->where(fn ($w) => $w->whereNull('usuarios.independiente_desde')
+                ->orWhereColumn('usuarios.independiente_desde', '<=', $colFecha));
+        }
+        return $q;
+    }
+
+    private static function hayDesde(): bool
+    {
+        return Esquema::columna('usuarios', 'independiente_desde');
+    }
+
+    /**
+     * Lo de la caja propia de alguien empieza el día en que se volvió
+     * independiente: lo de antes sigue en la caja de su tienda.
+     */
+    public static function desdeQueEsPropia($q, int $usuarioId, string $colFecha = 'created_at')
+    {
+        if (! self::hayDesde()) return $q;
+        $desde = Usuario::where('id', $usuarioId)->where('independiente', true)->value('independiente_desde');
+        return $desde ? $q->where($colFecha, '>=', $desde) : $q;
     }
 
     /** ¿Ya existe la anulación de movimientos manuales? (pruebas con esquemas a mano) */
@@ -83,7 +114,7 @@ class CajaController extends Controller
             // Quien lleva caja propia responde por su dinero y lo ve ahí.
             // Contarlo también en la caja de una tienda mostraría la misma
             // plata en dos lugares.
-            ->whereDoesntHave('vendedor', fn($q) => self::esDeCajaPropia($q));
+            ->whereDoesntHave('vendedor', fn($q) => self::esDeCajaPropia($q, 'pagos.created_at'));
     }
 
     /**
@@ -105,7 +136,7 @@ class CajaController extends Controller
     private static function movimientosDeTiendaConAnulados(int $tiendaId)
     {
         return CajaMovimiento::where('tienda_id', $tiendaId)
-            ->whereDoesntHave('usuario', fn($q) => self::esDeCajaPropia($q));
+            ->whereDoesntHave('usuario', fn($q) => self::esDeCajaPropia($q, 'caja_movimientos.created_at'));
     }
 
     /**
@@ -179,11 +210,12 @@ class CajaController extends Controller
         ];
     }
 
-    private static function bitacora(?int $tiendaId, ?int $usuarioId, int $limite)
+    private static function bitacora(?int $tiendaId, ?int $usuarioId, int $limite, ?array $rango = null)
     {
         if (! Esquema::tabla('caja_bitacora')) return collect();
 
         return CajaBitacora::with('usuario:id,nombre')
+            ->when($rango, fn($q) => $q->whereBetween('created_at', $rango))
             ->when($usuarioId, fn($q) => $q->where('caja_usuario_id', $usuarioId))
             ->when(! $usuarioId, fn($q) => $q->where('tienda_id', $tiendaId)->whereNull('caja_usuario_id'))
             ->latest()->limit($limite)->get()
@@ -203,11 +235,24 @@ class CajaController extends Controller
         return [$entradas, abs($salidas)];
     }
 
+    /** El efectivo de la caja propia de alguien (desde que es independiente). */
+    private static function pagosDeCajaPropia(int $userId)
+    {
+        return self::desdeQueEsPropia(Pago::entraACaja()->where('vendedor_id', $userId), $userId, 'pagos.created_at');
+    }
+
+    /** Sus ingresos y egresos manuales que suman (desde que es independiente). */
+    private static function manualesDeCajaPropia(int $userId, bool $conAnulados = false)
+    {
+        $q = self::desdeQueEsPropia(CajaMovimiento::where('usuario_id', $userId), $userId, 'caja_movimientos.created_at');
+        return $conAnulados ? $q : self::vigentes($q);
+    }
+
     private function balancePorUsuario(int $userId): array
     {
-        [$ingresoVentas, $devoluciones] = self::partirVentas(Pago::entraACaja()->where('vendedor_id', $userId));
-        $ingresoManual = self::vigentes(CajaMovimiento::where('usuario_id', $userId))->where('tipo', 'ingreso_manual')->sum('monto');
-        $egresos       = self::vigentes(CajaMovimiento::where('usuario_id', $userId))->where('tipo', 'egreso')->sum('monto');
+        [$ingresoVentas, $devoluciones] = self::partirVentas(self::pagosDeCajaPropia($userId));
+        $ingresoManual = self::manualesDeCajaPropia($userId)->where('tipo', 'ingreso_manual')->sum('monto');
+        $egresos       = self::manualesDeCajaPropia($userId)->where('tipo', 'egreso')->sum('monto');
 
         return [
             'tienda_id'      => null,
@@ -270,20 +315,19 @@ class CajaController extends Controller
         'orden:id,numero_orden,serie,serie_numero,cotizacion_numero,estado',
     ];
 
-    private function movimientosPorUsuario(int $userId, int $limite): \Illuminate\Support\Collection
+    private function movimientosPorUsuario(int $userId, int $limite, ?array $rango = null): \Illuminate\Support\Collection
     {
-        $pagos = Pago::with(self::RELACIONES_PAGO)
-            ->entraACaja()
-            ->where('vendedor_id', $userId)
+        $pagos = self::pagosDeCajaPropia($userId)->with(self::RELACIONES_PAGO)
+            ->when($rango, fn($q) => $q->whereBetween('created_at', $rango))
             ->latest()->limit($limite)->get()
             ->map(fn($p) => self::filaDePago($p));
 
-        $manuales = self::conAnulador(CajaMovimiento::with('usuario:id,nombre'))
-            ->where('usuario_id', $userId)
+        $manuales = self::conAnulador(self::manualesDeCajaPropia($userId, true)->with('usuario:id,nombre'))
+            ->when($rango, fn($q) => $q->whereBetween('created_at', $rango))
             ->latest()->limit($limite)->get()
             ->map(fn($m) => self::filaDeMovimiento($m));
 
-        return collect($pagos)->merge($manuales)->merge(self::bitacora(null, $userId, $limite))
+        return collect($pagos)->merge($manuales)->merge(self::bitacora(null, $userId, $limite, $rango))
             ->sortByDesc('fecha')->values();
     }
 
@@ -292,12 +336,27 @@ class CajaController extends Controller
         $user   = auth()->user();
         $limite = min((int) $request->input('limite', 60), 200);
 
+        // Filtro de fechas (usuario, 2026-12-22: "la lista trae solo los últimos
+        // 60"). Con días escogidos trae todo lo de esos días, hasta 1.000 de cada
+        // cosa; los días son de Colombia (RangoFechas::utc).
+        $request->validate([
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => 'nullable|date_format:Y-m-d|after_or_equal:desde',
+        ]);
+        $rango = null;
+        if ($request->filled('desde') || $request->filled('hasta')) {
+            $desde  = $request->input('desde') ?: $request->input('hasta');
+            $hasta  = $request->input('hasta') ?: RangoFechas::hoyTexto();
+            $rango  = RangoFechas::utc($desde, $hasta);
+            $limite = 1000;
+        }
+
         if ($this->llevaCajaPropia()) {
-            return response()->json($this->movimientosPorUsuario($user->id, $limite));
+            return response()->json($this->movimientosPorUsuario($user->id, $limite, $rango));
         }
 
         if ($user->rol === 'supervisor' && $request->filled('ebanista_id')) {
-            return response()->json($this->movimientosPorUsuario((int) $request->input('ebanista_id'), $limite));
+            return response()->json($this->movimientosPorUsuario((int) $request->input('ebanista_id'), $limite, $rango));
         }
 
         $tiendaId = $this->tiendaId($request);
@@ -308,6 +367,7 @@ class CajaController extends Controller
 
         $pagos = self::efectivoDeTienda($tiendaId)
             ->with(self::RELACIONES_PAGO)
+            ->when($rango, fn($q) => $q->whereBetween('pagos.created_at', $rango))
             ->latest()
             ->limit($limite)
             ->get()
@@ -315,6 +375,7 @@ class CajaController extends Controller
 
         // Mismo filtro que el saldo (más los anulados, que se ven tachados y no suman).
         $manuales = self::conAnulador(self::movimientosDeTiendaConAnulados($tiendaId)->with('usuario:id,nombre'))
+            ->when($rango, fn($q) => $q->whereBetween('caja_movimientos.created_at', $rango))
             ->latest()
             ->limit($limite)
             ->get()
@@ -322,7 +383,7 @@ class CajaController extends Controller
 
         $todos = collect($pagos)
             ->merge($manuales)
-            ->merge(self::bitacora($tiendaId, null, $limite))
+            ->merge(self::bitacora($tiendaId, null, $limite, $rango))
             ->sortByDesc('fecha')
             ->values();
 
@@ -416,7 +477,7 @@ class CajaController extends Controller
         // Los movimientos manuales de todas las tiendas en UNA consulta (antes
         // eran dos por tienda), con el mismo filtro que movimientosDeTienda().
         $manuales = self::vigentes(CajaMovimiento::whereIn('tienda_id', $tiendas->pluck('id')))
-            ->whereDoesntHave('usuario', fn($q) => self::esDeCajaPropia($q))
+            ->whereDoesntHave('usuario', fn($q) => self::esDeCajaPropia($q, 'caja_movimientos.created_at'))
             ->whereIn('tipo', ['ingreso_manual', 'egreso'])
             ->groupBy('tienda_id', 'tipo')
             ->selectRaw('tienda_id, tipo, SUM(monto) AS total')
@@ -492,8 +553,8 @@ class CajaController extends Controller
     public static function saldoSistema(?int $tiendaId, ?int $usuarioId): float
     {
         if ($usuarioId) {
-            $pagos   = (float) Pago::entraACaja()->where('vendedor_id', $usuarioId)->sum('monto');
-            $manual  = fn () => self::vigentes(CajaMovimiento::where('usuario_id', $usuarioId));
+            $pagos   = (float) self::pagosDeCajaPropia($usuarioId)->sum('monto');
+            $manual  = fn () => self::manualesDeCajaPropia($usuarioId);
         } elseif ($tiendaId) {
             $pagos   = (float) self::efectivoDeTienda($tiendaId)->sum('monto');
             $manual  = fn () => self::movimientosDeTienda($tiendaId);

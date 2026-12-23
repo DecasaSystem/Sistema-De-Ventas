@@ -25,6 +25,20 @@ class Pago extends Model
             if ($pago->tienda_id === null && $pago->orden_id) {
                 $pago->tienda_id = Orden::where('id', $pago->orden_id)->value('tienda_id');
             }
+            // A qué cuenta entró (conciliación bancaria, usuario 2026-12-22): si
+            // una sola cuenta recibe ese medio, esa; con varias se escoge al pagar
+            // (o la dice la conciliación). El efectivo no va a ninguna cuenta.
+            if (\App\Support\Esquema::columna('pagos', 'cuenta_bancaria_id')) {
+                if ($pago->metodo === 'efectivo' || ! $pago->metodo || (float) $pago->monto <= 0) {
+                    $pago->cuenta_bancaria_id = null;
+                } elseif (! $pago->cuenta_bancaria_id) {
+                    $cuentas = CuentaBancaria::paraMedio($pago->metodo);
+                    if ($cuentas->count() === 1) $pago->cuenta_bancaria_id = $cuentas->first()->id;
+                }
+            } else {
+                // Bases sin la columna (pruebas con esquemas a mano, antes de migrar).
+                $pago->offsetUnset('cuenta_bancaria_id');
+            }
         });
 
         // La caja se suma con los pagos de cada momento: corregir o borrar uno
@@ -89,6 +103,8 @@ class Pago extends Model
         'comprobante_url',
         // Todas las fotos del comprobante; comprobante_url lleva la primera.
         'comprobante_fotos',
+        // A qué cuenta bancaria entró (conciliación, 2026-12-22).
+        'cuenta_bancaria_id',
     ];
 
     protected function casts(): array

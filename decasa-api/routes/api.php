@@ -296,6 +296,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/pagos',                [NominaPagoController::class, 'index']);
         Route::post('/pagos',               [NominaPagoController::class, 'store']);
         Route::delete('/pagos/{id}',        [NominaPagoController::class, 'destroy'])->whereNumber('id');
+        // Desprendible (colilla) de un pago y certificado laboral, en PDF.
+        Route::get('/pagos/{id}/desprendible', [NominaPagoController::class, 'desprendible'])->whereNumber('id');
+        Route::get('/empleados/{id}/certificado', [NominaPagoController::class, 'certificado'])->whereNumber('id');
 
         Route::get('/ausencias',            [NominaAusenciaController::class, 'index']);
         Route::post('/ausencias',           [NominaAusenciaController::class, 'store']);
@@ -590,6 +593,22 @@ Route::middleware('auth:sanctum')->group(function () {
     // La plata que el cliente tiene pagada de más: devolvérsela (supervisor)
     // y la lista de órdenes con saldo a favor (supervisor o facturación).
     Route::get('/ordenes/{id}/saldo-a-favor/destinos', [\App\Http\Controllers\SaldoAFavorController::class, 'destinos'])->whereNumber('id');
+    // Conciliación bancaria (usuario, 2026-12-22). Quién: ConciliacionController::autorizar.
+    Route::get('/cuentas-bancarias/para-pagar',                [\App\Http\Controllers\ConciliacionController::class, 'paraPagar']);
+    Route::prefix('conciliacion')->group(function () {
+        Route::get('/cuentas',                          [\App\Http\Controllers\ConciliacionController::class, 'cuentas']);
+        Route::post('/cuentas',                         [\App\Http\Controllers\ConciliacionController::class, 'crearCuenta']);
+        Route::patch('/cuentas/{id}',                   [\App\Http\Controllers\ConciliacionController::class, 'actualizarCuenta'])->whereNumber('id');
+        Route::post('/cuentas/{id}/leer',               [\App\Http\Controllers\ConciliacionController::class, 'leer'])->whereNumber('id');
+        Route::post('/cuentas/{id}/importar',           [\App\Http\Controllers\ConciliacionController::class, 'importar'])->whereNumber('id');
+        Route::get('/cuentas/{id}/lineas',              [\App\Http\Controllers\ConciliacionController::class, 'lineas'])->whereNumber('id');
+        Route::get('/cuentas/{id}/extractos',           [\App\Http\Controllers\ConciliacionController::class, 'extractos'])->whereNumber('id');
+        Route::get('/sin-llegar',                       [\App\Http\Controllers\ConciliacionController::class, 'sinLlegar']);
+        Route::get('/lineas/{id}/candidatos',           [\App\Http\Controllers\ConciliacionController::class, 'candidatos'])->whereNumber('id');
+        Route::post('/lineas/{id}/confirmar',           [\App\Http\Controllers\ConciliacionController::class, 'confirmar'])->whereNumber('id');
+        Route::post('/lineas/{id}/ignorar',             [\App\Http\Controllers\ConciliacionController::class, 'ignorar'])->whereNumber('id');
+        Route::post('/lineas/{id}/soltar',              [\App\Http\Controllers\ConciliacionController::class, 'soltar'])->whereNumber('id');
+    });
     Route::post('/ordenes/{id}/aplicar-saldo',          [\App\Http\Controllers\SaldoAFavorController::class, 'aplicar'])->whereNumber('id');
     Route::post('/ordenes/{id}/devolver-plata',         [\App\Http\Controllers\SaldoAFavorController::class, 'devolver'])->whereNumber('id');
     Route::get('/saldos-a-favor',                       [\App\Http\Controllers\SaldoAFavorController::class, 'index']);
@@ -1086,6 +1105,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/facturas/{id}/actualizar',          'actualizar')->whereNumber('id');
         Route::post('/facturas/{id}/registrar-pagos',     'registrarPagos')->whereNumber('id');
         Route::post('/facturas/{id}/diferencia-resuelta', 'diferenciaResuelta')->whereNumber('id');
+        Route::get('/facturas/{id}/nota-credito', 'notaCreditoPropuesta')->whereNumber('id');
+        Route::post('/facturas/{id}/nota-credito', 'hacerNotaCredito')->whereNumber('id');
     });
 
     // Agente de IA

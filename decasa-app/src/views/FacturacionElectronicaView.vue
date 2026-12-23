@@ -5,6 +5,7 @@
  * toca Facturar. Qué sale aquí lo deciden los Ajustes (quien factura).
  */
 import { ref, computed, watch, onMounted } from 'vue'
+import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import FacturacionAjustes from '@/components/facturacion/FacturacionAjustes.vue'
@@ -27,6 +28,8 @@ const tabs = computed(() => [
   { key: 'hechas',      label: 'Hechas' },
   { key: 'problemas',   label: 'Problemas' },
   { key: 'diferencias', label: 'Diferencias' },
+  // Conciliación bancaria (2026-12-22): el contador la hace desde aquí si no tiene Finanzas.
+  { key: 'conciliacion', label: 'Conciliación' },
   ...(estado.value?.puede_ajustes ? [{ key: 'ajustes', label: 'Ajustes' }] : []),
 ])
 
@@ -48,7 +51,7 @@ async function cargarEstado() {
 }
 
 async function cargar() {
-  if (tab.value === 'ajustes') { cargando.value = false; return }
+  if (tab.value === 'ajustes' || tab.value === 'conciliacion') { cargando.value = false; return }
   cargando.value = true
   error.value = ''
   try {
@@ -132,6 +135,7 @@ onMounted(async () => {
     </div>
 
     <FacturacionAjustes v-if="tab === 'ajustes'" @guardado="alGuardarAjustes" />
+    <ConciliacionBancaria v-else-if="tab === 'conciliacion'" />
 
     <template v-else>
       <div class="relative">

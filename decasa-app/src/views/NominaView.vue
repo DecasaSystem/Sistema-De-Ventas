@@ -11,6 +11,9 @@ import TiposHoraExtraConfig from '@/components/nomina/TiposHoraExtraConfig.vue'
 import TrabajoTallerPanel from '@/components/nomina/TrabajoTallerPanel.vue'
 import { getEmpleados, actualizarEmpleado, eliminarEmpleado, asignarEnLote } from '@/api/empleados'
 import { confirmar } from '@/composables/useConfirmar'
+import CertificadoLaboral from '@/components/nomina/CertificadoLaboral.vue'
+import { compartirOBajarPdf } from '@/utils/compartirPdf'
+import { pdfDesprendible } from '@/api/nomina'
 import { getPrestamos, crearPrestamo, editarPrestamo, borrarPrestamo, abonarPrestamo, quitarAbonoPrestamo, getAdelantos, darAdelanto, quitarAdelanto } from '@/api/nomina'
 import {
   getSueldos, crearSueldo, actualizarSueldo, eliminarSueldo,
@@ -26,8 +29,7 @@ import {
   BanknotesIcon, PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon,
   UsersIcon, CheckCircleIcon, TagIcon, CalendarIcon, MagnifyingGlassIcon,
   ChevronDownIcon, ChevronUpIcon, ClockIcon, ArrowUturnLeftIcon,
-  TrophyIcon, WrenchScrewdriverIcon, Cog6ToothIcon, ChevronRightIcon, CreditCardIcon,
-} from '@heroicons/vue/24/outline'
+  TrophyIcon, WrenchScrewdriverIcon, Cog6ToothIcon, ChevronRightIcon, CreditCardIcon, DocumentTextIcon } from '@heroicons/vue/24/outline'
 
 const router = useRouter()
 const toast  = useToast()
@@ -250,6 +252,20 @@ async function abrirHistorial() {
     toast.error('No se pudo cargar el historial')
   } finally {
     cargandoHistorial2.value = false
+  }
+}
+
+// Desprendible (colilla) del pago en PDF: se comparte por WhatsApp o se descarga.
+const bajandoDesprendible = ref(null)
+async function desprendible(p) {
+  bajandoDesprendible.value = p.id
+  try {
+    const { data } = await pdfDesprendible(p.id)
+    await compartirOBajarPdf(data, `Desprendible ${p.empleado_nombre} ${p.nombre}.pdf`)
+  } catch {
+    toast.error('No se pudo hacer el desprendible')
+  } finally {
+    bajandoDesprendible.value = null
   }
 }
 
@@ -627,6 +643,8 @@ const formEmpleado        = ref({
   conceptos_empleador: [],
   // Para prestaciones y liquidación.
   nomina_tipo_contrato: 'indefinido', nomina_fondo_cesantias: '',
+  // Ficha completa: afiliaciones y cuenta de pago (desprendible, certificado, PILA).
+  nomina_fin_contrato: '', nomina_eps: '', nomina_fondo_pension: '', nomina_caja_compensacion: '', nomina_arl: '', nomina_banco: '', nomina_tipo_cuenta: '', nomina_cuenta: '',
 })
 
 function conceptosParaForm(lista) {
@@ -699,6 +717,14 @@ function abrirEditarEmpleado(e) {
     conceptos_empleador: conceptosParaForm(e.conceptos_empleador),
     nomina_tipo_contrato: e.nomina_tipo_contrato ?? 'indefinido',
     nomina_fondo_cesantias: e.nomina_fondo_cesantias ?? '',
+    nomina_fin_contrato: e.nomina_fin_contrato ?? '',
+    nomina_eps: e.nomina_eps ?? '',
+    nomina_fondo_pension: e.nomina_fondo_pension ?? '',
+    nomina_caja_compensacion: e.nomina_caja_compensacion ?? '',
+    nomina_arl: e.nomina_arl ?? '',
+    nomina_banco: e.nomina_banco ?? '',
+    nomina_tipo_cuenta: e.nomina_tipo_cuenta ?? '',
+    nomina_cuenta: e.nomina_cuenta ?? '',
   }
   mostrarFormEmpleado.value = true
 }
@@ -723,6 +749,14 @@ async function guardarEmpleado() {
       conceptos_empleador: conceptosParaGuardar(formEmpleado.value.conceptos_empleador),
       nomina_tipo_contrato: formEmpleado.value.nomina_tipo_contrato || null,
       nomina_fondo_cesantias: formEmpleado.value.nomina_fondo_cesantias || null,
+      nomina_fin_contrato: formEmpleado.value.nomina_fin_contrato || null,
+      nomina_eps: formEmpleado.value.nomina_eps || null,
+      nomina_fondo_pension: formEmpleado.value.nomina_fondo_pension || null,
+      nomina_caja_compensacion: formEmpleado.value.nomina_caja_compensacion || null,
+      nomina_arl: formEmpleado.value.nomina_arl || null,
+      nomina_banco: formEmpleado.value.nomina_banco || null,
+      nomina_tipo_cuenta: formEmpleado.value.nomina_tipo_cuenta || null,
+      nomina_cuenta: formEmpleado.value.nomina_cuenta || null,
     })
     toast.success('Trabajador actualizado')
     mostrarFormEmpleado.value = false
@@ -1760,6 +1794,7 @@ async function quitarAjuste(id) {
             <button @click="abrirPrestamos(e)" class="flex items-center gap-1 text-xs font-semibold text-purple-700 bg-gray-100 hover:bg-gray-200 rounded-full px-2.5 py-1 transition-colors">
               <CreditCardIcon class="w-3.5 h-3.5" /> Préstamos
             </button>
+            <CertificadoLaboral :empleado="e" />
           </div>
 
           <!-- Lo que lleva devengado en el ciclo en curso -->
@@ -1943,7 +1978,51 @@ async function quitarAjuste(id) {
                     <input v-model="formEmpleado.nomina_fondo_cesantias" maxlength="120" placeholder="Ej. Porvenir"
                       class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
                   </div>
+                  <div v-if="formEmpleado.nomina_tipo_contrato !== 'indefinido'" class="col-span-2">
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Hasta cuándo va el contrato</label>
+                    <input v-model="formEmpleado.nomina_fin_contrato" type="date" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                  </div>
                 </div>
+
+                <!-- Ficha completa: la usan el desprendible, el certificado laboral y la PILA. -->
+                <details v-if="sueldoElegido" class="rounded-lg border border-gray-100 px-2.5 py-2" :open="!!(formEmpleado.nomina_eps || formEmpleado.nomina_cuenta)">
+                  <summary class="text-xs font-semibold text-gray-500 cursor-pointer">Afiliaciones y cuenta de pago</summary>
+                  <div class="grid grid-cols-2 gap-2 mt-2">
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">EPS</label>
+                      <input v-model="formEmpleado.nomina_eps" maxlength="120" placeholder="Ej. Sanitas" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">Fondo de pensión</label>
+                      <input v-model="formEmpleado.nomina_fondo_pension" maxlength="120" placeholder="Ej. Colpensiones" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">Caja de compensación</label>
+                      <input v-model="formEmpleado.nomina_caja_compensacion" maxlength="120" placeholder="Ej. Comfenalco" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">ARL</label>
+                      <input v-model="formEmpleado.nomina_arl" maxlength="120" placeholder="Ej. Sura" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">Banco</label>
+                      <input v-model="formEmpleado.nomina_banco" maxlength="120" placeholder="Ej. Bancolombia" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">Tipo de cuenta</label>
+                      <select v-model="formEmpleado.nomina_tipo_cuenta" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2">
+                        <option value="">Sin escoger</option>
+                        <option value="ahorros">Ahorros</option>
+                        <option value="corriente">Corriente</option>
+                        <option value="billetera">Nequi / Daviplata</option>
+                      </select>
+                    </div>
+                    <div class="col-span-2">
+                      <label class="block text-xs font-semibold text-gray-500 mb-1">Número de cuenta o celular</label>
+                      <input v-model="formEmpleado.nomina_cuenta" maxlength="40" inputmode="numeric" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                    </div>
+                  </div>
+                </details>
 
                 <div v-if="sueldoElegido && formEmpleado.conceptos_empleador.length" class="space-y-2">
                   <div>
@@ -2954,6 +3033,9 @@ async function quitarAjuste(id) {
                   </div>
                   <div class="flex flex-col items-end gap-1.5 shrink-0">
                     <p class="font-bold text-sm text-gray-800">{{ formatoPesos(p.total) }}</p>
+                    <button @click="desprendible(p)" :disabled="bajandoDesprendible === p.id" class="text-[11px] font-semibold text-blue-600 transition-colors flex items-center gap-1 disabled:opacity-50">
+                      <DocumentTextIcon class="w-3 h-3" /> {{ bajandoDesprendible === p.id ? 'Haciendo…' : 'Desprendible' }}
+                    </button>
                     <button @click="deshacer(p)" class="text-[11px] text-gray-400 hover:text-red-600 transition-colors flex items-center gap-1">
                       <ArrowUturnLeftIcon class="w-3 h-3" /> Deshacer
                     </button>

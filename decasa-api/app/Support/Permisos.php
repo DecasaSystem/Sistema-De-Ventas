@@ -70,6 +70,7 @@ final class Permisos
 
         // ── Administración ───────────────────────────────────────────────────
         'facturacion.usar'           => ['Facturación electrónica', 'Supervisor o quien tiene Facturación (cuenta activa)', null],
+        'conciliacion.usar'          => ['Conciliar los extractos del banco con los pagos', 'Supervisor, quien tiene Finanzas o Facturación', null],
         'reportes.ver'               => ['Ver los reportes de toda la empresa', 'Supervisor o quien tiene Reportes', null],
         'roles.gestionar'            => ['Crear y cambiar roles', 'Supervisor', null],
         'auditoria.ver'              => ['Ver la bitácora de auditoría', 'Super admin (un supervisor si no hay ninguno)', null],
@@ -188,6 +189,8 @@ final class Permisos
             'compras.precio_en_recetas'  => $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
 
             'facturacion.usar'           => $u->activo !== false && ($sup || (bool) $u->facturacion),
+            // ConciliacionController (usuario, 2026-12-22).
+            'conciliacion.usar'          => $u->activo !== false && ($sup || $u->tienePermiso('acceso_finanzas') || (bool) $u->facturacion),
             'reportes.ver'               => $u->veReportes(),
             // RolController.
             'roles.gestionar'            => $sup,

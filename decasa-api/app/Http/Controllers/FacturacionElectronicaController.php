@@ -11,6 +11,8 @@ use App\Services\Alegra\ClienteAlegra;
 use App\Services\Alegra\SinRespuestaDeAlegra;
 use App\Services\Facturacion\ArmarFactura;
 use App\Services\Facturacion\EmitirFactura;
+use App\Services\Facturacion\HacerNotaCredito;
+use App\Models\NotaCreditoElectronica;
 use App\Services\Facturacion\NoSePuedeFacturar;
 use App\Services\Facturacion\QueSeFactura;
 use App\Support\Esquema;
@@ -308,6 +310,49 @@ class FacturacionElectronicaController extends Controller
         return response()->json(['message' => 'Diferencia marcada como resuelta.', 'factura' => $this->filaFactura($f->fresh())]);
     }
 
+    /** GET /facturacion-electronica/facturas/{id}/nota-credito — qué nota se propone y las ya hechas. */
+    public function notaCreditoPropuesta(Request $request, int $id)
+    {
+        $this->exigir($request);
+        $f = FacturaElectronica::with(['orden', 'pago'])->findOrFail($id);
+
+        return response()->json([
+            'propuesta' => HacerNotaCredito::propuesta($f),
+            'notas'     => NotaCreditoElectronica::with('usuario:id,nombre')->where('factura_electronica_id', $f->id)
+                ->orderBy('id')->get()->map(fn ($n) => HacerNotaCredito::fila($n))->values(),
+        ]);
+    }
+
+    /** POST /facturacion-electronica/facturas/{id}/nota-credito */
+    public function hacerNotaCredito(Request $request, int $id, HacerNotaCredito $hacer)
+    {
+        $u = $this->exigir($request);
+        $datos = $request->validate([
+            'tipo'   => 'required|string|max:40',
+            'monto'  => 'required|numeric|min:1',
+            'motivo' => 'required|string|min:5|max:480',
+        ]);
+        $f = FacturaElectronica::with(['orden', 'pago'])->findOrFail($id);
+        try {
+            $nota = $hacer->hacer($f, $datos['tipo'], (float) $datos['monto'], $datos['motivo'], $u);
+        } catch (NoSePuedeFacturar $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 422);
+        }
+        $ok = in_array($nota->estado, ['emitida', 'pendiente_dian', 'borrador_alegra'], true);
+
+        return response()->json([
+            'message' => match ($nota->estado) {
+                'emitida'         => 'Nota crédito ' . ($nota->numero ?: '') . ' emitida.',
+                'pendiente_dian'  => 'Nota crédito enviada: la DIAN todavía no responde.',
+                'borrador_alegra' => 'Nota crédito creada en Alegra como borrador (modo de prueba).',
+                'incierta'        => 'Alegra no respondió: revisa allá si quedó antes de hacer otra.',
+                default           => $nota->error ?: 'Alegra no la aceptó.',
+            },
+            'nota'    => HacerNotaCredito::fila($nota),
+            'factura' => $this->filaFactura($f->fresh()),
+        ], $ok || $nota->estado === 'incierta' ? 200 : 422);
+    }
+
     // ── Ajustes (quien factura) ───────────────────────────────────────────
 
     public function reglas(Request $request)
@@ -365,6 +410,8 @@ class FacturacionElectronicaController extends Controller
 
         try {
             $num = $alegra->get('number-templates', ['documentType' => 'invoice']);
+            // Las de notas crédito van aparte (no siempre existen: sin ellas, la preferida de Alegra).
+            try { $numNc = $alegra->get('number-templates', ['documentType' => 'creditNote']); } catch (SinRespuestaDeAlegra) { $numNc = null; }
             if (! $num->ok) {
                 return response()->json(['message' => $num->error], $num->status === 401 ? 422 : 502);
             }
@@ -386,6 +433,9 @@ class FacturacionElectronicaController extends Controller
                 'activa' => ($n['status'] ?? 'active') === 'active',
                 'preferida' => (bool) ($n['isDefault'] ?? $n['preferred'] ?? false),
             ] + \App\Services\Alegra\EstadoNumeracion::de($n), $lista($num)),
+            'numeraciones_nc' => $numNc ? array_values(array_map(fn ($n) => [
+                'activa' => ($n['status'] ?? 'active') === 'active',
+            ] + \App\Services\Alegra\EstadoNumeracion::de($n), $lista($numNc))) : [],
             // Solo lo activo en Alegra (como las tiendas: lo desactivado no se ofrece).
             'cuentas' => array_values(array_map(fn ($c) => [
                 'id' => (string) ($c['id'] ?? ''), 'nombre' => $c['name'] ?? '', 'tipo' => $c['type'] ?? null,

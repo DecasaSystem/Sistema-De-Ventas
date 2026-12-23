@@ -34,6 +34,13 @@ class Usuario extends Authenticatable
                 // de tipo supervisor tiene que ser `supervisor` (Rol::rolEnElCodigo).
                 $usuario->rol = Rol::find($usuario->rol_id)?->rolEnElCodigo() ?? $usuario->rol;
             }
+            // Desde cuándo vende por su cuenta (usuario, 2026-12-22): lo que
+            // cobró antes se queda en la caja de la tienda donde entró, solo lo
+            // de después va a su caja propia (CajaController::esDeCajaPropia).
+            if ($usuario->isDirty('independiente')
+                && \App\Support\Esquema::columna('usuarios', 'independiente_desde')) {
+                $usuario->independiente_desde = $usuario->independiente ? now() : null;
+            }
         });
     }
 
@@ -113,6 +120,9 @@ class Usuario extends Authenticatable
         'nomina_retiro',
         'nomina_tipo_contrato',
         'nomina_fondo_cesantias',
+        // Ficha completa (2026-12-22): fin del contrato, afiliaciones y cuenta de pago.
+        'nomina_fin_contrato', 'nomina_eps', 'nomina_fondo_pension', 'nomina_caja_compensacion', 'nomina_arl',
+        'nomina_banco', 'nomina_tipo_cuenta', 'nomina_cuenta',
         'periodicidad',
         'tienda_default_id',
         'activo',
@@ -135,6 +145,7 @@ class Usuario extends Authenticatable
             'activo'              => 'boolean',
             'facturacion'         => 'boolean',
             'independiente'       => 'boolean',
+            'independiente_desde' => 'datetime',
             'notif_asignar_fecha' => 'boolean',
             'notif_stock'         => 'boolean',
             // Grupos de avisos apagados (App\Support\TiposNotificacion).

@@ -1371,4 +1371,111 @@ class FacturacionElectronicaTest extends TestCase
         $this->assertNull($de('Vereda La Bella'));
         $this->assertNull($de('Barcelona, Pereira'));
     }
+
+    // ── Notas crédito desde el sistema (usuario, 2026-12-22) ────────────────
+
+    private function conNotasCredito(?\Closure $respuesta = null): void
+    {
+        (require base_path('database/migrations/2026_12_25_000006_notas_credito_electronicas.php'))->up();
+        Http::fake([
+            'api.alegra.com/api/v1/credit-notes' => $respuesta ?? fn (PeticionHttp $r) => Http::response([
+                'id' => '900', 'status' => 'open', 'total' => $r['invoices'][0]['amount'],
+                'numberTemplate' => ['prefix' => 'NC', 'number' => '3', 'fullNumber' => 'NC3'],
+                'stamp' => isset($r['stamp']) ? ['legalStatus' => 'STAMPED_AND_ACCEPTED', 'cude' => 'cude-1'] : null,
+            ], 201),
+        ]);
+    }
+
+    private function notasMandadas(): array
+    {
+        return collect(Http::recorded())->map(fn ($p) => $p[0])
+            ->filter(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/credit-notes'))
+            ->map(fn ($r) => $r->data())->values()->all();
+    }
+
+    public function test_una_orden_cancelada_se_anula_con_nota_credito_y_sale_de_diferencias(): void
+    {
+        $this->prender();
+        $this->alegraQueAcepta();
+        $this->conNotasCredito();
+        $id = $this->ordenEntregada();
+        $this->facturar($id)->assertOk();
+        $fid = FacturaElectronica::where('orden_id', $id)->value('id');
+        DB::table('ordenes')->where('id', $id)->update(['estado' => 'cancelado']);
+
+        $p = $this->actingAs($this->como($this->facturador))->getJson("/api/facturacion-electronica/facturas/{$fid}/nota-credito")
+            ->assertOk()->json('propuesta');
+        $this->assertTrue($p['se_puede']);
+        $this->assertSame('VOID_ELECTRONIC_INVOICE', $p['tipo']);
+        $this->assertEquals(3451000, $p['monto']);
+
+        // El vendedor no factura: no la hace.
+        $this->actingAs($this->como($this->vendedor))->postJson("/api/facturacion-electronica/facturas/{$fid}/nota-credito",
+            ['tipo' => $p['tipo'], 'monto' => $p['monto'], 'motivo' => 'Orden cancelada'])->assertStatus(403);
+
+        $this->actingAs($this->como($this->facturador))->postJson("/api/facturacion-electronica/facturas/{$fid}/nota-credito",
+            ['tipo' => $p['tipo'], 'monto' => $p['monto'], 'motivo' => 'Orden cancelada por el cliente'])
+            ->assertOk()->assertJsonPath('nota.estado', 'emitida')->assertJsonPath('nota.numero', 'NC3');
+
+        $nc = $this->notasMandadas();
+        $this->assertCount(1, $nc);
+        $this->assertSame('500', $nc[0]['invoices'][0]['id']);
+        $this->assertSame('77', $nc[0]['client']['id']);
+        $this->assertSame('REFERENCE_TO_ELECTRONIC_INVOICE', $nc[0]['creditNoteOperationType']);
+        $this->assertTrue($nc[0]['stamp']['generateStamp']);
+        $this->assertCount(2, $nc[0]['items'], 'Anular lleva las mismas líneas de la factura.');
+
+        $dif = $this->actingAs($this->como($this->facturador))->getJson('/api/facturacion-electronica/facturas?grupo=diferencias')->json('data');
+        $this->assertCount(0, $dif);
+        // Ya no se puede otra: la factura quedó cubierta.
+        $this->assertFalse($this->actingAs($this->como($this->facturador))
+            ->getJson("/api/facturacion-electronica/facturas/{$fid}/nota-credito")->json('propuesta.se_puede'));
+    }
+
+    public function test_si_la_orden_baja_se_propone_una_devolucion_por_la_diferencia(): void
+    {
+        $this->prender();
+        $this->alegraQueAcepta();
+        $this->conNotasCredito();
+        $id = $this->ordenEntregada();
+        $this->facturar($id)->assertOk();
+        $fid = FacturaElectronica::where('orden_id', $id)->value('id');
+        DB::table('ordenes')->where('id', $id)->update(['valor_total' => 2856000]); // devolvió una mesa
+
+        $p = $this->actingAs($this->como($this->facturador))->getJson("/api/facturacion-electronica/facturas/{$fid}/nota-credito")->json('propuesta');
+        $this->assertSame('PARTIALL_DEVOLUTION', $p['tipo']);
+        $this->assertEquals(595000, $p['monto']);
+
+        // Anular por una parte no se deja; más de lo facturado tampoco.
+        $url = "/api/facturacion-electronica/facturas/{$fid}/nota-credito";
+        $this->actingAs($this->como($this->facturador))->postJson($url, ['tipo' => 'VOID_ELECTRONIC_INVOICE', 'monto' => 595000, 'motivo' => 'Devolvió una mesa'])->assertStatus(422);
+        $this->actingAs($this->como($this->facturador))->postJson($url, ['tipo' => 'PARTIALL_DEVOLUTION', 'monto' => 9000000, 'motivo' => 'Devolvió una mesa'])->assertStatus(422);
+
+        $this->actingAs($this->como($this->facturador))->postJson($url, ['tipo' => 'PARTIALL_DEVOLUTION', 'monto' => 595000, 'motivo' => 'Devolvió una mesa Roma'])->assertOk();
+        $nc = $this->notasMandadas()[0];
+        $this->assertCount(1, $nc['items']);
+        $this->assertSame('Devolvió una mesa Roma', $nc['items'][0]['description']);
+        $this->assertEquals(500000, $nc['items'][0]['price'], '595.000 con IVA = 500.000 de base.');
+        $this->assertSame([['id' => '3']], $nc['items'][0]['tax']);
+        $this->assertEquals(2856000, FacturaElectronica::find($fid)->valor_sistema);
+        $this->assertCount(0, $this->actingAs($this->como($this->facturador))->getJson('/api/facturacion-electronica/facturas?grupo=diferencias')->json('data'));
+    }
+
+    public function test_una_nota_sin_respuesta_de_alegra_no_deja_hacer_otra(): void
+    {
+        $this->prender();
+        $this->alegraQueAcepta();
+        $this->conNotasCredito(fn () => throw new ConnectionException('se cayó'));
+        $id = $this->ordenEntregada();
+        $this->facturar($id)->assertOk();
+        $fid = FacturaElectronica::where('orden_id', $id)->value('id');
+        DB::table('ordenes')->where('id', $id)->update(['estado' => 'cancelado']);
+        $url = "/api/facturacion-electronica/facturas/{$fid}/nota-credito";
+
+        $this->actingAs($this->como($this->facturador))->postJson($url, ['tipo' => 'VOID_ELECTRONIC_INVOICE', 'monto' => 3451000, 'motivo' => 'Orden cancelada'])
+            ->assertOk()->assertJsonPath('nota.estado', 'incierta');
+        $this->actingAs($this->como($this->facturador))->postJson($url, ['tipo' => 'VOID_ELECTRONIC_INVOICE', 'monto' => 3451000, 'motivo' => 'Orden cancelada'])
+            ->assertStatus(422);
+        $this->assertSame(1, \App\Models\NotaCreditoElectronica::count(), 'La segunda no se intenta.');
+    }
 }

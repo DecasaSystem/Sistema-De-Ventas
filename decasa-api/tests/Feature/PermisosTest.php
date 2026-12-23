@@ -75,6 +75,7 @@ class PermisosTest extends TestCase
             'roles.gestionar'             => ! ($u->rol !== 'supervisor'),
             'saldo_a_favor.devolver'      => ! ($u->rol !== 'supervisor'),
             'saldo_a_favor.aplicar'       => $u->rol === 'supervisor',
+            'conciliacion.usar'           => $u->activo !== false && ($u->rol === 'supervisor' || $u->tienePermiso('acceso_finanzas') || (bool) $u->facturacion),
             'ordenes.reasignar_vendedor'  => ! ($u->rol !== 'supervisor'),
             // CambiosDePlata::requiereAprobacion: $usuario->rol !== 'supervisor' && …
             'cambios_plata.aprobar'       => ! ($u->rol !== 'supervisor'),
