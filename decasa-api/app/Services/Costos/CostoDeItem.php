@@ -33,25 +33,45 @@ class CostoDeItem
     }
 
     /**
-     * La receta de un producto en una medida: [ficha_id, costo_total, costo_materiales]
-     * por unidad, o null si el producto no tiene ninguna con costo.
+     * Las recetas con costo de varios productos, en una sola consulta:
+     * [producto_id => fichas en orden de id]. Para pasárselas a recetaDe() cuando se
+     * recorre una lista larga (margen de lo vendido).
      */
-    public static function recetaDe(?int $productoId, ?int $configId): ?array
+    public static function fichasDe(array $productoIds): array
+    {
+        if (! Esquema::columna('fichas_tecnicas', 'producto_id')) return [];
+
+        $cols = ['id', 'producto_id', 'costo_total', 'costo_materiales'];
+        if (FichaTecnica::hayExtras()) $cols[] = 'costo_desperdicio';
+        if (Esquema::columna('fichas_tecnicas', 'variante_config_id')) $cols[] = 'variante_config_id';
+
+        $ids = array_values(array_unique(array_map('intval', $productoIds)));
+        if (! $ids) return [];
+
+        return FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
+            ->whereIntegerInRaw('producto_id', $ids)
+            ->where('costo_total', '>', 0)
+            ->orderBy('id')
+            ->get($cols)
+            ->groupBy('producto_id')
+            ->all();
+    }
+
+    /**
+     * La receta de un producto en una medida: [ficha_id, costo_total, costo_materiales]
+     * por unidad, o null si el producto no tiene ninguna con costo. `$cargadas`: lo de
+     * fichasDe(), para no preguntar otra vez.
+     */
+    public static function recetaDe(?int $productoId, ?int $configId, ?array $cargadas = null): ?array
     {
         if (! $productoId || ! Esquema::columna('fichas_tecnicas', 'producto_id')) return null;
 
-        $cols = ['id', 'costo_total', 'costo_materiales'];
         $conDesp = FichaTecnica::hayExtras();
-        if ($conDesp) $cols[] = 'costo_desperdicio';
         $hayVersiones = Esquema::columna('fichas_tecnicas', 'variante_config_id');
-        if ($hayVersiones) $cols[] = 'variante_config_id';
 
-        $fichas = FichaTecnica::vigentes(DB::table('fichas_tecnicas'))
-            ->where('producto_id', $productoId)
-            ->where('costo_total', '>', 0)
-            ->orderBy('id')
-            ->get($cols);
-        if ($fichas->isEmpty()) return null;
+        $fichas = ($cargadas ?? self::fichasDe([$productoId]))[$productoId] ?? null;
+        if (! $fichas || $fichas->isEmpty()) return null;
+
 
         $mat = fn ($f) => round((float) $f->costo_materiales + ($conDesp ? (float) $f->costo_desperdicio : 0), 2);
 

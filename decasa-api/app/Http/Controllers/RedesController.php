@@ -40,6 +40,12 @@ class RedesController extends Controller
             $q->where('estado', $estado);
         }
 
+        // El número del menú, que se pide en cada carga de la app: sin bajar las
+        // conversaciones enteras con su historial (2026-12-23).
+        if ($request->boolean('conteo')) {
+            return response()->json(['total' => min(100, $q->reorder()->count())]);
+        }
+
         return response()->json($q->limit(100)->get());
     }
 

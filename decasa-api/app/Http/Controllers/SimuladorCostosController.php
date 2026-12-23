@@ -181,7 +181,11 @@ class SimuladorCostosController extends Controller
 
         $filas = $q->get($cols);
 
-        // Lo que no tiene costo congelado: el de la receta de hoy de esa medida
+        // Lo que no tiene costo congelado: el de la receta de hoy de esa medida.
+        // Las recetas de todos esos productos se traen de una vez: preguntarlas
+        // producto por producto eran cientos de viajes a la base (2026-12-23).
+        $sinCongelar = $hayCongelado ? $filas->whereNull('costo_unitario') : $filas;
+        $fichas = \App\Services\Costos\CostoDeItem::fichasDe($sinCongelar->pluck('producto_id')->filter()->all());
         $recetas = [];
         $porProducto = [];
         foreach ($filas as $r) {
@@ -189,7 +193,8 @@ class SimuladorCostosController extends Controller
             $estimado = false;
             if ($costo === null && $r->producto_id) {
                 $clave = $r->producto_id . ':' . ($r->combo_config_id ?? 0);
-                $recetas[$clave] ??= \App\Services\Costos\CostoDeItem::recetaDe((int) $r->producto_id, $r->combo_config_id ?? null);
+                $recetas[$clave] ??= \App\Services\Costos\CostoDeItem::recetaDe((int) $r->producto_id, $r->combo_config_id ?? null, $fichas);
+
                 $costo = $recetas[$clave]['costo'] ?? null;
                 $estimado = $costo !== null;
             }

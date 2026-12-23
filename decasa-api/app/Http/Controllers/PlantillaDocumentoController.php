@@ -19,8 +19,10 @@ class PlantillaDocumentoController extends Controller
     /** GET /api/plantillas-documento — los documentos y su versión vigente. */
     public function index()
     {
-        $lista = array_map(function (string $clave) {
-            $historial = PlantillasDocumento::historial($clave);
+        $filas = PlantillasDocumento::todasLasFilas();
+        $lista = array_map(function (string $clave) use ($filas) {
+            $historial = PlantillasDocumento::historial($clave, $filas);
+
             $vigente   = $historial[0];
 
             return [

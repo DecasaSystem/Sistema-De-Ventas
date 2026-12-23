@@ -959,7 +959,7 @@ const { listen } = useRealtime()
 
 onMounted(async () => {
   cargarTipos()   // nombres y colores de los procesos
-  await loadTiendas()
+  loadTiendas()     // para el filtro: la lista no la espera
   await fetchProduccion(1, false)
   setupObserver()
 

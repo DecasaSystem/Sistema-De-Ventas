@@ -889,7 +889,7 @@ class SurtidoController extends Controller
         // Lo que hay libre en la Reserva de cada producto (2026-12-22, reabastecimiento): de ahí
         // sale el surtido, así que "Llevar" no puede pasar de eso. La fábrica no se recomienda a
         // sí misma: lo que le falta va en "Qué fabricar" de Producción.
-        $fabricaId = \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'es_fabrica')
+        $fabricaId = \App\Support\Esquema::columna('tiendas', 'es_fabrica')
             ? Tienda::where('es_fabrica', true)->value('id') : null;
         $enReserva = $fabricaId
             ? DB::table('inventario')->where('tienda_id', $fabricaId)

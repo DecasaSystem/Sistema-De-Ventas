@@ -147,6 +147,38 @@ class CierreDeCajaTest extends TestCase
         $this->assertSame(1, CajaCierre::count());
     }
 
+    /** La lista de todas las cajas (una sola consulta para todas) y la de cada tienda dicen lo mismo. */
+    public function test_el_resumen_de_todas_las_cajas_cuadra_con_cada_una(): void
+    {
+        DB::table('tiendas')->insert(['id' => 2, 'nombre' => 'El Edén']);
+        DB::table('ordenes')->insert(['id' => 2, 'tienda_id' => 2, 'valor_total' => 900000, 'created_at' => now(), 'updated_at' => now()]);
+        $jefa = Usuario::create(['nombre' => 'Jefa', 'email' => 'j@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+        $indep = Usuario::create(['nombre' => 'Henry', 'email' => 'h@d.com', 'password' => 'x', 'rol' => 'vendedor',
+                                  'independiente' => true, 'tienda_default_id' => 1, 'created_at' => now()]);
+
+        $this->efectivo(300000);
+        $this->efectivo(-80000);                                                                     // devolución
+        Pago::create(['orden_id' => 2, 'tienda_id' => null, 'monto' => 150000, 'metodo' => 'efectivo', 'tipo' => 'abono']);   // sin tienda: la de la orden
+        Pago::create(['orden_id' => 1, 'tienda_id' => 2, 'monto' => 40000, 'metodo' => 'efectivo', 'tipo' => 'abono']);       // manda la del pago
+        Pago::create(['orden_id' => 1, 'tienda_id' => 1, 'monto' => 999000, 'metodo' => 'transferencia', 'tipo' => 'abono']); // no es efectivo
+        Pago::create(['orden_id' => 1, 'tienda_id' => 1, 'monto' => 70000, 'metodo' => 'efectivo', 'tipo' => 'abono', 'vendedor_id' => $indep->id]); // su caja
+        DB::table('caja_movimientos')->insert(['tienda_id' => 1, 'usuario_id' => $jefa->id, 'tipo' => 'egreso',
+            'monto' => 20000, 'concepto' => 'Taxi', 'created_at' => now(), 'updated_at' => now()]);
+
+        $cajas = collect($this->actingAs($jefa)->getJson('/api/caja/resumen-tiendas')->assertOk()->json());
+        $deTienda = $cajas->whereNull('usuario_id')->keyBy('tienda_id');
+        $this->assertEquals(200000, $deTienda[1]['balance']);
+        $this->assertEquals(80000, $deTienda[1]['devoluciones']);
+        $this->assertEquals(190000, $deTienda[2]['balance']);
+        $this->assertEquals(70000, $cajas->firstWhere('usuario_id', $indep->id)['balance']);
+
+        foreach ([1, 2] as $t) {
+            $una = $this->actingAs($jefa)->getJson("/api/caja/balance?tienda_id=$t")->assertOk()->json();
+            $this->assertEquals($deTienda[$t]['balance'], $una['balance']);
+            $this->assertEquals($deTienda[$t]['ingreso_ventas'], $una['ingreso_ventas']);
+        }
+    }
+
     public function test_el_saldo_sin_sesiones_no_cambia(): void
     {
         $paola = $this->vendedora();

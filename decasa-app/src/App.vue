@@ -22,6 +22,7 @@ import VisorFoto from '@/components/common/VisorFoto.vue'
 import HojaConfirmar from '@/components/common/HojaConfirmar.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useVisorFoto } from '@/composables/useVisorFoto'
+import { despuesDeLaPantalla } from '@/utils/despuesDeLaPantalla'
 import { esUrlDeFoto } from '@/utils/fotos'
 import { esVideo } from '@/utils/video'
 import { esFotoTocable, fotosDelGrupo } from '@/utils/fotoTocable'
@@ -265,6 +266,15 @@ watch(() => auth.isAuthenticated, (isAuth) => {
   if (!isAuth) return
   modulos.cargar()
   notif.cargar()
+  if (auth.usuario?.rol === 'conductor') {
+    despacho.cargarMisEntregas()
+  }
+  despuesDeLaPantalla(cargarContadores)
+}, { immediate: true })
+
+// Los números del menú y lo de fondo: después de lo que la pantalla pide.
+function cargarContadores() {
+  if (!auth.isAuthenticated) return
   registrarPush()
   // Solo el número del menú. La cola entera (órdenes, clientes, productos)
   // la pide Despacho al entrar; bajarla aquí la traía en cada apertura de la
@@ -272,9 +282,6 @@ watch(() => auth.isAuthenticated, (isAuth) => {
   // responde 403 y el viaje se paga igual.
   if (auth.isSupervisor && auth.puedeDespacho) {
     despacho.cargarConteo()
-  }
-  if (auth.usuario?.rol === 'conductor') {
-    despacho.cargarMisEntregas()
   }
   // Validar un surtido no depende del rol: el supervisor elige a quién se lo
   // manda, y puede ser un facturador o él mismo. El endpoint ya devuelve solo
@@ -290,7 +297,7 @@ watch(() => auth.isAuthenticated, (isAuth) => {
   }
   // Visitas asignadas (Citas): a cualquiera se le puede asignar una.
   visitasStore.cargar()
-}, { immediate: true })
+}
 
 
 // WebSockets — espera a que usuario esté cargado (fetchMe) para tener id y rol
@@ -343,8 +350,9 @@ const redesPendientes = ref(0)
 function cargarRedesPendientes() {
   if (!auth.isAuthenticated || !auth.tieneAccesoRedes) return
   // Refresco de badge en segundo plano: no debe encender la barra de carga.
-  api.get('/redes/conversaciones?estado=pendiente', { silencioso: true }).then(r => {
-    redesPendientes.value = r.data.length
+  // `length`: un servidor que todavía no conoce `conteo` manda la lista.
+  api.get('/redes/conversaciones?estado=pendiente&conteo=1', { silencioso: true }).then(r => {
+    redesPendientes.value = r.data.total ?? r.data.length ?? 0
   }).catch(() => {})
 }
 watch(() => auth.usuario?.id, (id, oldId) => {
@@ -352,7 +360,7 @@ watch(() => auth.usuario?.id, (id, oldId) => {
     window.Echo.leave('redes')
   }
   if (!id) return
-  cargarRedesPendientes()
+  despuesDeLaPantalla(cargarRedesPendientes)
   if (!window.Echo || !auth.tieneAccesoRedes) return
   window.Echo.private('redes').listen('.conversacion.actualizada', cargarRedesPendientes)
 }, { immediate: true })

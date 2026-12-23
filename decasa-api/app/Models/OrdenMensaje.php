@@ -5,7 +5,6 @@ namespace App\Models;
 use App\Events\OrdenMensajeEnviado;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class OrdenMensaje extends Model
 {
@@ -95,13 +94,13 @@ class OrdenMensaje extends Model
     /** Las pruebas montan el esquema a mano y casi ninguna tiene la columna. */
     public static function hayColumnaSistema(): bool
     {
-        return self::$haySistema ??= Schema::hasColumn('orden_mensajes', 'es_sistema');
+        return self::$haySistema ??= \App\Support\Esquema::columna('orden_mensajes', 'es_sistema');
     }
 
     /** Editar, eliminar y la clave de envío llegaron juntas (misma migración). */
     public static function hayColumnasEdicion(): bool
     {
-        return self::$hayEdicion ??= Schema::hasColumn('orden_mensajes', 'editado_at');
+        return self::$hayEdicion ??= \App\Support\Esquema::columna('orden_mensajes', 'editado_at');
     }
 
     /** Ver CachesDePeticion. */

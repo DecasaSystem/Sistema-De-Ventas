@@ -10,7 +10,6 @@ use App\Models\ProductoConsumoTela;
 use App\Models\TelaReserva;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * El inventario de telas se mueve solo con las ventas.
@@ -57,7 +56,7 @@ class ConsumoTelas
         // Las pruebas montan el esquema a mano y casi ninguna tiene esta
         // tabla: sin ella la función está apagada, que es lo mismo que en
         // producción hasta que alguien la encienda desde Telas.
-        if (! Schema::hasTable('configuracion')) {
+        if (! \App\Support\Esquema::tabla('configuracion')) {
             return self::$cacheActivo = false;
         }
 

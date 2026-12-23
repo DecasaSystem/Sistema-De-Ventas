@@ -187,7 +187,7 @@ class Orden extends Model
 
     public static function tieneClaveEnvio(): bool
     {
-        return \Illuminate\Support\Facades\Schema::hasColumn('ordenes', 'clave_envio');
+        return \App\Support\Esquema::columna('ordenes', 'clave_envio');
     }
 
     /**
@@ -197,7 +197,7 @@ class Orden extends Model
      */
     private static function guardaTiendaVendedor(): bool
     {
-        return \Illuminate\Support\Facades\Schema::hasColumn('ordenes', 'tienda_vendedor_id');
+        return \App\Support\Esquema::columna('ordenes', 'tienda_vendedor_id');
     }
 
     protected function casts(): array
@@ -777,7 +777,7 @@ class Orden extends Model
         $tienda = (int) $usuario->tiendaDeTrabajo();
         if (! $tienda || $usuario->independiente || $usuario->rol !== 'vendedor') return null;
 
-        self::$sedesIndependientes ??= \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'es_independientes')
+        self::$sedesIndependientes ??= \App\Support\Esquema::columna('tiendas', 'es_independientes')
             ? Tienda::where('es_independientes', true)->pluck('id')->map(fn ($v) => (int) $v)->all()
             : [];
 
@@ -1210,7 +1210,7 @@ class Orden extends Model
         $ahora   = now();
         $cambios = ['created_at' => $ahora, 'confirmada_en' => $ahora];
 
-        self::$hayCotizadaEn ??= \Illuminate\Support\Facades\Schema::hasColumn('ordenes', 'cotizada_en');
+        self::$hayCotizadaEn ??= \App\Support\Esquema::columna('ordenes', 'cotizada_en');
         if (self::$hayCotizadaEn && ! $this->cotizada_en) {
             $cambios['cotizada_en'] = $this->created_at;
         }

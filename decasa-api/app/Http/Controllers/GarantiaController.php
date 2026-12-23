@@ -86,7 +86,8 @@ class GarantiaController extends Controller
             // Solo mientras se puede decidir: después la orden ya cambió.
             'monto_sugerido'   => in_array($g->estado, ['pendiente', 'a_domicilio', 'por_devolver'], true) ? $g->montoSugerido() : null,
             'destino_devuelto' => $g->destino_devuelto,
-            'tienda_devuelto'  => $g->tienda_devuelto_id ? Tienda::find($g->tienda_devuelto_id)?->nombre : null,
+            'tienda_devuelto'  => $g->tienda_devuelto_id ? $g->tiendaDevuelto?->nombre : null,
+
             'resuelta_at'      => $g->resuelta_at?->toIso8601String(),
             'resuelta_por'     => $g->resueltaPor?->nombre,
             'registrada_en'    => $g->created_at?->toIso8601String(),
@@ -129,6 +130,10 @@ class GarantiaController extends Controller
         }
 
         $q->orderByRaw("estado = 'pendiente' DESC")->orderBy('responder_antes_de')->orderBy('id');
+
+        // El monto sugerido mira los productos y los pagos de cada orden: se
+        // traen de una vez (eran 2 o 3 viajes a la base por garantía).
+        $q->with(['orden.items', 'orden.pagos', 'tiendaDevuelto:id,nombre']);
 
         return response()->json($q->limit(300)->get()->map(fn (Garantia $g) => $this->comoJson($g)));
     }
@@ -298,7 +303,7 @@ class GarantiaController extends Controller
         return response()->json([
             'causales' => collect(Garantia::CAUSALES)->map(fn ($t, $k) => ['clave' => $k, 'texto' => $t])->values(),
             'procesos' => TipoProceso::query()
-                ->when(\Illuminate\Support\Facades\Schema::hasColumn('tipos_proceso', 'activo'), fn ($q) => $q->where('activo', true))
+                ->when(\App\Support\Esquema::columna('tipos_proceso', 'activo'), fn ($q) => $q->where('activo', true))
                 ->where('clave', '!=', \App\Models\ProduccionPaso::DESPACHO)
                 ->orderBy('orden')->get(['clave', 'nombre']),
             'meses'    => Garantia::meses(),

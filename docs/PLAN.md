@@ -28,6 +28,9 @@ Lo hace el usuario o el contador.
 - **Mudanza de Render a Virginia** (Aiven está en NYC y Render en Oregón: ~200 ms por consulta).
   Es lo que más acelera todo el programa sin tocar código. Después, cambiar `decasa-app/vercel.json`
   si cambia la URL del backend.
+- **Reusar la conexión a la base** (después de la mudanza): `DB_PERSISTENTE=true` en Render ahorra abrirla en cada
+  petición. Antes, mirar que el máximo de conexiones del plan de Aiven sea mayor que los procesos de Apache
+  (`MaxRequestWorkers`) + cola + programador + los dos bots.
 - **Cerrar la lista de IPs de Aiven** (hoy abierta a todo internet), después de la mudanza: solo las
   IPs de salida de Render y la de quien administra.
 - Poner `RESPALDO_CLAVE` en Render (el respaldo cifrado ya está programado) y **probar una vez

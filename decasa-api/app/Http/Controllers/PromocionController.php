@@ -35,6 +35,7 @@ class PromocionController extends Controller
         $promos = Promocion::with(Promocion::RELACIONES)
             ->orderByDesc('fecha_fin')->orderByDesc('id')
             ->get();
+        Promocion::contarCupos($promos);
 
         $usos = Esquema::columna('orden_items', 'promocion_id')
             ? DB::table('orden_items')->whereIn('promocion_id', $promos->pluck('id'))
@@ -58,6 +59,7 @@ class PromocionController extends Controller
         $promos = Promocion::vigentes()->enTienda((int) $request->query('tienda_id'))
             ->with(['objetivos.config.opcion', 'objetivos.variante', 'tiendaOrigen:id,nombre'])
             ->get()
+            ->tap(fn ($lista) => Promocion::contarCupos($lista))
             // La pieza que ya se vendió no se ofrece más.
             ->reject(fn (Promocion $p) => $p->cupoRestante() === 0)
             ->values();

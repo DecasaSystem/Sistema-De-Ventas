@@ -5,7 +5,6 @@ namespace App\Services\Costos;
 use App\Services\CategoriasProducto;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -42,12 +41,12 @@ class RecetasDeProductos
 
     public static function hayVersiones(): bool
     {
-        return Schema::hasColumn('fichas_tecnicas', 'variante_config_id');
+        return \App\Support\Esquema::columna('fichas_tecnicas', 'variante_config_id');
     }
 
     public static function hayNoFabricados(): bool
     {
-        return Schema::hasTable('productos_no_fabricados');
+        return \App\Support\Esquema::tabla('productos_no_fabricados');
     }
 
     /**
@@ -207,7 +206,7 @@ class RecetasDeProductos
 
     public static function hayDescripcion(): bool
     {
-        return Schema::hasColumn('fichas_tecnicas', 'descripcion');
+        return \App\Support\Esquema::columna('fichas_tecnicas', 'descripcion');
     }
 
     /**
@@ -276,7 +275,7 @@ class RecetasDeProductos
      */
     public function renombrarRecetasDe(int $productoId): array
     {
-        if (! Schema::hasTable('fichas_tecnicas') || ! Schema::hasColumn('fichas_tecnicas', 'producto_id')) return [];
+        if (! \App\Support\Esquema::tabla('fichas_tecnicas') || ! \App\Support\Esquema::columna('fichas_tecnicas', 'producto_id')) return [];
 
         $cols = ['id', 'nombre'];
         if (self::hayVersiones()) $cols[] = 'variante_config_id';
@@ -334,7 +333,7 @@ class RecetasDeProductos
      */
     private function versionesDe(array $productoIds): Collection
     {
-        if (empty($productoIds) || ! Schema::hasTable('producto_variante_configs')) return collect();
+        if (empty($productoIds) || ! \App\Support\Esquema::tabla('producto_variante_configs')) return collect();
 
         return DB::table('producto_variante_configs as c')
             ->join('tipos_variante as t', 't.id', '=', 'c.tipo_variante_id')

@@ -7,7 +7,6 @@ use App\Models\NominaPrestacionPago;
 use App\Models\Usuario;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Las prestaciones sociales que se pagan: la prima (dos veces al año), las

@@ -26,7 +26,6 @@ use App\Support\FestivosColombia;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Garantías: lo que se daña después de entregado.
@@ -1057,7 +1056,7 @@ class GarantiaService
     /** Las pruebas montan el esquema a mano y muchas no tienen esta tabla. */
     private static function hayTabla(): bool
     {
-        return self::$hayTabla ??= Schema::hasTable('garantias');
+        return self::$hayTabla ??= \App\Support\Esquema::tabla('garantias');
     }
 
     /** Ver CachesDePeticion. */

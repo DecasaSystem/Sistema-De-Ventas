@@ -2020,6 +2020,24 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
 - Cotizador: Fase 1b (restauración) pendiente; constantes `ESCALA` y `× 0.70`
   en `AgentService` quedaron sin efecto y se pueden limpiar.
 
+- **Velocidad de todo el sistema, módulo por módulo** (usuario, 2026-12-23: "que sea más veloz… uno por uno", **subido a
+  `develop`** ese día, no a `main`, sin migración). Medido con el arnés en las 161 consultas de la app, como supervisor y como vendedor: **3.381 →
+  1.758 consultas a la base**, respuestas idénticas byte a byte (menos las horas de generación). No cambió ninguna cifra ni
+  regla. Cómo funciona: `docs/PROYECTO.md` §4 "Velocidad".
+  **Reglas nuevas:**
+  - En un GET, el mismo SELECT se responde de memoria (`RecuerdaLecturas`). Cualquier escritura lo borra. Quien necesite
+    volver a preguntar a propósito (esperar un candado) llama `DB::connection()->olvidarLecturas()`.
+  - `Esquema::tabla/columna`, nunca `Schema::hasTable/hasColumn` en `app/` (cada uno es un viaje a la base).
+  - Una lista de tarjetas no pide detalle tarjeta por tarjeta: se pide por página (`/inventario/detalle-tarjetas`).
+  - En `onMounted`, no esperar tiendas o categorías si la pantalla no las necesita para pedir lo suyo.
+  - `/tiendas`, `/productos/categorias`, `/roles` y `/reserva/info` se recuerdan 5 min en la app (`memoriaCatalogos.js`);
+    guardar cualquier cosa desde ese aparato lo borra. Lo que cambie otra persona puede tardar esos 5 min en verse.
+  **No probado contra MySQL real** (aquí no hay): la conexión (`ATTR_EMULATE_PREPARES`, 1 viaje por consulta en vez de 2)
+  se vio contra un servidor falso. Si al subir algo sale raro con la base, poner `DB_EMULAR_PREPARES=false` en Render
+  vuelve a lo de antes sin tocar código. **Subir primero el backend**; si la app llega antes, las tarjetas piden de a una
+  como antes. Trampa de pruebas: SQLite toma una columna inexistente entre comillas como texto; `"pagos"."columna"` sí
+  falla (así salió que la tabla `pagos` de `TestCase` no tenía `despacho_item_id`).
+  Suite ese día: **1.948 pruebas, 0 fallos**.
 - **Rendimiento** (`MEMORY.md §4, rendimiento`): la causa n.º 1 de la lentitud
   era el limitador de peticiones guardando su contador en Aiven (8 consultas,
   ~1,7 s por llamada) y cada consulta cuesta ~200 ms (base lejos del servidor).

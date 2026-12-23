@@ -214,8 +214,11 @@ final class PlantillasDocumento
      * Todas las versiones guardadas, de la más nueva a la más vieja, y al
      * final el texto de fábrica: el inicial de la empresa si lo tiene (el más
      * nuevo de ellos), si no el que trae el código.
+     *
+     * `$todas`: las filas de todos los documentos (todasLasFilas), para la lista
+     * de Gestión, que pide el historial de cada uno.
      */
-    public static function historial(string $clave): array
+    public static function historial(string $clave, ?\Illuminate\Support\Collection $todas = null): array
     {
         $usos = match ($clave) {
             self::ANEXO                      => self::anexosFirmadosPorVersion('version', self::ANEXO),
@@ -224,9 +227,11 @@ final class PlantillasDocumento
             default                          => [],
         };
 
-        $filas = self::hayTabla()
-            ? PlantillaDocumento::with('autor:id,nombre')->where('clave', $clave)->orderByDesc('id')->get()
-            : collect();
+        $filas = $todas !== null
+            ? $todas->where('clave', $clave)->values()
+            : (self::hayTabla()
+                ? PlantillaDocumento::with('autor:id,nombre')->where('clave', $clave)->orderByDesc('id')->get()
+                : collect());
 
         // El texto inicial de la empresa hace las veces del de fábrica: sale al
         // final y se marca igual (la pantalla no cambia). De sus versiones solo
@@ -260,7 +265,16 @@ final class PlantillasDocumento
         return $lista;
     }
 
+    /** Las versiones de todos los documentos en una consulta, de la más nueva a la más vieja. */
+    public static function todasLasFilas(): \Illuminate\Support\Collection
+    {
+        return self::hayTabla()
+            ? PlantillaDocumento::with('autor:id,nombre')->orderByDesc('id')->get()
+            : collect();
+    }
+
     // ── Guardar ───────────────────────────────────────────────────────────────
+
 
     /**
      * Guarda el texto como versión nueva. Devuelve null si no cambió nada

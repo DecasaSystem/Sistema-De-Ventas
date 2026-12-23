@@ -33,6 +33,15 @@ export const renombrarCategoria   = (data) => api.post('/productos/categorias/re
 export const addStock    = (data) => api.post('/inventario/entrada', data)
 export const removeStock = (data) => api.post('/inventario/salida',  data)
 
+// Las medidas de una página de tarjetas y las telas de las que las tienen, en una
+// sola petición: { variantes: { id: [...] }, configs: { id: [...] } }. Lo mismo que
+// getVariantes y /variante-configs producto por producto.
+export const getDetalleTarjetas = (ids, conVariantes, tiendaId) =>
+  api.get('/inventario/detalle-tarjetas', {
+    params: { ids, con_variantes: conVariantes, ...(tiendaId ? { tienda_id: tiendaId } : {}) },
+    silencioso: true,
+  })
+
 // `silencioso` para cuando se pide una por cada tarjeta ya pintada: cada tarjeta
 // muestra su propio aviso, y encender además la S global hacía que la pantalla
 // pareciera cargar dos veces seguidas.

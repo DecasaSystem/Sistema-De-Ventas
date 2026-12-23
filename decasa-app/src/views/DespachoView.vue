@@ -740,9 +740,10 @@ function fotoUrl(url) {
 }
 
 onMounted(async () => {
-  await despacho.refrescar()
-  socket.conectar()
-  await Promise.all([cargarCamiones(), cargarConductores(), cargarAsignadosFiltrados(), cargarRutas()])
+  await Promise.all([
+    despacho.refrescar().then(() => socket.conectar()),
+    cargarCamiones(), cargarConductores(), cargarAsignadosFiltrados(), cargarRutas(),
+  ])
   // Se volvió con Historial abierto: el watch de `tab` no se entera.
   if (tab.value === 'historial') cargarHistorial()
 })

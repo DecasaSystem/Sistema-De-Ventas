@@ -952,7 +952,7 @@ class FichaTecnicaController extends Controller
     /** Los esquemas de las pruebas (o antes de migrar) no siempre tienen la columna. */
     public static function hayTiposManoObra(): bool
     {
-        return self::$hayTipos ??= \Illuminate\Support\Facades\Schema::hasColumn('ficha_tecnica_items', 'tipo_mano_obra_id');
+        return self::$hayTipos ??= \App\Support\Esquema::columna('ficha_tecnica_items', 'tipo_mano_obra_id');
     }
 
     /** Registrado en CachesDePeticion: las pruebas montan esquemas distintos en el mismo proceso. */

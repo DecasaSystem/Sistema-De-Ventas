@@ -770,6 +770,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Variantes de producto (tela/color)
     Route::get('/variantes/telas',         [VarianteController::class, 'telas']);
     Route::get('/productos/{id}/variantes',  [VarianteController::class, 'index']);
+    // Telas y medidas de una página de tarjetas (Inventario, Reserva), de una vez.
+    Route::get('/inventario/detalle-tarjetas', [VarianteController::class, 'detalleTarjetas']);
     Route::get('/productos/{id}/variantes/{varianteId}/uso', [VarianteController::class, 'uso'])->whereNumber(['id', 'varianteId']);
     // Crear la variante (tela/medida) también desde la Reserva.
     Route::post('/productos/{id}/variantes', [VarianteController::class, 'store'])

@@ -26,9 +26,19 @@ class ProductoVarianteConfigController extends Controller
      */
     public function index(Request $request, int $productoId)
     {
-        $tiendaId = $request->query('tienda_id');
+        return response()->json($this->deProductos([$productoId], $request->query('tienda_id'))[$productoId]);
+    }
 
-        $configs = ProductoVarianteConfig::where('producto_id', $productoId)
+    /**
+     * Las opciones de cada producto, agrupadas por tipo y con su stock:
+     * [producto_id => grupos]. Lo usa también la página de tarjetas de
+     * Inventario (VarianteController::detalleTarjetas), que pide 20 de una vez.
+     *
+     * @param int[] $ids
+     */
+    public function deProductos(array $ids, $tiendaId): array
+    {
+        $configs = ProductoVarianteConfig::whereIn('producto_id', $ids)
             ->with(['tipo', 'opcion'])
             ->get();
 
@@ -56,7 +66,7 @@ class ProductoVarianteConfigController extends Controller
             ])->sortByDesc('cantidad')->values());
         }
 
-        $grouped = $configs
+        $agrupar = fn ($deUno) => $deUno
             ->groupBy('tipo_variante_id')
             ->map(function ($items, $tipoId) use ($tiendaId, $stocks, $porTienda) {
                 $tipo = $items->first()->tipo;
@@ -84,7 +94,9 @@ class ProductoVarianteConfigController extends Controller
             })
             ->values();
 
-        return response()->json($grouped);
+        $porProducto = $configs->groupBy('producto_id');
+
+        return collect($ids)->mapWithKeys(fn ($id) => [$id => $agrupar($porProducto->get($id) ?? collect())])->all();
     }
 
     /**

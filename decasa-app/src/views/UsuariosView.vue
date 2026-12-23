@@ -40,14 +40,10 @@ const filtros = ref({
 useFiltrosRecordados('usuarios', { busqueda, filtros })
 
 async function cargarTiendas() {
-  try {
-    const { data } = await getTiendas()
-    tiendas.value = data
-  } catch {}
-  try {
-    const { data } = await getRoles()
-    roles.value = data
-  } catch {}
+  await Promise.all([
+    getTiendas().then(({ data }) => { tiendas.value = data }).catch(() => {}),
+    getRoles().then(({ data }) => { roles.value = data }).catch(() => {}),
+  ])
 }
 
 async function cargarUsuarios(reset = true) {
@@ -141,9 +137,9 @@ const estadoBadgeCls = (activo) =>
 
 const estadoLabel = (activo) => activo ? 'Activo' : 'Inactivo'
 
-onMounted(async () => {
-  await cargarTiendas()
-  await cargarUsuarios()
+onMounted(() => {
+  cargarTiendas()
+  cargarUsuarios()
 })
 
 onBeforeUnmount(() => {

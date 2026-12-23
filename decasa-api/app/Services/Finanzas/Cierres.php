@@ -3,7 +3,6 @@
 namespace App\Services\Finanzas;
 
 use App\Models\CierreFinanciero;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**

@@ -50,7 +50,7 @@ class AnexoGarantia extends Model
     /** Si la base ya tiene las columnas de la orden que viaja con el enlace (migración 2026_11_04). */
     public static function guardaOrden(): bool
     {
-        return \Illuminate\Support\Facades\Schema::hasColumn('anexos_garantia', 'orden_pendiente');
+        return \App\Support\Esquema::columna('anexos_garantia', 'orden_pendiente');
     }
 
     /** ¿Trae la orden lista para crearla sin el formulario de Nueva orden? */
@@ -83,7 +83,7 @@ class AnexoGarantia extends Model
     /** Si la base ya tiene la tabla (las pruebas montan su propio esquema). Sin caché: cambian de esquema. */
     public static function hayTabla(): bool
     {
-        return \Illuminate\Support\Facades\Schema::hasTable('anexos_garantia');
+        return \App\Support\Esquema::tabla('anexos_garantia');
     }
 
     public function estaFirmado(): bool

@@ -90,6 +90,7 @@ class Garantia extends Model
     public function visitaPor()    { return $this->belongsTo(Usuario::class, 'visita_por_id'); }
     public function recibidoPor()  { return $this->belongsTo(Usuario::class, 'recibido_por_id'); }
     public function resueltaPor()  { return $this->belongsTo(Usuario::class, 'resuelta_por_id'); }
+    public function tiendaDevuelto() { return $this->belongsTo(Tienda::class, 'tienda_devuelto_id'); }
 
     public function estaAbierta(): bool
     {

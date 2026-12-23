@@ -249,10 +249,7 @@ function formatFecha(dateStr) {
 
 onMounted(async () => {
   cargarUsuario()
-  try {
-    const { data } = await getTiendas()
-    tiendas.value = data
-  } catch {}
+  getTiendas().then(({ data }) => { tiendas.value = data }).catch(() => {})
   try {
     const { data } = await getRoles()
     roles.value = data

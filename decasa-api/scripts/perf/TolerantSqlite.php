@@ -3,9 +3,8 @@
 // de MySQL de las migraciones (ALTER ... MODIFY, ENUM, etc.). Solo para medir.
 
 use Illuminate\Database\QueryException;
-use Illuminate\Database\SQLiteConnection;
 
-class TolerantSqliteConnection extends SQLiteConnection
+class TolerantSqliteConnection extends App\Support\Db\ConexionSqlite
 {
     public static array $saltadas = [];
 

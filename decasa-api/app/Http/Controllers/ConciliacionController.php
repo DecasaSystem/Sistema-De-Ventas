@@ -303,8 +303,14 @@ class ConciliacionController extends Controller
         $this->autorizar();
         $cuentas = CuentaBancaria::where('activa', true)->get();
         $filas = collect();
+        // Qué días cubre cada cuenta, todas en una consulta.
+        $rangos = ExtractoBancario::whereIn('cuenta_bancaria_id', $cuentas->pluck('id'))
+            ->groupBy('cuenta_bancaria_id')
+            ->selectRaw('cuenta_bancaria_id, MIN(desde) AS desde, MAX(hasta) AS hasta')
+            ->get()->keyBy('cuenta_bancaria_id');
         foreach ($cuentas as $c) {
-            $rango = ExtractoBancario::where('cuenta_bancaria_id', $c->id)->selectRaw('MIN(desde) AS desde, MAX(hasta) AS hasta')->first();
+            $rango = $rangos[$c->id] ?? null;
+
             if (! $rango?->desde) continue;
             $hasta = Carbon::parse($rango->hasta)->subDays(CruzarExtracto::DIAS_DESPUES)->toDateString();
             if ($hasta < $rango->desde) continue;

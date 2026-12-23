@@ -59,12 +59,33 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // La base ya va en la dirección de conexión (dbname=…): repetirlo con
+            // `use` era un viaje más a Aiven al abrir cada petición.
+            'use_db_after_connecting' => false,
+            // Menos viajes a la base (2026-12-23). Con la base lejos del servidor,
+            // lo que cuesta de una consulta es el viaje, no la consulta:
+            //
+            // - EMULATE_PREPARES: Laravel, de fábrica, manda cada consulta en DOS
+            //   viajes (preparar y ejecutar). Así va en uno solo. PHP arma el SQL
+            //   escapando los valores con el juego de caracteres de la conexión
+            //   (utf8mb4) y desde PHP 8.1 devuelve los mismos tipos (int, float,
+            //   decimales como texto). DB_EMULAR_PREPARES=false vuelve a lo de antes.
+            // - MULTI_STATEMENTS=false: que un texto nunca pueda traer pegada una
+            //   segunda orden SQL (con las preparadas de antes tampoco se podía).
+            // - PERSISTENT: reusar la conexión entre peticiones ahorra abrirla (TLS
+            //   y clave: varios viajes). Apagada: cada proceso de Apache deja una
+            //   abierta y hay que mirar antes el máximo del plan de Aiven
+            //   (ver docs/PLAN.md §1). Se prende con DB_PERSISTENTE=true.
             'options' => extension_loaded('pdo_mysql') ? [
                 PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+                PDO::ATTR_EMULATE_PREPARES => (bool) env('DB_EMULAR_PREPARES', true),
+                PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
+                PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENTE', false),
             ] : [],
         ],
 
         'mariadb' => [
+
             'driver' => 'mariadb',
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),

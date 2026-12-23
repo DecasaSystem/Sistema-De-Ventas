@@ -6,7 +6,6 @@ use App\Models\NominaPrestamo;
 use App\Models\NominaPrestamoCuota;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Préstamos a trabajadores, que se descuentan solos por cuotas.
@@ -157,7 +156,7 @@ class NominaPrestamoController extends Controller
                 'fecha'          => $data['fecha'] ?? now('America/Bogota')->toDateString(),
             ];
             // Los esquemas de prueba viejos no traen estas columnas.
-            if (Schema::hasColumn('nomina_prestamo_cuotas', 'tipo')) {
+            if (\App\Support\Esquema::columna('nomina_prestamo_cuotas', 'tipo')) {
                 $fila += [
                     'tipo'           => NominaPrestamoCuota::TIPO_ABONO,
                     'nota'           => $data['nota'] ?? null,

@@ -504,7 +504,7 @@ class NominaPagoController extends Controller
      */
     private static function hayCostoEmpleador(): bool
     {
-        return \Illuminate\Support\Facades\Schema::hasColumn('nomina_pagos', 'costo_empleador');
+        return \App\Support\Esquema::columna('nomina_pagos', 'costo_empleador');
     }
 
     /** El trabajador con todo lo que la liquidación necesita cargado. */

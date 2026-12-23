@@ -266,6 +266,7 @@ abstract class TestCase extends BaseTestCase
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('pagos')) {
             \Illuminate\Support\Facades\Schema::create('pagos', function ($t) {
+                $t->unsignedBigInteger('despacho_item_id')->nullable();
                 $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('vendedor_id')->nullable();
                 $t->unsignedBigInteger('tienda_id')->nullable(); $t->string('tipo')->nullable();
                 $t->decimal('monto', 15, 2)->default(0); $t->string('metodo')->nullable();

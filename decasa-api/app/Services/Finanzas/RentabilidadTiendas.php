@@ -6,7 +6,6 @@ use App\Models\Gasto;
 use App\Models\Orden;
 use App\Models\Usuario;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * ¿Cuánto deja cada tienda? Dos cifras, porque el reparto siempre se discute:

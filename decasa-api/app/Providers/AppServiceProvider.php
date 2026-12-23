@@ -19,7 +19,16 @@ use Symfony\Component\Mailer\Transport\Dsn;
 
 class AppServiceProvider extends ServiceProvider
 {
-    public function register(): void {}
+    public function register(): void
+    {
+        // La conexión que, durante un GET, no pregunta dos veces lo mismo (ver
+        // App\Support\Db\RecuerdaLecturas). El arnés de rendimiento pone la suya.
+        foreach (['mysql' => \App\Support\Db\ConexionMysql::class, 'sqlite' => \App\Support\Db\ConexionSqlite::class] as $motor => $clase) {
+            if (\Illuminate\Database\Connection::getResolver($motor)) continue;
+            \Illuminate\Database\Connection::resolverFor($motor, fn (...$partes) => new $clase(...$partes));
+        }
+    }
+
 
     public function boot(): void
     {

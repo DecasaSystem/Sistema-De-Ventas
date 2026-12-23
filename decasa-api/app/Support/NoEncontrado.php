@@ -4,7 +4,6 @@ namespace App\Support;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Lo que se le dice a la gente cuando pide algo que no existe.
@@ -61,7 +60,7 @@ class NoEncontrado
     private static function ordenEliminada(int $ordenId): ?array
     {
         try {
-            if (! Schema::hasTable('ordenes_eliminadas')) return null;
+            if (! \App\Support\Esquema::tabla('ordenes_eliminadas')) return null;
 
             $e = DB::table('ordenes_eliminadas as e')
                 ->leftJoin('usuarios as u', 'u.id', '=', 'e.eliminada_por_id')

@@ -30,6 +30,8 @@ if [[ ! -s "$BASE" || "${REHACER:-}" == 1 ]]; then
   rm -f "$BASE"; touch "$BASE"
   PERF_MIGRANDO=1 "$PHP" "$AQUI/migrar.php"
   "$PHP" -d memory_limit=1G "$AQUI/sembrar.php"
+  "$PHP" -d memory_limit=1G "$AQUI/rellenar.php"
+
 fi
 
 QUIEN="${1:-supervisor}"; shift || true

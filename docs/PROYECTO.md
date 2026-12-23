@@ -165,6 +165,23 @@ Laravel 13 / PHP 8.4. Dependencias clave: `laravel/sanctum`, `laravel/reverb`,
 
 ---
 
+### Velocidad (2026-12-23)
+
+Lo caro no es calcular sino ir a la base: cada consulta cuesta ~200 ms (está lejos del servidor). Todo apunta a ir menos veces.
+
+| Pieza | Qué hace |
+|---|---|
+| `Support/Db/RecuerdaLecturas` + middleware `RecordarLecturas` | En un GET, el mismo SELECT con los mismos valores va una sola vez. Cualquier escritura, transacción o `FOR UPDATE` borra lo recordado; al terminar la petición también. En POST/PATCH, la cola y las tareas está apagado |
+| `config/database.php` (`DB_EMULAR_PREPARES`, `DB_PERSISTENTE`) | Un viaje por consulta en vez de dos; reusar la conexión (apagado, ver `PLAN.md` §1) |
+| `PersonalAccessToken::findToken` | El token y su dueño en una consulta. No guarda nada entre peticiones: desactivar a alguien lo saca de una |
+| `Support/Esquema` | "¿Existe esta columna?" se pregunta una vez por versión de migraciones |
+| `GET /inventario/detalle-tarjetas` | Telas y medidas de una página de Inventario o Reserva (antes, hasta 40 peticiones) |
+| `GET /redes/conversaciones?conteo=1` | Solo el número del menú |
+| App: `utils/memoriaCatalogos.js` | Recuerda 5 min las listas que piden todas las pantallas; guardar algo las borra |
+| App: `utils/despuesDeLaPantalla.js` | Los contadores del menú y el push salen después de lo que pide la pantalla |
+
+Para medir: `bash scripts/perf/medir.sh` (`rellenar.php` llena las tablas que `sembrar.php` deja vacías).
+
 ## 5. Frontend `decasa-app`
 
 Vue 3.5 + Vite 8 + Pinia 3 + vue-router 5 + Tailwind 4. Chart.js para gráficas,

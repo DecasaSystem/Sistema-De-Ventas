@@ -1209,7 +1209,7 @@ class AgentService
      */
     private function handleConsultarGarantias(array $args, Usuario $usuario): array
     {
-        if (! \Illuminate\Support\Facades\Schema::hasTable('garantias')) {
+        if (! \App\Support\Esquema::tabla('garantias')) {
             return ['error' => 'El módulo de garantías no está disponible.'];
         }
 
@@ -1267,7 +1267,7 @@ class AgentService
     /** Promociones vigentes (o próximas) con el precio ya calculado por el modelo. */
     private function handleConsultarPromociones(array $args): array
     {
-        if (! \Illuminate\Support\Facades\Schema::hasTable('promociones')) {
+        if (! \App\Support\Esquema::tabla('promociones')) {
             return ['promociones' => [], 'nota' => 'No hay promociones configuradas.'];
         }
 
@@ -1324,7 +1324,7 @@ class AgentService
                 || str_contains($busqueda, mb_strtolower($t)));
 
         $visuales = [];
-        if (\Illuminate\Support\Facades\Schema::hasTable('catalogos')) {
+        if (\App\Support\Esquema::tabla('catalogos')) {
             $visuales = \App\Models\Catalogo::where('activo', true)
                 ->withCount('paginas')
                 ->orderBy('orden')->orderBy('nombre')
@@ -2856,7 +2856,7 @@ class AgentService
 
         // Clientes → Redes: los que guarda Elena y los que se anotan a mano.
         $redes = null;
-        if (\Illuminate\Support\Facades\Schema::hasTable('clientes_redes')) {
+        if (\App\Support\Esquema::tabla('clientes_redes')) {
             $baseRedes = DB::table('clientes_redes')
                 ->when($tiendaId, fn ($q) => $q->where('tienda_id', $tiendaId))
                 ->when($desdeP, fn ($q) => $q->whereBetween('created_at', $this->rangoUtc($desdeP, $hastaP)));
@@ -3092,7 +3092,7 @@ class AgentService
      */
     private function recetaDelProducto(int $productoId): ?int
     {
-        if (! $productoId || ! \Illuminate\Support\Facades\Schema::hasColumn('fichas_tecnicas', 'producto_id')) return null;
+        if (! $productoId || ! \App\Support\Esquema::columna('fichas_tecnicas', 'producto_id')) return null;
 
         $q = \App\Models\FichaTecnica::vigentes(DB::table('fichas_tecnicas'))->where('producto_id', $productoId)->where('costo_total', '>', 0);
         if (\App\Services\Costos\RecetasDeProductos::hayVersiones()) {

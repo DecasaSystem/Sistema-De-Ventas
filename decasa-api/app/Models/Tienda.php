@@ -81,7 +81,7 @@ class Tienda extends Model
     {
         if (self::$fechasDeCierre !== null) return self::$fechasDeCierre;
 
-        if (! \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'cerrada_en')) {
+        if (! \App\Support\Esquema::columna('tiendas', 'cerrada_en')) {
             return self::$fechasDeCierre = [];
         }
 
