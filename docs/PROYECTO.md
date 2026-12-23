@@ -2195,9 +2195,31 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   empresas") y "usuario que ya tenga cuenta en SODEGE" de Perfil.
 - **No se tocó a propósito:** las marcas de Alegra (`[DECASA-ORDEN-…]`, `DECASA-PAGO`, `DECASA-NC`:
   `EmitirFactura` busca por ellas antes de crear otra factura; cambiarlas crearía facturas dobles), la
-  etiqueta `[DECASA]` de los logs (la usan para buscar en Render) y las zonas de numeración Armenia /
-  Pereira de `OrdenController::GRUPOS_SECUENCIA` (toca numeración: paso aparte).
+  etiqueta `[DECASA]` de los logs (la usan para buscar en Render) y las zonas de numeración (paso 2).
 - Pruebas en `EmpresaComoDatoTest`.
+
+**Paso 2, el consecutivo de cada tienda en la base (2026-12-23)** — migración
+`2026_12_27_000002_zona_de_numeracion_en_tiendas`, solo agrega:
+- Antes `OrdenController::GRUPOS_SECUENCIA` buscaba la tienda por su nombre escrito en el código
+  ("Decasa Norte" → Armenia, "Decasa Unicentro Pereira" → Pereira). Renombrar una tienda la sacaba de
+  su consecutivo sin avisar. Ahora es `tiendas.grupo_secuencia` y se escoge en **Gestión → Tiendas →
+  Número de las órdenes** (pastillas con los consecutivos que ya existen, o "Uno nuevo…").
+- La migración lo llena con esa misma lista y la misma comparación (nombre exacto): Norte, Vía El Edén,
+  Vía Jardines, Bodega Fábrica, Tienda Virtual e Independientes en `armenia`; Unicentro Pereira y
+  Circunvalar en `pereira`; las demás (Feria…) sin consecutivo. **Ningún número cambia.**
+- `Support\ZonasDeNumeracion`: `deTienda()` (lo que llama `OrdenController::grupoDeTienda`, que
+  usan órdenes, cotizaciones —`cot_<zona>`— y `NumeracionOrdenes`), `porDefecto()` y
+  `normalizar()` ("Eje Cafetero" → `eje_cafetero`; no deja `fv2`, `r`, `fb2` ni `cot_…`).
+- Una tienda sin consecutivo numera con el **por defecto** (`configuracion.numeracion_zona_por_defecto`;
+  la migración pone `armenia` solo si ese contador ya existe, que es lo que se hacía antes) y deja el
+  aviso de siempre en el log. Una base nueva sin nada usa `general`.
+- Un consecutivo nuevo crea su contador y empieza en 1 (antes, sin la fila, todas sus órdenes habrían
+  salido con el 1).
+- Cambiar el consecutivo de una tienda solo afecta las órdenes nuevas; la pantalla lo avisa. Las que ya
+  tienen número no se mueven (pasar **una orden** a otra zona sigue siendo `NumeracionOrdenes::alCambiarDeZona`).
+- Las pruebas que montan `tiendas` a mano sin la columna dicen las zonas de Decasa por configuración
+  (`numeracion.zonas_por_nombre` en `TestCase`); en producción esa lista no existe. Pruebas en
+  `ZonaDeNumeracionEnTiendasTest`.
 
 ---
 

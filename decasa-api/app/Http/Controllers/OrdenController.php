@@ -4690,15 +4690,6 @@ class OrdenController extends Controller
         }
     }
 
-    // Tiendas que comparten secuencia de numeración por grupo
-    private const GRUPOS_SECUENCIA = [
-        'pereira' => ['Decasa Unicentro Pereira', 'Decasa Circunvalar'],
-        // Los independientes no tienen tienda propia, pero venden en Armenia:
-        // llevan su consecutivo. Antes no estaban en ningún grupo y caían en la
-        // rama de abajo, que reparte números sin reservarlos.
-        'armenia' => ['Decasa Norte', 'Decasa Vía El Edén', 'Decasa Vía Jardines', 'Bodega Fábrica', 'Tienda Virtual', 'Independientes'],
-    ];
-
     /**
      * Por qué no se puede compartir una venta con esta persona (null si sí).
      *
@@ -5211,11 +5202,6 @@ class OrdenController extends Controller
     }
 
     /**
-     * Grupo de numeración al que pertenece una tienda ('armenia', 'pereira' o
-     * null si no está en ninguno). Lo usa también CotizacionController para
-     * numerar las COT-N por grupo.
-     */
-    /**
      * GET /api/ordenes/{id}/numeracion?serie=FV2&correr=1
      *
      * Qué pasaría, sin tocar nada. Se muestra antes de aplicar porque correr
@@ -5342,19 +5328,15 @@ class OrdenController extends Controller
         return Orden::with('cliente:id,nombre')->findOrFail($id);
     }
 
+    /**
+     * Con qué consecutivo numera la tienda ('armenia', 'pereira'…), o null si
+     * no tiene. Antes se buscaba por el nombre de la tienda en una lista del
+     * código; ahora es un dato de la tienda (Gestión → Tiendas). Ver
+     * App\Support\ZonasDeNumeracion.
+     */
     public static function grupoDeTienda(?int $tiendaId): ?string
     {
-        if (! $tiendaId) return null;
-
-        $tiendaNombre = DB::table('tiendas')->where('id', $tiendaId)->value('nombre');
-
-        foreach (self::GRUPOS_SECUENCIA as $key => $nombres) {
-            if (in_array($tiendaNombre, $nombres, true)) {
-                return $key;
-            }
-        }
-
-        return null;
+        return \App\Support\ZonasDeNumeracion::deTienda($tiendaId);
     }
 
     /**
@@ -5434,7 +5416,15 @@ class OrdenController extends Controller
                 $actual = DB::table('orden_secuencias')
                     ->where('grupo', $grupo)
                     ->lockForUpdate()
-                    ->value('ultimo_numero') ?? 0;
+                    ->value('ultimo_numero');
+
+                // Una zona nueva (Gestión → Tiendas) todavía no tiene contador:
+                // sin la fila, el update de abajo no cambiaba nada y todas sus
+                // órdenes salían con el número 1.
+                if ($actual === null) {
+                    DB::table('orden_secuencias')->insert(['grupo' => $grupo, 'ultimo_numero' => 0]);
+                    $actual = 0;
+                }
 
                 $siguiente = $actual + 1;
 
@@ -5453,21 +5443,27 @@ class OrdenController extends Controller
                 // siguiente venta de Armenia lo repetia. Paso de verdad con la
                 // tienda de Independientes.
                 //
-                // Se usa el consecutivo de Armenia, que es de donde ese MAX
-                // salia igualmente, pero reservandolo. Y se deja aviso para que
-                // alguien la meta en su grupo.
-                Log::warning('Orden de una tienda sin grupo de consecutivo: se numera con el de Armenia', [
+                // Se usa el consecutivo por defecto (en Decasa, Armenia, que es
+                // de donde ese MAX salia igualmente), pero reservandolo. Y se
+                // deja aviso para que alguien le ponga su zona en Gestión →
+                // Tiendas (ZonasDeNumeracion).
+                $porDefecto = \App\Support\ZonasDeNumeracion::porDefecto();
+                Log::warning("Orden de una tienda sin grupo de consecutivo: se numera con el de {$porDefecto}", [
                     'orden_id'  => $orden->id,
                     'tienda_id' => $orden->tienda_id,
                     'tienda'    => DB::table('tiendas')->where('id', $orden->tienda_id)->value('nombre'),
                 ]);
 
-                $actual = DB::table('orden_secuencias')->where('grupo', 'armenia')
-                    ->lockForUpdate()->value('ultimo_numero') ?? 0;
+                $actual = DB::table('orden_secuencias')->where('grupo', $porDefecto)
+                    ->lockForUpdate()->value('ultimo_numero');
+                if ($actual === null) {
+                    DB::table('orden_secuencias')->insert(['grupo' => $porDefecto, 'ultimo_numero' => 0]);
+                    $actual = 0;
+                }
                 $siguiente = $actual + 1;
-                DB::table('orden_secuencias')->where('grupo', 'armenia')
+                DB::table('orden_secuencias')->where('grupo', $porDefecto)
                     ->update(['ultimo_numero' => $siguiente]);
-                $orden->update(['numero_orden' => $siguiente, 'grupo_secuencia' => 'armenia']);
+                $orden->update(['numero_orden' => $siguiente, 'grupo_secuencia' => $porDefecto]);
             }
         });
     }

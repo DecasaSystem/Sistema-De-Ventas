@@ -178,7 +178,7 @@ const cargando  = ref(true)
 // 2026-12-09). Una tienda nueva arranca visible: casi siempre es una sede.
 const vacio = () => ({
   nombre: '', ciudad: '', direccion: '', telefono: '', es_fabrica: false, es_independientes: false,
-  visible_publico: true, nombre_publico: '', maps_url: '', horario: null,
+  visible_publico: true, nombre_publico: '', maps_url: '', horario: null, grupo_secuencia: '',
 })
 const mostrarForm = ref(false)
 const editando     = ref(null)
@@ -201,6 +201,8 @@ onMounted(cargarTiendas)
 function abrirNueva() {
   editando.value = null
   form.value = vacio()
+  zonaAntes.value = ''
+  escribiendoZona.value = false
   mostrarForm.value = true
 }
 
@@ -211,7 +213,10 @@ function abrirEditar(t) {
     es_fabrica: !!t.es_fabrica, es_independientes: !!t.es_independientes,
     visible_publico: !!t.visible_publico, nombre_publico: t.nombre_publico ?? '', maps_url: t.maps_url ?? '',
     horario: t.horario ? copiaHorario(t.horario) : null,
+    grupo_secuencia: t.grupo_secuencia ?? '',
   }
+  zonaAntes.value = t.grupo_secuencia ?? ''
+  escribiendoZona.value = false
   mostrarForm.value = true
 }
 
@@ -241,6 +246,7 @@ async function guardar() {
       nombre_publico: form.value.nombre_publico.trim() || null,
       maps_url: form.value.maps_url.trim() || null,
       horario: form.value.horario ? horarioParaGuardar(form.value.horario) : null,
+      grupo_secuencia: String(form.value.grupo_secuencia ?? '').trim() || null,
     }
     if (editando.value) {
       await actualizarTienda(editando.value, payload)
@@ -283,6 +289,23 @@ async function reactivar(t) {
 }
 
 const activas   = computed(() => tiendas.value.filter(t => t.activa))
+
+// Consecutivo de las órdenes (Fase 5, 2026-12-23). Antes se decidía por el
+// nombre de la tienda escrito en el código; ahora es un dato de cada tienda.
+// Las que comparten consecutivo cuentan juntas (en Decasa: Armenia y Pereira).
+const zonaAntes = ref('')
+const zonasExistentes = computed(() =>
+  [...new Set(tiendas.value.map(t => t.grupo_secuencia).filter(Boolean))].sort())
+const zonaEscrita = computed(() => String(form.value.grupo_secuencia ?? '').trim())
+const zonaNueva = computed(() => zonaEscrita.value && !zonasExistentes.value.includes(zonaEscrita.value))
+const escribiendoZona = ref(false)
+const zonaCambio = computed(() => !!editando.value && zonaEscrita.value !== (zonaAntes.value || ''))
+function tiendasDeZona(z) {
+  return tiendas.value.filter(t => t.grupo_secuencia === z && t.id !== editando.value).map(t => t.nombre)
+}
+function etiquetaZona(z) {
+  return z ? z.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : ''
+}
 const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
 
 
@@ -472,6 +495,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
               <p v-if="t.visible_publico && !t.es_fabrica && !t.es_independientes" class="text-xs text-blue-600 mt-0.5">
                 Al cliente: {{ t.nombre_publico || t.nombre }}<template v-if="t.horario"> · horario propio</template>
               </p>
+              <p v-if="t.grupo_secuencia" class="text-xs text-gray-500 mt-0.5">Numera con: {{ etiquetaZona(t.grupo_secuencia) }}</p>
               <p v-if="t.ciudad" class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
                 <MapPinIcon class="w-3.5 h-3.5 text-gray-300" /> {{ t.ciudad }}
               </p>
@@ -544,6 +568,40 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Dirección</label>
                   <input v-model="form.direccion" placeholder="Opcional" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                </div>
+
+                <!-- Consecutivo de las órdenes. Las tiendas que comparten uno
+                     cuentan juntas: la venta 101 de una, la 102 de la otra. -->
+                <div class="rounded-xl border border-gray-200 p-3 space-y-2">
+                  <div>
+                    <p class="text-sm font-medium text-gray-800">Número de las órdenes</p>
+                    <p class="text-xs text-gray-500 mt-0.5">Las tiendas con el mismo consecutivo siguen la misma cuenta. Las restauraciones (R) y las FV2 llevan la suya aparte.</p>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="z in zonasExistentes" :key="z" type="button"
+                      @click="form.grupo_secuencia = z; escribiendoZona = false"
+                      :class="zonaEscrita === z ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'"
+                      class="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+                    >{{ etiquetaZona(z) }}</button>
+                    <button
+                      type="button" @click="escribiendoZona = true; if (!zonaNueva) form.grupo_secuencia = ''"
+                      :class="escribiendoZona || zonaNueva ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'"
+                      class="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+                    >Uno nuevo…</button>
+                  </div>
+                  <input
+                    v-if="escribiendoZona || zonaNueva" v-model="form.grupo_secuencia" maxlength="30" placeholder="Ej. Manizales"
+                    class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                  />
+                  <p v-if="zonaEscrita && !zonaNueva && tiendasDeZona(zonaEscrita).length" class="text-xs text-gray-500">
+                    Sigue la cuenta de: {{ tiendasDeZona(zonaEscrita).join(', ') }}.
+                  </p>
+                  <p v-else-if="zonaNueva" class="text-xs text-gray-500">Empieza su propia cuenta desde el 1.</p>
+                  <p v-else-if="!zonaEscrita" class="text-xs text-gray-500">Sin escoger, numera con el consecutivo por defecto.</p>
+                  <p v-if="zonaCambio" class="text-xs text-amber-700 bg-amber-50 rounded-lg px-2.5 py-2">
+                    Las órdenes nuevas de esta tienda van a tomar el número de otra cuenta. Las que ya tienen número no cambian.
+                  </p>
                 </div>
 
                 <!-- Lo que se le dice al cliente: Herramientas y los agentes de

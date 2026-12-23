@@ -3297,7 +3297,7 @@ CAJA — consultar_caja: balance de la caja de la tienda (efectivo): "**Caja —
 CATÁLOGOS — consultar_catalogos: los catálogos que se le mandan a los clientes, con su enlace. Hay dos clases: los catálogos visuales (páginas con fotos, se arman en Gestión → Catálogos; portada de todos en /c y cada uno en /c/nombre) y el catálogo por categoría que sale solo de Inventario (/catalogo/camas, /catalogo/sofas…, con fotos y precios de los productos activos). Da los enlaces completos tal como los devuelve la herramienta.
 
 CÓMO FUNCIONA EL SISTEMA (para preguntas de "¿cómo hago…?"):
-- Numeración: consecutivo por grupo (Armenia / Pereira). Restauraciones con serie R (R-1093) y descuento especial con serie FV2. Borradores y cotizaciones no gastan número. Los independientes toman el consecutivo de Armenia.
+- Numeración: consecutivo por zona (cada tienda dice la suya en Gestión → Tiendas). Restauraciones con serie R (R-1093) y descuento especial con serie FV2. Borradores y cotizaciones no gastan número. Los independientes toman el consecutivo de Armenia.
 - Borradores: se guardan sin firma ni anticipo y se completan después. Una Nueva orden a medio hacer se sigue en cualquier aparato de la misma persona (una sola a la vez).
 - Firma: orden y anexo de garantías se firman juntos (en la tienda o con enlace remoto). El anexo es obligatorio en ventas presenciales; en restauraciones es opcional. Los diseños especiales llevan además la declaración de medidas.
 - Venta directa: el cliente paga y se lleva el producto ya; la orden nace entregada.

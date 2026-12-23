@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Tienda;
 use App\Support\Esquema;
 use App\Support\SedesYHorario;
+use App\Support\ZonasDeNumeracion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -237,6 +238,8 @@ class TiendaController extends Controller
             'nombre_publico'    => 'nullable|string|max:80',
             'maps_url'          => 'nullable|url:https|max:500',
             'horario'           => 'nullable|array',
+            // Con qué consecutivo numera sus órdenes ("armenia", "pereira"…).
+            'grupo_secuencia'   => 'nullable|string|max:40',
         ], [
             'nombre.required' => 'El nombre es obligatorio.',
             'maps_url.url'    => 'El enlace del mapa tiene que empezar por https://',
@@ -249,8 +252,12 @@ class TiendaController extends Controller
             $data['horario'] = null;
         }
 
+        if (array_key_exists('grupo_secuencia', $data)) {
+            $data['grupo_secuencia'] = ZonasDeNumeracion::normalizar($data['grupo_secuencia']);
+        }
+
         // Las pruebas montan `tiendas` a mano: sin la columna, se ignora.
-        foreach (['visible_publico', 'nombre_publico', 'maps_url', 'horario'] as $col) {
+        foreach (['visible_publico', 'nombre_publico', 'maps_url', 'horario', 'grupo_secuencia'] as $col) {
             if (array_key_exists($col, $data) && ! Esquema::columna('tiendas', $col)) unset($data[$col]);
         }
 

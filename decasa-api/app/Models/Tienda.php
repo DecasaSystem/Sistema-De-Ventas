@@ -15,7 +15,9 @@ class Tienda extends Model
     protected $fillable = ['nombre', 'ciudad', 'direccion', 'telefono', 'activa', 'cerrada_en', 'es_fabrica',
                            'es_independientes', 'comisiones_compartidas', 'comision_periodicidad',
                            // Lo que se le dice al cliente (ver SedesYHorario).
-                           'visible_publico', 'nombre_publico', 'maps_url', 'horario'];
+                           'visible_publico', 'nombre_publico', 'maps_url', 'horario',
+                           // Con qué consecutivo numera sus órdenes (ver ZonasDeNumeracion).
+                           'grupo_secuencia'];
 
     protected function casts(): array
     {

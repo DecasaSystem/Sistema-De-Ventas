@@ -462,6 +462,12 @@ escribiendo precios (Fase 1b).
   `DECASA-…` de Alegra no se cambian (facturas dobles); `AnexoGarantiaTexto::TITULO` ya no existe (es `titulo()`);
   `empresa_id` no va en `$fillable`. Por defecto mío (**falta confirmar**): sin sesión vale la primera empresa activa;
   el creador de los Excel dice SODEGE.
+- **Paso 2 hecho el 2026-12-23, subido a `develop`** ese día, no a `main`, trae **migración** `2026_12_27_000002_zona_de_numeracion_en_tiendas`
+  (agrega `tiendas.grupo_secuencia`, llenada con la lista que estaba en `OrdenController`, y
+  `configuracion.numeracion_zona_por_defecto` = armenia). No cambia ningún número; el consecutivo se escoge en
+  Gestión → Tiendas. **Trampa:** una tienda nueva sin consecutivo numera con Armenia (lo de antes); renombrar una ya
+  no la saca de su cuenta. Por defecto mío (**falta confirmar**): lo cambia cualquier supervisor (como el resto de
+  Tiendas), con aviso en pantalla; la zona por defecto no se edita desde la app todavía.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,

@@ -25,6 +25,19 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         \App\Support\CachesDePeticion::olvidarTodo();
+
+        // Las zonas de numeración de Decasa para las pruebas que montan
+        // `tiendas` a mano sin `grupo_secuencia` (Fase 5: en la aplicación ya
+        // no hay nombres de tiendas; ver ZonasDeNumeracion). Es la lista que
+        // estaba en OrdenController y la que usó la migración para llenar la
+        // columna.
+        config([
+            'numeracion.zonas_por_nombre' => [
+                'pereira' => ['Decasa Unicentro Pereira', 'Decasa Circunvalar'],
+                'armenia' => ['Decasa Norte', 'Decasa Vía El Edén', 'Decasa Vía Jardines', 'Bodega Fábrica', 'Tienda Virtual', 'Independientes'],
+            ],
+            'numeracion.zona_por_defecto' => 'armenia',
+        ]);
     }
 
     /**
