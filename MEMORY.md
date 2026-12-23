@@ -2312,6 +2312,11 @@ Decisiones del dueño del 2026-10-08:
   mío (**falta confirmar**): regresar de la orden tocando Órdenes en la barra también vuelve al sitio; desde otra pantalla
   por el menú, arranca arriba. Trampa de pruebas: con el panel del navegador escondido casi no hay cuadros y el scroll
   infinito no carga; usar Chrome headless.
+  **Segunda vuelta (mismo día, subida a `develop`, solo front):** "como que se me sube un poco". Guardar la altura en píxeles no
+  alcanza: una venta nueva arriba o la marca de mensajes sin leer (llega después y hace más alta la tarjeta) corrían la
+  lista ~145 px. Ahora `composables/useMismoSitio.js` recuerda QUÉ tarjetas se veían y en qué punto de la pantalla y las
+  sostiene ahí hasta que la persona toque algo; también al refrescarse sola. Para otra lista: `data-sitio` en cada tarjeta
+  y `[overflow-anchor:none]` en la raíz. **Probar scroll con tarjetas de alturas distintas**: con todas iguales no se ve.
 
 - **La Reserva muestra quién tiene apartado cada producto** (usuario, 2026-12-22, **sin subir**, sin migración: "ver los
   reservados como las órdenes donde están reservados, como en inventario"). "Reservado" de cada tarjeta abre la misma
