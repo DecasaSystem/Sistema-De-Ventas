@@ -70,17 +70,21 @@ Lo hecho de las fases 0, 1 y 2 está en `PROYECTO.md` (§6.1, §6.5, §6.6, §6.
 - Finanzas con el **costo real** de producción (hoy el margen sale de las fichas, estimado).
 
 ### Fase 3 — Plata y cumplimiento
-Hecho el 2026-12-22 (ver `PROYECTO.md` §6.4): cierre diario con arqueo, caja del conductor apagada de
-fábrica y pasar el saldo a favor a otra orden del mismo cliente. Política de descuentos por rol: el
-usuario dijo que no por ahora.
-- 💰 **Caja, lo que queda:** qué pasa con el efectivo viejo de quien se vuelve independiente (sale de la
-  caja de su tienda, sin decidir); la lista de caja trae solo los últimos 60 sin filtro de fechas; aviso
-  si una caja quedó abierta de un día para otro (hoy solo lo dice la pantalla).
-- Conciliación bancaria (extractos Davivienda / Bancolombia, Bold).
-- **Alegra:** recibos de caja automáticos (hoy el contador digita cada abono), **notas crédito
-  desde el sistema** (hoy salen en "Diferencias" y se hacen en Alegra), documento soporte de
-  compras a quien no factura, webhooks. Probar con una cuenta real los campos del CUFE y del PDF.
-- Nómina electrónica (DIAN) y archivo PILA. Confirmar con el contador si hoy van por fuera.
+Hecho el 2026-12-22 (ver `PROYECTO.md` §6.4, §6.13 y §6.18b): cierre diario con arqueo, caja del
+conductor apagada de fábrica, pasar el saldo a favor, el efectivo viejo de quien se vuelve independiente
+se queda en su tienda, filtro de fechas y aviso de caja abierta; conciliación bancaria con extractos;
+notas crédito desde el sistema; desprendibles, certificado laboral y ficha completa en Nómina. Política
+de descuentos por rol: el usuario dijo que no por ahora.
+- **Conciliación, lo que queda:** escoger la cuenta en el anticipo de Nueva orden y en la entrega (hoy
+  solo en Registrar pago; la conciliación se la pone al cruzar). Probar con un extracto real de cada banco.
+- **Alegra:** los **recibos de caja** ya los manda solos el interruptor "Registrar pagos" de
+  Facturación → Ajustes (al facturar, cada pago con su cuenta); falta que el contador diga si lo
+  prende (hoy los digita a mano como anticipos). La API de Alegra no documenta cruzar un anticipo con
+  la factura, por eso no se mandan los abonos uno por uno al entrar. Documento soporte de compras a
+  quien no factura, webhooks. Probar con una cuenta real: CUFE y PDF de la factura y la nota crédito.
+- **Nómina electrónica (DIAN) y archivo PILA:** listas para hacer cuando el contador diga qué
+  proveedor de nómina electrónica y qué operador de PILA usan (la ficha del trabajador ya guarda EPS,
+  pensión, caja y ARL).
 
 ### Fase 4 — Datos e inteligencia
 - Embudo comercial (prospecto → cotizado → ganado/perdido) y **motivo de pérdida** al vencer una
@@ -153,13 +157,13 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 - **D6.** Bonificaciones por producción: revisar que el cuadro no deje huecos entre tramos.
 - **E.** El historial trae solo los últimos 100 pagos, sin paginar; "El ciclo vuelve a quedar
   pendiente" muestra `total` y no lo entregado.
-- RRHH: hoja de vida (contrato, documentos, EPS/AFP/ARL, dotación), vencimiento de contratos a
-  término fijo, asistencia desde el celular, calendario de vacaciones.
+- RRHH: documentos y dotación en la ficha, aviso de vencimiento de los contratos a término fijo (la
+  fecha ya se guarda), asistencia desde el celular, calendario de vacaciones.
 
 ### Finanzas
 - Estacionalidad real (Holt-Winters, contra el mismo mes del año anterior) cuando haya 13 meses de
   datos (mediados de 2027).
-- Ideas: conciliación bancaria (Fase 3), rentabilidad por vendedor (ventas − comisión − sueldo),
+- Ideas: rentabilidad por vendedor (ventas − comisión − sueldo),
   metas financieras ("hay que vender $X por día hábil"), préstamos a empleados como cartera.
 
 ### Producción y taller
@@ -218,8 +222,8 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 
 | Integración | Para qué | Prioridad |
 |---|---|---|
-| Alegra (recibos, notas crédito, documento soporte, nómina electrónica) | Quitar digitación y cumplir DIAN | Alta |
-| Extractos bancarios y Bold | Conciliar transferencias y datáfono | Alta |
+| Alegra (documento soporte, nómina electrónica) | Quitar digitación y cumplir DIAN | Alta |
+| Bancos por API (en vez de subir el extracto) | Conciliar sin descargar archivos | Media |
 | Sentry | Errores con alertas | Alta |
 | Pasarela de pago (Wompi / Bold / PSE) | Enlace de pago en la cotización y la firma remota | Media-alta |
 | WhatsApp Business (plantillas) | Avisos de estado al cliente | Media-alta |
@@ -248,39 +252,37 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 **Negocio en general**
 1. ¿La contabilidad oficial se queda en Alegra o el sistema debe tener la suya?
 2. ¿Se quiere vender el sistema a otras empresas? (cambia la Fase 5 y el orden de lo demás).
-3. 💰 Caja: ¿qué pasa con el efectivo viejo de quien se vuelve independiente? (hoy sale de la caja
-   de su tienda porque se mira quién es independiente hoy).
-4. ¿Con qué costo se valoran los muebles fabricados (estimado de la ficha o real del taller) y los
+3. ¿Con qué costo se valoran los muebles fabricados (estimado de la ficha o real del taller) y los
    importados (última compra o promedio)?
-5. ¿Quién ve el tablero de dirección y con qué indicadores?
+4. ¿Quién ve el tablero de dirección y con qué indicadores?
 
 **Bonificaciones**
-6. Quien reemplaza y cobra "un % de lo que vendió" (regla apagada): ¿espera el 50 % y el día de
+5. Quien reemplaza y cobra "un % de lo que vendió" (regla apagada): ¿espera el 50 % y el día de
    pago? (hoy sí). ¿Entra ese día al reparto de restauraciones y de almacén? (hoy no).
-7. ¿Los Excel los sacan todos los que tienen Bonificaciones? (hoy sí).
-8. "Cada cuánto se liquida" con fecha solo puede empezar el primer mes de un trimestre: ¿de acuerdo?
-9. Jessica Rincón sale con $241.596 como independiente en septiembre: ¿se le debe o ya se le pagó?
+6. ¿Los Excel los sacan todos los que tienen Bonificaciones? (hoy sí).
+7. "Cada cuánto se liquida" con fecha solo puede empezar el primer mes de un trimestre: ¿de acuerdo?
+8. Jessica Rincón sale con $241.596 como independiente en septiembre: ¿se le debe o ya se le pagó?
 
 **Finanzas** (hoy con un valor por defecto en Finanzas → Ajustes)
-10. IVA: ¿bimestral o cuatrimestral? ¿Se descuenta el de las compras? ¿Retenciones, ICA?
-11. ¿El costo de producción por fichas sirve como estimado del margen?
-12. ¿El 5,5 % de franquicia (tarjeta y Addi) va como gasto financiero?
-13. ¿Se registra el saldo de caja y bancos (al menos una vez al mes)?
-14. ¿Cómo se reparten los gastos generales entre tiendas? (hoy por ventas)
-15. ¿Quién registra gastos sin ver la utilidad?
-16. ¿Desde qué mes se quiere el histórico?
-17. Revisar con el contador los porcentajes de nómina y prestaciones (SMMLV, fechas, vacaciones,
+9. IVA: ¿bimestral o cuatrimestral? ¿Se descuenta el de las compras? ¿Retenciones, ICA?
+10. ¿El costo de producción por fichas sirve como estimado del margen?
+11. ¿El 5,5 % de franquicia (tarjeta y Addi) va como gasto financiero?
+12. ¿Se registra el saldo de caja y bancos (al menos una vez al mes)?
+13. ¿Cómo se reparten los gastos generales entre tiendas? (hoy por ventas)
+14. ¿Quién registra gastos sin ver la utilidad?
+15. ¿Desde qué mes se quiere el histórico?
+16. Revisar con el contador los porcentajes de nómina y prestaciones (SMMLV, fechas, vacaciones,
     indemnización).
 
 **Nómina** (dueño o contador)
-18. B1: subir un sueldo también mueve ciclos cerrados sin pagar. ¿Sueldo con fecha "desde"?
-19. B2: la falta de un día completo no quita el auxilio de transporte ni la seguridad social de ese día.
-20. B3: la incapacidad la paga entera la empresa (desde el día 3 la EPS paga el 66,67 %).
-21. B4: ¿el bono por producción es salario? (cambia aportes, prestaciones e indemnización).
-22. B6: la seguridad social del trabajador es un valor fijo, no el 8 % de lo devengado.
-23. B7: vacaciones antes del año: ¿se dejan?
-24. B8: la indemnización cuenta años de 365 días ÷ 360 (~1,4 % de más).
+17. B1: subir un sueldo también mueve ciclos cerrados sin pagar. ¿Sueldo con fecha "desde"?
+18. B2: la falta de un día completo no quita el auxilio de transporte ni la seguridad social de ese día.
+19. B3: la incapacidad la paga entera la empresa (desde el día 3 la EPS paga el 66,67 %).
+20. B4: ¿el bono por producción es salario? (cambia aportes, prestaciones e indemnización).
+21. B6: la seguridad social del trabajador es un valor fijo, no el 8 % de lo devengado.
+22. B7: vacaciones antes del año: ¿se dejan?
+23. B8: la indemnización cuenta años de 365 días ÷ 360 (~1,4 % de más).
 
 **Facturación**
-25. Con el contador: el modo "por cada pago" (factura de anticipo) y el trato de Addi.
-26. Ventas de independientes se facturan; sin cédula se pide; los pagos se registran en Alegra.
+24. Con el contador: el modo "por cada pago" (factura de anticipo) y el trato de Addi.
+25. Ventas de independientes se facturan; sin cédula se pide; los pagos se registran en Alegra.

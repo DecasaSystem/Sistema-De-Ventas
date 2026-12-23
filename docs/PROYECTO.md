@@ -452,6 +452,32 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     entregas" → Recibir (`POST /caja/recibir-efectivo`): entra como ingreso a su caja y queda una fila en
     `efectivo_entregas_recibido`. Ese ingreso no se anula. La persona ve lo que lleva en Mis entregas
     (`GET /mi-efectivo-de-entregas`).
+  - **El efectivo de quien se vuelve independiente se queda en su tienda** (usuario, 2026-12-22).
+    `usuarios.independiente_desde` se pone solo al marcarlo (`Usuario::booted`) y se borra al
+    desmarcarlo: solo lo cobrado **desde ese momento** va a su caja propia. Null = "desde siempre" (los
+    independientes de antes no cambian). Lo usan `CajaController::esDeCajaPropia` y `CajaBitacora::cajaDe`.
+  - **Filtro de días** en la lista (`GET /caja/movimientos?desde=&hasta=`, hasta 1.000 renglones; sin
+    días, los últimos 60 como antes) y **aviso de caja abierta**: `caja:avisar-abiertas` a las 8:00 (días
+    que se abre) avisa a los supervisores y a quien la abrió si una sesión de otro día sigue abierta
+    (`caja_abierta`, grupo "Cambios de plata").
+- **Conciliación bancaria** (usuario, 2026-12-22; Finanzas → Conciliación y Facturación electrónica →
+  Conciliación; la usa quien tiene Finanzas o facturación, `conciliacion.usar`). `ConciliacionController`,
+  `Services/Conciliacion/LeerExtracto` y `CruzarExtracto`, tablas `cuentas_bancarias`,
+  `extractos_bancarios`, `extracto_lineas` y `pagos.cuenta_bancaria_id`.
+  - **Cuentas:** se crean en la pantalla (nombre, tipo banco/datáfono/billetera, últimos dígitos, si
+    recibe transferencias y/o tarjeta). Se cambian cuando cambien.
+  - **Registrar pago** pregunta a qué cuenta entró solo si hay más de una para ese medio
+    (`CuentaDelPago.vue`); con una sola se pone sola (`Pago::creating`). El efectivo nunca lleva cuenta.
+  - **Subir el extracto** (Excel o CSV de cualquier banco): se escogen las columnas (fecha, descripción,
+    referencia, valor o crédito/débito) y quedan recordadas por cuenta. El CSV se lee a mano (el lector de
+    PhpSpreadsheet tomaba "99.000" como 99). Solo se guardan las **entradas**; un renglón repetido de un
+    extracto que se cruza con otro no se guarda dos veces (huella).
+  - **Cruce:** cada entrada busca pagos del mismo valor (± $0,5) de 4 días antes a 2 después, sin
+    traslados de saldo y sin cuenta o con esa misma cuenta. Uno solo → cruzado solo; varios → se sugiere
+    el más cercano y se confirma; ninguno → "Buscar el pago" (por orden o cliente) o "No es de ventas"
+    (con nota). Al cruzar, el pago queda con esa cuenta.
+  - **"No aparecen en el banco":** pagos por transferencia/tarjeta de los días que ya cubre algún
+    extracto de esa cuenta (menos los 2 últimos) que no se cruzaron con nada.
 - **Pasar el saldo a favor a otra orden del mismo cliente** (usuario, 2026-12-22, supervisor,
   `saldo_a_favor.aplicar`). En el detalle de la orden, junto a "Devolver plata": "Pasar a otra orden"
   (`GET /ordenes/{id}/saldo-a-favor/destinos`, `POST /ordenes/{id}/aplicar-saldo`). Son **dos pagos
@@ -483,8 +509,18 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     (botón "Usar 2,5 %"). Las ventas de independientes son ingresos de Decasa.
   - **Pagos:** cada abono lo digita el contador en Alegra como anticipo; "Tomar → Marcar facturado"
     del detalle de la orden = **recibo digitado**, no factura. "Registrar pagos" en Alegra viene
-    apagado. El cruce de anticipos y las notas crédito se hacen a mano en Alegra (la orden que
-    cambió de plata después de facturar sale en "Diferencias").
+    apagado: prendido, al facturar manda cada pago como recibo contra la factura (con su cuenta de
+    Ajustes). Mandar cada abono al entrar no se hizo: la API de Alegra no documenta cómo cruzar después un
+    anticipo con la factura. El cruce de anticipos sigue a mano en Alegra.
+  - **Notas crédito desde el sistema** (usuario, 2026-12-22: "el facturador, desde Diferencias";
+    `Services/Facturacion/HacerNotaCredito`, tabla `notas_credito_electronicas`, `NotaCreditoFactura.vue`).
+    La factura de una orden que se canceló o bajó de valor ofrece "Hacer nota crédito": cancelada → **anular**
+    con las mismas líneas de la factura; bajó → **devolución** por la diferencia, en una línea con el motivo
+    (IVA como en la factura). El facturador puede cambiar el tipo (rebaja, otro) y el valor (hasta lo que
+    falta de la factura). Sigue el modo de las facturas (borrador o DIAN) y la numeración de notas de Ajustes.
+    Hecha, la diferencia queda resuelta por lo que cubre. Sin respuesta de Alegra queda "incierta" y no deja
+    hacer otra (marca `[DECASA-NC-id]` para buscarla allá). Una diferencia hecha a mano en Alegra se sigue
+    anotando como antes.
   - **Nunca dos facturas de lo mismo** (Alegra no tiene idempotencia): `facturas_electronicas.clave`
     única tomada con `lockForUpdate`; la marca `[DECASA-ORDEN-ID]` en las observaciones permite
     adoptar una factura "incierta" si Alegra no respondió; un rechazo de la DIAN deja un borrador que
@@ -1615,6 +1651,21 @@ producciones, bonificaciones), `NominaLiquidador`, `CicloNomina`. Bajo `acceso_n
   firmas. Solo lee: no toca pagos ni la bonificación por producción. Poner quién hizo
   el paso al cerrarlo es **opcional** por ahora (usuario, 2026-11-27): un paso cerrado
   sin nadie no sale en la hoja de nadie. Lo que queda: `docs/PLAN.md` §3.
+
+- **Nómina profesional, primer paso** (usuario, 2026-12-22: "como los ERP profesionales"):
+  - **Desprendible** de cada pago (Historial → "Desprendible", `GET /nomina/pagos/{id}/desprendible`,
+    `Services/Nomina/Desprendible`, PDF `pdf/desprendible_nomina`): devengado y deducciones leídos de lo
+    congelado en el pago, neto, adelantos y lo entregado, con firmas. Si un pago viejo no cuadra, la
+    diferencia sale como "Ajuste de redondeo": el papel nunca dice otra cifra que el pago. En el celular se
+    comparte (WhatsApp, correo) o se descarga (`utils/compartirPdf.js`).
+  - **Certificado laboral** (Gente → "Certificado", `GET /nomina/empleados/{id}/certificado`): con o sin
+    salario (en número y en letras, `NumeroEnLetras`), dirigido a quien se escriba; "labora" o "laboró"
+    según el retiro. El salario mensual = valor del día × 30.
+  - **Ficha completa** (editar en Gente): hasta cuándo va el contrato (si no es indefinido), EPS, fondo de
+    pensión, caja de compensación, ARL, banco, tipo y número de cuenta (columnas `usuarios.nomina_*`). El
+    desprendible muestra la cuenta cortada (··últimos 4).
+  - Falta (`docs/PLAN.md`): nómina electrónica DIAN y archivo PILA (dependen del proveedor y del operador
+    que diga el contador), aviso de contratos por vencer.
 
 ### 6.14 Encargos (herramientas a cargo)
 `EncargoController`, `RevisionEncargos`. Qué herramientas/equipos tiene cada

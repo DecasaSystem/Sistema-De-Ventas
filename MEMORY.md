@@ -404,6 +404,24 @@ escribiendo precios (Fase 1b).
   cuenta el efectivo de la entrega directa que registra un vendedor (queda a su cargo hasta pasarlo a la caja); el
   ingreso del efectivo recibido no se anula. **Trampa:** en un script de node, `s.replace(a, b)` con `b` que trae
   `$'` o `$&` mete texto de más (pasó con `'$' + …`): usar `s.replace(a, () => b)`.
+- **Fase 3, segunda tanda** (usuario, 2026-12-22: "hazme las preguntas que necesites y sigue", **sin subir**, trae **4
+  migraciones** que solo agregan: `2026_12_25_000004_independiente_desde_en_usuarios`, `000005_conciliacion_bancaria`,
+  `000006_notas_credito_electronicas`, `000007_ficha_de_nomina_en_usuarios`). Detalle en `docs/PROYECTO.md` §6.4 y §6.13.
+  Decisiones del usuario: el **efectivo viejo de quien se vuelve independiente se queda en la tienda donde entró** (solo lo
+  cobrado desde que se marca va a su caja); **conciliación subiendo el extracto y cruzando**; **cuentas bancarias que se
+  escogen en la pantalla** ("por si cambian"); concilia **quien tiene Finanzas o facturación**; en Registrar pago se pregunta
+  la cuenta **solo si hay más de una**; **notas crédito desde el sistema, las hace el facturador desde Diferencias**; los
+  recibos de caja son el interruptor "Registrar pagos" que ya existía (el usuario pensaba que solo registraba "cuando la
+  orden ya está pagada completa"; en realidad manda los pagos al facturar, contra la factura). Nómina: "convertirlo en un
+  apartado profesional como los ERP", escogió las 4 partes (desprendibles y certificados, PILA, nómina electrónica DIAN,
+  ficha completa) y no sabe el proveedor ni el operador: hechos desprendible, certificado y ficha; DIAN y PILA esperan al
+  contador. Por defecto mío (**falta confirmar**): el aviso de caja abierta sale a las 8:00 a supervisores y a quien la abrió;
+  cruce con ventana de 4 días antes a 2 después y ± $0,5, solo entradas, automático si hay un solo pago; "no aparecen en el
+  banco" mira los días que cubre algún extracto menos los 2 últimos; quien deja de ser independiente vuelve a tener todo en
+  la tienda; la nota de una orden que bajó propone "devolución" por la diferencia y la de una cancelada "anular"; el
+  certificado calcula el salario como valor del día × 30; el desprendible muestra la cuenta cortada. No probado contra Alegra
+  real (respuesta de `POST /credit-notes`, CUDE y numeración de notas). El selector de cuenta no está en el anticipo de
+  Nueva orden ni en la entrega.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,
