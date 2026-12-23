@@ -566,7 +566,7 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
 - **Programación de producción** (usuario, 2026-12-23: "producir programado… en ese día, en esa semana… a quién
-  se lo van a asignar… el mismo formulario", **sin subir**, trae **migración** `2026_12_26_000001_programacion_de_produccion`,
+  se lo van a asignar… el mismo formulario", **subido a `develop`** ese día (c379142d), no a `main`, trae **migración** `2026_12_26_000001_programacion_de_produccion`,
   solo agrega). Producir → "Programar": la misma hoja dentro de una programación de un día o una semana; Producción →
   Programación para verla, cambiarla, arrancarla o imprimirla. Detalle en `docs/PROYECTO.md` §6.8. Por defecto mío (**falta
   confirmar**): la pieza se crea al programar, así la **tela y los materiales quedan apartados desde ese día**; arranca sola
