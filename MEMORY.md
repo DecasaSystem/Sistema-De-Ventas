@@ -455,7 +455,7 @@ escribiendo precios (Fase 1b).
 - **Regla:** nada nuevo con "Decasa", sus tiendas, sus ciudades o sus muebles escrito en el código: va en la base
   (`empresas`, `configuracion`, plantillas) y el código lee la empresa con `EmpresaActual`. Un registro nuevo de una tabla
   con `empresa_id` la recibe solo (`DeLaEmpresa`). Lo que es del programa dice SODEGE.
-- **Paso 1 hecho el 2026-12-23, subido a `develop`** ese día (51ee7e36), no a `main`,, trae **migración** `2026_12_27_000001_empresas` (crea `empresas` con Decasa
+- **Paso 1 hecho el 2026-12-23, subido a `develop`** ese día (51ee7e36), no a `main`, trae **migración** `2026_12_27_000001_empresas` (crea `empresas` con Decasa
   como la 1 y agrega `usuarios.empresa_id` y `tiendas.empresa_id`, todos en la 1; solo agrega). Detalle en
   `docs/PROYECTO.md` §6.20; lo que sigue en `docs/PLAN.md`, Fase 5. A Decasa no le cambia nada salvo el encabezado del
   catálogo público ("Muebles y Decoración" en vez de "Muebles") y el respaldo, que dice "de SODEGE". **Trampas:** las marcas
