@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import { nombreEmpresa } from '@/utils/textosNegocio'
 import { listasEmbudo, MOTIVOS_FABRICA } from '@/utils/listasEmbudo'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -148,7 +149,7 @@ const mensajeWhatsapp = computed(() => {
   })
 
   const partes = [
-    `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de Decasa.`,
+    `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de ${nombreEmpresa()}.`,
     '',
     ...lineas,
     ...(Number(c.costo_envio) > 0 ? [`• Flete (envío) — ${pesos(c.costo_envio)}`] : []),

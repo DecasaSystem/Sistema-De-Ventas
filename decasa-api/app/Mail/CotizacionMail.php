@@ -107,7 +107,7 @@ class CotizacionMail extends Mailable
 
             $firmaCliente  = $this->urlToBase64($orden->firma_url);
             $firmaVendedor = $this->urlToBase64($orden->vendedor?->firma_url);
-            $logoBase64    = $this->avifToPngBase64(public_path('img/logo.avif'));
+            $logoBase64    = \App\Support\EmpresaActual::logoParaPdf();
 
             // Sin bocetos: mismo PDF de una hoja que se imprime en la tienda,
             // y con el mismo ajuste de tamaño — si acá se generara aparte, al

@@ -681,6 +681,11 @@ class AnexoGarantiaController extends Controller
         }
 
         return response()->json([
+            // Con qué empresa firma (Fase 5): la de quien mandó el enlace.
+            'empresa' => \App\Support\EmpresaActual::paraLaApp(
+                \App\Support\Esquema::columna('usuarios', 'empresa_id') && $anexo->vendedor_id
+                    ? \App\Models\Usuario::whereKey($anexo->vendedor_id)->value('empresa_id') : null
+            ),
             'estado'     => $anexo->estado,
             'modo'       => $anexo->modo,
             'firmado_at' => $anexo->firmado_at,

@@ -16,7 +16,7 @@ import { XMarkIcon, ArrowDownTrayIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
   url:    { type: String, required: true },
-  titulo: { type: String, default: 'Catálogos Decasa' },
+  titulo: { type: String, default: 'Catálogos' },
   nota:   { type: String, default: '' },
 })
 defineEmits(['cerrar'])

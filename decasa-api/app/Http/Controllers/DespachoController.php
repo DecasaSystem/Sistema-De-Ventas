@@ -1931,7 +1931,7 @@ class DespachoController extends Controller
         }
 
         $pdf = \App\Support\TextoPdf::vista('pdf.orden_entrega', $hoja + [
-            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64' => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -1974,7 +1974,7 @@ class DespachoController extends Controller
 
         $pdf = \App\Support\TextoPdf::vista('pdf.ordenes_entrega_ruta', [
             'hojas'      => $hojas,
-            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64' => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -2284,7 +2284,7 @@ class DespachoController extends Controller
             'paradas'     => $paradas,
             // Solo lo que se cobra hoy: en una parcial el saldo espera.
             'totalCobrar' => $paradas->reject(fn ($p) => $p['parcial'])->sum('saldo'),
-            'logoBase64'  => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64'  => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -2337,7 +2337,7 @@ class DespachoController extends Controller
         [$entregados, $devueltos, $pendientes] = $this->lineasDelActa($orden, $item);
 
         $firmaBase64 = $this->urlToBase64($item->firma_recibido_url);
-        $logoBase64  = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logoBase64  = \App\Support\EmpresaActual::logoParaPdf();
 
         // El texto del acta (Gestión → Documentos) que estaba vigente el día de
         // la entrega: lo que firmó quien recibió, aunque después se cambie.

@@ -25,6 +25,7 @@
  */
 
 import { reglasPara } from './reglasComision'
+import { sinNombreEmpresa } from './textosNegocio'
 
 // Sin importar de excelComisiones: ese archivo importa este.
 const n = v => Number(v) || 0
@@ -56,9 +57,9 @@ const MEDIO = {
   otro: 'OTRO', reembolso: 'DEVOLUCIÓN', sin_metodo: 'SIN MEDIO',
 }
 
-/** "Decasa Vía El Edén" → "EL EDÉN": el nombre corto, como las pestañas de ellos. */
+/** "Decasa Vía El Edén" → "EL EDÉN": sin el nombre de la empresa, como las pestañas de ellos. */
 export function nombreCorto(tienda) {
-  return String(tienda ?? 'TIENDA').replace(/^Decasa\s+/i, '').replace(/^V[ií]a\s+/i, '').trim().toUpperCase() || 'TIENDA'
+  return sinNombreEmpresa(String(tienda ?? 'TIENDA')).replace(/^V[ií]a\s+/i, '').trim().toUpperCase() || 'TIENDA'
 }
 
 function nombreDeHoja(base, usadas) {

@@ -112,7 +112,7 @@ final class PlantillasDocumento
             self::ANEXO => [
                 'version'   => AnexoGarantiaTexto::VERSION,
                 'contenido' => [
-                    'titulo'    => AnexoGarantiaTexto::TITULO,
+                    'titulo'    => AnexoGarantiaTexto::titulo(),
                     'secciones' => AnexoGarantiaTexto::secciones(),
                     'checklist' => AnexoGarantiaTexto::checklist(),
                 ],
@@ -134,7 +134,7 @@ final class PlantillasDocumento
                     'firma_recibe'       => 'RECIBE A SATISFACCIÓN',
                     'firma_recibe_ayuda' => 'Nombre y cédula de quien recibe',
                     'firma_entrega'      => 'ENTREGA',
-                    'pie'                => 'Decasa',
+                    'pie'                => EmpresaActual::nombre(),
                     'renglones_blanco'   => 8,
                 ],
             ],
@@ -278,6 +278,17 @@ final class PlantillasDocumento
         });
 
         unset(self::$vigentes[$clave]);
+
+        // Los datos de la empresa también son el nombre con que el programa la
+        // llama (tabla `empresas`, Fase 5): se guardan juntos para que no haya
+        // dos nombres distintos.
+        if ($clave === EsquemasPlantillas::EMPRESA && ($empresa = EmpresaActual::get())) {
+            $empresa->update([
+                'nombre'          => mb_substr(trim((string) ($contenido['nombre'] ?? '')) ?: $empresa->nombre, 0, 80),
+                'nombre_completo' => mb_substr(trim((string) ($contenido['nombre_completo'] ?? '')), 0, 160) ?: null,
+            ]);
+            EmpresaActual::olvidar();
+        }
 
         return $fila;
     }

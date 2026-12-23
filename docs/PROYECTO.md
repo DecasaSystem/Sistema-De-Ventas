@@ -2155,6 +2155,50 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
   `utils/textosNegocio.js` (`useTextosNegocio`, `rellenar`; fábrica de respaldo copiada
   de `EsquemasPlantillas`: si cambia allá, cambiarla aquí).
 
+### 6.20 Empresas: SODEGE para varias empresas (Fase 5)
+
+**SODEGE es el programa; Decasa es la empresa 1** (usuario, 2026-12-23: "quiero que usen SODEGE y
+venderlo o alquilarlo a varias empresas… no tiene que haber datos predeterminados en el código de una
+empresa en particular"). El camino es **una sola instalación y una sola base** para todas (como Trello),
+con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `docs/PLAN.md`, Fase 5.
+
+**Paso 1, la empresa como dato (2026-12-23)** — migración `2026_12_27_000001_empresas`, solo agrega:
+- Tabla `empresas` (`Models\Empresa`): `nombre`, `nombre_completo`, `slug`, `descripcion` (a qué se
+  dedica: lo lee el asistente de IA), `logo` (ruta dentro de `public/` o enlace https) y `activa`. La
+  migración deja a Decasa como la 1 con lo que el código traía escrito (o con lo guardado en
+  Gestión → Documentos → Datos de la empresa), logo `img/logo.avif`.
+- `usuarios.empresa_id` y `tiendas.empresa_id`, todos en la 1. Lo nuevo la recibe solo
+  (`Models\Concerns\DeLaEmpresa`: la de quien lo crea o, sin sesión, la primera). `empresa_id` no
+  está en `$fillable`: no se escoge desde afuera. **Todavía no filtra consultas** (ver PLAN).
+- `Support\EmpresaActual`: con sesión, la empresa de la persona; sin sesión (catálogo público, firma,
+  tareas de la noche) la primera activa. `nombre()`, `nombreCompleto()`, `descripcion()`,
+  `sinNombreDeEmpresa('Decasa Norte')` → "Norte", `logoParaPdf()` (data URI para DomPDF, recordado
+  por petición), `paraLaApp(?empresaId)`. Sin la tabla, un nombre neutro (`SIN_NOMBRE` = "Mi empresa").
+  Se olvida en `CachesDePeticion`.
+- **Lo que salía con "Decasa" escrito en el código ahora sale de la empresa:** la fábrica de "Datos
+  de la empresa" (`EsquemasPlantillas`), el pie de la orden de entrega, el título y la pregunta del
+  anexo de garantías (`AnexoGarantiaTexto::titulo()`, ya no la constante `TITULO`), el logo de los 11
+  PDF y correos que lo pintan, el nombre en la hoja de ruta y el surtido, el asistente de IA ("Eres el
+  asistente de negocios de {empresa} ({a qué se dedica})"; los ejemplos de tiendas con y sin meta
+  quedaron sin nombres) y el cotizador de costos (`BomBuilder`). Para Decasa todo dice lo mismo.
+- Guardar "Datos de la empresa" en Gestión → Documentos pone al día también `empresas.nombre` y
+  `nombre_completo` (`PlantillasDocumento::guardar`): un solo nombre.
+- `/auth/me` y el login mandan `empresa` (`id`, `nombre`, `nombre_completo`, `logo_url`). Las páginas
+  públicas también: el catálogo (`/catalogo/:seccion`, `/c`, `/c/:slug`) y la firma del cliente (la
+  empresa de quien mandó el enlace).
+- En la app: `utils/textosNegocio.js` toma el nombre de la sesión guardada mientras cargan los textos
+  y trae `nombreEmpresa()` y `sinNombreEmpresa(tienda)` (las etiquetas cortas de tienda de Inventario,
+  Promociones, Finanzas y los Excel de Bonificaciones ya no quitan "Decasa " a mano). Asistente,
+  mensaje de la orden de compra y de la cotización, catálogo público (encabezado "Decasa · Muebles y
+  Decoración": antes decía solo "Muebles"), portada de catálogos y firma del anexo usan la empresa.
+  Lo que es del programa dice SODEGE: el creador de los Excel, el respaldo de la base ("todas las
+  empresas") y "usuario que ya tenga cuenta en SODEGE" de Perfil.
+- **No se tocó a propósito:** las marcas de Alegra (`[DECASA-ORDEN-…]`, `DECASA-PAGO`, `DECASA-NC`:
+  `EmitirFactura` busca por ellas antes de crear otra factura; cambiarlas crearía facturas dobles), la
+  etiqueta `[DECASA]` de los logs (la usan para buscar en Render) y las zonas de numeración Armenia /
+  Pereira de `OrdenController::GRUPOS_SECUENCIA` (toca numeración: paso aparte).
+- Pruebas en `EmpresaComoDatoTest`.
+
 ---
 
 ## 7. Usuarios, roles y permisos

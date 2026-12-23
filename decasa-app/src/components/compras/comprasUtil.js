@@ -1,5 +1,7 @@
 // Lo que comparten las pantallas del ciclo de compras (2026-12-22).
 
+import { nombreEmpresa } from '@/utils/textosNegocio'
+
 export const ESTADOS_OC = {
   por_aprobar: { texto: 'Por aprobar',      clase: 'bg-amber-100 text-amber-800' },
   aprobada:    { texto: 'Esperando',        clase: 'bg-blue-100 text-blue-700' },
@@ -40,7 +42,7 @@ export function cantidadDeTexto(texto) {
 export function textoParaProveedor(oc) {
   const lineas = oc.items.map(i => `• ${cantidad(i.cantidad)} ${i.unidad || 'und'} de ${i.descripcion}` + (i.precio ? ` a ${pesos(i.precio)}` : ''))
   return [
-    `Buen día${oc.proveedor ? ', ' + oc.proveedor : ''}. Le enviamos la orden de compra ${oc.referencia} de Decasa:`,
+    `Buen día${oc.proveedor ? ', ' + oc.proveedor : ''}. Le enviamos la orden de compra ${oc.referencia} de ${nombreEmpresa()}:`,
     '',
     ...lineas,
     '',

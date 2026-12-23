@@ -446,6 +446,23 @@ escribiendo precios (Fase 1b).
   borrador que se sigue conserva su chat; las vistas no traen datos personales del cliente. Las vistas **no se probaron en
   MySQL** (aquí no hay): revisar el log `[vistas-bi]` el día que se suba. El repo de los agentes no cambió.
 
+### SODEGE para varias empresas (usuario, 2026-12-23, Fase 5)
+- **SODEGE es el programa; Decasa es la empresa 1.** Se va a vender o alquilar a varias empresas **en una sola
+  instalación y una sola base** ("no creo que Trello tenga un servidor por empresa"). No es para ya, pero se va
+  preparando el camino. "Que sea personalizable y las empresas vayan metiendo las funciones que necesiten; **no tiene
+  que haber datos predeterminados en el código de una empresa en particular**." Campos personalizados, API pública y
+  webhooks: no por ahora. **La contabilidad se queda en Alegra** (contestó la pregunta 1 de `PLAN.md` §6).
+- **Regla:** nada nuevo con "Decasa", sus tiendas, sus ciudades o sus muebles escrito en el código: va en la base
+  (`empresas`, `configuracion`, plantillas) y el código lee la empresa con `EmpresaActual`. Un registro nuevo de una tabla
+  con `empresa_id` la recibe solo (`DeLaEmpresa`). Lo que es del programa dice SODEGE.
+- **Paso 1 hecho el 2026-12-23, sin subir**, trae **migración** `2026_12_27_000001_empresas` (crea `empresas` con Decasa
+  como la 1 y agrega `usuarios.empresa_id` y `tiendas.empresa_id`, todos en la 1; solo agrega). Detalle en
+  `docs/PROYECTO.md` §6.20; lo que sigue en `docs/PLAN.md`, Fase 5. A Decasa no le cambia nada salvo el encabezado del
+  catálogo público ("Muebles y Decoración" en vez de "Muebles") y el respaldo, que dice "de SODEGE". **Trampas:** las marcas
+  `DECASA-…` de Alegra no se cambian (facturas dobles); `AnexoGarantiaTexto::TITULO` ya no existe (es `titulo()`);
+  `empresa_id` no va en `$fillable`. Por defecto mío (**falta confirmar**): sin sesión vale la primera empresa activa;
+  el creador de los Excel dice SODEGE.
+
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,
   Addi u "otro" lo hacen perder. Tarjeta y Addi cobran franquicia (5,5 %) y no

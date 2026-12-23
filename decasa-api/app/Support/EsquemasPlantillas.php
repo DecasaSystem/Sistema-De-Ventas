@@ -55,9 +55,9 @@ final class EsquemasPlantillas
                 'datos'       => [],
                 'aviso'       => null,
                 'campos'      => [
-                    self::campo('nombre', 'texto', 'Nombre corto', 'Decasa', max: 60, requerido: true,
+                    self::campo('nombre', 'texto', 'Nombre corto', EmpresaActual::nombre(), max: 60, requerido: true,
                         ayuda: 'El que va en los asuntos de correo y los pies de página.'),
-                    self::campo('nombre_completo', 'texto', 'Nombre completo', 'Decasa Muebles y Decoración', max: 120, requerido: true,
+                    self::campo('nombre_completo', 'texto', 'Nombre completo', EmpresaActual::nombreCompleto(), max: 120, requerido: true,
                         ayuda: 'El que va en los encabezados de los documentos y en los saludos.'),
                     self::campo('nit', 'texto', 'NIT', '', max: 30),
                     self::campo('direccion', 'texto', 'Dirección principal', '', max: 150),

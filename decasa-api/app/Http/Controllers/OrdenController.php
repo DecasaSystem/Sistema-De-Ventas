@@ -4624,7 +4624,7 @@ class OrdenController extends Controller
         $firmaVendedor = $this->urlToBase64($orden->vendedor?->firma_url);
 
         // Logo: leer AVIF y convertir a PNG base64 para DomPDF
-        $logoBase64 = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logoBase64 = \App\Support\EmpresaActual::logoParaPdf();
 
         // Los bocetos ya no van en el PDF: la orden se imprime y cada boceto
         // se llevaba media hoja. Se consultan en el detalle de la orden, que es

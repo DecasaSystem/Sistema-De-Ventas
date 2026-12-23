@@ -9,7 +9,7 @@
  * para cargar otro texto, el padre le cambia la `key`.
  */
 import { ref, watch } from 'vue'
-import { rellenar } from '@/utils/textosNegocio'
+import { rellenar, useTextosNegocio } from '@/utils/textosNegocio'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
@@ -38,10 +38,15 @@ watch(f, () => {
 
 // Con qué se ve el ejemplo de cada dato.
 const EJEMPLO = {
-  cliente: 'Ana', asesor: 'Laura Gómez', empresa: 'Decasa', empresa_completo: 'Decasa Muebles y Decoración',
+  cliente: 'Ana', asesor: 'Laura Gómez',
   referencia: 'A-1520', enlace: 'https://…/firmar/abc123', valida_hasta: '30/10/2026',
 }
-const ejemplo = (t) => rellenar(t, Object.fromEntries(props.datos.map(d => [d, EJEMPLO[d] ?? d])))
+// El nombre de la empresa es el de esta empresa (Fase 5: el código no trae ninguno).
+const textos = useTextosNegocio()
+const ejemplo = (t) => {
+  const datos = { ...EJEMPLO, empresa: textos.empresa.nombre, empresa_completo: textos.empresa.nombre_completo }
+  return rellenar(t, Object.fromEntries(props.datos.map(d => [d, datos[d] ?? d])))
+}
 const usaDatos = (c) => props.datos.length && ['texto', 'multilinea', 'parrafos'].includes(c.tipo)
 
 const refs = {}

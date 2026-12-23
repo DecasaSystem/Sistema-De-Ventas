@@ -586,7 +586,7 @@ class AnexoGarantiaTest extends TestCase
 
         // El cliente sigue viendo lo que se le mandó, y lo firma con eso.
         $this->getJson("/api/public/anexos/{$token}")->assertOk()
-            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::TITULO);
+            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::titulo());
         $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas())->assertOk();
 
         // El PDF de ese anexo sale con el texto que firmó, no con el de hoy.
@@ -596,7 +596,7 @@ class AnexoGarantiaTest extends TestCase
         // El PDF pone set_time_limit(120): en la suite completa (un solo
         // proceso) cortaba las pruebas que vienen después.
         set_time_limit(0);
-        $this->assertSame(\App\Support\AnexoGarantiaTexto::TITULO, $texto['titulo']);
+        $this->assertSame(\App\Support\AnexoGarantiaTexto::titulo(), $texto['titulo']);
         $this->assertCount(count(\App\Support\AnexoGarantiaTexto::secciones()), $texto['secciones']);
 
         // El historial dice cuántos firmaron con cada versión.
@@ -640,7 +640,7 @@ class AnexoGarantiaTest extends TestCase
 
         $this->assertSame(\App\Support\AnexoGarantiaTexto::VERSION, AnexoGarantia::find($id)->version);
         $this->getJson("/api/public/anexos/{$token}")->assertOk()
-            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::TITULO);
+            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::titulo());
     }
 
     // ── La orden viaja con el enlace (2026-10-28) ────────────────────────────
@@ -884,7 +884,7 @@ class AnexoGarantiaTest extends TestCase
         $this->assertNull(AnexoGarantia::find($id)->plantilla);
         $this->getJson("/api/public/anexos/{$token}")->assertOk()
             ->assertJsonPath('restauracion', false)
-            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::TITULO);
+            ->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::titulo());
     }
 
     public function test_si_la_restauracion_pasa_a_llevar_productos_el_anexo_ya_no_sirve(): void
@@ -924,7 +924,7 @@ class AnexoGarantiaTest extends TestCase
         [, $tokenR] = $this->anexoEnTienda($v, restauracion: true);
         $this->getJson("/api/public/anexos/{$tokenR}")->assertJsonPath('contenido.titulo', 'Refacciones Decasa');
         [, $tokenV] = $this->anexoEnTienda($v, restauracion: false);
-        $this->getJson("/api/public/anexos/{$tokenV}")->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::TITULO);
+        $this->getJson("/api/public/anexos/{$tokenV}")->assertJsonPath('contenido.titulo', \App\Support\AnexoGarantiaTexto::titulo());
     }
 
     // ── Mandarle al cliente la orden, el anexo o los dos (2026-12-04) ───────

@@ -15,7 +15,7 @@
         <tr>
             <td style="width: 35%; vertical-align: middle;">
                 @if(!empty($logoBase64))
-                    <img src="{{ $logoBase64 }}" style="height: 44px; max-width: 170px; object-fit: contain;" alt="Decasa">
+                    <img src="{{ $logoBase64 }}" style="height: 44px; max-width: 170px; object-fit: contain;" alt="{{ \App\Support\EmpresaActual::nombre() }}">
                 @endif
             </td>
             <td style="text-align: right; vertical-align: middle;">

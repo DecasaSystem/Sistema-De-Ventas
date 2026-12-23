@@ -406,7 +406,7 @@ export function soloDe(datos, { tiendaId = null, vendedorId = null } = {}) {
 export async function armarLibroPendientes({ datos, reglas = {}, generadoPor, para = null }) {
   const ExcelJS = (await import('exceljs')).default ?? (await import('exceljs'))
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Decasa'
+  wb.creator = 'SODEGE'
   wb.created = new Date()
   REGLAS = reglas
 

@@ -247,7 +247,7 @@ async function activarPerfilAlternativo() {
     } else {
       const serverMsg = e.response?.data?.errors?.email?.[0] ?? e.response?.data?.message ?? null
       altErr.value = serverMsg
-        ? `Correo o contraseña incorrectos. Usa exactamente el correo y contraseña con los que ese usuario entra a Decasa.`
+        ? `Correo o contraseña incorrectos. Usa exactamente el correo y contraseña con los que ese usuario entra a SODEGE.`
         : 'No se pudo verificar. Revisa correo y contraseña.'
     }
   } finally {
@@ -551,7 +551,7 @@ function rolLabel(usuario) {
 
               <div v-else class="space-y-3">
                 <p class="text-xs text-gray-700 font-medium">Ingresa el correo y contraseña de la otra persona:</p>
-                <p class="text-xs text-gray-500">Debe ser un usuario que ya tenga cuenta en Decasa (creado en el módulo Usuarios).</p>
+                <p class="text-xs text-gray-500">Debe ser un usuario que ya tenga cuenta en SODEGE (creado en el módulo Usuarios).</p>
                 <input
                   v-model="altEmail" type="email"
                   placeholder="Correo con el que esa persona inicia sesión"

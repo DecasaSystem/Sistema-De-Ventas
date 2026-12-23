@@ -308,7 +308,7 @@ function hojaComoLeerlo(wb, ctx) {
 export async function armarLibroComoVa(datos) {
   const ExcelJS = (await import('exceljs')).default ?? (await import('exceljs'))
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Decasa'
+  wb.creator = 'SODEGE'
   wb.created = new Date()
   VIGENTES = datos.reglas ?? null
 

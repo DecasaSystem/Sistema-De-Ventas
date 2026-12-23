@@ -99,11 +99,38 @@ venta, ABC, sin movimiento, entregado a tiempo, cuello de botella y garantías p
 - Avisos de estado al cliente por WhatsApp (el usuario dijo que no por ahora: cuesta en Twilio y
   necesita plantillas aprobadas por Meta).
 
-### Fase 5 — Producto para otras empresas (si el dueño lo decide)
-- Multi-empresa (`empresa_id`, datos y numeraciones por empresa).
-- Quitar palabras de muebles fijas en pantalla (`specsConfig`, textos); plantillas por industria.
-- Campos personalizados, API pública con OpenAPI, webhooks.
-- Contabilidad propia (solo si el mercado lo pide; si no, Alegra es la contabilidad).
+### Fase 5 — SODEGE para varias empresas
+Decidido por el usuario el 2026-12-23: se vende o alquila a varias empresas **en una sola instalación y
+una sola base** (como Trello), "personalizable, que cada empresa vaya metiendo las funciones que necesite,
+sin datos de una empresa en el código". No hay prisa, pero se va preparando el camino. Campos
+personalizados, API pública y webhooks: no por ahora. La contabilidad se queda en Alegra.
+Hecho: paso 1, la empresa como dato (`PROYECTO.md` §6.20). Lo que sigue, en este orden y de a uno:
+- **Zonas de numeración en la base:** `OrdenController::GRUPOS_SECUENCIA` busca las tiendas por nombre
+  ("Decasa Norte"…). Pasarlo a una columna de `tiendas` (o una tabla de series) sin cambiar ningún número
+  (toca numeración: preguntar antes y prueba diferencial).
+- **Logo de la empresa desde Gestión** (subirlo a Cloudinary, `empresas.logo`); hoy el de Decasa es un
+  archivo de `public/`.
+- **Lo que la fábrica trae de muebles, a la base de Decasa:** listas de fabricación (`specsConfig.js`), los
+  anexos de garantías y de restauración (`AnexoGarantiaTexto`, `AnexoRestauracionTexto`), los mensajes de
+  WhatsApp con 🛋️, las reglas del cotizador de costos (comedores y sillas por separado…). Primero guardar
+  lo de Decasa como versión suya y después dejar la fábrica neutra o escogida por industria (plantillas por
+  industria al crear una empresa). Cuidado con los anexos firmados con la versión de fábrica.
+- **`empresa_id` tabla por tabla**, empezando por las que no tienen dueño claro: `configuracion` (la llave
+  pasa a ser empresa + clave), `plantillas_documento`, `modulos`, `roles`, `productos`, `clientes`; después
+  órdenes y todo lo que cuelga de ellas. Cada tabla con su migración que llena la 1.
+- **El filtro (scope global por empresa)** en `DeLaEmpresa`, cuando todas las tablas lo tengan, con una
+  prueba que cree dos empresas y revise que ninguna pantalla ni reporte muestra datos de la otra. Las
+  consultas con `DB::table(...)` (no pasan por el modelo) hay que revisarlas una por una.
+- **Lo que corre sin sesión:** tareas programadas (una vuelta por empresa), la cola, el catálogo público y
+  la firma (el enlace dice de qué empresa es), el respaldo, Reverb (canales por empresa), cachés con la
+  empresa en la llave, carpetas de Cloudinary por empresa, numeraciones y Alegra (token por empresa).
+- **Agentes de chat (Elena):** hoy son de Decasa (otro repo, leen la base directo). Para otra empresa:
+  cada agente con su `empresa_id` y el contrato (`docs/contrato-agentes.md`) filtrando por ella.
+- **Alta de una empresa nueva** (super admin de la plataforma, distinto del super admin de una empresa) y
+  cómo entra cada una (ver §6, preguntas de la Fase 5).
+- **Palabras de muebles en pantalla** (Telas, Restauración, Taller, Ebanista, Mueble: cientos de textos):
+  nombres por empresa, empezando por lo que se ve en el menú (ya se puede con Gestión → Módulos).
+- Contabilidad propia: solo si el mercado la pide (decisión del usuario: se queda en Alegra).
 
 ### Arquitectura (cada vez que se toque el código, sin reescribir en bloque)
 - Sacar a una Acción + `FormRequest` el método grande que se toque; `Policy` por modelo.
@@ -256,8 +283,10 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 `MEMORY.md` §2.
 
 **Negocio en general**
-1. ¿La contabilidad oficial se queda en Alegra o el sistema debe tener la suya?
-2. ¿Se quiere vender el sistema a otras empresas? (cambia la Fase 5 y el orden de lo demás).
+1. Fase 5: ¿cómo entra cada empresa? ¿Todas por la misma dirección y el correo dice de qué empresa es
+   (recomendado), o cada una con la suya (decasa.sodege.com)?
+2. Fase 5: ¿quién da de alta una empresa nueva: solo el dueño de SODEGE, o se puede registrar sola (con
+   prueba gratis)? ¿Se vende (pago único) o se alquila (pago mensual)?
 3. ¿Con qué costo se valoran los muebles fabricados (estimado de la ficha o real del taller) y los
    importados (última compra o promedio)?
 

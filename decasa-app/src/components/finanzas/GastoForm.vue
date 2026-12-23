@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import { sinNombreEmpresa } from '@/utils/textosNegocio'
 // Registrar un gasto en diez segundos, desde el celular: el monto primero,
 // la categoría en un toque, y lo demás solo si hace falta. Sirve también para
 // pagar un periodo de una plantilla (llega en `obligacion`).
@@ -192,7 +193,7 @@ async function guardar() {
               </button>
               <button v-for="t in tiendas" :key="t.id" type="button" @click="form.tienda_id = t.id"
                 :class="['rounded-full text-xs font-semibold px-2.5 py-1.5 border', form.tienda_id === t.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200']">
-                {{ t.nombre.replace('Decasa ', '') }}
+                {{ sinNombreEmpresa(t.nombre) }}
               </button>
             </div>
           </div>

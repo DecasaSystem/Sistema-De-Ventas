@@ -344,7 +344,7 @@ onMounted(cargar)
       <div class="divide-y divide-gray-100">
         <AjusteInterruptor v-model="r.iva_en_restauraciones" titulo="Las restauraciones llevan IVA" />
         <AjusteInterruptor v-model="r.registrar_pagos" titulo="Registrar en Alegra los pagos del cliente"
-          aviso="Déjelo apagado: en Decasa cada pago se digita en Alegra como recibo (anticipo de clientes) al entrar y se cruza al facturar. Prenderlo registraría cada pago otra vez y la caja de Alegra quedaría doble." />
+          aviso="Déjelo apagado si cada pago se digita en Alegra como recibo (anticipo de clientes) al entrar y se cruza al facturar: prenderlo registraría cada pago otra vez y la caja de Alegra quedaría doble." />
         <div v-if="r.registrar_pagos" class="py-3">
           <p :class="ETIQUETA">Fecha con que va cada pago a Alegra</p>
           <div class="flex bg-gray-100 rounded-xl p-1 gap-1">

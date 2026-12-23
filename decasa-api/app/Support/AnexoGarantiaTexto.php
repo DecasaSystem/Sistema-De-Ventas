@@ -17,7 +17,14 @@ final class AnexoGarantiaTexto
 {
     public const VERSION = '2026-12';
 
-    public const TITULO = 'Garantías e instructivo de uso de los productos adquiridos en Decasa Muebles y Decoración';
+    /**
+     * El nombre de la empresa sale de la empresa (Fase 5): para Decasa el título
+     * es el mismo de siempre ("… adquiridos en Decasa Muebles y Decoración").
+     */
+    public static function titulo(): string
+    {
+        return 'Garantías e instructivo de uso de los productos adquiridos en ' . EmpresaActual::nombreCompleto();
+    }
 
     /** @return array<int,array{id:string,titulo:string,parrafos:array<int,string>}> */
     public static function secciones(): array
@@ -121,7 +128,7 @@ final class AnexoGarantiaTexto
     public static function checklist(): array
     {
         return [
-            ['id' => 'proceso_garantias', 'pregunta' => '¿Le quedó claro cómo es el proceso de garantías de Decasa Muebles y Decoración?'],
+            ['id' => 'proceso_garantias', 'pregunta' => '¿Le quedó claro cómo es el proceso de garantías de ' . EmpresaActual::nombreCompleto() . '?'],
             ['id' => 'cobertura',         'pregunta' => '¿Fue informado sobre las especificaciones que cubre la garantía?'],
             ['id' => 'garantia_espuma',   'pregunta' => '¿Tuvo información sobre el tiempo de garantía de la espuma?'],
             ['id' => 'entregas',          'pregunta' => '¿Recibió información sobre los tiempos de entrega, condiciones y transporte?'],

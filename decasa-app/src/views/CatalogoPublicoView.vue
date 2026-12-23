@@ -25,6 +25,14 @@ const router = useRouter()
 
 const seccion   = ref('')
 const productos = ref([])
+// La empresa dueña del catálogo: la manda el servidor (Fase 5, el código no
+// trae el nombre de ninguna). "Muebles y Decoración" sale de quitarle el nombre
+// corto al completo.
+const empresa = ref({ nombre: '', nombre_completo: '' })
+const empresaResto = computed(() => {
+  const { nombre, nombre_completo: completo } = empresa.value
+  return completo && completo !== nombre ? completo.replace(nombre, '').trim() : ''
+})
 const cargando  = ref(true)
 const noExiste  = ref(false)
 
@@ -48,7 +56,8 @@ onMounted(async () => {
     const { data } = await api.get(`/catalogo/${encodeURIComponent(route.params.seccion)}`)
     seccion.value   = data.seccion
     productos.value = data.productos ?? []
-    document.title  = `${data.seccion} — Decasa`
+    if (data.empresa) empresa.value = data.empresa
+    document.title  = `${data.seccion} — ${empresa.value.nombre}`
   } catch {
     noExiste.value = true
   } finally {
@@ -133,10 +142,10 @@ async function descargarActual() {
           {{ seccion }}
         </button>
         <div v-else class="flex flex-col sm:flex-row sm:items-baseline sm:gap-3 leading-none">
-          <span class="titulo text-[22px] sm:text-[28px] font-semibold">Decasa</span>
-          <span class="text-[10px] sm:text-[11px] tracking-[0.24em] uppercase text-[#6E6158] mt-0.5 sm:mt-0">Muebles</span>
+          <span class="titulo text-[22px] sm:text-[28px] font-semibold">{{ empresa.nombre }}</span>
+          <span v-if="empresaResto" class="text-[10px] sm:text-[11px] tracking-[0.24em] uppercase text-[#6E6158] mt-0.5 sm:mt-0">{{ empresaResto }}</span>
         </div>
-        <span v-if="abierto" class="titulo text-xl font-semibold">Decasa</span>
+        <span v-if="abierto" class="titulo text-xl font-semibold">{{ empresa.nombre }}</span>
         <span v-else class="text-xs font-semibold text-[#6E6158] border border-[#D9CCBA] rounded-full px-3 py-1.5">Catálogo</span>
       </div>
     </header>
@@ -260,7 +269,7 @@ async function descargarActual() {
       </div>
 
       <footer class="mt-12 mx-5 sm:mx-10 pt-9 border-t border-[#E4DACB] flex flex-col sm:flex-row items-center sm:justify-between gap-3.5 text-center sm:text-right">
-        <span class="titulo text-lg sm:text-xl font-semibold">Decasa · Muebles</span>
+        <span class="titulo text-lg sm:text-xl font-semibold">{{ empresa.nombre }}<template v-if="empresaResto"> · {{ empresaResto }}</template></span>
         <p class="text-xs sm:text-[13px] leading-relaxed text-[#6E6158] max-w-xs sm:max-w-md">
           Pregúntale a tu asesor por precios y disponibilidad.
         </p>

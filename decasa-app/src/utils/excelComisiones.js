@@ -1008,7 +1008,7 @@ export async function exportarComisionesExcel(datos) {
 export async function armarLibro(datos) {
   const ExcelJS = (await import('exceljs')).default ?? (await import('exceljs'))
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Decasa'
+  wb.creator = 'SODEGE'
   wb.created = new Date()
 
   const f = datos.filtros

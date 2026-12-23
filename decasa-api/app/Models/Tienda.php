@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 class Tienda extends Model
 {
     use Auditable;
+    use Concerns\DeLaEmpresa;
 
     const UPDATED_AT = null;
 

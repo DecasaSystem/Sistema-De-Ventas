@@ -56,6 +56,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import { piezasPorJuego, enJuegos, precioPieza } from '@/utils/juegos'
 import { crearCola, conReintento } from '@/utils/colaPeticiones'
 import { confirmar } from '@/composables/useConfirmar'
+import { sinNombreEmpresa } from '@/utils/textosNegocio'
 
 // Las telas y medidas de cada tarjeta se piden en fila, de a 4: todas a la vez
 // (hasta 80 por página) hacían que el servidor respondiera 500 a muchas.
@@ -1074,10 +1075,10 @@ const esVistaGlobal   = computed(() => tiendaId.value === 'todas')
 
 /**
  * Nombre de tienda para una etiqueta pequeña: "Decasa Unicentro Pereira" no
- * cabe. Se quita el "Decasa" que llevan todas y no distingue nada.
+ * cabe. Se quita el nombre de la empresa, que llevan todas y no distingue nada.
  */
 function nombreCorto(nombre) {
-  return (nombre ?? '').replace(/^Decasa\s+/i, '').trim() || nombre
+  return sinNombreEmpresa(nombre ?? '') || nombre
 }
 const puedeGestionar  = computed(() =>
   auth.isSupervisor || String(tiendaId.value) === String(auth.usuario?.tienda_default_id)

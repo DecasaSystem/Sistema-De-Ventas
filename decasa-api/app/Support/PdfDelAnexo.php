@@ -37,7 +37,7 @@ class PdfDelAnexo
         set_time_limit(120);
 
         $firma = $this->urlToBase64($anexo->firma_url);
-        $logo  = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logo  = \App\Support\EmpresaActual::logoParaPdf();
         $texto = AnexoGarantiaTexto::delAnexo($anexo);
 
         $pdf = Pdf::loadView('pdf.anexo_garantia', compact('anexo', 'firma', 'logo', 'texto'))->setPaper('letter');
@@ -54,7 +54,7 @@ class PdfDelAnexo
         set_time_limit(120);
 
         $firma = $this->urlToBase64($anexo->firma_url);
-        $logo  = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logo  = \App\Support\EmpresaActual::logoParaPdf();
         $texto = DeclaracionEspeciales::deVersion($anexo->declaracion_version);
 
         // Los bocetos, en JPG y de un tamaño que quepa en la hoja: Cloudinary

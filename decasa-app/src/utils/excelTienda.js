@@ -15,6 +15,7 @@
  * utils/excelListas.
  */
 
+import { sinNombreEmpresa } from './textosNegocio'
 import {
   FORMA, CANAL, VERDE_CLARO, GRIS_TEXTO, AMBAR,
   mesEnPalabras, fecha, pesos, n, titulo, seccion, tabla, fichas, explicar, paraImprimir,
@@ -566,7 +567,7 @@ function nombresDeHoja(personas) {
 export async function armarLibroTienda({ libro, reglas = null, generadoPor }) {
   const ExcelJS = (await import('exceljs')).default ?? (await import('exceljs'))
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Decasa'
+  wb.creator = 'SODEGE'
   wb.created = new Date()
   VIGENTES = reglas
 
@@ -585,14 +586,14 @@ export async function armarLibroTienda({ libro, reglas = null, generadoPor }) {
     tarjetas: jefes.tarjetas, anticipos: jefes.anticipos, restauraciones: jefes.restauraciones, reglas,
     columnaMonto: 'BONIFICACIÓN DEL MES', columnaTotal: 'TOTAL',
     notaCuadro: 'La bonificación del mes de cada uno, menos los anticipos y abonos que se le descuentan si ya está para pagar. El porqué, en las hojas que siguen.',
-    reservadas: [...ctx.hojaDe.values(), ...(libro.tiendas ?? []).map(t => String(t.tienda_nombre).replace(/^Decasa\s+/i, ''))],
+    reservadas: [...ctx.hojaDe.values(), ...(libro.tiendas ?? []).map(t => sinNombreEmpresa(String(t.tienda_nombre)))],
   })
 
   if (libro.es_persona) {
     hojaResumenPersona(wb, ctx)
     const usadas = new Set(['resumen', 'cómo se calcula'])
     for (const t of libro.tiendas) {
-      let hoja = String(t.tienda_nombre).replace(/^Decasa\s+/i, '').replace(/[[\]:*?/\\.]/g, '').slice(0, 28) || 'Tienda'
+      let hoja = sinNombreEmpresa(String(t.tienda_nombre)).replace(/[[\]:*?/\\.]/g, '').slice(0, 28) || 'Tienda'
       while (usadas.has(hoja.toLowerCase())) hoja = hoja.slice(0, 26) + ' 2'
       usadas.add(hoja.toLowerCase())
       const p = t.personas[0]

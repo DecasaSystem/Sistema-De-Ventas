@@ -11,6 +11,7 @@ use Laravel\Sanctum\HasApiTokens;
 class Usuario extends Authenticatable
 {
     use Auditable;
+    use Concerns\DeLaEmpresa;
 
     use HasApiTokens, Notifiable;
 

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { nombreEmpresa } from '@/utils/textosNegocio'
 import DOMPurify from 'dompurify'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { useToast } from '@/composables/useToast'
@@ -623,7 +624,7 @@ function formatearTexto(texto) {
       @pointerdown="onBtnPointerDown"
       @pointermove="onBtnPointerMove"
       @pointerup="onBtnPointerUp"
-      title="Asistente Decasa — arrastra para mover"
+      :title="`Asistente ${nombreEmpresa()} — arrastra para mover`"
     >
       <SparklesSolid class="w-6 h-6" :class="cargando ? 'animate-pulse' : ''" />
       <!-- Llegó la respuesta con el chat cerrado -->
@@ -645,7 +646,7 @@ function formatearTexto(texto) {
             <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-400 rounded-full ring-2 ring-blue-600" />
           </div>
           <div class="flex-1 min-w-0">
-            <p class="font-semibold text-sm leading-tight">Asistente Decasa</p>
+            <p class="font-semibold text-sm leading-tight">Asistente {{ nombreEmpresa() }}</p>
             <p class="text-blue-100 text-xs leading-tight truncate">
               {{ cargando ? fraseCarga : 'Con los datos del sistema, al día' }}
             </p>

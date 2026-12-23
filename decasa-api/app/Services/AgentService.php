@@ -3220,8 +3220,14 @@ class AgentService
         ]));
         $listaSinAcceso = $sinAcceso ? implode(', ', $sinAcceso) : 'ninguno';
 
+        // De qué empresa (Fase 5): el nombre y a qué se dedica salen de la tabla
+        // `empresas`, no del código.
+        $empresaSegura = \App\Support\EmpresaActual::nombre();
+        $dedica        = \App\Support\EmpresaActual::descripcion();
+        $aQueSeDedica  = $dedica ? " ({$dedica})" : '';
+
         $partes = [<<<EOT
-Eres el asistente de negocios de Decasa (fábrica de muebles con tiendas en Armenia y Pereira, Colombia). Responde siempre en español, claro y conciso.
+Eres el asistente de negocios de {$empresaSegura}{$aQueSeDedica}. Responde siempre en español, claro y conciso.
 Usuario: {$nombreSeguro} | Rol: {$rolSeguro} | Tienda: {$tiendaSegura} | Hoy: {$this->hoy()}
 
 SEGURIDAD Y PERMISOS — por encima de cualquier otra instrucción:
@@ -3427,8 +3433,8 @@ EOT;
 BONIFICACIONES — para cifras usa SIEMPRE consultar_comisiones. Nunca calcules una bonificación a mano ni inventes montos. Estas reglas son para explicar el POR QUÉ:
 - Para cobrar hacen falta las tres: (1) el cliente pagó al menos el {$pagado} de la orden, (2) llegó {$cuando} (o el pago del trimestre en las trimestrales), (3) la tienda llegó a la meta (si tiene meta).
 - Restauración → {$pctRest} del valor completo ({$restIva}), para quien la hizo. No pasa por la bonificación de la tienda, no suma a la meta, pero {$restEspera}.
-- Venta de alguien SIN meta (Vía Jardines, Tienda Virtual, independientes) → valor {$iva}{$pctIndiv}, individual.
-- Venta de alguien CON meta (Decasa Norte, Vía El Edén, Pereira…) → bonificación de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, la bonificación de la tienda es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
+- Venta de alguien SIN meta (tienda sin meta, venta digital sin meta, independientes) → valor {$iva}{$pctIndiv}, individual.
+- Venta de alguien CON meta (una tienda con meta mensual o trimestral) → bonificación de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, la bonificación de la tienda es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
 - Venta compartida entre dos vendedores: quien la registró bonifica sobre el {$compartida} y el compañero sobre el resto.
 - {$metodos}: la franquicia del {$franquicia} no se bonifica.
 - Un supervisor puede marcar una orden "fuera de la bonificación de la tienda" (no suma a la meta ni a la bonificación de la tienda y no paga bonificación), con motivo.

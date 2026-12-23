@@ -117,7 +117,7 @@ onMounted(async () => {
     nombre.value  = data.nombre
     descrip.value = data.descripcion || ''
     paginas.value = data.paginas ?? []
-    document.title = `${data.nombre} — Decasa Muebles`
+    document.title = data.empresa?.nombre_completo ? `${data.nombre} — ${data.empresa.nombre_completo}` : data.nombre
 
     // /c/<slug>?hoja=<id>: abre directo en esa hoja (Elena manda así una hoja
     // puntual; también el botón de enlace de cada hoja en Gestión). Va por id y

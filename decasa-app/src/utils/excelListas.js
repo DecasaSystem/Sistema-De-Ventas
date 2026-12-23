@@ -678,7 +678,7 @@ function hojaComoSeCalcula(wb, ctx) {
 export async function armarLibroListas({ porPagar, reglas = {}, generadoPor }) {
   const ExcelJS = (await import('exceljs')).default ?? (await import('exceljs'))
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Decasa'
+  wb.creator = 'SODEGE'
   wb.created = new Date()
   REGLAS = reglas
 
