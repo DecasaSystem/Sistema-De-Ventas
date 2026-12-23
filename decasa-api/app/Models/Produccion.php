@@ -106,6 +106,11 @@ class Produccion extends Model
         'prefabricado_id',
         // A qué fila de Prefabricados vuelve si se mandó a reponer (2026-12-14).
         'para_prefabricado_id',
+        // Programación de producción (2026-12-22): de qué plan es, qué día arranca y
+        // los pasos y quién hace cada uno (se aplican al arrancar).
+        'programacion_id',
+        'programada_para',
+        'plan',
     ];
 
     protected function casts(): array
@@ -118,6 +123,8 @@ class Produccion extends Model
             'depositado_at'     => 'datetime',
             // Orden de producción (2026-12-22): cuándo el taller dijo lo que de verdad gastó.
             'consumo_confirmado_at' => 'datetime',
+            'programada_para'   => 'date',
+            'plan'              => 'array',
         ];
     }
 
@@ -176,6 +183,21 @@ class Produccion extends Model
     public function prefabricado()
     {
         return $this->belongsTo(Prefabricado::class, 'prefabricado_id');
+    }
+
+    /** La programación del taller de la que hace parte (2026-12-22). */
+    public function programacion()
+    {
+        return $this->belongsTo(ProgramacionProduccion::class, 'programacion_id');
+    }
+
+    /** ¿Está programada y todavía no le llega su día (o no ha arrancado)? */
+    public function esperaSuDia(): bool
+    {
+        // `arrancada_at` en el plan: ya le llegó su día (una sin pasos se queda
+        // pendiente como en Producir, pero ya no espera nada).
+        return $this->estado === 'pendiente' && $this->programada_para !== null
+            && is_array($this->plan) && empty($this->plan['arrancada_at']);
     }
 
     public function creador()

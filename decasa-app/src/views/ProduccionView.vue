@@ -35,6 +35,7 @@ import GarantiasPendientes from '@/components/garantias/GarantiasPendientes.vue'
 import RegresarAlTallerModal from '@/components/produccion/RegresarAlTallerModal.vue'
 import OrdenProduccionHoja from '@/components/produccion/OrdenProduccionHoja.vue'
 import SugeridoFabricar from '@/components/produccion/SugeridoFabricar.vue'
+import ProgramacionTaller from '@/components/produccion/ProgramacionTaller.vue'
 import { SPECS_TEMPLATES, resolverCategoria } from '@/constants/specsConfig'
 import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
@@ -181,11 +182,55 @@ const PROCESOS_DISPONIBLES = computed(() => {
 })
 const showProcesos = ref(false)
 const showProducir = ref(false)
+
+// Programación del taller (2026-12-22): el plan por día o semana. Se abre con
+// el botón, con un aviso (?programacion=<id> o =hoy) o desde una pieza que
+// espera su día. "Agregar producto" abre Producir encima, ya en "Programar".
+const showProgramacion = ref(false)
+const enfocarProgramacion = ref(null)
+const recargarProgramacion = ref(0)
+const producirProgramar = ref(null)
+function abrirProgramacion(id = null) {
+  enfocarProgramacion.value = id
+  showProgramacion.value = true
+}
+function programarDesde(datos) {
+  producirInicial.value = null
+  producirProgramar.value = datos
+  showProducir.value = true
+}
+function abrirProducir() {
+  producirInicial.value = null
+  producirProgramar.value = null
+  showProducir.value = true
+}
+function alCrearFabricacion() {
+  recargarProgramacion.value++
+  refrescarEnElSitio()
+}
+const veProgramacion = computed(() => auth.isSupervisor || auth.puedeProduccion || auth.gestionaProduccion)
+// Una pieza programada que espera su día: sale con su fecha en la tarjeta.
+const esperaSuDia = (p) => p.estado === 'pendiente' && !!p.programada_para && !!p.plan && !p.plan.arrancada_at
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+function diaCorto(s) {
+  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number)
+  const f = new Date(y, m - 1, d)
+  return `${DIAS_CORTOS[f.getDay()]} ${d} ${MESES_CORTOS[m - 1]}`
+}
+{
+  const q = route.query.programacion
+  if (q) {
+    abrirProgramacion(q === 'hoy' ? 'hoy' : Number(q))
+    router.replace({ query: {} })
+  }
+}
 // Qué fabricar para la Reserva (Fase 2 paso 4): de la lista se abre Producir ya lleno.
 const showSugerido     = ref(false)
 const producirInicial  = ref(null)
 function producirSugerido(p) {
   showSugerido.value = false
+  producirProgramar.value = null
   producirInicial.value = { productos: [{ id: p.producto_id, nombre: p.producto, categoria: p.categoria }], cantidad: p.sugerido }
   showProducir.value = true
 }
@@ -544,6 +589,11 @@ function openModal(p) {
       .filter(x => x.estado !== 'completado')
       .map(x => ({ tipo_proceso: x.tipo_proceso, orden: x.orden }))
       .sort((a, b) => a.orden - b.orden)
+  } else if (p.plan?.pasos?.length) {
+    // Programada (2026-12-22): los pasos que se escogieron al programarla.
+    pasosSeleccionados.value = [...p.plan.pasos]
+      .sort((a, b) => a.orden - b.orden)
+      .map((x, i) => ({ tipo_proceso: x.tipo_proceso, orden: i + 1 }))
   } else if (!p.orden_item?.es_restauracion) {
     // Sin pasos todavía: los de la plantilla de su tipo de mueble (Gestión →
     // Ajustes → Taller). Se pueden cambiar antes de guardar.
@@ -922,6 +972,16 @@ onUnmounted(() => {
         <Cog6ToothIcon class="w-4 h-4" />
         Procesos
       </button>
+      <!-- El plan del taller por día o semana (2026-12-22) -->
+      <button
+        v-if="veProgramacion"
+        @click="abrirProgramacion('hoy')"
+        class="text-sm text-indigo-700 font-medium px-3 py-1.5 rounded-lg border border-indigo-200 hover:bg-indigo-50 transition-colors flex items-center gap-1"
+        title="Qué se fabrica cada día o semana, cuántos y quién lo hace"
+      >
+        <CalendarDaysIcon class="w-4 h-4" />
+        Programación
+      </button>
       <button
         v-if="auth.gestionaProduccion"
         @click="showSugerido = true"
@@ -932,7 +992,7 @@ onUnmounted(() => {
       </button>
       <button
         v-if="auth.gestionaProduccion"
-        @click="producirInicial = null; showProducir = true"
+        @click="abrirProducir"
         class="text-sm text-white font-medium px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 transition-colors flex items-center gap-1"
         title="Fabricación interna sin orden: al terminar va a la Reserva o a despacho"
       >
@@ -1114,6 +1174,18 @@ onUnmounted(() => {
               />
             </div>
           </div>
+
+          <!-- Programada: arranca sola el día que le toca (2026-12-22) -->
+          <button
+            v-if="esperaSuDia(p)"
+            type="button"
+            @click.stop="abrirProgramacion(p.programacion_id)"
+            class="w-full flex items-center gap-1.5 text-xs bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1 text-left"
+          >
+            <CalendarDaysIcon class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span class="text-indigo-800 font-semibold">Programada: arranca el {{ diaCorto(p.programada_para) }}</span>
+            <span class="ml-auto text-indigo-600 shrink-0">Ver programación</span>
+          </button>
 
           <!-- Quién está haciendo el paso ahora mismo -->
           <div
@@ -1445,11 +1517,23 @@ onUnmounted(() => {
 
   <SugeridoFabricar v-if="showSugerido" @cerrar="showSugerido = false" @producir="producirSugerido" />
 
+  <!-- Programación del taller (2026-12-22). Antes que Producir: "Agregar producto" lo abre encima. -->
+  <ProgramacionTaller
+    :abierta="showProgramacion"
+    :enfocar="enfocarProgramacion"
+    :puede-cambiar="!!auth.gestionaProduccion"
+    :recargar="recargarProgramacion"
+    @cerrar="showProgramacion = false"
+    @agregar="programarDesde"
+    @cambio="refrescarEnElSitio"
+  />
+
   <ProducirModal
     :show="showProducir"
     :inicial="producirInicial"
+    :programar="producirProgramar"
     @close="showProducir = false"
-    @creada="refrescarEnElSitio"
+    @creada="alCrearFabricacion"
   />
 </template>
 

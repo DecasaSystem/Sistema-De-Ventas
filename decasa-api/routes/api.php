@@ -867,6 +867,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/produccion',        [ProduccionController::class, 'index']);
     // Fabricar contra stock: crea una producción para la Reserva de Fábrica.
     Route::post('/produccion/producir', [ProduccionController::class, 'producir']);
+    // Programación de producción (2026-12-22): el plan del taller por día o semana.
+    // Se programa desde Producir (`programar`); aquí se ve, se mueve y se arranca.
+    Route::get('/produccion/programaciones',                  [\App\Http\Controllers\ProgramacionProduccionController::class, 'index']);
+    Route::get('/produccion/programaciones/{id}',             [\App\Http\Controllers\ProgramacionProduccionController::class, 'show'])->whereNumber('id');
+    Route::patch('/produccion/programaciones/{id}',           [\App\Http\Controllers\ProgramacionProduccionController::class, 'update'])->whereNumber('id');
+    Route::delete('/produccion/programaciones/{id}',          [\App\Http\Controllers\ProgramacionProduccionController::class, 'destroy'])->whereNumber('id');
+    Route::post('/produccion/programaciones/{id}/arrancar',   [\App\Http\Controllers\ProgramacionProduccionController::class, 'arrancarTodo'])->whereNumber('id');
+    Route::get('/produccion/programaciones/{id}/pdf',         [\App\Http\Controllers\ProgramacionProduccionController::class, 'pdf'])->whereNumber('id');
+    Route::post('/produccion/{id}/arrancar-programada',       [\App\Http\Controllers\ProgramacionProduccionController::class, 'arrancarPieza'])->whereNumber('id');
+    Route::patch('/produccion/{id}/programa',                 [\App\Http\Controllers\ProgramacionProduccionController::class, 'cambiarPieza'])->whereNumber('id');
     Route::patch('/produccion/{id}', [ProduccionController::class, 'update'])->whereNumber('id');
     // Cancelado que el cliente vuelve a querer, y cancelado que sale de la orden (2026-11-17).
     Route::post('/produccion/{id}/descancelar',        [ProduccionController::class, 'descancelar'])->whereNumber('id');

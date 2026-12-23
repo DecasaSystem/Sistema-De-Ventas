@@ -278,3 +278,21 @@ Schedule::command('caja:avisar-abiertas')
     ->name('caja-avisar-abiertas')
     ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
     ->withoutOverlapping();
+
+// Programación de producción (2026-12-22): lo programado arranca solo el día que
+// le toca (pasos, trabajadores asignados y avisos). Cada hora de 6 a. m. a 6 p. m.
+// para que, si el servidor estuvo caído, se ponga al día en la siguiente; no de
+// noche, para no mandarle avisos al taller a medianoche. Corre también los días
+// cerrados: si alguien lo programó para ese día, dijo "programar igual".
+Schedule::command('produccion:arrancar-programadas')
+    ->hourlyAt(5)
+    ->between('6:00', '18:00')
+    ->timezone('America/Bogota')
+    ->name('produccion-arrancar-programadas')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('produccion'))
+    ->withoutOverlapping(30);
+
+Artisan::command('produccion:arrancar-programadas', function () {
+    $n = \App\Services\Produccion\ProgramacionDelTaller::arrancarLasDeHoy();
+    $this->info($n ? "Arrancaron $n piezas programadas." : 'No había piezas programadas para hoy.');
+})->purpose('Arranca en el taller lo programado para hoy (o antes) que siga esperando');

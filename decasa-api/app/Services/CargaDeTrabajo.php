@@ -380,8 +380,10 @@ class CargaDeTrabajo
             ] : null,
             'fecha_compromiso' => $fechaCompromiso,
             'dias_restantes'   => $fechaCompromiso ? $this->diasEntre($this->hoy, $fechaCompromiso) : null,
-            // Cuánto lleva esperando a que alguien la arranque.
-            'dias_esperando'   => $etapa === 'sin_arrancar' && $fechaInicio ? max(0, $this->diasEntre($fechaInicio, $this->hoy)) : null,
+            // Cuánto lleva esperando a que alguien la arranque. La programada
+            // (2026-12-22) no espera a nadie: arranca sola el día que le toca.
+            'dias_esperando'   => $etapa === 'sin_arrancar' && $fechaInicio && ! $p->esperaSuDia() ? max(0, $this->diasEntre($fechaInicio, $this->hoy)) : null,
+            'programada_para'  => $p->esperaSuDia() ? $this->fecha($p->programada_para) : null,
             'paso_actual' => $actual ? [
                 'clave'        => $actual->tipo_proceso,
                 'nombre'       => TipoProceso::nombreDe($actual->tipo_proceso),

@@ -565,6 +565,17 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
+- **Programación de producción** (usuario, 2026-12-23: "producir programado… en ese día, en esa semana… a quién
+  se lo van a asignar… el mismo formulario", **sin subir**, trae **migración** `2026_12_26_000001_programacion_de_produccion`,
+  solo agrega). Producir → "Programar": la misma hoja dentro de una programación de un día o una semana; Producción →
+  Programación para verla, cambiarla, arrancarla o imprimirla. Detalle en `docs/PROYECTO.md` §6.8. Por defecto mío (**falta
+  confirmar**): la pieza se crea al programar, así la **tela y los materiales quedan apartados desde ese día**; arranca sola
+  cada hora de 6 a. m. a 6 p. m. el día que toca (también un día cerrado si se programó igual); la semana es lunes a sábado;
+  "quién lo hace" es opcional y sirve también en Producir ya; el aviso de capacidad solo avisa; "Quitar lo que espera"
+  cancela las piezas (se ven como canceladas) y borra la programación si no queda nada; programa quien tiene
+  `gestiona_produccion` (igual que Producir) y la mira quien ve Producción. **Trampa:** una pieza programada es
+  `pendiente` con `plan` y sin `plan.arrancada_at` (`Produccion::esperaSuDia()`); no tratarla como una pendiente
+  olvidada. Visto con servidor falso (390 px, claro y oscuro); la hoja PDF no se vio impresa.
 - **Venta de independiente abonada a una tienda** (`docs/PROYECTO.md §6.10`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en

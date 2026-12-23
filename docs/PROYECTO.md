@@ -862,6 +862,38 @@ descontar).
   Si el vendedor promete antes, al crear la orden se le pide confirmar y la orden guarda
   `ordenes.fecha_taller_sugerida` con una nota del sistema en su chat; el detalle lo dice debajo
   de la fecha prometida. Solo avisa: no frena la venta.
+- **Programación de producción** (usuario, 2026-12-23; migración
+  `2026_12_26_000001_programacion_de_produccion`, solo agrega: tabla `programaciones_produccion`
+  y en `produccion` las columnas `programacion_id`, `programada_para` y `plan` JSON). Producir
+  tiene dos modos: **Producir ya** (lo de siempre) y **Programar**: el mismo formulario
+  (catálogo o producto nuevo, cantidad, tela, pasos) dentro de una programación de **un día o
+  una semana** (lunes a sábado), con nombre y notas opcionales y el día en que arranca cada
+  producto. "Programar y agregar otro producto" deja la programación escogida para seguir
+  llenándola. En los dos modos se puede decir **quién hace cada paso** (`AsignarPorPaso.vue`,
+  `asignados = {paso: [ids]}`, opcional): al arrancar quedan apuntados como participantes y a
+  cada uno le llega `produccion_programada` (grupo Producción).
+  - La pieza se crea de una vez (`pendiente`, sin pasos), así la **tela y los materiales se
+    apartan desde que se programa**; los pasos y la gente esperan en `produccion.plan`.
+    `Produccion::esperaSuDia()` la distingue de una pendiente normal.
+  - **Arranca sola** el día que le toca: tarea `produccion:arrancar-programadas` cada hora de
+    6 a. m. a 6 p. m. (Bogotá), que hace lo mismo que mandarla al taller a mano (pasos,
+    gente, aviso a los trabajadores) y manda a los supervisores un solo aviso por programación.
+    "Arrancar ya" (una pieza o toda la programación) la adelanta. Un día que no se abre
+    (`CalendarioNegocio`) pide "¿Programarlo igual?".
+  - Producción → **Programación** (`ProgramacionTaller.vue`): semana a semana, cada
+    programación con sus productos por día, en qué va cada uno (programada / en el taller /
+    terminada), pasos y quién; **aviso si no alcanza el taller** (lo programado por paso
+    contra `PlantillasTaller::capacidad` en los días abiertos; solo avisa); cambiar el día o
+    la gente de lo que espera, cambiar nombre y fechas (lo que espera se corre igual),
+    "Quitar lo que espera" (lo cancela y suelta la tela) e **Imprimir hoja** para el taller
+    (`GET /produccion/programaciones/{id}/pdf`, sin plata).
+  - En el tablero la pieza dice "Programada: arranca el …"; Carga de trabajo la cuenta en
+    "Sin arrancar" con su día y sin días de espera.
+  - Rutas: `GET/PATCH/DELETE /produccion/programaciones[/{id}]`, `POST …/{id}/arrancar`,
+    `POST /produccion/{id}/arrancar-programada`, `PATCH /produccion/{id}/programa`. Programa y
+    cambia quien maneja Producción (`gestiona_produccion`, lo mismo que Producir); la mira quien
+    ve Producción. Regla en `Services/Produccion/ProgramacionDelTaller`; pruebas en
+    `ProgramacionProduccionTest`.
 
 ### 6.8b Carga de trabajo (órdenes + taller)
 `CargaTrabajoController` (`GET /api/carga-trabajo?tienda_id=`), `Services/CargaDeTrabajo`,

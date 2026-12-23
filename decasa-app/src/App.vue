@@ -782,6 +782,8 @@ function destinoNotificacion(tipo, datos) {
   if (tipo === 'finanzas')    return { name: 'finanzas', query: datos.pestana ? { pestana: datos.pestana } : {} }
   // Prefabricados bajo el mínimo: a la lista de los que hay que reponer.
   if (tipo === 'prefabricado_bajo_minimo') return { name: 'reserva', query: { vista: 'prefabricados', existencia: 'bajo' } }
+  // Programación del taller (2026-12-22): abre la programación de esa semana.
+  if (tipo === 'produccion_programada') return { name: 'produccion', query: datos.programacion_id ? { programacion: datos.programacion_id } : { programacion: 'hoy' } }
   if (datos.produccion_id)    return { name: auth.tieneAccesoPasos ? 'mis-pasos' : 'produccion' }
   // Encargos: el descuento le llega al trabajador y lo lleva a su propia
   // ficha, donde puede ver qué se contó ese día; el aviso de "toca revisar"
@@ -845,6 +847,7 @@ function tipoIcono(tipo) {
     traslado_rechazado: XCircleIcon,
     facturar:           ClipboardDocumentListIcon,
     paso_produccion:    WrenchScrewdriverIcon,
+    produccion_programada: CalendarDaysIcon,
     orden_editada:      PencilSquareIcon,
     abono_registrado:   BanknotesIcon,
     cambio_dinero:      BanknotesIcon,

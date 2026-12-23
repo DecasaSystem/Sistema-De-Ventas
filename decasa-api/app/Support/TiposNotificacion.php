@@ -67,8 +67,8 @@ class TiposNotificacion
         ],
         'produccion' => [
             'nombre'      => 'Avance de producción',
-            'descripcion' => 'Lo que entra al taller, cada paso terminado o asignado, y cuando una orden queda lista para entregar.',
-            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion', 'producto_por_completar', 'prefabricado_bajo_minimo'],
+            'descripcion' => 'Lo que entra al taller, lo programado (y a quién se le asigna), cada paso terminado o asignado, y cuando una orden queda lista para entregar.',
+            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion', 'producto_por_completar', 'prefabricado_bajo_minimo', 'produccion_programada'],
         ],
         'atrasados' => [
             'nombre'      => 'Productos atrasados',

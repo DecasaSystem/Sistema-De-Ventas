@@ -642,6 +642,7 @@ onMounted(async () => {
             <PauseCircleIcon class="w-4 h-4" />
             Sin arrancar
             <template v-if="pz.dias_esperando !== null">· esperando hace {{ plural(pz.dias_esperando, 'día', 'días') }}</template>
+            <template v-if="pz.programada_para">· programada: arranca el {{ pz.programada_para.split('-').reverse().slice(0, 2).join('/') }}</template>
           </div>
 
           <!-- Empezada: paso actual y barra de pasos -->
