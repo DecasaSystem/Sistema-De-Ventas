@@ -2047,6 +2047,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   lista del conductor mostraba "Cobra" en entregas parciales y sin el flete del viaje extra, y que
   Despacho llamaba "parcial" a la última entrega por contar productos. Detalle en `docs/PROYECTO.md` §6.9.
 
+- **Fecha de entrega en la tarjeta de Órdenes** (usuario, 2026-12-23, **subido a `develop`** ese día, no a `main`, sin migración): "para no
+  tener que entrar a cada una". Solo en **en espera** y **atrasadas**, que fue lo que pidió (detalle en
+  `docs/PROYECTO.md` §6.1). Por defecto mío (**falta confirmar**): en una atrasada sale la fecha vencida más
+  vieja, no la última de la orden.
+  Mismo día (usuario: "un filtro por fecha de entrega… las que se entregan más rápido a las que menos, de las que
+  están en espera o atrasadas"): el botón "Por entregar" pasó a ser **Fecha de entrega**, en los dos sentidos.
+  Consecuencia: ya no salen ahí las de producción o listas que van al día (salen escogiendo el estado).
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

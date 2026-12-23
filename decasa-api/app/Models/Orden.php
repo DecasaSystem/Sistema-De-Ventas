@@ -278,6 +278,24 @@ class Orden extends Model
             ->first();
     }
 
+    /**
+     * La fecha que muestra la tarjeta de la lista de órdenes, para no tener que
+     * entrar a cada una (usuario, 2026-12-23). Si va atrasada, la más vieja de
+     * lo que se le quedó debiendo: con un producto vencido y otro para enero,
+     * decir "enero" al lado de "Atrasado" no explica nada. Si no, la misma del
+     * detalle (null = falta ponerle fecha a algo).
+     * Necesita los items cargados.
+     */
+    public function fechaEntregaDeLaTarjeta(?\Carbon\CarbonInterface $hoy = null): ?\Carbon\Carbon
+    {
+        if (! $this->estaAtrasada($hoy)) return $this->fechaEntregaEstimada();
+
+        return $this->items->filter(fn (OrdenItem $i) => $i->estaAtrasado($hoy))
+            ->map(fn (OrdenItem $i) => \Carbon\Carbon::parse($i->fecha_entrega_prom))
+            ->sort()
+            ->first();
+    }
+
     public function subtotalBruto(): float
     {
         return (float) $this->valor_total
@@ -494,6 +512,40 @@ class Orden extends Model
         return $query->whereNotIn('estado', self::ESTADOS_SIN_ATRASO)
             ->whereHas('items', fn ($q) => $q->porEntregar()
                 ->whereDate('fecha_entrega_prom', '<', \App\Services\RangoFechas::hoyTexto()));
+    }
+
+    /**
+     * Lo que se mira cuando se pregunta "¿qué toca entregar?": lo que está en
+     * espera y lo que ya va tarde, en el estado que esté (usuario, 2026-12-23).
+     */
+    public function scopeEsperaOAtrasadas($query)
+    {
+        return $query->where(fn ($q) => $q->where('ordenes.estado', 'pendiente_anticipo')
+            ->orWhere(fn ($o) => $o->atrasadas()));
+    }
+
+    /**
+     * Por fecha de entrega, con la MISMA fecha que dice la tarjeta
+     * (fechaEntregaDeLaTarjeta): la vencida más vieja si va atrasada; si no, la
+     * del último producto. Las que no tienen fecha van siempre al final, en los
+     * dos sentidos: no se sabe cuándo salen.
+     */
+    public function scopePorFechaDeEntrega($query, bool $lejanasPrimero = false)
+    {
+        $items = 'FROM orden_items oi WHERE oi.orden_id = ordenes.id AND oi.devuelto_en IS NULL';
+        $falta = 'oi.cantidad > COALESCE(oi.cantidad_entregada, 0)';
+        $fecha = "COALESCE(
+            (SELECT MIN(oi.fecha_entrega_prom) $items AND $falta
+              AND DATE(oi.fecha_entrega_prom) < ? AND ordenes.estado <> 'devuelto'),
+            CASE WHEN EXISTS (SELECT 1 $items AND $falta AND oi.fecha_entrega_prom IS NULL) THEN NULL
+                 ELSE (SELECT MAX(oi.fecha_entrega_prom) $items) END)";
+        $hoy = \App\Services\RangoFechas::hoyTexto();
+
+        return $query->orderByRaw("$fecha IS NULL", [$hoy])
+            ->orderByRaw($fecha . ($lejanasPrimero ? ' DESC' : ' ASC'), [$hoy])
+            // Con la misma fecha, siempre en el mismo orden: si no, al bajar la
+            // lista por páginas una orden sale dos veces y otra ninguna.
+            ->orderBy('ordenes.id');
     }
 
     public function scopeCotizaciones($query)

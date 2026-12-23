@@ -89,6 +89,43 @@ class AtrasadoSoloLoQueFaltaTest extends TestCase
         $this->assertContains($o->id, $this->atrasadas());
     }
 
+    /** La fecha de la tarjeta de la lista (usuario, 2026-12-23). */
+    public function test_la_tarjeta_dice_cuando_se_entrega(): void
+    {
+        $hoy = \Carbon\Carbon::parse('2026-12-23');
+
+        // Al día: la última, igual que en el detalle.
+        $this->assertSame('2027-01-30', $this->orden1328()->fechaEntregaDeLaTarjeta($hoy)->toDateString());
+
+        // Atrasada: la de lo que quedó debiendo, no la de enero.
+        $tarde = $this->orden1328(sillasEntregadas: false);
+        $this->assertSame('2026-12-04', $tarde->fechaEntregaDeLaTarjeta($hoy)->toDateString());
+    }
+
+    public function test_por_fecha_de_entrega_salen_las_de_espera_y_las_atrasadas(): void
+    {
+        \Carbon\Carbon::setTestNow('2026-12-23 15:00:00');
+        $con = function (string $estado, ?string $fecha): int {
+            $o = Orden::forceCreate(['estado' => $estado]);
+            OrdenItem::forceCreate(['orden_id' => $o->id, 'producto_id' => 1, 'cantidad' => 1,
+                'cantidad_entregada' => 0, 'fecha_entrega_prom' => $fecha]);
+            return $o->id;
+        };
+
+        $enero    = $con('pendiente_anticipo', '2027-01-15');
+        $sinFecha = $con('pendiente_anticipo', null);
+        $tarde    = $con('en_produccion', '2026-12-04');
+        $pronto   = $con('pendiente_anticipo', '2026-12-28');
+        $con('en_produccion', '2026-12-30');          // va al día y no está en espera
+        $con('entregado', '2026-12-01');
+
+        $ids = fn (bool $lejanas) => Orden::query()->esperaOAtrasadas()
+            ->porFechaDeEntrega($lejanas)->pluck('id')->all();
+
+        $this->assertSame([$tarde, $pronto, $enero, $sinFecha], $ids(false));
+        $this->assertSame([$enero, $pronto, $tarde, $sinFecha], $ids(true));
+    }
+
     public function test_si_falta_una_parte_de_lo_vencido_sigue_atrasada(): void
     {
         $o = Orden::forceCreate(['estado' => 'en_produccion']);

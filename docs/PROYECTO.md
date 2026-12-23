@@ -266,6 +266,14 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   `?chat=<mensaje>` y baja hasta el chat. Las notas automáticas (cancelar, garantías,
   devoluciones, firma…) entran solo por `OrdenMensaje::delSistema` (`es_sistema`): salen en
   vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
+- **Fecha de entrega en la tarjeta** (usuario, 2026-12-23): en la lista, lo que está en espera o
+  atrasado dice cuándo se entrega (`fecha_entrega`, `Orden::fechaEntregaDeLaTarjeta`): la del
+  detalle, "Entrega por definir" si falta ponerla y, en las atrasadas, "Era para el…" con la más
+  vieja de lo que se quedó debiendo. Un separado no muestra nada (ya lo dice su chip).
+  El botón **Fecha de entrega** (antes "Por entregar") ordena por esa misma fecha, "Las más
+  próximas" o "Las más lejanas" (`?orden=entrega&sentido=lejanas`, `scopePorFechaDeEntrega`); las
+  sin fecha, al final. Muestra lo que está en espera y lo atrasado (`scopeEsperaOAtrasadas`); con un
+  estado escogido o una búsqueda, ordena eso.
 - **Visibilidad:** `Orden::scopeVisiblesPara` / `laPuedeVer` / `laPuedeCobrar` /
   `laPuedeEditar` (ver `MEMORY.md` §2). Ver no es tocar (2026-12-18): cobrar, editar y cambiar
   estado sin ser supervisor es solo en las suyas o, si es vendedor, las de su tienda

@@ -19,6 +19,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { restauracionCompartidaCon } from '@/utils/ordenCompartida'
+import { hoyBogota } from '@/utils/fechas'
 
 const router = useRouter()
 const route  = useRoute()
@@ -47,13 +48,24 @@ const exportando = ref(false)
 
 const showFilters = ref(false)
 
-// Ordenar por lo que se entrega primero, de lo más próximo a lo más lejano.
-// Solo lo que sigue pendiente: lo entregado ya no se espera.
+// Ordenar por fecha de entrega: las que están en espera o atrasadas, de la más
+// próxima a la más lejana o al revés (usuario, 2026-12-23).
 const porEntregar = ref(false)
+const sentidoEntrega = ref('proximas')   // 'proximas' · 'lejanas'
+
+const SENTIDOS_ENTREGA = [
+  { value: 'proximas', label: 'Las más próximas' },
+  { value: 'lejanas',  label: 'Las más lejanas'  },
+]
 
 function alternarPorEntregar() {
   porEntregar.value = !porEntregar.value
-  fetchOrdenes(1)
+  buscar()
+}
+
+function cambiarSentido(sentido) {
+  sentidoEntrega.value = sentido
+  buscar()
 }
 const tiendas = ref([])
 const busqueda = ref('')
@@ -69,7 +81,7 @@ const filtros = ref({
 })
 
 // Al volver del detalle (o entrar otra vez por el menú) siguen puestos.
-useFiltrosRecordados('ordenes', { filtros, busqueda, porEntregar })
+useFiltrosRecordados('ordenes', { filtros, busqueda, porEntregar, sentidoEntrega })
 
 // Desde Carga de trabajo se llega con el filtro en la dirección (?estado=,
 // ?retrasadas=1, ?tienda_id=). Manda sobre lo recordado: se tocó un número y
@@ -200,9 +212,7 @@ async function fetchOrdenes(page = 1, append = false, porPagina = 20) {
     if (filtros.value.serie) params.serie = filtros.value.serie
     if (filtros.value.atrasados) params.atrasados = 1
     if (busqueda.value) params.search = busqueda.value
-    // Por lo que se entrega primero. El backend deja fuera lo entregado y lo
-    // cancelado: la pregunta es qué falta por salir.
-    if (porEntregar.value) params.orden = 'entrega'
+    Object.assign(params, ordenPorEntrega())
 
     const { data } = await getOrdenes(params)
     if (este !== pedidoLista) return
@@ -309,6 +319,12 @@ async function loadMore() {
 
 const estadoLabel = (estado) => estadosOpts.find(e => e.value === estado)?.label ?? estado
 
+// Por fecha de entrega: el backend deja fuera lo entregado y lo cancelado, y sin
+// un estado escogido muestra lo que está en espera o atrasado.
+function ordenPorEntrega() {
+  return porEntregar.value ? { orden: 'entrega', sentido: sentidoEntrega.value } : {}
+}
+
 // Trae TODAS las páginas que coincidan con los filtros actuales y las exporta.
 async function exportarExcelOrdenes() {
   if (exportando.value) return
@@ -323,6 +339,7 @@ async function exportarExcelOrdenes() {
     if (filtros.value.serie)     baseParams.serie     = filtros.value.serie
     if (filtros.value.atrasados) baseParams.atrasados = 1
     if (busqueda.value)          baseParams.search    = busqueda.value
+    Object.assign(baseParams, ordenPorEntrega())
 
     let page = 1
     let lastPage = 1
@@ -347,6 +364,8 @@ async function exportarExcelOrdenes() {
       'Tienda':           o.tienda?.nombre ?? '',
       'Vendedor':         o.vendedor?.nombre ?? '',
       'Fecha':            fechaVenta(o) ? new Date(fechaVenta(o)).toLocaleDateString('es-CO') : '',
+      'Entrega':          o.fecha_entrega && !['entregado', 'cancelado'].includes(o.estado)
+                            ? new Date(o.fecha_entrega + 'T00:00:00').toLocaleDateString('es-CO') : '',
       'Valor total':      Number(o.valor_total) || 0,
       'Saldo pendiente':  Number(o.saldo_pendiente) || 0,
       'Atrasado':         o.atrasado ? 'Sí' : 'No',
@@ -408,6 +427,25 @@ function formatFecha(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr)
   return d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })
+}
+
+// La tarjeta dice la entrega en lo que está en espera o atrasado, que es lo que
+// se entraba a mirar una por una (usuario, 2026-12-23), y en todo lo que salga
+// al ordenar por fecha de entrega. Un separado ya dice en su chip que no tiene.
+function muestraEntrega(o) {
+  if (o.atrasado) return !!o.fecha_entrega
+  // `undefined` = el servidor viejo todavía no la manda: no inventar "por definir".
+  return (o.estado === 'pendiente_anticipo' || porEntregar.value)
+    && !o.es_separado && o.fecha_entrega !== undefined
+}
+
+// Llega como 'Y-m-d'. Con el año cuando no es el de hoy: en diciembre, "15 ene"
+// solo se presta para confundirse.
+function formatEntrega(fecha) {
+  const otroAnio = fecha.slice(0, 4) !== hoyBogota().slice(0, 4)
+  return new Date(fecha + 'T00:00:00').toLocaleDateString('es-CO', {
+    weekday: 'short', day: 'numeric', month: 'short', ...(otroAnio ? { year: 'numeric' } : {}),
+  })
 }
 
 /**
@@ -529,14 +567,14 @@ onUnmounted(() => {
       </button>
       <button
         @click="alternarPorEntregar"
-        :title="porEntregar ? 'Volver al orden normal' : 'Ver primero lo que se entrega antes'"
+        :title="porEntregar ? 'Volver al orden normal' : 'Ordenar por fecha de entrega lo que está en espera o atrasado'"
         :class="['text-sm font-medium px-3 py-1.5 rounded-lg border transition-colors',
           porEntregar
             ? 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'
             : 'text-amber-700 border-amber-200 hover:bg-amber-50']"
       >
         <CalendarIcon class="w-4 h-4 inline-block mr-1" />
-        Por entregar
+        Fecha de entrega
       </button>
       <button
         @click="showFilters = !showFilters"
@@ -547,6 +585,24 @@ onUnmounted(() => {
         {{ showFilters ? 'Cerrar' : 'Filtros' }}
         <span v-if="hayFiltros" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-white" title="Hay filtros puestos"></span>
       </button>
+    </div>
+
+    <div v-if="porEntregar" class="space-y-1.5">
+      <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+        <button
+          v-for="s in SENTIDOS_ENTREGA"
+          :key="s.value"
+          @click="cambiarSentido(s.value)"
+          :class="['flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-colors',
+            sentidoEntrega === s.value ? 'bg-white shadow-sm text-amber-700' : 'text-gray-500']"
+        >{{ s.label }}</button>
+      </div>
+      <p class="text-xs text-gray-500">
+        {{ filtros.estado || filtros.atrasados || busqueda
+          ? 'Ordenadas por fecha de entrega.'
+          : 'En espera y atrasadas. Para las de otro estado, escógelo en Filtros.' }}
+        Las que no tienen fecha van al final.
+      </p>
     </div>
 
     <!-- Buscador -->
@@ -777,6 +833,16 @@ onUnmounted(() => {
                    vendió y no entiende por qué están ahí. -->
               <p v-if="esDeOtro(o)" class="text-xs text-emerald-600 mt-0.5 font-medium">
                 🤝 Compartida por {{ o.vendedor?.nombre }}
+              </p>
+              <p
+                v-if="muestraEntrega(o)"
+                :class="['text-xs font-semibold mt-1 flex items-center gap-1',
+                  o.atrasado ? 'text-red-600' : o.fecha_entrega ? 'text-blue-700' : 'text-amber-700']"
+              >
+                <CalendarIcon class="w-3.5 h-3.5 flex-shrink-0" />
+                <template v-if="o.atrasado">Era para el {{ formatEntrega(o.fecha_entrega) }}</template>
+                <template v-else-if="o.fecha_entrega">Entrega: {{ formatEntrega(o.fecha_entrega) }}</template>
+                <template v-else>Entrega por definir</template>
               </p>
               <span
                 v-if="o.paso_produccion_actual && pasoInfo(o.paso_produccion_actual)"

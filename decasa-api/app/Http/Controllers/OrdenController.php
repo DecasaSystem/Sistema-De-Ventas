@@ -346,27 +346,21 @@ class OrdenController extends Controller
                     ->where('orden_fijadas.usuario_id', $uid)
                     ->limit(1),
             ])
-            ->when($request->query('orden') === 'entrega', function ($q) {
-                // Por lo que se entrega primero. Solo lo que sigue pendiente:
-                // preguntarse "qué sale esta semana" no incluye lo que ya se
-                // entregó ni lo cancelado.
-                //
-                // La fecha de una orden es la del ítem MÁS LEJANO —el cliente
-                // recibe todo cuando esté listo el último— y se ignoran los que
-                // devolvió para cambiar, que ya no se entregan.
+            ->when($request->query('orden') === 'entrega', function ($q) use ($request) {
+                // Por fecha de entrega (usuario, 2026-12-23): ?sentido=lejanas
+                // voltea la lista. Nunca lo entregado ni lo cancelado.
                 //
                 // Acá no se respeta lo fijado a propósito: si uno pide ver por
                 // urgencia y algo fijado se cuela arriba sin que le toque, la
                 // lista deja de responder a la pregunta que se le hizo.
-                $fecha = '(SELECT MAX(oi.fecha_entrega_prom) FROM orden_items oi
-                           WHERE oi.orden_id = ordenes.id AND oi.devuelto_en IS NULL)';
-
-                $q->whereNotIn('estado', ['entregado', 'cancelado', 'borrador', 'cotizacion'])
-                  // Las que todavía no tienen fecha van al final: no se sabe
-                  // cuándo salen, así que no pueden encabezar una lista de
-                  // urgencias. En MySQL un NULL se ordenaría primero.
-                  ->orderByRaw("$fecha IS NULL")
-                  ->orderByRaw("$fecha ASC");
+                $q->whereNotIn('estado', ['entregado', 'cancelado', 'borrador', 'cotizacion']);
+                // Sin pedir un estado ni buscar a alguien, la pregunta es por lo
+                // que está en espera y lo atrasado. Quien quiera las de otro
+                // estado (en producción, listas…) lo escoge en Filtros.
+                if (! $request->query('estado') && ! $request->boolean('atrasados') && ! $request->query('search')) {
+                    $q->esperaOAtrasadas();
+                }
+                $q->porFechaDeEntrega($request->query('sentido') === 'lejanas');
             }, function ($q) use ($uid) {
                 $q->orderByRaw('(SELECT 1 FROM orden_fijadas f WHERE f.orden_id = ordenes.id AND f.usuario_id = ?) IS NOT NULL DESC', [$uid])
                   // Un borrador completado hoy es una venta de hoy, aunque se
@@ -410,6 +404,9 @@ class OrdenController extends Controller
             // ¿Algún producto que al cliente le falta ya pasó su fecha? (lo
             // entregado no cuenta; regla en Orden::estaAtrasada).
             $o->atrasado = $o->estaAtrasada($hoy);
+            // Para la tarjeta. Va como 'Y-m-d' pelado: con hora, el navegador
+            // en Colombia la corre al día anterior.
+            $o->fecha_entrega = $o->fechaEntregaDeLaTarjeta($hoy)?->toDateString();
 
             unset($o->items);
             return $o;

@@ -258,7 +258,7 @@ class CargaDeTrabajo
     /**
      * La fecha de una orden es la del producto que falte MÁS LEJANO: el
      * cliente recibe todo cuando esté lo último. Es la misma regla de la
-     * lista de Órdenes "Por entregar".
+     * lista de Órdenes (salvo en las atrasadas).
      */
     private function fechaDeLaOrden(Collection $vivos): ?string
     {
