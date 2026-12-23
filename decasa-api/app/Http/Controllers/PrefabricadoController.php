@@ -329,13 +329,13 @@ class PrefabricadoController extends Controller
 
         $usado = false;
         foreach (['orden_items', 'produccion', 'inventario_movimientos', 'surtido_items', 'traslado_items'] as $tabla) {
-            if (\Illuminate\Support\Facades\Schema::hasTable($tabla)
+            if (\App\Support\Esquema::tabla($tabla)
                 && DB::table($tabla)->where('producto_id', $prod->id)->exists()) {
                 $usado = true;
                 break;
             }
         }
-        if (! $usado && \Illuminate\Support\Facades\Schema::hasTable('inventario')) {
+        if (! $usado && \App\Support\Esquema::tabla('inventario')) {
             $usado = DB::table('inventario')->where('producto_id', $prod->id)
                 ->where(fn ($q) => $q->where('cantidad_disponible', '>', 0)->orWhere('cantidad_reservada', '>', 0))
                 ->exists();
@@ -358,7 +358,7 @@ class PrefabricadoController extends Controller
             DB::table('prefabricado_movimientos')->whereIn('prefabricado_id', $propias)->delete();
             DB::table('prefabricado_producto')->where('producto_id', $prod->id)->delete();
             Prefabricado::whereIn('id', $propias)->delete();
-            if (\Illuminate\Support\Facades\Schema::hasTable('inventario')) {
+            if (\App\Support\Esquema::tabla('inventario')) {
                 DB::table('inventario')->where('producto_id', $prod->id)->delete();
             }
             $prod->delete();
@@ -909,7 +909,7 @@ class PrefabricadoController extends Controller
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: elimínalo desde su tarjeta.');
 
         $usado = false;
-        if (\Illuminate\Support\Facades\Schema::hasTable('produccion')) {
+        if (\App\Support\Esquema::tabla('produccion')) {
             foreach (['prefabricado_id', 'para_prefabricado_id'] as $col) {
                 if (\App\Support\Esquema::columna('produccion', $col)
                     && DB::table('produccion')->where($col, $pre->id)->exists()) {

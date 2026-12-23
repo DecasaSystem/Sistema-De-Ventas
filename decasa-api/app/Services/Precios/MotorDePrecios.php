@@ -315,7 +315,9 @@ final class MotorDePrecios
         $this->promos = [];
         if (! $tiendaId || $ids->isEmpty() || ! Esquema::tabla('promociones')) return;
         $promos = Promocion::vigentes()->enTienda($tiendaId)->with('objetivos')->get()
-            ->reject(fn (Promocion $p) => $p->cupoRestante() === 0);
+            ->tap(fn ($lista) => Promocion::contarCupos($lista))
+            ->reject(
+fn (Promocion $p) => $p->cupoRestante() === 0);
         foreach ($promos as $p) {
             foreach ($p->objetivos as $o) {
                 /** @var PromocionProducto $o */

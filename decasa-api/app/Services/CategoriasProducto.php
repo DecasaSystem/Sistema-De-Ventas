@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Producto;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -136,7 +135,7 @@ class CategoriasProducto
      */
     public static function actualDe(string $nombreOClave): ?string
     {
-        if (! Schema::hasTable('categorias_renombradas')) {
+        if (! \App\Support\Esquema::tabla('categorias_renombradas')) {
             return null;
         }
 
@@ -155,7 +154,7 @@ class CategoriasProducto
      */
     private static function anotar(string $de, string $a, int $productos, bool $fueJuntar, ?int $usuarioId): void
     {
-        if (! Schema::hasTable('categorias_renombradas')) {
+        if (! \App\Support\Esquema::tabla('categorias_renombradas')) {
             return;
         }
 

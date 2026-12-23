@@ -8,7 +8,6 @@ use App\Services\RangoFechas;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * "¿Qué producto deberíamos fabricar más?" para el asistente.
@@ -207,7 +206,7 @@ class QueFabricar
     private static function stock(?int $tiendaId, ?string $categoria): Collection
     {
         $libre    = 'CASE WHEN i.cantidad_disponible > i.cantidad_reservada THEN i.cantidad_disponible - i.cantidad_reservada ELSE 0 END';
-        $esFab    = Schema::hasColumn('tiendas', 'es_fabrica') ? 'COALESCE(t.es_fabrica, 0) = 1' : '1 = 0';
+        $esFab    = \App\Support\Esquema::columna('tiendas', 'es_fabrica') ? 'COALESCE(t.es_fabrica, 0) = 1' : '1 = 0';
         // Con una tienda escogida, lo de las demás tiendas no cuenta (es lo que
         // ella tiene para vender); lo de la fábrica sí, porque se le puede mandar.
         $enTiendas = $tiendaId ? "NOT ({$esFab}) AND i.tienda_id = " . (int) $tiendaId : "NOT ({$esFab})";
@@ -227,7 +226,7 @@ class QueFabricar
     /** Unidades que el taller ya está haciendo para la Reserva (no para un cliente). */
     private static function enTaller(): Collection
     {
-        if (! Schema::hasColumn('produccion', 'destino')) {
+        if (! \App\Support\Esquema::columna('produccion', 'destino')) {
             return collect();
         }
 
@@ -247,7 +246,7 @@ class QueFabricar
      */
     private static function prefabricados(): Collection
     {
-        if (! Schema::hasTable('prefabricados') || ! Schema::hasTable('prefabricado_producto')) {
+        if (! \App\Support\Esquema::tabla('prefabricados') || ! \App\Support\Esquema::tabla('prefabricado_producto')) {
             return collect();
         }
 
@@ -264,7 +263,7 @@ class QueFabricar
     /** Costo de la ficha técnica vinculada al producto (la más barata si hay varias). */
     private static function costos(): Collection
     {
-        if (! Schema::hasTable('fichas_tecnicas') || ! Schema::hasColumn('fichas_tecnicas', 'producto_id')) {
+        if (! \App\Support\Esquema::tabla('fichas_tecnicas') || ! \App\Support\Esquema::columna('fichas_tecnicas', 'producto_id')) {
             return collect();
         }
 
@@ -360,12 +359,12 @@ class QueFabricar
     {
         $conteo = [];
         foreach (['clientes', 'clientes_redes'] as $tabla) {
-            if (! Schema::hasTable($tabla) || ! Schema::hasColumn($tabla, 'categorias_interes')) {
+            if (! \App\Support\Esquema::tabla($tabla) || ! \App\Support\Esquema::columna($tabla, 'categorias_interes')) {
                 continue;
             }
             DB::table($tabla)
                 ->whereNotNull('categorias_interes')
-                ->when($tiendaId && Schema::hasColumn($tabla, 'tienda_id'), fn ($q) => $q->where('tienda_id', $tiendaId))
+                ->when($tiendaId && \App\Support\Esquema::columna($tabla, 'tienda_id'), fn ($q) => $q->where('tienda_id', $tiendaId))
                 ->pluck('categorias_interes')
                 ->each(function ($json) use (&$conteo) {
                     foreach ((array) (json_decode((string) $json, true) ?? []) as $cat) {

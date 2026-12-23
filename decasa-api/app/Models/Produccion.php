@@ -71,7 +71,7 @@ class Produccion extends Model
             if (! in_array($p->estado, ['listo', 'entregado', 'en_reserva', 'cancelado'], true)) return;
             // Las pruebas montan el esquema a mano y casi ninguna tiene esta
             // tabla; sin ella no hay retorno que cerrar.
-            if (! \Illuminate\Support\Facades\Schema::hasTable('produccion_retornos')) return;
+            if (! \App\Support\Esquema::tabla('produccion_retornos')) return;
 
             ProduccionRetorno::where('produccion_id', $p->id)
                 ->abiertos()
@@ -294,7 +294,7 @@ class Produccion extends Model
         // Si alguna usaba un prefabricado que no se había devuelto, vuelve.
         \App\Services\MovimientoPrefabricado::devolverDe($ids, auth()->id(), 'se borró');
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('produccion_retornos')) {
+        if (\App\Support\Esquema::tabla('produccion_retornos')) {
             \Illuminate\Support\Facades\DB::table('produccion_retornos')->whereIn('produccion_id', $ids)->delete();
         }
         \Illuminate\Support\Facades\DB::table('produccion_pasos')->whereIn('produccion_id', $ids)->delete();

@@ -1447,7 +1447,7 @@ class ComisionController extends Controller
     public static function anotar(string $accion, ?int $tiendaId, ?string $mes, array $detalle = []): void
     {
         try {
-            self::$hayBitacora ??= \Illuminate\Support\Facades\Schema::hasTable('comisiones_bitacora');
+            self::$hayBitacora ??= \App\Support\Esquema::tabla('comisiones_bitacora');
             if (! self::$hayBitacora) return;
 
             DB::table('comisiones_bitacora')->insert([
@@ -1471,7 +1471,7 @@ class ComisionController extends Controller
         if (! $request->user()->acceso_comisiones) {
             return response()->json(['error' => 'Sin acceso'], 403);
         }
-        if (! \Illuminate\Support\Facades\Schema::hasTable('comisiones_bitacora')) {
+        if (! \App\Support\Esquema::tabla('comisiones_bitacora')) {
             return response()->json([]);
         }
 
@@ -2572,8 +2572,18 @@ class ComisionController extends Controller
             // Con candado: dos pantallas abiertas a la vez abrían dos veces el
             // mismo renglón, y los dos se pagaban. La clave única lo frena
             // también en la base; el candado evita que se llegue a intentar.
-            \Illuminate\Support\Facades\Cache::lock('comisiones:' . $mes, 60)
-                ->block(20, fn () => $this->crearPartesDePool($mes));
+            $candado = \Illuminate\Support\Facades\Cache::lock('comisiones:' . $mes, 60);
+            if ($candado->get(fn () => $this->crearPartesDePool($mes) ?? true)) return;
+
+            // Lo tenía otro: mientras se espera pudo abrirlas, así que lo que
+            // esta petición ya había leído no sirve (Db\RecuerdaLecturas). Si
+            // el candado estaba libre se reusa: Pagos pendientes pasa por aquí
+            // una vez por cada uno de sus 13 meses.
+            $candado->block(20, function () use ($mes) {
+                $db = DB::connection();
+                if (method_exists($db, 'olvidarLecturas')) $db->olvidarLecturas();
+                $this->crearPartesDePool($mes);
+            });
         } catch (\Throwable $e) {
             // Abrir renglones no puede tumbar la pantalla: si algo falla —la
             // columna todavía sin migrar, por ejemplo— se sigue mostrando lo
@@ -5613,7 +5623,7 @@ class ComisionController extends Controller
         if (self::$periodicidades === null) {
             // Sin la columna (una base sin migrar) nada es trimestral: mejor
             // eso que volver a adivinar por el nombre.
-            self::$periodicidades = \Illuminate\Support\Facades\Schema::hasColumn('tiendas', 'comision_periodicidad')
+            self::$periodicidades = \App\Support\Esquema::columna('tiendas', 'comision_periodicidad')
                 ? DB::table('tiendas')->pluck('comision_periodicidad', 'id')->map(fn ($v) => (string) $v)->all()
                 : [];
         }
@@ -6330,7 +6340,7 @@ class ComisionController extends Controller
     /** La columna de la forma de pago congelada, si la base ya la tiene. */
     private function columnaFormaPagada(): array
     {
-        self::$hayFormaPagada ??= \Illuminate\Support\Facades\Schema::hasColumn('comisiones', 'forma_pago_pagada');
+        self::$hayFormaPagada ??= \App\Support\Esquema::columna('comisiones', 'forma_pago_pagada');
 
         return self::$hayFormaPagada ? ['c.forma_pago_pagada'] : [];
     }

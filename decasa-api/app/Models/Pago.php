@@ -128,7 +128,8 @@ class Pago extends Model
      */
     public function scopeEntraACaja($query)
     {
-        return $query->where('metodo', 'efectivo')->whereNull('despacho_item_id');
+        return $query->where('pagos.metodo', 'efectivo')->whereNull('pagos.despacho_item_id');
+
     }
 
     public function orden()

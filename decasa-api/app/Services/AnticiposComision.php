@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Comision;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Los anticipos de comisión: lo que un vendedor se lleva cada mes por
@@ -35,8 +34,8 @@ class AnticiposComision
     /** La base tiene las tablas (los tests que no las montan siguen andando). */
     public static function hayTablas(): bool
     {
-        return self::$hayTablas ??= Schema::hasTable('comision_anticipos')
-            && Schema::hasTable('comision_anticipos_config');
+        return self::$hayTablas ??= \App\Support\Esquema::tabla('comision_anticipos')
+            && \App\Support\Esquema::tabla('comision_anticipos_config');
     }
 
     private static ?bool $hayTablas = null;

@@ -32,6 +32,7 @@ import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getSugerenciasOrdenes
 import { useNotificacionesStore } from '@/stores/notificaciones'
 import { ChatBubbleLeftRightIcon } from '@heroicons/vue/24/solid'
 import { useRealtime } from '@/composables/useRealtime'
+import { useMismoSitio } from '@/composables/useMismoSitio'
 import { useToast } from '@/composables/useToast'
 import { exportarExcel } from '@/utils/exportarExcel'
 import BadgeEstado from '@/components/common/BadgeEstado.vue'
@@ -46,6 +47,9 @@ const toast = useToast()
 const auth = useAuthStore()
 
 const ordenes = ref([])
+// La lista no se corre cuando algo cambia por encima de lo que se está mirando.
+const raiz = ref(null)
+const { mirar, sinCorrerse, sostener } = useMismoSitio(raiz)
 const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(true)
@@ -213,7 +217,7 @@ let observer = null
 async function loadTiendas() {
   try {
     const { data } = await getTiendas()
-    tiendas.value = data
+    await sinCorrerse(() => { tiendas.value = data })
   } catch {}
 }
 
@@ -296,15 +300,14 @@ async function refrescarEnElSitio(cuantas = ordenes.value.length) {
     )
     if (este !== pedidoLista) return
 
-    // La altura se mira ahora y no al empezar: mientras llegaba la respuesta
-    // pudo seguir bajando, y devolverlo a la de antes sería otro salto.
-    const y = window.scrollY
-    ordenes.value = respuestas.flatMap(r => r.data.data ?? [])
-    const ultima = respuestas.at(-1).data
-    hasMore.value     = ultima.current_page < ultima.last_page
-    currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
-    await nextTick()
-    if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' })
+    // El sitio se mira ahora y no al empezar: mientras llegaba la respuesta
+    // pudo seguir bajando, y devolverlo al de antes sería otro salto.
+    await sinCorrerse(() => {
+      ordenes.value = respuestas.flatMap(r => r.data.data ?? [])
+      const ultima = respuestas.at(-1).data
+      hasMore.value     = ultima.current_page < ultima.last_page
+      currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
+    })
   } catch { /* se queda la lista que ya se veía */ }
   finally {
     if (refrescando === este) refrescando = 0
@@ -542,25 +545,25 @@ const { listen } = useRealtime()
 // la lista qué órdenes tienen algo por leer, sin abrir una por una. Se pone al
 // día cuando cambia la campana (llegó un aviso o se marcó como visto).
 const notif = useNotificacionesStore()
-const chatsSinLeer = ref({})
+const chatsSinLeer = ref(sitio?.chats ?? {})
 let pidiendoChats = false
 async function cargarChatsSinLeer() {
   if (pidiendoChats) return
   pidiendoChats = true
   try {
     const { data } = await getChatsSinLeer()
-    chatsSinLeer.value = data?.ordenes ?? {}
+    // La marca puede hacer más alta la tarjeta: que no empuje la lista.
+    await sinCorrerse(() => { chatsSinLeer.value = data?.ordenes ?? {} })
   } catch { /* la marca es una ayuda: si falla, la lista sigue igual */ }
   finally { pidiendoChats = false }
 }
 watch(() => notif.noLeidas, () => cargarChatsSinLeer())
 
-// Dos pasadas: si algo terminó de pintarse tarde, la primera se queda corta.
-function irALaAltura(y) {
-  window.scrollTo({ top: y, behavior: 'instant' })
-  requestAnimationFrame(() => {
-    if (!desmontada) window.scrollTo({ top: y, behavior: 'instant' })
-  })
+// Primero la altura, para quedar cerca (y por si esas órdenes ya no están), y
+// después las tarjetas que se veían, cada una en su punto de la pantalla.
+function volverAlSitio() {
+  window.scrollTo({ top: sitio.y, behavior: 'instant' })
+  sostener(sitio.vistas)
 }
 
 let desmontada = false
@@ -571,7 +574,7 @@ onMounted(async () => {
   loadVendedores()
 
   if (sitio?.ordenes) {
-    irALaAltura(sitio.y)
+    volverAlSitio()
     setupObserver()
     loadTiendas()
     // Ya está donde iba; por debajo se pone al día, que en la orden pudo
@@ -583,7 +586,7 @@ onMounted(async () => {
     await loadTiendas()
     if (sitio) {
       await refrescarEnElSitio(sitio.cuantas)
-      if (!desmontada) irALaAltura(sitio.y)
+      if (!desmontada) volverAlSitio()
     } else {
       await fetchOrdenes(1, false)
       setupObserver()
@@ -604,6 +607,7 @@ onBeforeRouteLeave((to) => {
     clave:   claveDeLaLista(),
     salioA:  to.name,
     y:       window.scrollY,
+    vistas:  mirar(),
     cuantas: ordenes.value.length,
   }
   try { sessionStorage.setItem(LLAVE_SITIO, JSON.stringify(s)) } catch {}
@@ -614,6 +618,7 @@ onBeforeRouteLeave((to) => {
     hasMore:     hasMore.value,
     tiendas:     tiendas.value,
     showFilters: showFilters.value,
+    chats:       chatsSinLeer.value,
   }
 })
 
@@ -626,7 +631,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div ref="raiz" class="p-4 max-w-2xl mx-auto space-y-3 pb-8 [overflow-anchor:none]">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Órdenes</h2>
@@ -851,6 +856,7 @@ onUnmounted(() => {
         <li
           v-for="o in ordenes"
           :key="o.id"
+          :data-sitio="o.id"
           @click="goToDetalle(o.id)"
           :class="['rounded-xl shadow-sm p-4 cursor-pointer transition-colors active:bg-blue-100',
             o.fijada

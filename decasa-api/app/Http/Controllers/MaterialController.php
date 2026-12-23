@@ -115,7 +115,7 @@ class MaterialController extends Controller
     /** Sin la columna (esquemas de las pruebas, o antes de migrar) el color no se guarda. */
     private function sinColorSiNoHay(array $data): array
     {
-        if (! \Illuminate\Support\Facades\Schema::hasColumn('materiales', 'color')) unset($data['color']);
+        if (! \App\Support\Esquema::columna('materiales', 'color')) unset($data['color']);
 
         return $data;
     }
@@ -370,7 +370,7 @@ class MaterialController extends Controller
     /** `unidad_norm` para guardar, si la tabla la tiene (los esquemas de las pruebas no siempre). */
     private function unidadNorm(?string $unidad): array
     {
-        return \Illuminate\Support\Facades\Schema::hasColumn('materiales', 'unidad_norm')
+        return \App\Support\Esquema::columna('materiales', 'unidad_norm')
             ? ['unidad_norm' => \App\Support\UnidadMaterial::normalizar($unidad)]
             : [];
     }

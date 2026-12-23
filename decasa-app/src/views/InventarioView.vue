@@ -33,7 +33,7 @@ import PromocionesModal from '@/components/inventario/PromocionesModal.vue'
 import CategoriasModal from '@/components/inventario/CategoriasModal.vue'
 import TipoQuitarDelProducto from '@/components/inventario/TipoQuitarDelProducto.vue'
 import { exportarExcelHojas } from '@/utils/exportarExcel'
-import { getInventario, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getKardex, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
+import { getInventario, getDetalleTarjetas, getDesgloseVariantes, getResumenCategoria, addStock, removeStock, getVariantes, crearVariante, addStockVariante, getMovimientos, getKardex, getReservas, getDescuadres, corregirDescuadre as postCorregirDescuadre, getVarianteUso, eliminarVariante } from '@/api/inventario'
 import SurtidosPendientesPanel from '@/components/inventario/SurtidosPendientesPanel.vue'
 import ModalVariantes from '@/components/inventario/ModalVariantes.vue'
 import { getTrasladosPendientes, aceptarTraslado, rechazarTraslado } from '@/api/traslados'
@@ -1226,10 +1226,7 @@ async function cargarInventario(reset = false) {
   }
   if (tieneMas.value) nextTick(setupObserver)
   nextTick(() => {
-    nuevosItems.forEach(i => {
-      if (i.producto?.es_tapizado || i.producto?.tiene_tallas) cargarVariantes(i)
-      cargarVCConfigsCard(i)
-    })
+    cargarDetalleTarjetas(nuevosItems)
   })
   // "¿Quizás quisiste decir?" cuando la búsqueda no encontró nada
   if (reset) {
@@ -1974,6 +1971,42 @@ async function guardarStockVarConfig() {
   }
 }
 
+// Lo de toda la página de una vez (antes, hasta dos peticiones por tarjeta). Si
+// falla, o el servidor todavía no conoce esta ruta, cada tarjeta pide lo suyo.
+async function cargarDetalleTarjetas(items) {
+  const conTelas = (i) => i.producto?.es_tapizado || i.producto?.tiene_tallas
+  const faltan   = items.filter(i => vcConfigsCard.value[i.producto_id] === undefined)
+  const telas    = items.filter(i => conTelas(i) && variantesData.value[i.producto_id] === undefined)
+  const ids      = [...new Set([...faltan, ...telas].map(i => i.producto_id))]
+  if (!ids.length) return
+  const tienda = tiendaId.value
+  // Las bolsas del momento: si mientras tanto se recarga la lista o se cambia de
+  // tienda, esta respuesta ya no es de lo que se está viendo.
+  const bolsaTelas = variantesData.value
+  const bolsaVc    = vcConfigsCard.value
+  faltan.forEach(i => { vcConfigsCardCargando.value[i.producto_id] = true })
+  telas.forEach(i => { varianteCargando.value[i.producto_id] = true })
+  const apagar = () => {
+    faltan.forEach(i => { vcConfigsCardCargando.value[i.producto_id] = false })
+    telas.forEach(i => { varianteCargando.value[i.producto_id] = false })
+  }
+  try {
+    const { data } = await conReintento(() => getDetalleTarjetas(
+      ids, telas.map(i => i.producto_id), esVistaGlobal.value ? null : tienda))
+    if (bolsaTelas !== variantesData.value || bolsaVc !== vcConfigsCard.value) return
+    apagar()
+    // Lo que ya pidió otra cosa (Gestionar, una entrada de stock) es más nuevo.
+    for (const [pid, filas] of Object.entries(data.variantes)) variantesData.value[pid] ??= filas
+    for (const [pid, grupos] of Object.entries(data.configs)) vcConfigsCard.value[pid] ??= grupos.filter(g => g.items.length > 0)
+  } catch (e) {
+    console.warn('[inventario] No se cargó el detalle de las tarjetas:', e?.response?.status ?? e?.message)
+    if (bolsaTelas !== variantesData.value || bolsaVc !== vcConfigsCard.value) return
+    apagar()
+    telas.forEach(cargarVariantes)
+    faltan.forEach(cargarVCConfigsCard)
+  }
+}
+
 async function cargarVCConfigsCard(item) {
   const pid = item.producto_id
   if (vcConfigsCard.value[pid] !== undefined) return
@@ -2539,13 +2572,17 @@ async function tPendConfirmarRechazar() {
 }
 
 onMounted(async () => {
-  await Promise.all([cargarTiendas(), cargarCategorias()])
+  // Las categorías solo hacen esperar si hay una recordada (puede que ya no
+  // exista); las tiendas, si no hay ninguna escogida. Lo demás va a la vez.
+  const listas = [cargarTiendas(), cargarCategorias()]
   cargarTrasladosPendientes()
+  if (!tiendaId.value) await listas[0]
+  if (categoriaFiltro.value) await listas[1]
   if (tiendaId.value) {
-    await cargarInventario(true)
     // La categoría puede venir recordada de antes: su total también (y en
     // "Todas", el de todo el inventario).
     cargarResumenCategoria()
+    await cargarInventario(true)
   }
 
   listen('inventario', 'inventario.actualizado', (e) => {

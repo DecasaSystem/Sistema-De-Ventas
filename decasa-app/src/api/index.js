@@ -1,11 +1,15 @@
 import axios from 'axios'
 import { iniciarPeticion, terminarPeticion } from '@/composables/useCargaGlobal'
 import { registrarErrorDePeticion } from '@/utils/registroErrores'
+import { conMemoria } from '@/utils/memoriaCatalogos'
 
 const api = axios.create({
   baseURL: '/api',
   headers: { 'Content-Type': 'application/json' },
 })
+
+// Las listas que piden todas las pantallas (tiendas, categorías…) se recuerdan un rato.
+api.defaults.adapter = conMemoria(axios.getAdapter(api.defaults.adapter))
 
 // Las peticiones que corren solas (sondeos, refrescos por WebSocket) se marcan
 // con `silencioso: true` para que no enciendan la barra: el usuario no pidió

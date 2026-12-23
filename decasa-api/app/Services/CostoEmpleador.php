@@ -9,7 +9,6 @@ use App\Models\Usuario;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Lo que la empresa paga por un trabajador ADEMÁS de lo que le entrega en

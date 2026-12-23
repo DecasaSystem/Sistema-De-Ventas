@@ -433,7 +433,10 @@ escribiendo precios (Fase 1b).
 - **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
   `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
   `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no
-  frena el arranque). Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
+  frena el arranque). **En `main` desde el 2026-12-23** (PR #12, sin tag). Revisado ese día en producción (solo lectura):
+  corrieron las 11 migraciones y faltó solo `bi_produccion` (`produccion` no tiene `created_at`); la rehace
+  `2026_12_28_000002_vista_bi_produccion` (**sin subir**, usuario: "sí, arréglala"), probada su consulta en producción: 406
+  piezas, todas con nombre. Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
   tiene Reportes**; al vencer una cotización **se le pide al vendedor** marcarla ganada o perdida y el motivo (lista de
   Gestión); **cómo nos conoció es obligatorio con cliente nuevo** (lista de Gestión; los de antes quedan sin dato); además
   **reportes por correo**, **de qué chat de Elena salió la venta** y **vistas para Metabase/Looker**; **no** avisos al cliente
@@ -2017,6 +2020,24 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
 - Cotizador: Fase 1b (restauración) pendiente; constantes `ESCALA` y `× 0.70`
   en `AgentService` quedaron sin efecto y se pueden limpiar.
 
+- **Velocidad de todo el sistema, módulo por módulo** (usuario, 2026-12-23: "que sea más veloz… uno por uno", **subido a
+  `develop`** ese día, no a `main`, sin migración). Medido con el arnés en las 161 consultas de la app, como supervisor y como vendedor: **3.381 →
+  1.758 consultas a la base**, respuestas idénticas byte a byte (menos las horas de generación). No cambió ninguna cifra ni
+  regla. Cómo funciona: `docs/PROYECTO.md` §4 "Velocidad".
+  **Reglas nuevas:**
+  - En un GET, el mismo SELECT se responde de memoria (`RecuerdaLecturas`). Cualquier escritura lo borra. Quien necesite
+    volver a preguntar a propósito (esperar un candado) llama `DB::connection()->olvidarLecturas()`.
+  - `Esquema::tabla/columna`, nunca `Schema::hasTable/hasColumn` en `app/` (cada uno es un viaje a la base).
+  - Una lista de tarjetas no pide detalle tarjeta por tarjeta: se pide por página (`/inventario/detalle-tarjetas`).
+  - En `onMounted`, no esperar tiendas o categorías si la pantalla no las necesita para pedir lo suyo.
+  - `/tiendas`, `/productos/categorias`, `/roles` y `/reserva/info` se recuerdan 5 min en la app (`memoriaCatalogos.js`);
+    guardar cualquier cosa desde ese aparato lo borra. Lo que cambie otra persona puede tardar esos 5 min en verse.
+  **No probado contra MySQL real** (aquí no hay): la conexión (`ATTR_EMULATE_PREPARES`, 1 viaje por consulta en vez de 2)
+  se vio contra un servidor falso. Si al subir algo sale raro con la base, poner `DB_EMULAR_PREPARES=false` en Render
+  vuelve a lo de antes sin tocar código. **Subir primero el backend**; si la app llega antes, las tarjetas piden de a una
+  como antes. Trampa de pruebas: SQLite toma una columna inexistente entre comillas como texto; `"pagos"."columna"` sí
+  falla (así salió que la tabla `pagos` de `TestCase` no tenía `despacho_item_id`).
+  Suite ese día: **1.948 pruebas, 0 fallos**.
 - **Rendimiento** (`MEMORY.md §4, rendimiento`): la causa n.º 1 de la lentitud
   era el limitador de peticiones guardando su contador en Aiven (8 consultas,
   ~1,7 s por llamada) y cada consulta cuesta ~200 ms (base lejos del servidor).
@@ -2291,6 +2312,11 @@ Decisiones del dueño del 2026-10-08:
   mío (**falta confirmar**): regresar de la orden tocando Órdenes en la barra también vuelve al sitio; desde otra pantalla
   por el menú, arranca arriba. Trampa de pruebas: con el panel del navegador escondido casi no hay cuadros y el scroll
   infinito no carga; usar Chrome headless.
+  **Segunda vuelta (mismo día, subida a `develop`, solo front):** "como que se me sube un poco". Guardar la altura en píxeles no
+  alcanza: una venta nueva arriba o la marca de mensajes sin leer (llega después y hace más alta la tarjeta) corrían la
+  lista ~145 px. Ahora `composables/useMismoSitio.js` recuerda QUÉ tarjetas se veían y en qué punto de la pantalla y las
+  sostiene ahí hasta que la persona toque algo; también al refrescarse sola. Para otra lista: `data-sitio` en cada tarjeta
+  y `[overflow-anchor:none]` en la raíz. **Probar scroll con tarjetas de alturas distintas**: con todas iguales no se ve.
 
 - **La Reserva muestra quién tiene apartado cada producto** (usuario, 2026-12-22, **sin subir**, sin migración: "ver los
   reservados como las órdenes donde están reservados, como en inventario"). "Reservado" de cada tarjeta abre la misma

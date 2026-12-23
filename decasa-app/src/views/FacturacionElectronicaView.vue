@@ -61,7 +61,8 @@ async function cargar() {
       : await facturasFE({ ...params, grupo: tab.value })
     filas.value = data.data ?? []
   } catch (e) {
-    error.value = e.response?.data?.message ?? 'No se pudo cargar la lista.'
+    // Si `cargarEstado` (va a la vez) ya dijo por qué, su mensaje es más claro.
+    error.value ||= e.response?.data?.message ?? 'No se pudo cargar la lista.'
     filas.value = []
   } finally {
     cargando.value = false
@@ -92,8 +93,8 @@ async function alGuardarAjustes() {
   await cargarEstado()
 }
 
-onMounted(async () => {
-  await cargarEstado()
+onMounted(() => {
+  cargarEstado()
   cargar()
 })
 </script>

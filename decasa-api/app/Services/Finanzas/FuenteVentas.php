@@ -4,7 +4,6 @@ namespace App\Services\Finanzas;
 
 use App\Models\Orden;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Ventas y cobros por mes, con el MISMO criterio que Reportes

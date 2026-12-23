@@ -8,7 +8,6 @@ use App\Models\Produccion;
 use App\Services\Costos\CostoDeItem;
 use App\Support\Esquema;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Las existencias de materiales se mueven solas con Producción, según la receta de Costos
@@ -52,7 +51,7 @@ class ConsumoMateriales
     public static function activo(): bool
     {
         if (self::$cacheActivo !== null) return self::$cacheActivo;
-        if (! Schema::hasTable('configuracion') || ! Schema::hasTable('material_reservas')) {
+        if (! \App\Support\Esquema::tabla('configuracion') || ! \App\Support\Esquema::tabla('material_reservas')) {
             return self::$cacheActivo = false;
         }
 
@@ -257,7 +256,7 @@ class ConsumoMateriales
     /** Lo que el libro de materiales dice que ya se le descontó a esta pieza (consumos − devoluciones). */
     public static function yaDescontado(Produccion $p): array
     {
-        if (! Schema::hasTable('material_movimientos')) return [];
+        if (! \App\Support\Esquema::tabla('material_movimientos')) return [];
         $q = DB::table('material_movimientos')->whereIn('tipo', ['consumo', 'devolucion']);
         $p->orden_item_id
             ? $q->where('orden_item_id', $p->orden_item_id)

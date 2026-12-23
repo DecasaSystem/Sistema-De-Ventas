@@ -227,12 +227,32 @@ class CajaController extends Controller
         return self::hayAnulacion() ? $q->with('anuladoPor:id,nombre') : $q;
     }
 
+    private const SQL_ENTRADAS_Y_SALIDAS = 'COALESCE(SUM(CASE WHEN pagos.monto > 0 THEN pagos.monto ELSE 0 END), 0) AS entradas,'
+        . ' COALESCE(SUM(CASE WHEN pagos.monto < 0 THEN pagos.monto ELSE 0 END), 0) AS salidas';
+
+    /**
+     * partirVentas(efectivoDeTienda()) de todas las tiendas en una consulta: el
+     * pago es de la tienda donde se recibió y, los viejos sin ese dato, de la de
+     * su orden. Mismo filtro que efectivoDeTienda(): si cambia uno, cambia el otro.
+     *
+     * @return \Illuminate\Support\Collection<int, object> [tienda_id => {entradas, salidas}]
+     */
+    private static function ventasPorTienda()
+    {
+        return Pago::entraACaja()
+            ->leftJoin('ordenes as orden_del_pago', 'orden_del_pago.id', '=', 'pagos.orden_id')
+            ->whereDoesntHave('vendedor', fn($q) => self::esDeCajaPropia($q, 'pagos.created_at'))
+            ->toBase()
+            ->groupByRaw('COALESCE(pagos.tienda_id, orden_del_pago.tienda_id)')
+            ->selectRaw('COALESCE(pagos.tienda_id, orden_del_pago.tienda_id) AS caja_de, ' . self::SQL_ENTRADAS_Y_SALIDAS)
+            ->get()->keyBy('caja_de');
+    }
+
     /** Entradas por ventas (positivas) y devoluciones (lo que salió) por separado. */
     private static function partirVentas($pagos): array
     {
-        $entradas = (float) (clone $pagos)->where('monto', '>', 0)->sum('monto');
-        $salidas  = (float) (clone $pagos)->where('monto', '<', 0)->sum('monto');
-        return [$entradas, abs($salidas)];
+        $f = (clone $pagos)->toBase()->selectRaw(self::SQL_ENTRADAS_Y_SALIDAS)->first();
+        return [(float) $f->entradas, abs((float) $f->salidas)];
     }
 
     /** El efectivo de la caja propia de alguien (desde que es independiente). */
@@ -484,8 +504,11 @@ class CajaController extends Controller
             ->get()
             ->mapWithKeys(fn ($f) => [$f->tienda_id . '|' . $f->tipo => $f->total]);
 
-        $resumen = $tiendas->map(function ($tienda) use ($manuales) {
-            [$ingresoVentas, $devoluciones] = self::partirVentas(self::efectivoDeTienda($tienda->id));
+        $ventas = self::ventasPorTienda();
+        $resumen = $tiendas->map(function ($tienda) use ($manuales, $ventas) {
+            $ingresoVentas = (float) ($ventas[$tienda->id]->entradas ?? 0);
+            $devoluciones  = abs((float) ($ventas[$tienda->id]->salidas ?? 0));
+
 
             $ingresoManual = $manuales[$tienda->id . '|ingreso_manual'] ?? 0;
             $egresos       = $manuales[$tienda->id . '|egreso'] ?? 0;

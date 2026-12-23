@@ -1369,13 +1369,26 @@ class StatsController extends Controller
             ->select('id', 'nombre')
             ->get();
 
-        $resultado = $conductores->map(function ($c) use ($rango) {
-            $entregas = (int) DB::table('despacho_items as di')
-                ->join('despachos as d', 'd.id', '=', 'di.despacho_id')
-                ->where('d.conductor_id', $c->id)
-                ->where('di.estado', 'entregado')
-                ->whereBetween('di.entregado_at', $rango)
-                ->count();
+        // Las entregas y lo pendiente de todos, en dos consultas y no en dos por
+        // conductor (2026-12-23).
+        $ids = $conductores->pluck('id');
+        $entregasDe = DB::table('despacho_items as di')
+            ->join('despachos as d', 'd.id', '=', 'di.despacho_id')
+            ->whereIn('d.conductor_id', $ids)
+            ->where('di.estado', 'entregado')
+            ->whereBetween('di.entregado_at', $rango)
+            ->groupBy('d.conductor_id')
+            ->selectRaw('d.conductor_id, COUNT(*) AS n')->pluck('n', 'conductor_id');
+        $pendientesDe = DB::table('despacho_items as di')
+            ->join('despachos as d', 'd.id', '=', 'di.despacho_id')
+            ->whereIn('d.conductor_id', $ids)
+            ->whereIn('d.estado', ['asignado', 'en_ruta'])
+            ->where('di.estado', 'pendiente')
+            ->groupBy('d.conductor_id')
+            ->selectRaw('d.conductor_id, COUNT(*) AS n')->pluck('n', 'conductor_id');
+
+        $resultado = $conductores->map(function ($c) use ($rango, $entregasDe, $pendientesDe) {
+            $entregas = (int) ($entregasDe[$c->id] ?? 0);
 
             // Un abono cuenta UNA vez aunque la orden lleve varios renglones de
             // despacho: con el join, una orden partida en dos entregas sumaba
@@ -1388,14 +1401,10 @@ class StatsController extends Controller
                     ->where('d.conductor_id', $c->id))
                 ->sum('p.monto');
 
-            $pendientes = (int) DB::table('despacho_items as di')
-                ->join('despachos as d', 'd.id', '=', 'di.despacho_id')
-                ->where('d.conductor_id', $c->id)
-                ->whereIn('d.estado', ['asignado', 'en_ruta'])
-                ->where('di.estado', 'pendiente')
-                ->count();
+            $pendientes = (int) ($pendientesDe[$c->id] ?? 0);
 
             return [
+
                 'id'         => $c->id,
                 'nombre'     => $c->nombre,
                 'entregas'   => $entregas,

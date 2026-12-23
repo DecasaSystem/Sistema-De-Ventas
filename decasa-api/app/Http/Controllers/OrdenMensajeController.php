@@ -455,7 +455,7 @@ class OrdenMensajeController extends Controller
     /** Las pruebas montan el esquema a mano y casi ninguna tiene la columna. */
     private static function hayColumnaImagenes(): bool
     {
-        return self::$hayImagenes ??= \Illuminate\Support\Facades\Schema::hasColumn('orden_mensajes', 'imagenes');
+        return self::$hayImagenes ??= \App\Support\Esquema::columna('orden_mensajes', 'imagenes');
     }
 
     /** Ver CachesDePeticion. */

@@ -8,7 +8,7 @@ import {
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
 import { getReservaInventario, addReservaStock, addReservaVarianteStock, removeReservaStock, getReservaMovimientos, getReservaInfo, getReservaResumen } from '@/api/reserva'
-import { getVariantes, crearVariante, getReservas } from '@/api/inventario'
+import { getVariantes, getDetalleTarjetas, crearVariante, getReservas } from '@/api/inventario'
 import FilasApartado from '@/components/inventario/FilasApartado.vue'
 import { tiposTelaDeM, coloresDeTela } from '@/data/telasCatalogo'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -362,6 +362,41 @@ function opcionesOrdenadas(grupo) {
     || (a.opcion_nombre ?? '').localeCompare(b.opcion_nombre ?? '', 'es'))
 }
 
+// Las telas y medidas de toda la página en una petición, como en Inventario. Si
+// falla, cada tarjeta pide lo suyo.
+async function cargarDetalleTarjetas(items) {
+  const conTelas = (i) => i.producto?.es_tapizado || i.producto?.tiene_tallas
+  const faltan   = items.filter(i => varianteConfigsReserva.value[i.producto_id] === undefined)
+  const telas    = items.filter(i => conTelas(i) && variantesReserva.value[i.producto_id] === undefined)
+  const ids      = [...new Set([...faltan, ...telas].map(i => i.producto_id))]
+  if (!ids.length) return
+  const bolsaTelas = variantesReserva.value
+  const bolsaVc    = varianteConfigsReserva.value
+  const marcar = (si) => {
+    faltan.forEach(i => { vcConfigsCargando.value[i.producto_id] = si })
+    telas.forEach(i => { varianteCargando.value[i.producto_id] = si })
+  }
+  marcar(true)
+  try {
+    await infoFabrica
+    // De a 60, el tope del servidor.
+    for (let n = 0; n < ids.length; n += 60) {
+      const grupo = ids.slice(n, n + 60)
+      const { data } = await getDetalleTarjetas(
+        grupo, telas.map(i => i.producto_id).filter(id => grupo.includes(id)), fabricaId.value)
+      if (bolsaTelas !== variantesReserva.value || bolsaVc !== varianteConfigsReserva.value) return
+      for (const [pid, filas] of Object.entries(data.variantes)) variantesReserva.value[pid] ??= filas
+      for (const [pid, grupos] of Object.entries(data.configs)) varianteConfigsReserva.value[pid] ??= grupos.filter(g => g.items.length > 0)
+    }
+    marcar(false)
+  } catch {
+    marcar(false)
+    if (bolsaTelas !== variantesReserva.value || bolsaVc !== varianteConfigsReserva.value) return
+    telas.forEach(cargarVariantes)
+    faltan.forEach(cargarVarConfigsReserva)
+  }
+}
+
 async function cargarVarConfigsReserva(item) {
   const pid = item.producto_id
   if (varianteConfigsReserva.value[pid] !== undefined) return
@@ -506,10 +541,7 @@ async function cargarInventario(reset = false) {
     currentPage.value = data.current_page
     tieneMas.value = data.current_page < data.last_page
     // Cargar variantes para tapizados
-    nextTick(() => inventario.value.forEach(i => {
-      if (i.producto?.es_tapizado || i.producto?.tiene_tallas) cargarVariantes(i)
-      cargarVarConfigsReserva(i)
-    }))
+    nextTick(() => cargarDetalleTarjetas(data.data))
   } catch {
     if (reset && mio === pedidoLista) inventario.value = []
     // Si falló una página de más, se deja de pedir hasta el próximo cambio
@@ -749,6 +781,7 @@ const router = useRouter()
 const veTerminados = computed(() => auth.isSupervisor || auth.puedeReserva)
 const vista = ref(!veTerminados.value || route.query.vista === 'prefabricados' ? 'prefabricados' : 'terminados')
 let terminadosCargados = false
+let infoFabrica = null
 
 // Se llega desde Producción ("Prefabricados"), el Inicio o el menú. Cambiar de
 // pestaña no deja historial (replace), así que Atrás vuelve a donde estaba; si
@@ -769,7 +802,9 @@ async function cargarTerminados() {
   // Al volver desde Prefabricados se recarga: "Pasar a terminados" pudo sumar stock.
   if (terminadosCargados) return cargarInventario(true)
   terminadosCargados = true
-  try { const { data } = await getReservaInfo(); fabricaId.value = data.id } catch {}
+  // A la vez que la lista: solo las telas y medidas de las tarjetas necesitan
+  // saber cuál es la fábrica, y ellas lo esperan.
+  infoFabrica = getReservaInfo().then(({ data }) => { fabricaId.value = data.id }).catch(() => {})
   cargarCategorias()
   cargarInventario(true)
 }

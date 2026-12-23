@@ -25,7 +25,7 @@ class NominaBonificacionController extends Controller
      */
     private const PERIODOS = ['ciclo', 'diario', 'semanal', 'quincenal', '20_dias', 'mensual'];
 
-    private function comoJson(NominaBonificacion $b): array
+    private function comoJson(NominaBonificacion $b, ?int $trabajadores = null): array
     {
         $metas = $b->relationLoaded('metas') ? $b->metas : $b->metas()->get();
 
@@ -45,7 +45,8 @@ class NominaBonificacionController extends Controller
                 'activo'   => (bool) $m->activo,
                 'etiqueta' => $m->etiqueta(),
             ])->values(),
-            'num_trabajadores' => Usuario::where('nomina_bonificacion_id', $b->id)->where('activo', true)->count(),
+            'num_trabajadores' => $trabajadores
+                ?? Usuario::where('nomina_bonificacion_id', $b->id)->where('activo', true)->count(),
         ];
     }
 
@@ -57,7 +58,13 @@ class NominaBonificacionController extends Controller
             $q->where('activo', true);
         }
 
-        return response()->json($q->get()->map(fn (NominaBonificacion $b) => $this->comoJson($b)));
+        // Cuántos hay en cada esquema, de una vez y no esquema por esquema.
+        $cuantos = Usuario::whereNotNull('nomina_bonificacion_id')->where('activo', true)
+            ->groupBy('nomina_bonificacion_id')
+            ->selectRaw('nomina_bonificacion_id, COUNT(*) AS n')->pluck('n', 'nomina_bonificacion_id');
+
+        return response()->json($q->get()->map(fn (NominaBonificacion $b) => $this->comoJson($b, (int) ($cuantos[$b->id] ?? 0))));
+
     }
 
     /** POST /api/nomina/bonificaciones */

@@ -97,6 +97,9 @@ class Promocion extends Model
      */
     public function cupoUsado(?int $sinOrdenId = null): int
     {
+        // Ya contado para toda la lista (contarCupos).
+        if ($sinOrdenId === null && $this->cupoContado !== null) return $this->cupoContado;
+
         return (int) \Illuminate\Support\Facades\DB::table('orden_items')
             ->join('ordenes', 'ordenes.id', '=', 'orden_items.orden_id')
             ->where('orden_items.promocion_id', $this->id)
@@ -104,6 +107,33 @@ class Promocion extends Model
             ->whereNull('orden_items.devuelto_en')
             ->when($sinOrdenId, fn ($q) => $q->where('ordenes.id', '!=', $sinOrdenId))
             ->sum('orden_items.cantidad');
+    }
+
+    /** Lo vendido con ella, si se contó con contarCupos(). */
+    private ?int $cupoContado = null;
+
+    /**
+     * Cuenta de una vez lo vendido con cada promoción de una lista (la misma
+     * cuenta de cupoUsado): una por una era un viaje a la base por promoción.
+     * Solo para mostrar listas: al vender se cuenta en el momento.
+     */
+    public static function contarCupos(iterable $promos): void
+    {
+        $conCupo = collect($promos)->filter(fn (self $p) => $p->cupo !== null);
+        if ($conCupo->isEmpty()) return;
+
+        $usado = \Illuminate\Support\Facades\DB::table('orden_items')
+            ->join('ordenes', 'ordenes.id', '=', 'orden_items.orden_id')
+            ->whereIn('orden_items.promocion_id', $conCupo->pluck('id'))
+            ->whereNotIn('ordenes.estado', self::ESTADOS_SIN_CUPO)
+            ->whereNull('orden_items.devuelto_en')
+            ->groupBy('orden_items.promocion_id')
+            ->selectRaw('orden_items.promocion_id, SUM(orden_items.cantidad) AS total')
+            ->pluck('total', 'promocion_id');
+
+        $conCupo->each(function (self $p) use ($usado) {
+            $p->cupoContado = (int) ($usado[$p->id] ?? 0);
+        });
     }
 
     /** Lo que queda del cupo; null si no tiene. */

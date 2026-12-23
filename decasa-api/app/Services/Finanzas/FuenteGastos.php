@@ -4,7 +4,6 @@ namespace App\Services\Finanzas;
 
 use App\Models\Gasto;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Los gastos por mes, en las dos lentes:

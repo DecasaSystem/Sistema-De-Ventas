@@ -40,6 +40,11 @@ export function iniciarPeticion() {
   if (!visible.value) programarAparicion(RETRASO_MS)
 }
 
+/** Si falta por llegar algo que la persona pidió (lo silencioso no cuenta). */
+export function hayPeticionesEnVuelo() {
+  return enVuelo.value > 0
+}
+
 export function terminarPeticion() {
   // Nunca por debajo de cero: si alguna petición se cancela dos veces, un
   // contador negativo dejaría la S encendida para siempre.

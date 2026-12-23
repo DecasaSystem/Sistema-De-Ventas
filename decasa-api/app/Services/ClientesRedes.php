@@ -6,7 +6,6 @@ use App\Models\Cliente;
 use App\Models\ClienteRed;
 use App\Models\ConversacionWa;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Arma y actualiza la ficha del cliente de redes con cada aviso de los agentes.
@@ -26,7 +25,7 @@ class ClientesRedes
 
     public static function registrarDesdeAviso(ConversacionWa $conv, ?array $contacto = null, bool $esCancelacion = false): ?ClienteRed
     {
-        if (! Schema::hasTable('clientes_redes')) return null;
+        if (! \App\Support\Esquema::tabla('clientes_redes')) return null;
         foreach (self::NO_SON_CLIENTES as $marca) {
             if (str_contains((string) $conv->resumen, $marca)) return null;
         }
@@ -70,7 +69,7 @@ class ClientesRedes
      */
     public static function registrarDesdeAgente(string $canal, string $identificador, array $contacto, ?string $contactoUrl = null): ?ClienteRed
     {
-        if (! Schema::hasTable('clientes_redes')) return null;
+        if (! \App\Support\Esquema::tabla('clientes_redes')) return null;
         $canal = $canal === 'instagram' ? 'instagram' : 'whatsapp';
         $identificador = mb_substr(trim($identificador), 0, 80);
         if ($identificador === '') return null;

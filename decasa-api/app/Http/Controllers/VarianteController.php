@@ -21,46 +21,141 @@ class VarianteController extends Controller
      */
     public function index(Request $request, int $productoId)
     {
-        $variantes = ProductoVariante::where('producto_id', $productoId)
+        return response()->json($this->deProductos(
+            [$productoId], $request->query('tienda_id'),
+            (bool) $request->query('skip_combos'), $request->boolean('para_venta'),
+        )[$productoId]);
+    }
+
+    /**
+     * GET /api/inventario/detalle-tarjetas?ids[]=&con_variantes[]=&tienda_id=
+     *
+     * Las medidas de varios productos y las telas o tallas de los que las
+     * tienen, para una página de tarjetas de Inventario o de la Reserva. Antes
+     * cada tarjeta pedía lo suyo: hasta 40 peticiones por página, de a 4, cada
+     * una con sus viajes a la base (2026-12-23). Trae lo mismo que
+     * /productos/{id}/variantes y /productos/{id}/variante-configs.
+     */
+    public function detalleTarjetas(Request $request)
+    {
+        $data = $request->validate([
+            'ids'             => 'required|array|max:60',
+            'ids.*'           => 'integer',
+            'con_variantes'   => 'nullable|array|max:60',
+            'con_variantes.*' => 'integer',
+            'tienda_id'       => 'nullable|integer',
+        ]);
+        $ids      = array_values(array_unique(array_map('intval', $data['ids'])));
+        $conTelas = array_values(array_intersect($ids, array_map('intval', $data['con_variantes'] ?? [])));
+        $tiendaId = $data['tienda_id'] ?? null;
+
+        return response()->json([
+            // Objetos también vacíos: el celular los lee por id de producto.
+            'variantes' => (object) ($conTelas ? $this->deProductos($conTelas, $tiendaId) : []),
+            'configs'   => (object) app(ProductoVarianteConfigController::class)->deProductos($ids, $tiendaId),
+        ]);
+    }
+
+    /**
+     * Las variantes de cada producto con su stock: [producto_id => filas]. Lo de
+     * todos se trae de una vez y después se arma producto por producto.
+     *
+     * @param int[] $ids
+     * @return array<int, \Illuminate\Support\Collection>
+     */
+    private function deProductos(array $ids, $tiendaId, bool $saltarCombos = false, bool $paraVenta = false): array
+    {
+        $todas = ProductoVariante::whereIn('producto_id', $ids)
             ->where('activo', true)
             ->orderBy('marca')
             ->orderBy('marca_tela')
             ->orderBy('nombre_color')
             ->get();
+        $varianteIds = $todas->pluck('id');
+        $d = [];
 
-        if ($tiendaId = $request->query('tienda_id')) {
-            $stocks = InventarioVariante::where('tienda_id', $tiendaId)
-                ->whereIn('variante_id', $variantes->pluck('id'))
+        if ($tiendaId) {
+            $d['stocks'] = InventarioVariante::where('tienda_id', $tiendaId)
+                ->whereIn('variante_id', $varianteIds)
                 ->get()
                 ->keyBy('variante_id');
 
-            // Si no se pide saltar combos, expandir entradas combinadas (tapizado × config)
-            if (!$request->query('skip_combos')) {
-                $varianteIds = $variantes->pluck('id');
-
-                // Obtener configs de variante personalizadas del producto (estructura a nivel de producto)
-                $customConfigs = DB::table('producto_variante_configs as pvc')
+            if (! $saltarCombos) {
+                // Configs de variante personalizadas (estructura a nivel de producto)
+                $d['configs'] = DB::table('producto_variante_configs as pvc')
                     ->join('tipo_variante_opciones as tvo', 'pvc.opcion_id', '=', 'tvo.id')
                     ->join('tipos_variante as tv', 'pvc.tipo_variante_id', '=', 'tv.id')
-                    ->where('pvc.producto_id', $productoId)
-                    ->select(['pvc.id as config_id', 'tvo.nombre as opcion_nombre', 'tv.nombre as tipo_nombre', 'pvc.precio_adicional'])
-                    ->get();
+                    ->whereIn('pvc.producto_id', $ids)
+                    ->select(['pvc.producto_id', 'pvc.id as config_id', 'tvo.nombre as opcion_nombre', 'tv.nombre as tipo_nombre', 'pvc.precio_adicional'])
+                    ->get()
+                    ->groupBy('producto_id');
+
+                [$conConfigs, $sinConfigs] = $todas->partition(fn ($v) => $d['configs']->has($v->producto_id));
+
+                $d['combos'] = $conConfigs->isEmpty() ? collect() : DB::table('inventario_variante_combinaciones')
+                    ->where('tienda_id', $tiendaId)
+                    ->whereIn('variante_id', $conConfigs->pluck('id'))
+                    ->get()
+                    ->groupBy('variante_id');
+
+                // Producto sin configs personalizadas: buscar filas de combo existentes
+                $d['combosSueltos'] = $sinConfigs->isEmpty() ? collect() : DB::table('inventario_variante_combinaciones as ivcom')
+                    ->join('producto_variante_configs as pvc', 'ivcom.config_id', '=', 'pvc.id')
+                    ->join('tipo_variante_opciones as tvo', 'pvc.opcion_id', '=', 'tvo.id')
+                    ->join('tipos_variante as tv', 'pvc.tipo_variante_id', '=', 'tv.id')
+                    ->where('ivcom.tienda_id', $tiendaId)
+                    ->whereIn('ivcom.variante_id', $sinConfigs->pluck('id'))
+                    ->where('ivcom.cantidad_disponible', '>', 0)
+                    ->select([
+                        'ivcom.id as combo_id',
+                        'ivcom.variante_id',
+                        'ivcom.config_id',
+                        'ivcom.cantidad_disponible',
+                        'ivcom.cantidad_reservada',
+                        'tvo.nombre as opcion_nombre',
+                        'tv.nombre as tipo_nombre',
+                    ])
+                    ->get()
+                    ->groupBy('variante_id');
+            }
+        } else {
+            // Todas las tiendas: el total de cada talla o tela, y dónde está.
+            // Antes llegaban sin stock y en la vista global todas salían en 0.
+            // Solo tiendas abiertas, como el total del producto en Inventario.
+            $d['filas'] = InventarioVariante::whereIn('variante_id', $varianteIds)
+                ->whereIn('tienda_id', DB::table('tiendas')->where('activa', true)->select('id'))
+                ->get(['variante_id', 'tienda_id', 'cantidad_disponible', 'cantidad_reservada'])
+                ->groupBy('variante_id');
+            $d['nombres'] = DB::table('tiendas')->pluck('nombre', 'id');
+        }
+
+        $porProducto = $todas->groupBy('producto_id');
+
+        return collect($ids)->mapWithKeys(fn ($id) => [
+            $id => $this->armar($porProducto->get($id) ?? $todas->take(0), (int) $id, $tiendaId, $saltarCombos, $paraVenta, $d),
+        ])->all();
+    }
+
+    /** Las filas de UN producto con lo que ya trajo deProductos(). */
+    private function armar($variantes, int $productoId, $tiendaId, bool $saltarCombos, bool $paraVenta, array $d)
+    {
+        if ($tiendaId) {
+            $stocks = $d['stocks'];
+
+            // Si no se pide saltar combos, expandir entradas combinadas (tapizado × config)
+            if (! $saltarCombos) {
+                $customConfigs = $d['configs']->get($productoId) ?? collect();
 
                 if ($customConfigs->isNotEmpty()) {
                     // El producto tiene variantes personalizadas: siempre mostrar entradas
                     // tapizado × opción, usando el stock real de inventario_variante_combinaciones
-                    $existingCombos = DB::table('inventario_variante_combinaciones')
-                        ->where('tienda_id', $tiendaId)
-                        ->whereIn('variante_id', $varianteIds)
-                        ->get()
-                        ->groupBy('variante_id');
+                    $existingCombos = $d['combos'];
 
                     // Para vender (Nueva orden): la medida se mira aparte de la
                     // tela. Con `para_venta` cada combinación no ofrece más de
                     // lo que queda libre de su medida, y cada medida trae una
                     // fila "tela por definir": se sabe que es la 1.40 aunque no
                     // de qué tela. Inventario no lo pide y ve lo de siempre.
-                    $paraVenta   = $request->boolean('para_venta');
                     $libreMedida = $paraVenta
                         ? $customConfigs->mapWithKeys(fn ($c) => [
                             $c->config_id => StockMedida::libre((int) $c->config_id, (int) $tiendaId),
@@ -138,28 +233,11 @@ class VarianteController extends Controller
                         $result = $sinTela->concat($result);
                     }
 
-                    return response()->json($result->values());
+                    return $result->values();
                 }
 
-                // Producto sin configs personalizadas: buscar filas de combo existentes
-                $combinaciones = DB::table('inventario_variante_combinaciones as ivcom')
-                    ->join('producto_variante_configs as pvc', 'ivcom.config_id', '=', 'pvc.id')
-                    ->join('tipo_variante_opciones as tvo', 'pvc.opcion_id', '=', 'tvo.id')
-                    ->join('tipos_variante as tv', 'pvc.tipo_variante_id', '=', 'tv.id')
-                    ->where('ivcom.tienda_id', $tiendaId)
-                    ->whereIn('ivcom.variante_id', $varianteIds)
-                    ->where('ivcom.cantidad_disponible', '>', 0)
-                    ->select([
-                        'ivcom.id as combo_id',
-                        'ivcom.variante_id',
-                        'ivcom.config_id',
-                        'ivcom.cantidad_disponible',
-                        'ivcom.cantidad_reservada',
-                        'tvo.nombre as opcion_nombre',
-                        'tv.nombre as tipo_nombre',
-                    ])
-                    ->get()
-                    ->groupBy('variante_id');
+                // Solo las de este producto: lo cargado es de toda la página.
+                $combinaciones = $d['combosSueltos']->only($variantes->pluck('id')->all());
 
                 if ($combinaciones->isNotEmpty()) {
                     $result = collect();
@@ -185,7 +263,7 @@ class VarianteController extends Controller
                             $result->push($v->toArray());
                         }
                     }
-                    return response()->json($result->values());
+                    return $result->values();
                 }
             }
 
@@ -197,14 +275,7 @@ class VarianteController extends Controller
                 return $v;
             });
         } else {
-            // Todas las tiendas: el total de cada talla o tela, y dónde está.
-            // Antes llegaban sin stock y en la vista global todas salían en 0.
-            // Solo tiendas abiertas, como el total del producto en Inventario.
-            $filas = InventarioVariante::whereIn('variante_id', $variantes->pluck('id'))
-                ->whereIn('tienda_id', DB::table('tiendas')->where('activa', true)->select('id'))
-                ->get(['variante_id', 'tienda_id', 'cantidad_disponible', 'cantidad_reservada'])
-                ->groupBy('variante_id');
-            $nombres = DB::table('tiendas')->pluck('nombre', 'id');
+            [$filas, $nombres] = [$d['filas'], $d['nombres']];
 
             $variantes = $variantes->map(function ($v) use ($filas, $nombres) {
                 $suyas = $filas->get($v->id) ?? collect();
@@ -222,7 +293,7 @@ class VarianteController extends Controller
             });
         }
 
-        return response()->json($variantes->values());
+        return $variantes->values();
     }
 
     /**

@@ -262,9 +262,11 @@ function setupObserver() {
 }
 
 onMounted(async () => {
+  // A la vez: las órdenes no necesitan esperar los datos del cliente.
+  const ordenesListas = cargarOrdenes(1)
   await cargarCliente()
   if (cliente.value) {
-    await cargarOrdenes(1)
+    await ordenesListas
     setupObserver()
   }
 })

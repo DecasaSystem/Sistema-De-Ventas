@@ -157,7 +157,7 @@ class CatalogoTelaController extends Controller
     private function metrosApartados(CatalogoTela $tela): float
     {
         $apartados = (float) $tela->metros_reservados;
-        if ($apartados <= 0 && \Illuminate\Support\Facades\Schema::hasTable('tela_reservas')) {
+        if ($apartados <= 0 && \App\Support\Esquema::tabla('tela_reservas')) {
             $apartados = (float) \Illuminate\Support\Facades\DB::table('tela_reservas')
                 ->where('catalogo_tela_id', $tela->id)
                 ->where('estado', 'reservada')

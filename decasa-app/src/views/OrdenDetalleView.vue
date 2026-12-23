@@ -1142,12 +1142,9 @@ async function cargarOrden() {
 
     // Una orden puede tener devoluciones ya resueltas aunque hoy figure
     // entregada o cancelada, así que se piden siempre.
-    try {
-      const r = await getDevoluciones({ orden_id: data.id })
-      devoluciones.value = r.data
-    } catch {
-      devoluciones.value = []
-    }
+    // Sin esperarlas: la orden ya se puede mostrar (era una vuelta más al
+    // servidor con la pantalla en blanco).
+    cargarDevoluciones(data.id)
     cargarGarantias(data.id)
   } catch (e) {
     if (e.response?.status === 404) {
@@ -1175,6 +1172,15 @@ async function cargarOrden() {
     } finally {
       cargandoConsulta.value = false
     }
+  }
+}
+
+async function cargarDevoluciones(ordenId) {
+  try {
+    const { data } = await getDevoluciones({ orden_id: ordenId })
+    devoluciones.value = data
+  } catch {
+    devoluciones.value = []
   }
 }
 

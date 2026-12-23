@@ -659,9 +659,9 @@ async function exportar(tipo) {
   }
 }
 
-onMounted(async () => {
-  const { data } = await api.get('/tiendas')
-  tiendas.value = data
+onMounted(() => {
+  // Las tiendas son para el filtro: los reportes no las esperan.
+  api.get('/tiendas').then(({ data }) => { tiendas.value = data }).catch(() => {})
   cargarTodo()
 })
 onBeforeUnmount(() => {

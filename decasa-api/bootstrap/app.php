@@ -36,7 +36,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // que lo que mide sea la petición entera. Ver MedirPeticion.
         $middleware->prependToGroup('api', MedirPeticion::class);
 
+        // En un GET, la misma pregunta a la base se hace una sola vez.
+        $middleware->appendToGroup('api', \App\Http\Middleware\RecordarLecturas::class);
+
         // La orden a medio hacer se guarda tal cual estaba en la pantalla. Con
+
         // '' convertido en null (y los textos recortados), al seguirla en otro
         // aparato Nueva orden hacía .trim() sobre null y quedaba en blanco
         // (2026-10-27). Ver BorradorEnCursoController.

@@ -11,7 +11,6 @@ use App\Models\Usuario;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Cuánto trabajo hay y cuánto viene: el tablero de Carga de trabajo.
@@ -85,10 +84,10 @@ class CargaDeTrabajo
      */
     private function resumenPrefabricados(): ?array
     {
-        if (! Schema::hasTable('prefabricados')) return null;
+        if (! \App\Support\Esquema::tabla('prefabricados')) return null;
         $filas = \Illuminate\Support\Facades\DB::table('prefabricados')->where('activo', true)
             ->get(['etapa', 'cantidad', 'stock_minimo']);
-        $nombres = Schema::hasTable('tipos_proceso')
+        $nombres = \App\Support\Esquema::tabla('tipos_proceso')
             ? \App\Models\TipoProceso::pluck('nombre', 'clave') : collect();
 
         return [
@@ -560,7 +559,7 @@ class CargaDeTrabajo
     /** Cuántas personas activas tienen asignado cada proceso. */
     private function personasPorProceso(Collection $tipos): array
     {
-        if (! Schema::hasTable('proceso_trabajadores')) return [];
+        if (! \App\Support\Esquema::tabla('proceso_trabajadores')) return [];
 
         $porId = DB::table('proceso_trabajadores as pt')
             ->join('usuarios as u', 'u.id', '=', 'pt.usuario_id')

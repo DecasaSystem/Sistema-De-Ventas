@@ -167,7 +167,7 @@ async function cargarOrdenes() {
 }
 watch([tab, filtroOrdenes], ([t]) => { if (t === 'ordenes') cargarOrdenes() }, { immediate: true })
 onMounted(async () => {
-  try { ajustes.value = (await getAjustesCompras()).data } catch { /* sin ajustes: valores de fábrica */ }
+  getAjustesCompras().then(({ data }) => { ajustes.value = data }).catch(() => { /* sin ajustes: valores de fábrica */ })
   // Para el número de "por aprobar" en la pestaña aunque se abra en otra.
   if (tab.value !== 'ordenes') cargarOrdenes()
   // Un aviso de "OC-12 espera aprobación" abre la orden.
