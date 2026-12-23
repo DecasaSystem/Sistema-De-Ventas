@@ -364,11 +364,19 @@ con `POST /api/precios/cotizar` (`PrecioController`; quien tiene Nueva orden, Co
 producción ni comisión, no gastan consecutivo (usan COT-N), cliente opcional.
 Estados propios (`cotizacion_estado`: `abierta, enviada, convertida, perdida`), validez
 (`esta_vencida` se calcula), envío por correo, PDF, conversión a orden.
-Job diario avisa las que van a vencer.
+Job diario avisa las que van a vencer y, al día siguiente de vencer, le pide al vendedor decir si se
+perdió. **Motivo de pérdida** (embudo, 2026-12-23): al marcarla perdida se escoge uno de la lista de
+Gestión → Ajustes (`ordenes.motivo_perdida_lista`, obligatorio; `perdida_at` dice cuándo) y el texto
+libre de antes queda como detalle (`motivo_perdida`). Reportes → Tablero los junta.
 
 ### 6.3 Clientes
 `ClienteController`: CRUD, verificación de duplicados, exportar a Excel,
-órdenes del cliente. Borrar solo supervisor.
+órdenes del cliente. Borrar solo supervisor. **Cómo nos conoció** (`clientes.origen`, embudo,
+2026-12-23): obligatorio al crear un cliente nuevo en Nueva orden y en Clientes (`OrigenCliente.vue`;
+el servidor no lo exige, para no frenar una app vieja). La lista sale de Gestión → Ajustes
+(`origenes_cliente`, `AjustesSistema::lista`); los clientes de antes quedan sin dato. El que se crea
+desde Clientes → Redes trae el origen del canal, y Nueva orden abierta desde "Armar orden" de Redes lo
+trae puesto y guarda de qué chat salió la venta (`ordenes.conversacion_wa_id`, solo si el chat existe).
 
 **¿Ya existe?** (2026-12-15): `GET /clientes/verificar-duplicado` → `Services/ClientesRepetidos`
 (única regla de qué cuenta como repetido: misma cédula/NIT, teléfono o correo aunque estén
@@ -1936,23 +1944,48 @@ Tiendas, cobrado y flujo de caja de Finanzas, asistente) va
 `Orden::ESTADOS_FUERA_DE_LO_COBRADO`: el anticipo de una cancelada cuenta el día
 que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
 
-**Números del Inicio** (2026-12-22, auditoría ERP §4.16). `GET /api/inicio/indicadores`
-(`InicioController` → `Services/IndicadoresInicio`) y `components/inicio/IndicadoresInicio.vue`
-encima de los accesos. Solo lee. Cada número sale de la cuenta de su módulo, no de una propia:
-vendido como Estadísticas (sin canceladas ni flete), cobrado como Reportes → Ventas (por fecha del
-pago, con las canceladas), por cobrar con `Cartera::de`, atrasadas con `Orden::atrasadas` +
-`visiblesPara`, la meta con `ComisionController::avanceDeMetas` (lo del 50 % pagado; se guarda 5
-minutos en caché porque es la cuenta de Bonificaciones) y las cotizaciones por vencer con la regla del
-aviso diario (3 días). Secciones por permisos, no por rol:
-- **El negocio** (vendido, cobrado, por cobrar, atrasadas) y **Metas del mes** de todas las tiendas:
-  quien ve Reportes (`reportes.ver`).
-- **Lo tuyo**: quien vende (Nueva orden o Cotizaciones). Sus cotizaciones por vencer; si no ve
-  Reportes, además la meta de su tienda, atrasadas, para entregar esta semana y por cobrar (lo de su
-  tienda, como Cartera).
-- **Taller** (`produccion.ver`): piezas atrasadas, sin arrancar y el paso con más piezas ahora.
-- **Despacho** (`acceso_despacho`): listas para entregar, rutas de hoy y devoluciones sin decidir.
-"Ocultar números" los esconde en ese aparato (`localStorage`). Tests en `IndicadoresInicioTest`.
-Un número nuevo del Inicio sale de la cuenta que ya tiene su módulo; si no hay, primero se hace ahí.
+**Reportes → Tablero** (2026-12-23). Los números del negocio en una pantalla, primera pestaña de
+Reportes. Nacieron en el Inicio (2026-12-22) y el usuario los pasó aquí: "eso va en reportes", y "los
+vendedores no pueden ver el total de la tienda". `GET /api/reportes/tablero` (`permiso:acceso_reportes`,
+`InicioController::tablero` → `Services/TableroDireccion`) y `components/reportes/TableroReportes.vue`.
+Solo lee, y cada número sale de la cuenta de su módulo: vendido como Estadísticas (sin canceladas ni
+flete), cobrado como Reportes → Ventas (por fecha del pago, con las canceladas), por cobrar con
+`Cartera::de`, atrasadas con `Orden::atrasadas` + `visiblesPara`, la meta con
+`ComisionController::avanceDeMetas` (lo del 50 % pagado; 5 minutos en caché). Secciones:
+- **El negocio**: vendido y cobrado del mes (y de hoy), por cobrar, órdenes atrasadas.
+- **Metas del mes** de todas las tiendas.
+- **Cotizaciones y clientes** (embudo): lo cotizado en el mes y qué pasó (ganadas, perdidas, abiertas);
+  "se cierran" = ganadas ÷ (ganadas + perdidas + vencidas sin respuesta); por qué se pierden (90 días,
+  `motivo_perdida_lista`); clientes nuevos del mes por origen; lo vendido desde un chat de Elena.
+- **Taller**: piezas atrasadas, sin arrancar y el paso con más piezas ahora (cuello de botella).
+- **Entregas**: listas para entregar, rutas de hoy, devoluciones sin decidir y "entregado a tiempo"
+  (lo entregado en 30 días, `entrega_lineas`, contra la fecha prometida de cada producto, en hora de Bogotá).
+- **Inventario y garantías**: cuántos productos hacen el 80 % de lo vendido en 90 días (ABC), productos
+  con unidades en tiendas abiertas sin venderse en 90 días (y cuántos en 180), garantías de 90 días y el
+  producto que más tuvo.
+Cada tarjeta trae `ayuda` (cómo se calcula) del diccionario `TableroDireccion::AYUDA`; la pantalla la
+abre con "?". **Un número nuevo lleva su ayuda** (`TableroDireccionTest` lo revisa) y sale de la cuenta
+que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (para la app vieja).
+
+**Mis estadísticas sin el total de la tienda** (2026-12-23). `GET /stats/vendedores/me` trae
+`pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
+atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Quien no ve Reportes
+recibe la meta de su tienda **solo en %** (`meta`, `total_tienda` y `sin_mitad` en null, `solo_pct`) y
+`/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
+viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
+
+**Resumen por correo** (2026-12-23). `reportes:resumen-correo semana` los lunes 7:00 (lunes a domingo de
+la semana pasada) y `reportes:resumen-correo mes` el día 1 a las 7:05 (mes anterior), con lo vendido y
+cobrado contra el periodo anterior y el Tablero de ese día (`ResumenNegocioMail`,
+`emails/resumen_negocio`). Lo reciben los escogidos en Reportes → Tablero → "Resumen por correo"
+(`configuracion.reporte_correo_destinatarios`; lo cambia un supervisor) que sigan viendo Reportes y
+tengan correo. Con Reportes apagado en Gestión → Módulos no sale.
+
+**Vistas para BI** (2026-12-23, migración `2026_12_26_000002_vistas_para_bi`, solo MySQL): `bi_ventas`,
+`bi_items`, `bi_pagos`, `bi_cotizaciones`, `bi_inventario`, `bi_produccion`, con la fecha en hora de
+Bogotá, los nombres ya cruzados y sin datos personales del cliente. Para conectar Metabase o Looker
+Studio: crear en Aiven un usuario con `SELECT` solo sobre esas vistas (`GRANT SELECT ON defaultdb.bi_ventas
+TO 'bi'@'%'`, una por vista). En "vendido" se filtra `cancelada = 0`; en lo cobrado, no (como Reportes).
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,

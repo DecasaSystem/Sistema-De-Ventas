@@ -421,7 +421,30 @@ escribiendo precios (Fase 1b).
   la tienda; la nota de una orden que bajó propone "devolución" por la diferencia y la de una cancelada "anular"; el
   certificado calcula el salario como valor del día × 30; el desprendible muestra la cuenta cortada. No probado contra Alegra
   real (respuesta de `POST /credit-notes`, CUDE y numeración de notas). El selector de cuenta no está en el anticipo de
-  Nueva orden ni en la entrega.
+  Nueva orden ni en la entrega. **Subido a `develop`** el 2026-12-23 (8effe65c).
+- **Los números no van en el Inicio, van en Reportes** (usuario, 2026-12-23: "eso va en reportes… los vendedores no pueden
+  ver el total de la tienda"; "los números de los vendedores van en sus estadísticas y los de la tienda y todos los datos que
+  tenemos que saber van en reportes"). **Sin subir**, sin migración propia. El Inicio es solo de accesos; lo general va en
+  **Reportes → Tablero** (`TableroDireccion`, `GET /reportes/tablero`, solo quien ve Reportes) y lo de cada vendedor en
+  **Mis estadísticas** (`pendientes`). Quien no ve Reportes ve la meta de su tienda **solo en %** y ya no ve las tarjetas de
+  "Mis tiendas" (lo vendido por toda la tienda). `/inicio/indicadores` responde vacío para la app vieja. **No volver a poner
+  cifras de la tienda o de la empresa en el Inicio ni en Mis estadísticas.** Por defecto mío (**falta confirmar**): la lista
+  de lo que le deben (cartera) sigue en Mis estadísticas del vendedor, porque son las órdenes que él cobra.
+- **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
+  `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
+  `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no
+  frena el arranque). Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
+  tiene Reportes**; al vencer una cotización **se le pide al vendedor** marcarla ganada o perdida y el motivo (lista de
+  Gestión); **cómo nos conoció es obligatorio con cliente nuevo** (lista de Gestión; los de antes quedan sin dato); además
+  **reportes por correo**, **de qué chat de Elena salió la venta** y **vistas para Metabase/Looker**; **no** avisos al cliente
+  por WhatsApp por ahora. Por defecto mío (**falta confirmar**): el correo sale los lunes 7:00 (semana de lunes a domingo) y
+  el día 1 a las 7:05 (mes anterior), con lo vendido y cobrado contra el periodo anterior y el Tablero de ese día; quién lo
+  recibe lo escoge un supervisor entre quienes ven Reportes; "se cierran" = ganadas ÷ (ganadas + perdidas + vencidas sin
+  respuesta) de las cotizaciones del mes; "entregado a tiempo" mira lo entregado en 30 días contra la fecha prometida de cada
+  producto (sin fecha no cuenta); ABC con lo vendido en 90 días; "sin venderse" = productos con unidades en tiendas abiertas
+  sin ventas en 90 días; al abrir Nueva orden desde Redes el origen del cliente nuevo viene puesto (WhatsApp/Instagram); un
+  borrador que se sigue conserva su chat; las vistas no traen datos personales del cliente. Las vistas **no se probaron en
+  MySQL** (aquí no hay): revisar el log `[vistas-bi]` el día que se suba. El repo de los agentes no cambió.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,

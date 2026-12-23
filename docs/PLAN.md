@@ -35,6 +35,9 @@ Lo hace el usuario o el contador.
 - Confirmar en Render: `CACHE_STORE=file`, `FRONTEND_URL` y que no existan en producción las
   cuentas del seeder (contraseña conocida).
 - Separar procesos (web, cola, Reverb) y Redis para cola y caché, si se crece.
+- Si se quiere Metabase o Looker Studio: crear en Aiven un usuario de **solo lectura** con `SELECT`
+  únicamente sobre las vistas `bi_*` (ver `PROYECTO.md` §6.18), y después de subir la Fase 4 mirar en
+  el log de Render que no salga `[vistas-bi]`.
 - **Alegra:** el JWT "Sodege" vence el **11 nov 2027** (crear otro y cambiarlo en Render antes).
   El contador tiene que pedir a la DIAN resoluciones nuevas para **FEU** y **FP Pereira** (vencidas).
 
@@ -86,14 +89,15 @@ de descuentos por rol: el usuario dijo que no por ahora.
   proveedor de nómina electrónica y qué operador de PILA usan (la ficha del trabajador ya guarda EPS,
   pensión, caja y ARL).
 
-### Fase 4 — Datos e inteligencia
-- Embudo comercial (prospecto → cotizado → ganado/perdido) y **motivo de pérdida** al vencer una
-  cotización; seguimientos programados; origen del cliente en la venta.
-- Tablero de dirección, reporte pivote, reportes programados, vistas de lectura para BI
-  (Metabase / Looker Studio), diccionario de indicadores.
-- Indicadores: garantías por producto/proveedor/paso, OTIF de entregas, cuello de botella del
-  taller, rotación y ABC del inventario, sin movimiento a 90/180 días.
-- Elena: de qué chat salió cada venta; avisos de estado al cliente por WhatsApp.
+### Fase 4 — Datos e inteligencia (lo que queda)
+Hecho el 2026-12-23 (ver `PROYECTO.md` §6.2, §6.3 y §6.18): embudo con motivo de pérdida y origen del
+cliente, Reportes → Tablero con su diccionario, resumen por correo, vistas `bi_*`, de qué chat salió la
+venta, ABC, sin movimiento, entregado a tiempo, cuello de botella y garantías por producto.
+- Seguimientos programados de cotizaciones (recordar llamar al cliente en N días).
+- Reporte pivote (escoger filas y columnas).
+- Garantías por proveedor y por paso del taller; rotación del inventario (necesita costo confiable).
+- Avisos de estado al cliente por WhatsApp (el usuario dijo que no por ahora: cuesta en Twilio y
+  necesita plantillas aprobadas por Meta).
 
 ### Fase 5 — Producto para otras empresas (si el dueño lo decide)
 - Multi-empresa (`empresa_id`, datos y numeraciones por empresa).
@@ -229,7 +233,7 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 | WhatsApp Business (plantillas) | Avisos de estado al cliente | Media-alta |
 | Addi | Saber cuándo aprueba y desembolsa | Media |
 | Google Maps Routes | Orden de paradas y tiempos | Media |
-| Metabase / Looker Studio | BI sin programar cada reporte | Media |
+| Metabase / Looker Studio | BI sin programar cada reporte (las vistas `bi_*` ya están; falta el usuario de solo lectura en Aiven) | Media |
 | API pública + webhooks | Que otros sistemas se conecten | Media (si se vende a otras empresas) |
 
 ---
@@ -241,6 +245,8 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 - El asistente de IA con el modelo real: que llame `guiar_en_la_app`.
 - La orden que se crea sola al firmar desde la cola: que el usuario de la sesión no salga `null`.
 - Alegra con la cuenta real (campos del CUFE y del PDF en la respuesta).
+- El primer resumen por correo del lunes (que llegue y se vea bien en el celular).
+- Las vistas `bi_*` en MySQL (no hay MySQL aquí para probarlas).
 
 ---
 
@@ -254,35 +260,34 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 2. ¿Se quiere vender el sistema a otras empresas? (cambia la Fase 5 y el orden de lo demás).
 3. ¿Con qué costo se valoran los muebles fabricados (estimado de la ficha o real del taller) y los
    importados (última compra o promedio)?
-4. ¿Quién ve el tablero de dirección y con qué indicadores?
 
 **Bonificaciones**
-5. Quien reemplaza y cobra "un % de lo que vendió" (regla apagada): ¿espera el 50 % y el día de
+4. Quien reemplaza y cobra "un % de lo que vendió" (regla apagada): ¿espera el 50 % y el día de
    pago? (hoy sí). ¿Entra ese día al reparto de restauraciones y de almacén? (hoy no).
-6. ¿Los Excel los sacan todos los que tienen Bonificaciones? (hoy sí).
-7. "Cada cuánto se liquida" con fecha solo puede empezar el primer mes de un trimestre: ¿de acuerdo?
-8. Jessica Rincón sale con $241.596 como independiente en septiembre: ¿se le debe o ya se le pagó?
+5. ¿Los Excel los sacan todos los que tienen Bonificaciones? (hoy sí).
+6. "Cada cuánto se liquida" con fecha solo puede empezar el primer mes de un trimestre: ¿de acuerdo?
+7. Jessica Rincón sale con $241.596 como independiente en septiembre: ¿se le debe o ya se le pagó?
 
 **Finanzas** (hoy con un valor por defecto en Finanzas → Ajustes)
-9. IVA: ¿bimestral o cuatrimestral? ¿Se descuenta el de las compras? ¿Retenciones, ICA?
-10. ¿El costo de producción por fichas sirve como estimado del margen?
-11. ¿El 5,5 % de franquicia (tarjeta y Addi) va como gasto financiero?
-12. ¿Se registra el saldo de caja y bancos (al menos una vez al mes)?
-13. ¿Cómo se reparten los gastos generales entre tiendas? (hoy por ventas)
-14. ¿Quién registra gastos sin ver la utilidad?
-15. ¿Desde qué mes se quiere el histórico?
-16. Revisar con el contador los porcentajes de nómina y prestaciones (SMMLV, fechas, vacaciones,
+8. IVA: ¿bimestral o cuatrimestral? ¿Se descuenta el de las compras? ¿Retenciones, ICA?
+9. ¿El costo de producción por fichas sirve como estimado del margen?
+10. ¿El 5,5 % de franquicia (tarjeta y Addi) va como gasto financiero?
+11. ¿Se registra el saldo de caja y bancos (al menos una vez al mes)?
+12. ¿Cómo se reparten los gastos generales entre tiendas? (hoy por ventas)
+13. ¿Quién registra gastos sin ver la utilidad?
+14. ¿Desde qué mes se quiere el histórico?
+15. Revisar con el contador los porcentajes de nómina y prestaciones (SMMLV, fechas, vacaciones,
     indemnización).
 
 **Nómina** (dueño o contador)
-17. B1: subir un sueldo también mueve ciclos cerrados sin pagar. ¿Sueldo con fecha "desde"?
-18. B2: la falta de un día completo no quita el auxilio de transporte ni la seguridad social de ese día.
-19. B3: la incapacidad la paga entera la empresa (desde el día 3 la EPS paga el 66,67 %).
-20. B4: ¿el bono por producción es salario? (cambia aportes, prestaciones e indemnización).
-21. B6: la seguridad social del trabajador es un valor fijo, no el 8 % de lo devengado.
-22. B7: vacaciones antes del año: ¿se dejan?
-23. B8: la indemnización cuenta años de 365 días ÷ 360 (~1,4 % de más).
+16. B1: subir un sueldo también mueve ciclos cerrados sin pagar. ¿Sueldo con fecha "desde"?
+17. B2: la falta de un día completo no quita el auxilio de transporte ni la seguridad social de ese día.
+18. B3: la incapacidad la paga entera la empresa (desde el día 3 la EPS paga el 66,67 %).
+19. B4: ¿el bono por producción es salario? (cambia aportes, prestaciones e indemnización).
+20. B6: la seguridad social del trabajador es un valor fijo, no el 8 % de lo devengado.
+21. B7: vacaciones antes del año: ¿se dejan?
+22. B8: la indemnización cuenta años de 365 días ÷ 360 (~1,4 % de más).
 
 **Facturación**
-24. Con el contador: el modo "por cada pago" (factura de anticipo) y el trato de Addi.
-25. Ventas de independientes se facturan; sin cédula se pide; los pagos se registran en Alegra.
+23. Con el contador: el modo "por cada pago" (factura de anticipo) y el trato de Addi.
+24. Ventas de independientes se facturan; sin cédula se pide; los pagos se registran en Alegra.
