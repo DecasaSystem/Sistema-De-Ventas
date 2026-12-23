@@ -9,7 +9,10 @@
  * para cargar otro texto, el padre le cambia la `key`.
  */
 import { ref, watch } from 'vue'
+import api from '@/api'
 import { rellenar, useTextosNegocio } from '@/utils/textosNegocio'
+import { useToast } from '@/composables/useToast'
+import IconoS from '@/components/common/IconoS.vue'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
@@ -61,6 +64,44 @@ function insertar(c, d) {
   requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(ini + txt.length, ini + txt.length) })
 }
 
+// ── Imagen (el logo de la empresa, Fase 5) ────────────────────────────────
+// El valor es el enlace de Cloudinary o, el de antes, un archivo del servidor
+// (img/logo.avif): ese no se puede mostrar desde aquí, así que se ve el que
+// mandó el servidor con la sesión (empresa.logo_url).
+const toast = useToast()
+const inicial = Object.fromEntries(props.campos.map(c => [c.campo, props.modelValue[c.campo] ?? '']))
+const subiendo = ref(null)
+function logoDeLaSesion() {
+  try { return JSON.parse(localStorage.getItem('usuario') ?? 'null')?.empresa?.logo_url ?? null } catch { return null }
+}
+function vistaImagen(c) {
+  const v = String(f.value[c.campo] ?? '')
+  if (!v) return null
+  if (/^https:\/\//i.test(v)) return v
+  return v === inicial[c.campo] ? logoDeLaSesion() : null
+}
+// Se sube el archivo tal cual (hasta 10 MB): comprimir lo pasa a JPG y un PNG
+// con fondo transparente quedaría con fondo negro.
+async function subirImagen(c, ev) {
+  const archivo = ev.target.files?.[0]
+  ev.target.value = ''
+  if (!archivo) return
+  if (!archivo.type.startsWith('image/')) { toast.error('Escoge una imagen (PNG o JPG).'); return }
+  if (archivo.size > 10 * 1024 * 1024) { toast.error('La imagen pesa más de 10 MB.'); return }
+  subiendo.value = c.campo
+  try {
+    const fd = new FormData()
+    fd.append('foto', archivo, archivo.name || 'logo.png')
+    fd.append('folder', 'empresa')
+    const { data } = await api.post('/upload/foto', fd)
+    f.value[c.campo] = data.url
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'No se pudo subir la imagen.')
+  } finally {
+    subiendo.value = null
+  }
+}
+
 const claseInput = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 </script>
 
@@ -76,6 +117,27 @@ const claseInput = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm f
         v-model.number="f[c.campo]" type="number" inputmode="numeric" :min="c.min" :max="c.max"
         :class="claseInput + ' max-w-[8rem]'"
       />
+      <div v-else-if="c.tipo === 'imagen'" class="flex items-center gap-3">
+        <div class="papel w-20 h-20 shrink-0 rounded-xl border border-gray-200 bg-white flex items-center justify-center overflow-hidden">
+          <img v-if="vistaImagen(c)" :src="vistaImagen(c)" :alt="c.etiqueta" data-sin-visor class="max-w-full max-h-full object-contain p-1.5" />
+          <span v-else class="text-[11px] text-gray-400 text-center px-1">{{ f[c.campo] ? 'Guardado' : 'Sin logo' }}</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <label :for="`campo-${c.campo}`" class="inline-flex items-center gap-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold px-3 py-2 cursor-pointer">
+            <IconoS v-if="subiendo === c.campo" class="w-3.5 h-3.5 text-white" />
+            {{ subiendo === c.campo ? 'Subiendo…' : (f[c.campo] ? 'Cambiar' : 'Subir') }}
+          </label>
+          <input :id="`campo-${c.campo}`" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" :disabled="subiendo === c.campo" @change="subirImagen(c, $event)" />
+          <button
+            v-if="f[c.campo]" type="button" @click="f[c.campo] = ''"
+            class="rounded-lg border border-gray-300 text-gray-600 text-xs font-semibold px-3 py-2 hover:bg-gray-100"
+          >Quitar</button>
+          <button
+            v-if="inicial[c.campo] && f[c.campo] !== inicial[c.campo]" type="button" @click="f[c.campo] = inicial[c.campo]"
+            class="rounded-lg text-gray-500 text-xs font-semibold px-2 py-2 hover:text-gray-700"
+          >Deshacer</button>
+        </div>
+      </div>
       <input
         v-else-if="c.tipo === 'texto'" :id="`campo-${c.campo}`" :ref="el => (refs[c.campo] = el)"
         v-model="f[c.campo]" :maxlength="c.max" :class="claseInput"

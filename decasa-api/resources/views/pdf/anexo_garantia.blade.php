@@ -32,7 +32,7 @@
         <div class="sub">Versión del documento {{ $anexo->version }} · Firmado {{ $anexo->modo === 'remoto' ? 'a distancia, desde el teléfono del cliente' : 'en la tienda' }}</div>
       </td>
       @if ($logo)
-        <td style="text-align:right;width:120px;"><img src="{{ $logo }}" style="height:38px;"></td>
+        <td style="text-align:right;width:120px;"><img src="{{ $logo }}" style="height:38px;max-width:120px;"></td>
       @endif
     </tr></table>
   </div>

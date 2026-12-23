@@ -104,10 +104,8 @@ Decidido por el usuario el 2026-12-23: se vende o alquila a varias empresas **en
 una sola base** (como Trello), "personalizable, que cada empresa vaya metiendo las funciones que necesite,
 sin datos de una empresa en el código". No hay prisa, pero se va preparando el camino. Campos
 personalizados, API pública y webhooks: no por ahora. La contabilidad se queda en Alegra.
-Hecho: paso 1, la empresa como dato, y paso 2, el consecutivo de cada tienda en la base (`PROYECTO.md`
-§6.20). Lo que sigue, en este orden y de a uno:
-- **Logo de la empresa desde Gestión** (subirlo a Cloudinary, `empresas.logo`); hoy el de Decasa es un
-  archivo de `public/`.
+Hecho: paso 1, la empresa como dato; paso 2, el consecutivo de cada tienda en la base, y paso 3, el logo
+desde Gestión (`PROYECTO.md` §6.20). Lo que sigue, en este orden y de a uno:
 - **Lo que la fábrica trae de muebles, a la base de Decasa:** listas de fabricación (`specsConfig.js`), los
   anexos de garantías y de restauración (`AnexoGarantiaTexto`, `AnexoRestauracionTexto`), los mensajes de
   WhatsApp con 🛋️, las reglas del cotizador de costos (comedores y sillas por separado…). Primero guardar

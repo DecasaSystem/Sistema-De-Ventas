@@ -59,6 +59,10 @@ final class EsquemasPlantillas
                         ayuda: 'El que va en los asuntos de correo y los pies de página.'),
                     self::campo('nombre_completo', 'texto', 'Nombre completo', EmpresaActual::nombreCompleto(), max: 120, requerido: true,
                         ayuda: 'El que va en los encabezados de los documentos y en los saludos.'),
+                    // El logo vive en `empresas.logo` (Fase 5): de fábrica, el que ya
+                    // tiene. Lo leen los PDF, los correos y el catálogo público.
+                    self::campo('logo', 'imagen', 'Logo', (string) EmpresaActual::get()?->logo, max: 255,
+                        ayuda: 'Sale en los PDF, los correos y el catálogo público. Mejor un PNG con fondo blanco o transparente.'),
                     self::campo('nit', 'texto', 'NIT', '', max: 30),
                     self::campo('direccion', 'texto', 'Dirección principal', '', max: 150),
                     self::campo('telefono', 'texto', 'Teléfono', '', max: 40),

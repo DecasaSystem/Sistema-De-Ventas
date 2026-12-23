@@ -2233,6 +2233,20 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   (`numeracion.zonas_por_nombre` en `TestCase`); en producción esa lista no existe. Pruebas en
   `ZonaDeNumeracionEnTiendasTest`.
 
+**Paso 3, el logo desde Gestión (2026-12-23)** — sin migración (`empresas.logo` ya existía):
+- **Gestión → Documentos → Datos de la empresa** tiene el campo **Logo** (tipo `imagen` en
+  `EsquemasPlantillas`): Subir / Cambiar, Quitar y Deshacer. Se sube a Cloudinary, carpeta `empresa`, sin
+  comprimir (pasarlo a JPG le pondría fondo negro a un PNG transparente). Al guardar, la versión nueva lo
+  pasa a `empresas.logo`, igual que el nombre.
+- Solo vale vacío (sin logo), el que ya tenía (el de Decasa es el archivo `img/logo.avif` del servidor) o
+  una foto https de Cloudinary/S3 (`UrlsPermitidas::esFoto`): el servidor la descarga para los PDF.
+- Lo leen todos los PDF (`EmpresaActual::logoParaPdf`, que pide el de Cloudinary en PNG y a 600 px con
+  `comoPng`, porque DomPDF no pinta WEBP ni HEIC), el catálogo público (`logo_url`) y la sesión. El logo
+  de la barra de la app y de la entrada es el de SODEGE (es del programa) y no cambia.
+- `urlDelLogo` arma el enlace de un archivo del servidor con `APP_URL`: con `url()` salía `http://` en
+  Render (la petición llega sin el https del proxy) y el navegador lo bloqueaba en el catálogo público.
+- Pruebas al final de `EmpresaComoDatoTest`.
+
 ---
 
 ## 7. Usuarios, roles y permisos

@@ -111,14 +111,22 @@ class EmpresaActual
         ];
     }
 
-    /** El logo como enlace para la app: https tal cual, una ruta de public/ con la dirección del servidor. */
+    /**
+     * El logo como enlace para la app: https tal cual; una ruta de public/ (el
+     * de Decasa, img/logo.avif) con APP_URL. No con url(): en Render la
+     * petición llega sin el https del proxy y el enlace salía http://, que el
+     * navegador bloquea dentro de una página https.
+     */
     public static function urlDelLogo(?Empresa $e = null): ?string
     {
         $logo = trim((string) ($e ?? self::get())?->logo);
         if ($logo === '') return null;
         if (preg_match('#^https://#i', $logo)) return $logo;
+        if (! file_exists(public_path($logo))) return null;
 
-        return file_exists(public_path($logo)) ? url($logo) : null;
+        $base = rtrim((string) config('app.url'), '/');
+
+        return ($base !== '' ? $base : url('/')) . '/' . ltrim($logo, '/');
     }
 
     /**
@@ -139,12 +147,17 @@ class EmpresaActual
         try {
             if (preg_match('#^https://#i', $logo)) {
                 if (! UrlsPermitidas::esFoto($logo)) return self::$logoPdf = null;
-                $bytes = @file_get_contents($logo, false, stream_context_create([
+                $bytes = @file_get_contents(self::comoPng($logo), false, stream_context_create([
                     'http' => ['timeout' => 5, 'follow_location' => 0],
                     'ssl'  => ['verify_peer' => true],
                 ]));
+                if (! $bytes) return self::$logoPdf = null;
 
-                return self::$logoPdf = $bytes ? 'data:image/png;base64,' . base64_encode($bytes) : null;
+                // DomPDF pinta PNG, JPG y GIF: lo que no sea eso no se mete.
+                $tipo = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '';
+                if (! in_array($tipo, ['image/png', 'image/jpeg', 'image/gif'], true)) return self::$logoPdf = null;
+
+                return self::$logoPdf = "data:{$tipo};base64," . base64_encode($bytes);
             }
 
             $ruta = public_path($logo);
@@ -166,6 +179,15 @@ class EmpresaActual
         } catch (\Throwable) {
             return self::$logoPdf = null;
         }
+    }
+
+    /**
+     * Un logo de Cloudinary se pide en PNG y a 600 px: así llega aunque lo
+     * hayan subido en WEBP o HEIC (DomPDF no los pinta) y no pesa de más.
+     */
+    public static function comoPng(string $url): string
+    {
+        return preg_replace('#(res\.cloudinary\.com/[^/]+/image/upload/)#i', '$1f_png,w_600,c_limit/', $url, 1) ?? $url;
     }
 
     public static function olvidar(): void

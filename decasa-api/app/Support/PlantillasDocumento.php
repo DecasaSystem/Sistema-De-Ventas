@@ -283,10 +283,17 @@ final class PlantillasDocumento
         // llama (tabla `empresas`, Fase 5): se guardan juntos para que no haya
         // dos nombres distintos.
         if ($clave === EsquemasPlantillas::EMPRESA && ($empresa = EmpresaActual::get())) {
-            $empresa->update([
+            $cambios = [
                 'nombre'          => mb_substr(trim((string) ($contenido['nombre'] ?? '')) ?: $empresa->nombre, 0, 80),
                 'nombre_completo' => mb_substr(trim((string) ($contenido['nombre_completo'] ?? '')), 0, 160) ?: null,
-            ]);
+            ];
+            // Y el logo (Gestión → Documentos → Datos de la empresa). Una versión
+            // vieja sin logo trae el de hoy (conFaltantes), así que volver a ella
+            // no lo borra.
+            if (array_key_exists('logo', $contenido)) {
+                $cambios['logo'] = trim((string) $contenido['logo']) ?: null;
+            }
+            $empresa->update($cambios);
             EmpresaActual::olvidar();
         }
 
@@ -322,6 +329,21 @@ final class PlantillasDocumento
                     self::error($campo, "\"$nombre\" tiene que ser un número entero entre {$c['min']} y {$c['max']}.");
                 }
                 $out[$campo] = (int) $v;
+                continue;
+            }
+
+            // Una imagen: vacía (sin logo), la misma que ya tenía (el de Decasa es
+            // un archivo del servidor, img/logo.avif) o una foto subida a nuestra
+            // cuenta de Cloudinary. Nada de enlaces de otros sitios: el servidor
+            // la descarga para meterla en los PDF.
+            if ($c['tipo'] === 'imagen') {
+                $t = trim((string) $v);
+                $actual = trim((string) $c['defecto']);
+                if ($t !== '' && $t !== $actual && ! UrlsPermitidas::esFoto($t)) {
+                    self::error($campo, "\"$nombre\" tiene que ser una imagen subida desde aquí.");
+                }
+                if (mb_strlen($t) > $c['max']) self::error($campo, "\"$nombre\" es muy largo.");
+                $out[$campo] = $t;
                 continue;
             }
 

@@ -468,6 +468,11 @@ escribiendo precios (Fase 1b).
   Gestión → Tiendas. **Trampa:** una tienda nueva sin consecutivo numera con Armenia (lo de antes); renombrar una ya
   no la saca de su cuenta. Por defecto mío (**falta confirmar**): lo cambia cualquier supervisor (como el resto de
   Tiendas), con aviso en pantalla; la zona por defecto no se edita desde la app todavía.
+- **Paso 3 hecho el 2026-12-23, subido a `develop`** ese día, no a `main`, sin migración: el logo se sube en Gestión → Documentos → Datos de la
+  empresa y va a `empresas.logo`; lo usan los PDF y el catálogo público. El logo de la barra de la app y de la entrada
+  es el de SODEGE y se queda. **Trampa:** `url()` en Render da `http://`; para enlaces del servidor usar `APP_URL`.
+  Por defecto mío (**falta confirmar**): lo cambia quien edita Documentos (supervisor); se sube sin comprimir; no se
+  probó con una subida real a Cloudinary.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,

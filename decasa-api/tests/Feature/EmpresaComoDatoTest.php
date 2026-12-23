@@ -133,6 +133,76 @@ class EmpresaComoDatoTest extends TestCase
         $this->assertSame('Casa Linda Hogar', Empresa::find(1)->nombre_completo);
     }
 
+    // ── El logo desde Gestión (Fase 5, usuario 2026-12-23) ─────────────────────
+
+    public function test_el_logo_se_cambia_en_datos_de_la_empresa(): void
+    {
+        $this->migrar();
+        $jefa = $this->usuario('supervisor');
+
+        // De entrada trae el de hoy (el archivo del servidor), así guardar sin
+        // tocarlo no lo cambia.
+        $datos = PlantillasDocumento::empresa();
+        $this->assertSame('img/logo.avif', $datos['logo']);
+        $datos['nit'] = '900.123.456-7';
+        $this->actingAs($jefa)->putJson('/api/plantillas-documento/empresa', ['contenido' => $datos])->assertOk();
+        $this->assertSame('img/logo.avif', Empresa::find(1)->logo);
+
+        // Uno subido desde la pantalla (Cloudinary) queda como el de la empresa.
+        $nuevo = 'https://res.cloudinary.com/demo/image/upload/v1/decasa/empresa/logo.png';
+        $datos['logo'] = $nuevo;
+        $this->actingAs($jefa)->putJson('/api/plantillas-documento/empresa', ['contenido' => $datos])
+            ->assertOk()->assertJsonPath('cambio', true);
+        $this->assertSame($nuevo, Empresa::find(1)->logo);
+        CachesDePeticion::olvidarTodo();
+        $this->assertSame($nuevo, EmpresaActual::paraLaApp()['logo_url']);
+
+        // Y se puede quitar: los PDF salen sin logo.
+        $datos['logo'] = '';
+        $this->actingAs($jefa)->putJson('/api/plantillas-documento/empresa', ['contenido' => $datos])->assertOk();
+        $this->assertNull(Empresa::find(1)->logo);
+        CachesDePeticion::olvidarTodo();
+        $this->assertNull(EmpresaActual::paraLaApp()['logo_url']);
+        $this->assertNull(EmpresaActual::logoParaPdf());
+    }
+
+    public function test_el_logo_solo_puede_ser_una_imagen_subida_desde_aqui(): void
+    {
+        $this->migrar();
+        $jefa = $this->usuario('supervisor');
+        $datos = PlantillasDocumento::empresa();
+
+        // El servidor la descarga para los PDF: nada de enlaces de otros sitios
+        // ni de direcciones internas.
+        foreach (['https://otro-sitio.com/logo.png', 'http://res.cloudinary.com/demo/image/upload/logo.png', 'img/otro.png'] as $malo) {
+            $datos['logo'] = $malo;
+            $this->actingAs($jefa)->putJson('/api/plantillas-documento/empresa', ['contenido' => $datos])
+                ->assertStatus(422)->assertJsonValidationErrors('logo');
+        }
+        $this->assertSame('img/logo.avif', Empresa::find(1)->logo);
+
+        // Un vendedor no cambia los datos de la empresa.
+        $datos['logo'] = 'https://res.cloudinary.com/demo/image/upload/logo.png';
+        $this->actingAs($this->usuario('vendedor'))->putJson('/api/plantillas-documento/empresa', ['contenido' => $datos])
+            ->assertForbidden();
+    }
+
+    public function test_el_logo_del_servidor_sale_con_la_direccion_de_la_api_y_el_de_cloudinary_en_png(): void
+    {
+        $this->migrar();
+        config(['app.url' => 'https://api.ejemplo.com']);
+
+        // En Render la petición llega sin el https del proxy: la dirección sale de APP_URL.
+        $this->assertSame('https://api.ejemplo.com/img/logo.avif', EmpresaActual::paraLaApp()['logo_url']);
+
+        // Los PDF piden el de Cloudinary en PNG (DomPDF no pinta WEBP ni HEIC) y sin pesar de más.
+        $this->assertSame(
+            'https://res.cloudinary.com/demo/image/upload/f_png,w_600,c_limit/v1/decasa/empresa/logo.webp',
+            EmpresaActual::comoPng('https://res.cloudinary.com/demo/image/upload/v1/decasa/empresa/logo.webp')
+        );
+        $this->assertSame('https://bucket.s3.amazonaws.com/logo.png', EmpresaActual::comoPng('https://bucket.s3.amazonaws.com/logo.png'));
+    }
+
     public function test_cada_persona_ve_su_propia_empresa(): void
     {
         $this->migrar();
