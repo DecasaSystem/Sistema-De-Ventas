@@ -18,7 +18,7 @@ import {
   TableCellsIcon,
   ArchiveBoxIcon,
 } from '@heroicons/vue/24/outline'
-import { getProduccion, updateProduccion, descancelarProduccion, quitarProduccionDeLaOrden, eliminarProduccion } from '@/api/produccion'
+import { getProduccion, getPorPaso, updateProduccion, descancelarProduccion, quitarProduccionDeLaOrden, eliminarProduccion } from '@/api/produccion'
 import { sinPerderElSitio, tamanoParaRecargar } from '@/utils/scroll'
 import { formatoDuracion } from '@/utils/duracion'
 import { exportarExcel } from '@/utils/exportarExcel'
@@ -72,17 +72,25 @@ let observer = null
 const filtros = ref({
   estado: '',
   tienda_id: '',
+  // En qué paso va (usuario, 2026-12-23: "saber cuáles están en ebanistería o
+  // tapicería"). La clave del paso, o 'sin_arrancar'. Con un paso escogido,
+  // 'ahora' = las que están ahí y 'despues' = las que todavía tienen que pasar.
+  paso: '',
+  paso_modo: 'ahora',
 })
 
 // Al volver de una orden (o entrar otra vez por el menú) siguen puestos.
 useFiltrosRecordados('produccion', { filtros, busqueda, porEntregar })
 
 // Desde Carga de trabajo se llega con el filtro en la dirección (?estado=,
-// ?tienda_id=). Manda sobre lo recordado y se limpia de la dirección.
+// ?tienda_id=, ?paso=). Manda sobre lo recordado y se limpia de la dirección.
 {
   const q = route.query
-  if (q.estado || q.tienda_id) {
-    filtros.value = { estado: String(q.estado ?? ''), tienda_id: q.tienda_id ? Number(q.tienda_id) : '' }
+  if (q.estado || q.tienda_id || q.paso) {
+    filtros.value = {
+      estado: String(q.estado ?? ''), tienda_id: q.tienda_id ? Number(q.tienda_id) : '',
+      paso: String(q.paso ?? ''), paso_modo: q.paso_modo === 'despues' ? 'despues' : 'ahora',
+    }
     busqueda.value = ''
     router.replace({ query: {} })
   }
@@ -91,6 +99,49 @@ useFiltrosRecordados('produccion', { filtros, busqueda, porEntregar })
 // Como ahora se quedan puestos, el botón avisa: si no, una lista corta parece
 // que le faltan piezas.
 const hayFiltros = computed(() => !!(filtros.value.estado || filtros.value.tienda_id))
+
+// ── Filtro por paso ──────────────────────────────────────────────────────────
+// Los pasos salen del servidor con su nombre, color y orden de hoy: se crean,
+// se renombran y se apagan en Procesos, así que no se escriben aquí. Cada uno
+// trae cuántas piezas están ahí ahora y cuántas lo tienen por delante.
+const porPaso = ref(null)
+
+async function cargarPorPaso() {
+  try {
+    const { data } = await getPorPaso(filtros.value.tienda_id ? { tienda_id: filtros.value.tienda_id } : {})
+    porPaso.value = data
+  } catch { /* sin conteos el filtro igual funciona con lo que ya tenía */ }
+}
+
+// Los botones: los pasos del servidor, más el escogido si ya no viene (se
+// apagó o se quedó sin piezas), para que se vea qué filtro está puesto.
+const botonesPaso = computed(() => {
+  const lista = porPaso.value?.pasos ?? []
+  const p = filtros.value.paso
+  if (p && p !== 'sin_arrancar' && !lista.some(x => x.clave === p)) {
+    return [...lista, { clave: p, nombre: nombreProceso(p), color: null, ahora: 0, despues: 0 }]
+  }
+  return lista
+})
+const pasoEscogido = computed(() => botonesPaso.value.find(x => x.clave === filtros.value.paso) ?? null)
+
+function recargarConFiltros() {
+  currentPage.value = 1
+  fetchProduccion(1, false)
+  setupObserver()
+}
+
+function escogerPaso(clave) {
+  filtros.value.paso = clave
+  filtros.value.paso_modo = 'ahora'
+  recargarConFiltros()
+}
+
+function escogerModoPaso(modo) {
+  if (filtros.value.paso_modo === modo) return
+  filtros.value.paso_modo = modo
+  recargarConFiltros()
+}
 
 const mostrarModal = ref(false)
 const produccionSeleccionada = ref(null)
@@ -166,7 +217,7 @@ async function quitarPiezaDeLaOrden(p) {
 
 // Pasos de producción (para cuando se cambia a en_proceso)
 // Los procesos los mantiene el taller desde el boton "Procesos"
-const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso, clases: clasesProceso, pasosPara } = useTiposProceso()
+const { tipos: tiposProceso, cargar: cargarTipos, nombre: nombreProceso, clases: clasesProceso, clasesDeColor, pasosPara } = useTiposProceso()
 // Solo los pasos de las categorías de su tipo de pieza (Procesos → Categorías,
 // 2026-12-21): una restauración ve los de restaurar y lo nuevo los de fabricar.
 // Sin categorías para ese tipo, todos. Lo que la pieza ya tiene marcado se
@@ -488,10 +539,17 @@ async function fetchProduccion(page = 1, append = false, porPagina = 20) {
     if (porPagina !== 20) params.per_page = porPagina
     if (filtros.value.estado) params.estado = filtros.value.estado
     if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
+    if (filtros.value.paso) {
+      params.paso = filtros.value.paso
+      if (filtros.value.paso_modo === 'despues') params.paso_modo = 'despues'
+    }
     if (busqueda.value) params.search = busqueda.value
     // Por lo que se entrega primero, sin agrupar por estado: la pregunta es
     // qué sale esta semana. El backend deja fuera lo ya entregado.
     if (porEntregar.value) params.orden = 'entrega'
+
+    // Los números del filtro por paso, al día con la lista (no frena la lista).
+    if (page === 1) cargarPorPaso()
 
     const { data } = await getProduccion(params)
 
@@ -706,7 +764,7 @@ function applyFilters() {
 }
 
 function clearFilters() {
-  filtros.value = { estado: '', tienda_id: '' }
+  filtros.value = { estado: '', tienda_id: '', paso: '', paso_modo: 'ahora' }
   busqueda.value = ''
   showFilters.value = false
   currentPage.value = 1
@@ -876,6 +934,8 @@ async function excelConFiltros() {
     const params = {}
     if (filtros.value.estado)    params.estado    = filtros.value.estado
     if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
+    if (filtros.value.paso)      params.paso      = filtros.value.paso
+    if (filtros.value.paso && filtros.value.paso_modo === 'despues') params.paso_modo = 'despues'
     if (busqueda.value)          params.search    = busqueda.value
     if (porEntregar.value)       params.orden     = 'entrega'
 
@@ -1025,6 +1085,74 @@ onUnmounted(() => {
         placeholder="Buscar por producto o cliente..."
         class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
+    </div>
+
+    <!-- En qué paso va. Los pasos son los de Procesos (se crean y se
+         renombran allá); cada uno dice cuántas piezas están ahí ahora. -->
+    <div v-if="porPaso" class="space-y-2">
+      <div class="flex gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button
+          type="button"
+          @click="escogerPaso('')"
+          :class="!filtros.paso ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-200'"
+          class="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold"
+        >Todos</button>
+        <button
+          v-if="porPaso.sin_arrancar || filtros.paso === 'sin_arrancar'"
+          type="button"
+          @click="escogerPaso('sin_arrancar')"
+          :class="filtros.paso === 'sin_arrancar' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-200'"
+          class="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+        >
+          Sin arrancar
+          <span :class="filtros.paso === 'sin_arrancar' ? 'bg-white/25 text-white' : 'bg-gray-100 text-gray-600'" class="rounded-full px-1.5 min-w-5 text-center">{{ porPaso.sin_arrancar }}</span>
+        </button>
+        <button
+          v-for="p in botonesPaso"
+          :key="p.clave"
+          type="button"
+          @click="escogerPaso(p.clave)"
+          :class="filtros.paso === p.clave
+            ? 'bg-blue-600 text-white border-blue-600'
+            : (p.ahora || p.despues ? 'bg-white text-gray-700 border-gray-200' : 'bg-white text-gray-400 border-gray-200')"
+          class="shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+          :title="`${p.ahora} ahí ahora · ${p.despues} le llegan después`"
+        >
+          {{ p.nombre }}
+          <span
+            :class="filtros.paso === p.clave ? 'bg-white/25 text-white' : (p.ahora ? clasesDeColor(p.color) : 'bg-gray-100 text-gray-500')"
+            class="rounded-full px-1.5 min-w-5 text-center"
+          >{{ p.ahora }}</span>
+        </button>
+      </div>
+
+      <template v-if="pasoEscogido">
+        <div class="flex bg-gray-100 rounded-xl p-1 text-xs font-semibold">
+          <button
+            type="button"
+            @click="escogerModoPaso('ahora')"
+            :class="filtros.paso_modo !== 'despues' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'"
+            class="flex-1 rounded-lg py-1.5"
+          >Están ahí ahora · {{ pasoEscogido.ahora }}</button>
+          <button
+            type="button"
+            @click="escogerModoPaso('despues')"
+            :class="filtros.paso_modo === 'despues' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'"
+            class="flex-1 rounded-lg py-1.5"
+          >Le llegan después · {{ pasoEscogido.despues }}</button>
+        </div>
+        <p class="text-[11px] text-gray-500 px-1">
+          <template v-if="filtros.paso_modo === 'despues'">
+            Piezas que todavía tienen que pasar por {{ pasoEscogido.nombre }}: hoy van en un paso anterior.
+          </template>
+          <template v-else>
+            Piezas que están en {{ pasoEscogido.nombre }} en este momento.
+          </template>
+        </p>
+      </template>
+      <p v-else-if="filtros.paso === 'sin_arrancar'" class="text-[11px] text-gray-500 px-1">
+        Piezas que nadie ha mandado al taller todavía (incluye lo programado que espera su día).
+      </p>
     </div>
 
     <!-- Filtros -->

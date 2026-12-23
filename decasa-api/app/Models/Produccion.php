@@ -191,6 +191,44 @@ class Produccion extends Model
         return $this->belongsTo(ProgramacionProduccion::class, 'programacion_id');
     }
 
+    /**
+     * Las piezas que hoy son trabajo del taller: no han salido (ni canceladas,
+     * ni entregadas, ni en la Reserva) y su orden sigue viva. Una pieza cuya
+     * orden se canceló o se entregó, o cuyo producto salió de la orden, no es
+     * trabajo de nadie aunque le haya quedado un paso abierto. Las de la
+     * Reserva no tienen orden. Es la regla de Carga de trabajo y del filtro por
+     * paso de Producción: las dos pantallas cuentan lo mismo.
+     */
+    public function scopeEnElTaller($query)
+    {
+        return $query
+            ->whereIn('produccion.estado', \App\Services\CargaDeTrabajo::ESTADOS_PIEZA_EN_TALLER)
+            ->where(function ($q) {
+                $q->whereNull('produccion.orden_item_id')
+                  ->orWhereHas('ordenItem', fn ($i) => $i->whereNull('devuelto_en')
+                      ->whereHas('orden', fn ($o) => $o->whereIn('estado', \App\Services\CargaDeTrabajo::ESTADOS_ORDEN_ABIERTA)));
+            });
+    }
+
+    /**
+     * Las piezas que están en un paso del taller (usuario, 2026-12-23: "saber
+     * cuáles están en ebanistería o tapicería").
+     *  - `ahora`: ese paso es el que se está haciendo (el paso en proceso).
+     *  - `despues`: todavía les falta ese paso, pero van en otro (lo que le
+     *    llega a ese proceso: su cola).
+     * Los pasos se crean y se renombran en Producción → Procesos: se busca por
+     * la clave, que no cambia al renombrar.
+     */
+    public function scopeEnElPaso($query, string $clave, string $modo = 'ahora')
+    {
+        $estadoPaso = $modo === 'despues' ? 'pendiente' : 'en_proceso';
+
+        return $query
+            // Una pieza sin arrancar no está en ningún paso todavía.
+            ->where('produccion.estado', '!=', 'pendiente')
+            ->whereHas('pasos', fn ($p) => $p->where('tipo_proceso', $clave)->where('estado', $estadoPaso));
+    }
+
     /** ¿Está programada y todavía no le llega su día (o no ha arrancado)? */
     public function esperaSuDia(): bool
     {

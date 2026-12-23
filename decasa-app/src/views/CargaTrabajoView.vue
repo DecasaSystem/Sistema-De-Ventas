@@ -251,6 +251,10 @@ function irAOrdenes(query) {
 function irAOrden(id) {
   router.push({ name: 'orden-detalle', params: { id } })
 }
+// Producción con el filtro por paso puesto (2026-12-23).
+function irAProduccionPaso(paso, modo = 'ahora') {
+  router.push({ name: 'produccion', query: { paso, ...(modo === 'despues' ? { paso_modo: 'despues' } : {}), ...(tiendaId.value ? { tienda_id: tiendaId.value } : {}) } })
+}
 function irAProduccion(estado) {
   router.push({ name: 'produccion', query: { estado, ...(tiendaId.value ? { tienda_id: tiendaId.value } : {}) } })
 }
@@ -702,6 +706,12 @@ onMounted(async () => {
             <span v-if="cuelloDeBotella?.clave === x.clave" class="text-[10px] font-semibold rounded-full px-2 py-0.5 bg-red-100 text-red-700">El más cargado</span>
             <span class="flex-1"></span>
             <span v-if="x.personas" class="text-[11px] text-gray-400">{{ plural(x.personas, 'persona', 'personas') }}</span>
+            <button
+              v-if="x.en_proceso || x.en_cola"
+              type="button"
+              @click="irAProduccionPaso(x.clave)"
+              class="text-[11px] font-semibold text-blue-600 hover:underline"
+            >Ver en Producción</button>
           </div>
 
           <!-- Barra de carga: en proceso + le llegan -->
@@ -719,11 +729,15 @@ onMounted(async () => {
               <p class="text-lg font-bold text-blue-600 leading-tight">{{ x.en_proceso }}</p>
               <p class="text-[10px] text-gray-400">{{ plural(x.unidades_en_proceso, 'unidad', 'unidades') }}</p>
             </button>
-            <div class="rounded-lg border border-gray-100 p-2">
+            <button
+              type="button"
+              @click="x.en_cola && irAProduccionPaso(x.clave, 'despues')"
+              :class="['rounded-lg border border-gray-100 p-2 text-left', x.en_cola ? 'hover:bg-gray-50' : 'cursor-default']"
+            >
               <p class="text-[11px] text-gray-500">Le llegan</p>
               <p class="text-lg font-bold text-gray-700 leading-tight">{{ x.en_cola }}</p>
               <p class="text-[10px] text-gray-400">{{ x.siguiente }} {{ x.siguiente === 1 ? 'llega' : 'llegan' }} apenas terminen el paso actual</p>
-            </div>
+            </button>
           </div>
 
           <dl class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">

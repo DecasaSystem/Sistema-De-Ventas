@@ -270,14 +270,10 @@ class CargaDeTrabajo
     private function piezasEnTaller(): Collection
     {
         $piezas = Produccion::query()
-            ->whereIn('estado', self::ESTADOS_PIEZA_EN_TALLER)
             // Una pieza cuya orden ya se canceló, se entregó o es solo un
             // borrador no es trabajo de nadie. Las de la Reserva no tienen orden.
-            ->where(function ($q) {
-                $q->whereNull('orden_item_id')
-                  ->orWhereHas('ordenItem', fn ($i) => $i->whereNull('devuelto_en')
-                      ->whereHas('orden', fn ($o) => $o->whereIn('estado', self::ESTADOS_ORDEN_ABIERTA)));
-            })
+            // La regla vive en el modelo: el filtro por paso de Producción la usa.
+            ->enElTaller()
             // El mismo filtro que la lista de Producción.
             ->when($this->usuario->soloVeSusOrdenes(), fn ($q) => $q
                 ->whereHas('ordenItem.orden', fn ($o) => $o->visiblesPara($this->usuario)))

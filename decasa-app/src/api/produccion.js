@@ -70,3 +70,6 @@ export const arrancarProgramacion    = (id) => api.post(`/produccion/programacio
 export const pdfProgramacion         = (id) => api.get(`/produccion/programaciones/${id}/pdf`, { responseType: 'blob' })
 export const arrancarPiezaProgramada = (id) => api.post(`/produccion/${id}/arrancar-programada`)
 export const cambiarPiezaProgramada  = (id, data) => api.patch(`/produccion/${id}/programa`, data)
+
+// Cuántas piezas hay en cada paso del taller, para el filtro por paso (2026-12-23).
+export const getPorPaso = (params = {}) => api.get('/produccion/por-paso', { params })

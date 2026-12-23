@@ -286,4 +286,74 @@ class CargaDeTrabajoTest extends TestCase
 
         $this->actingAs($u)->getJson('/api/carga-trabajo')->assertOk()->assertJsonPath('ordenes.abiertas', 3);
     }
+
+    // ── Filtro por paso de Producción (usuario, 2026-12-23) ──────────────────
+    // Cuenta con la misma regla de este tablero: la pieza de la orden cancelada
+    // tiene ebanistería abierta y no es trabajo de nadie.
+
+    public function test_cuantas_piezas_hay_en_cada_paso(): void
+    {
+        // Un paso apagado sin piezas no sale; uno apagado con piezas sí.
+        DB::table('tipos_proceso')->insert([
+            ['id' => 4, 'clave' => 'laca',    'nombre' => 'Laca',    'orden' => 3, 'activo' => false],
+            ['id' => 5, 'clave' => 'costura', 'nombre' => 'Costura', 'orden' => 4, 'activo' => false],
+        ]);
+        DB::table('produccion_pasos')->insert(['produccion_id' => 4, 'tipo_proceso' => 'costura', 'orden' => 2, 'estado' => 'pendiente']);
+
+        $r = $this->actingAs($this->jefaDelTaller())->getJson('/api/produccion/por-paso')->assertOk()->json();
+        $pasos = collect($r['pasos'])->keyBy('clave');
+
+        $this->assertSame(['ebanisteria', 'tapiceria', 'costura', 'despacho'], array_keys($pasos->all()), 'Despacho de último y sin la laca apagada');
+        // Las camas de la Reserva; la pieza de la orden cancelada no.
+        $this->assertSame(1, $pasos['ebanisteria']['ahora']);
+        $this->assertSame(0, $pasos['ebanisteria']['despues']);
+        $this->assertSame(1, $pasos['tapiceria']['ahora']);
+        $this->assertSame(1, $pasos['costura']['despues']);
+        $this->assertSame(1, $pasos['despacho']['despues']);
+        $this->assertSame('Tapicería', $pasos['tapiceria']['nombre']);
+        $this->assertSame(1, $r['sin_arrancar']);
+        $this->assertSame(3, $r['en_el_taller']);
+
+        // Por tienda: en El Edén solo está la mesa sin arrancar.
+        $edén = $this->actingAs($this->jefaDelTaller())->getJson('/api/produccion/por-paso?tienda_id=2')->assertOk()->json();
+        $this->assertSame(0, collect($edén['pasos'])->sum('ahora'));
+        $this->assertSame(1, $edén['sin_arrancar']);
+    }
+
+    public function test_la_lista_de_produccion_filtra_por_paso(): void
+    {
+        $this->crearLoQueLeeLaLista();
+        $jefa = $this->jefaDelTaller();
+        $ids = fn (string $q) => array_column($this->actingAs($jefa)->getJson("/api/produccion?$q")->assertOk()->json('data'), 'id');
+
+        $this->assertSame([4], $ids('paso=ebanisteria'), 'Las camas; no la pieza de la orden cancelada');
+        $this->assertSame([1], $ids('paso=tapiceria'));
+        $this->assertSame([1], $ids('paso=despacho&paso_modo=despues'), 'Al sofá le falta el despacho');
+        $this->assertSame([], $ids('paso=despacho'));
+        $this->assertSame([2], $ids('paso=sin_arrancar'));
+        $this->assertSame([4], $ids('paso=ebanisteria&search=cama'));
+    }
+
+    /** Supervisora con el tablero del taller (acceso_produccion), como en producción. */
+    private function jefaDelTaller(): Usuario
+    {
+        return Usuario::create(['nombre' => 'Jefa taller', 'email' => 'jt@d.com', 'password' => 'x', 'rol' => 'supervisor',
+                                've_todas_ordenes' => true, 'acceso_produccion' => true, 'created_at' => now()]);
+    }
+
+    /** Lo que la lista de Producción carga de cada pieza y este tablero no. */
+    private function crearLoQueLeeLaLista(): void
+    {
+        // La lista ordena por estado con FIELD(), que SQLite no trae.
+        $this->prestarleASqliteLoQueEsDeMysql();
+        Schema::create('orden_fijadas', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id');
+        });
+        foreach (['telefono'] as $c) Schema::table('clientes', fn (Blueprint $t) => $t->string($c)->nullable());
+        Schema::table('productos', fn (Blueprint $t) => $t->string('foto_url')->nullable());
+        Schema::table('orden_items', fn (Blueprint $t) => $t->unsignedBigInteger('tienda_origen_id')->nullable());
+        Schema::table('produccion', function (Blueprint $t) {
+            $t->unsignedBigInteger('creado_por')->nullable();
+        });
+    }
 }

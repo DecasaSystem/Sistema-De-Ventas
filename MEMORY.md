@@ -565,6 +565,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
+- **Filtro por paso en Producción** (usuario, 2026-12-23: "saber cuáles están en ebanistería o tapicería", sin
+  migración). Detalle en `docs/PROYECTO.md` §6.8. **Regla:** "qué es trabajo del taller" vive en
+  `Produccion::scopeEnElTaller()` y la usan Carga de trabajo y este filtro; no volver a escribirla aparte o los números
+  de las dos pantallas dejan de cuadrar. Por defecto mío (**falta confirmar**): el número de cada botón es lo que está
+  ahí ahora; "Le llegan después" cuenta las que tienen ese paso pendiente; "Limpiar" de Filtros también quita el paso.
 - **Programación de producción** (usuario, 2026-12-23: "producir programado… en ese día, en esa semana… a quién
   se lo van a asignar… el mismo formulario", **subido a `develop`** ese día (c379142d), no a `main`, trae **migración** `2026_12_26_000001_programacion_de_produccion`,
   solo agrega). Producir → "Programar": la misma hoja dentro de una programación de un día o una semana; Producción →

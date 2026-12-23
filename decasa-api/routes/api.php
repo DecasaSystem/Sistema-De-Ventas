@@ -865,6 +865,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Producción — listado y gestión (supervisor y vendedor)
     Route::get('/produccion',        [ProduccionController::class, 'index']);
+    // Cuántas piezas hay en cada paso, para el filtro por paso (2026-12-23).
+    Route::get('/produccion/por-paso', [ProduccionController::class, 'porPaso']);
     // Fabricar contra stock: crea una producción para la Reserva de Fábrica.
     Route::post('/produccion/producir', [ProduccionController::class, 'producir']);
     // Programación de producción (2026-12-22): el plan del taller por día o semana.

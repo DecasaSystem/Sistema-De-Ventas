@@ -862,6 +862,17 @@ descontar).
   Si el vendedor promete antes, al crear la orden se le pide confirmar y la orden guarda
   `ordenes.fecha_taller_sugerida` con una nota del sistema en su chat; el detalle lo dice debajo
   de la fecha prometida. Solo avisa: no frena la venta.
+- **Filtro por paso** (usuario, 2026-12-23, sin migración): debajo del buscador de Producción,
+  un botón por paso del taller con cuántas piezas están ahí ahora (más "Todos" y "Sin
+  arrancar"). Al escoger uno: **Están ahí ahora** (su paso en proceso es ese) o **Le llegan
+  después** (todavía lo tienen pendiente). Los pasos, sus nombres, colores y orden salen de
+  Procesos (se buscan por la clave, que no cambia al renombrar); uno apagado solo sale si
+  tiene piezas. Cuenta solo lo que sigue en el taller, con la misma regla de Carga de trabajo
+  (`Produccion::scopeEnElTaller` / `scopeEnElPaso`), así los números coinciden; Carga de
+  trabajo lleva a Producción con el paso puesto ("Ver en Producción", "Le llegan").
+  `GET /produccion?paso=clave&paso_modo=ahora|despues` (o `paso=sin_arrancar`) y
+  `GET /produccion/por-paso?tienda_id=` (los conteos). De paso, el buscador ya encuentra
+  las piezas para la Reserva por el nombre del producto (antes solo buscaba en la orden).
 - **Programación de producción** (usuario, 2026-12-23; migración
   `2026_12_26_000001_programacion_de_produccion`, solo agrega: tabla `programaciones_produccion`
   y en `produccion` las columnas `programacion_id`, `programada_para` y `plan` JSON). Producir

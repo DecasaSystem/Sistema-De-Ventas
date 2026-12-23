@@ -101,10 +101,23 @@ class ProduccionController extends Controller
             $query->whereHas('ordenItem.orden', fn($q) => $q->where('tienda_id', $tiendaId));
         }
 
+        // En qué paso va (?paso=clave&paso_modo=ahora|despues, o ?paso=sin_arrancar).
+        // Solo lo que sigue en el taller: así la lista da lo mismo que el
+        // número del filtro (GET /produccion/por-paso) y que Carga de trabajo.
+        if (is_string($paso = $request->query('paso')) && $paso !== '') {
+            $query->enElTaller();
+            $paso === 'sin_arrancar'
+                ? $query->where('produccion.estado', 'pendiente')
+                : $query->enElPaso($paso, $request->query('paso_modo') === 'despues' ? 'despues' : 'ahora');
+        }
+
         if ($search = $request->query('search')) {
             $term = '%' . mb_strtolower($search) . '%';
             $query->where(function ($q) use ($term) {
                 $q->whereHas('ordenItem.producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
+                  // Las piezas para la Reserva no tienen orden: el producto cuelga
+                  // de la pieza. Antes no salían al buscarlas (2026-12-23).
+                  ->orWhereHas('producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
                   ->orWhereHas('ordenItem.orden.cliente', fn($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
             });
         }
@@ -151,6 +164,71 @@ class ProduccionController extends Controller
         });
 
         return response()->json($producciones);
+    }
+
+    /**
+     * GET /api/produccion/por-paso?tienda_id=
+     *
+     * Cuántas piezas hay en cada paso del taller, para el filtro de Producción
+     * (usuario, 2026-12-23: "saber cuáles están en ebanistería o tapicería").
+     * Por cada paso: las que están ahí ahora (`ahora`) y las que todavía lo
+     * tienen por delante (`despues`). Más las que no han arrancado.
+     *
+     * Los pasos salen del catálogo de Producción → Procesos (nombre, color y
+     * orden de hoy; se renombran y se crean ahí). Uno apagado solo sale si
+     * todavía tiene piezas; un paso que ya no existe en el catálogo pero quedó
+     * en piezas viejas también sale, con su clave como nombre.
+     */
+    public function porPaso(Request $request)
+    {
+        $usuario = $request->user();
+        if (! $usuario->soloVeSusOrdenes() && ! $usuario->veProduccion()) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
+        // Lo mismo que ve en la lista: sus órdenes si solo ve las suyas, y la tienda escogida.
+        $base = fn () => Produccion::query()->enElTaller()
+            ->when($usuario->soloVeSusOrdenes(), fn ($q) => $q->whereHas('ordenItem.orden', fn ($o) => $o->visiblesPara($usuario)))
+            ->when($request->query('tienda_id'), fn ($q, $t) => $q->whereHas('ordenItem.orden', fn ($o) => $o->where('tienda_id', $t)));
+
+        // Una sola consulta para todos los pasos: piezas distintas por paso y estado.
+        $conteos = ProduccionPaso::query()
+            ->whereIn('produccion_id', $base()->where('produccion.estado', '!=', 'pendiente')->select('produccion.id'))
+            ->whereIn('estado', ['en_proceso', 'pendiente'])
+            ->selectRaw('tipo_proceso, estado, COUNT(DISTINCT produccion_id) AS n')
+            ->groupBy('tipo_proceso', 'estado')
+            ->get();
+
+        $cuenta = [];
+        foreach ($conteos as $c) {
+            $cuenta[$c->tipo_proceso][$c->estado === 'en_proceso' ? 'ahora' : 'despues'] = (int) $c->n;
+        }
+
+        $tipos = TipoProceso::orderBy('orden')->get(['clave', 'nombre', 'color', 'orden', 'activo'])->keyBy('clave');
+
+        $pasos = [];
+        foreach ($tipos as $t) {
+            $ahora = $cuenta[$t->clave]['ahora'] ?? 0;
+            $despues = $cuenta[$t->clave]['despues'] ?? 0;
+            if (! $t->activo && ! $ahora && ! $despues) continue;
+            $pasos[] = ['clave' => $t->clave, 'nombre' => $t->nombre, 'color' => $t->color,
+                        'orden' => (int) $t->orden, 'ahora' => $ahora, 'despues' => $despues];
+        }
+        foreach ($cuenta as $clave => $c) {
+            if ($tipos->has($clave)) continue;
+            $pasos[] = ['clave' => $clave, 'nombre' => TipoProceso::nombreDe($clave), 'color' => null,
+                        'orden' => 999, 'ahora' => $c['ahora'] ?? 0, 'despues' => $c['despues'] ?? 0];
+        }
+
+        // Despacho va de último: es lo que sigue cuando el taller ya terminó.
+        usort($pasos, fn ($a, $b) => [$a['clave'] === ProduccionPaso::DESPACHO, $a['orden']]
+                                 <=> [$b['clave'] === ProduccionPaso::DESPACHO, $b['orden']]);
+
+        return response()->json([
+            'pasos'        => $pasos,
+            'sin_arrancar' => $base()->where('produccion.estado', 'pendiente')->count(),
+            'en_el_taller' => $base()->count(),
+        ]);
     }
 
     /**
