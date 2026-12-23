@@ -36,8 +36,9 @@ export const FABRICA = {
     firma_pedido: 'Hola {cliente}, soy {asesor} de {empresa}. Aquí puedes revisar tu pedido completo y firmarlo junto con el documento de garantías: {enlace}',
     firma_orden: 'Hola {cliente}, soy {asesor} de {empresa}. Aquí puedes revisar tu orden {referencia} completa y firmarla junto con el documento de garantías: {enlace}',
     resumen_saludo: 'Hola {cliente} 👋\n\nAquí tienes el resumen de tu pedido en *{empresa}* (Orden {referencia}):',
-    resumen_despedida: 'Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra! 🛋️',
-    saludo_redes: 'Hola {cliente}, soy {asesor} de {empresa_completo} 🛋️ Me da mucho gusto atenderte.',
+    resumen_despedida: 'Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra!',
+    resumen_productos: '📦 *Productos:*',
+    saludo_redes: 'Hola {cliente}, soy {asesor} de {empresa_completo}. Me da mucho gusto atenderte.',
   },
   acta: {
     titulo: 'ACTA DE SATISFACCIÓN',

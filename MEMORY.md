@@ -473,6 +473,17 @@ escribiendo precios (Fase 1b).
   es el de SODEGE y se queda. **Trampa:** `url()` en Render da `http://`; para enlaces del servidor usar `APP_URL`.
   Por defecto mío (**falta confirmar**): lo cambia quien edita Documentos (supervisor); se sube sin comprimir; no se
   probó con una subida real a Cloudinary.
+- **Paso 4 hecho el 2026-12-23, sin subir**, trae **migración** `2026_12_28_000001_textos_de_decasa_en_la_base` (agrega
+  `plantillas_documento.origen` e inserta los textos de Decasa; no borra ni pisa nada). Decisiones del usuario: fábrica de
+  SODEGE **neutra y corta** (las plantillas por industria llegan con el alta de empresas); reglas del cotizador **editables**
+  en Costos → Tarifas, vacías de fábrica y con las dos de siempre para Decasa; listas de fabricación de hoy **guardadas**
+  para Decasa (los campos de cada mueble siguen en `specsConfig.js`). Para Decasa no cambia ni una letra. Detalle en
+  `docs/PROYECTO.md` §6.20. **Trampas:** la vigente de un documento es lo guardado en Gestión (`origen` vacío) y, si no hay,
+  lo `inicial`; nunca ordenar solo por id. Las versiones `2026-10`, `2026-12`, `restauracion-2026-11/12` y `fabrica`
+  (declaración, mensajes) son de Decasa: la fábrica nueva se llama `sodege-1`. Cuando `plantillas_documento` lleve
+  `empresa_id`, su única (clave, version) tiene que incluirlo. Una prueba que revisa texto de Decasa llama
+  `conLosTextosDeDecasa()`. Por defecto mío (**falta confirmar**): el texto de muestra del anexo y la declaración; el
+  rótulo de fábrica del resumen del pedido "📦 *Productos:*"; reglas del cotizador hasta 3.000 letras.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,

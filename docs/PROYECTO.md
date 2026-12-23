@@ -2255,6 +2255,44 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   Render (la petición llega sin el https del proxy) y el navegador lo bloqueaba en el catálogo público.
 - Pruebas al final de `EmpresaComoDatoTest`.
 
+**Paso 4, los textos de muebles de la fábrica a la base de Decasa (2026-12-23)** — migración
+`2026_12_28_000001_textos_de_decasa_en_la_base`, solo agrega:
+- Lo que el código traía escrito y era de Decasa (anexo de garantías, anexo de restauraciones,
+  declaración de diseños especiales con "Armenia, Quindío", mensajes de WhatsApp con 🛋️, reglas del
+  cotizador de costos y listas de fabricación) **queda en la base como suyo** y la fábrica de SODEGE queda
+  **neutra y corta** (decisiones del usuario: muestra sin nombre de empresa ni muebles; reglas del
+  cotizador editables y vacías de fábrica; listas de hoy guardadas para Decasa). **Para Decasa no cambia
+  ni una letra.**
+- Columna nueva `plantillas_documento.origen`: vacía = guardado en Gestión; `inicial` = el texto con el
+  que arrancó la empresa. La migración inserta como `inicial` **todas** las versiones de fábrica que pudo
+  firmar Decasa (`2026-10` y `2026-12` del anexo, `restauracion-2026-11` y `restauracion-2026-12`,
+  declaración y mensajes `fabrica`), sacadas del código de antes al JSON
+  `database/migrations/datos/2026_12_28_textos_de_decasa.json` (el nombre de la empresa va como marca y se
+  pone al migrar). Solo si existe la empresa con slug `decasa`; no inserta lo que ya está.
+- `PlantillasDocumento`: la vigente es lo último guardado en Gestión y, si no hay, lo último `inicial`, y
+  si tampoco, la fábrica del código. `vigenteEn(fecha)` igual (lo inicial vale para cualquier fecha). Un
+  anexo firmado se lee con **su** versión (`deVersion`); si no la encuentra, con la vigente. El historial
+  de Gestión → Documentos muestra lo inicial como "texto de fábrica", como antes.
+- Fábrica neutra: `AnexoGarantiaTexto` versión `sodege-1` (garantía, exclusiones, cómo pedirla, entregas;
+  preguntas de cobertura y entregas), `AnexoRestauracionTexto` versión `restauracion-sodege-1` (estado del
+  producto, cotización, garantía, aceptación; sin check list), declaración versión `sodege-1` (sin ciudad
+  ni muebles; `EsquemasPlantillas::version()`). Los nombres nuevos no chocan con ninguna versión de Decasa.
+- Mensajes de WhatsApp: el rótulo del resumen del pedido ("🛋️ *Productos:*") ya no está escrito en
+  `OrdenDetalleView`: es el campo `resumen_productos` de los mensajes (fábrica "📦 *Productos:*"). La
+  migración se lo pone a Decasa con el 🛋️, también en las versiones que ya guardó en Gestión.
+- **Costos → Tarifas → Reglas del negocio para el cotizador**: un renglón por regla
+  (`configuracion.costos_reglas_cotizador`, máx. 3.000 letras, `PUT /configuracion/costos/reglas-cotizador`,
+  quien tiene Costos o el ebanista). `BomBuilder::reglasDelNegocio` las pone en el prompt como "REGLAS DE
+  NEGOCIO DE {empresa}"; sin reglas no va el bloque. A Decasa se le guardan las dos de siempre (comedores
+  y sillas por separado; todo a pedido). Cómo se arma una receta (cambios de tela o medida, retapizado,
+  ajuste de altura) sigue en el código: es del programa.
+- **Listas de fabricación**: la migración guarda en `configuracion.opciones_fabricacion` las 29 listas de
+  `specsConfig.js` de hoy (`datos/2026_12_28_listas_de_fabricacion_de_decasa.json`), sin pisar ninguna que
+  Decasa ya haya cambiado en Gestión (tampoco la de antes de partirse, `antes`). Qué campos lleva cada
+  mueble sigue en `specsConfig.js` hasta el paso de las palabras de muebles.
+- Pruebas en `TextosDeDecasaEnLaBaseTest`; las de anexos, declaración y "no devoluciones" corren con la
+  base de Decasa (`TestCase::conLosTextosDeDecasa`).
+
 ---
 
 ## 7. Usuarios, roles y permisos

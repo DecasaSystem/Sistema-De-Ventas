@@ -188,8 +188,9 @@ class DeclaracionEspecialesTest extends TestCase
     private function respuestas(array $extra = []): array
     {
         return array_merge([
-            'secciones' => array_column(\App\Support\AnexoGarantiaTexto::secciones(), 'id'),
-            'checklist' => ['proceso_garantias' => 'si', 'cobertura' => 'si', 'garantia_espuma' => 'si', 'entregas' => 'si'],
+            // Lo que dice el anexo vigente: el de fábrica o, con la base de Decasa, el suyo.
+            'secciones' => array_column(\App\Support\AnexoGarantiaTexto::vigente()['secciones'], 'id'),
+            'checklist' => array_fill_keys(array_column(\App\Support\AnexoGarantiaTexto::vigente()['checklist'], 'id'), 'si'),
             'nombre'    => 'Ana Ruiz',
             'documento' => '123',
             'firma'     => 'data:image/png;base64,' . base64_encode("\x89PNG\r\n\x1a\n" . str_repeat('x', 400)),
@@ -280,6 +281,8 @@ class DeclaracionEspecialesTest extends TestCase
 
     public function test_el_cliente_ve_cada_producto_y_tiene_que_aprobarlos_todos(): void
     {
+        // Revisa el texto de Decasa (Armenia, Quindío): está en su base desde la Fase 5.
+        $this->conLosTextosDeDecasa();
         $v = $this->vendedor();
         $r = $this->actingAs($v)->postJson('/api/anexos', [
             'cliente_id' => 1, 'modo' => 'remoto', 'especiales' => $this->especiales(),
@@ -556,6 +559,8 @@ class DeclaracionEspecialesTest extends TestCase
     public function test_el_texto_se_edita_en_gestion_y_cada_firma_guarda_su_version(): void
     {
         (require base_path('database/migrations/2026_10_22_000001_crear_plantillas_documento.php'))->up();
+        // Las declaraciones de Decasa se firmaron con su texto, versión "fabrica" (Fase 5: en su base).
+        $this->conLosTextosDeDecasa();
         $v  = $this->vendedor();
         $viejo = $this->anexoFirmado($v);
 

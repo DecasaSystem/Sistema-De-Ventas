@@ -23,13 +23,16 @@ class NoDevolucionesDeDineroTest extends TestCase
         return array_column($contenido['secciones'], 'id');
     }
 
-    public function test_los_dos_anexos_de_fabrica_la_traen_como_seccion_aparte(): void
+    // Es una regla de Decasa: desde la Fase 5 sus anexos viven en su base (migración
+    // 2026_12_28_000001) y el de fábrica de SODEGE no la trae.
+    public function test_los_dos_anexos_de_decasa_la_traen_como_seccion_aparte(): void
     {
-        $ventas = $this->ids(PlantillasDocumento::deFabrica(PlantillasDocumento::ANEXO)['contenido']);
+        $this->conLosTextosDeDecasa();
+        $ventas = $this->ids(PlantillasDocumento::vigente(PlantillasDocumento::ANEXO)['contenido']);
         $this->assertSame(NoDevolucionesDeDinero::ID, end($ventas));
 
         // En el de restauraciones va justo antes de "Aceptación".
-        $rest = $this->ids(PlantillasDocumento::deFabrica(PlantillasDocumento::ANEXO_RESTAURACION)['contenido']);
+        $rest = $this->ids(PlantillasDocumento::vigente(PlantillasDocumento::ANEXO_RESTAURACION)['contenido']);
         $pos = array_search(NoDevolucionesDeDinero::ID, $rest, true);
         $this->assertNotFalse($pos);
         $this->assertSame('aceptacion', $rest[$pos + 1]);
@@ -37,15 +40,17 @@ class NoDevolucionesDeDineroTest extends TestCase
 
     public function test_un_anexo_firmado_con_el_texto_viejo_se_sigue_leyendo_sin_ella(): void
     {
+        $this->conLosTextosDeDecasa();
+        $actual = ['anexo_garantia' => '2026-12', 'anexo_restauracion' => 'restauracion-2026-12'];
         foreach ([PlantillasDocumento::ANEXO => '2026-10', PlantillasDocumento::ANEXO_RESTAURACION => 'restauracion-2026-11'] as $clave => $vieja) {
             $leido = PlantillasDocumento::deVersion($clave, $vieja);
             $this->assertSame($vieja, $leido['version']);
             $this->assertNotContains(NoDevolucionesDeDinero::ID, $this->ids($leido['contenido']));
-            $this->assertCount(count(PlantillasDocumento::deFabrica($clave)['contenido']['secciones']) - 1, $leido['contenido']['secciones']);
+            $this->assertCount(count(PlantillasDocumento::deVersion($clave, $actual[$clave])['contenido']['secciones']) - 1, $leido['contenido']['secciones']);
         }
 
-        $this->assertContains(NoDevolucionesDeDinero::ID, $this->ids(PlantillasDocumento::deVersion(PlantillasDocumento::ANEXO, AnexoGarantiaTexto::VERSION)['contenido']));
-        $this->assertContains(NoDevolucionesDeDinero::ID, $this->ids(PlantillasDocumento::deVersion(PlantillasDocumento::ANEXO_RESTAURACION, AnexoRestauracionTexto::VERSION)['contenido']));
+        $this->assertContains(NoDevolucionesDeDinero::ID, $this->ids(PlantillasDocumento::deVersion(PlantillasDocumento::ANEXO, '2026-12')['contenido']));
+        $this->assertContains(NoDevolucionesDeDinero::ID, $this->ids(PlantillasDocumento::deVersion(PlantillasDocumento::ANEXO_RESTAURACION, 'restauracion-2026-12')['contenido']));
     }
 
     public function test_la_migracion_se_la_agrega_a_las_versiones_guardadas_como_version_nueva(): void

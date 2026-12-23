@@ -1155,6 +1155,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/configuracion/costos/factor-venta',         [ConfiguracionCostosController::class, 'guardarFactorVenta']);
         // Desperdicio e indirectos generales: recalcula todas las recetas
         Route::put('/configuracion/costos/extras',               [ConfiguracionCostosController::class, 'guardarExtras']);
+        // Reglas del negocio para el cotizador de IA (Fase 5: cada empresa las suyas)
+        Route::put('/configuracion/costos/reglas-cotizador',     [ConfiguracionCostosController::class, 'guardarReglasCotizador']);
         // Simulador: "si la espuma sube 10 %, ¿qué pasa con mis costos y márgenes?" (solo lee)
         Route::post('/costos/simular',                           [\App\Http\Controllers\SimuladorCostosController::class, 'simular']);
         // Margen de lo vendido, con el costo congelado el día de la venta

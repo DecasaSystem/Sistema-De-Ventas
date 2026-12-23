@@ -199,6 +199,23 @@ class BomBuilder
         ];
     }
 
+    /**
+     * El bloque "REGLAS DE NEGOCIO DE …" del texto para la IA, con lo que la empresa escribió
+     * en Costos → Tarifas (un renglón = una regla). Vacío si no escribió nada.
+     */
+    public static function reglasDelNegocio(string $empresa): string
+    {
+        $reglas = array_values(array_filter(
+            array_map('trim', explode("\n", \App\Support\AjustesCostos::reglasCotizador())),
+            fn ($l) => $l !== '',
+        ));
+        if (! $reglas) return '';
+
+        $lineas = array_map(fn ($l) => preg_match('/^[-·•*]/u', $l) ? $l : "- $l", $reglas);
+
+        return "REGLAS DE NEGOCIO DE {$empresa}\n" . implode("\n", $lineas) . "\n\n";
+    }
+
     private function systemPrompt(): string
     {
         $cargos = implode(', ', $this->cargos());
@@ -214,6 +231,10 @@ class BomBuilder
             : '';
 
         $empresa = \App\Support\EmpresaActual::nombre();
+
+        // Las reglas del negocio las escribe cada empresa en Costos → Tarifas (Fase 5: antes
+        // estaban aquí las de Decasa, que la migración 2026_12_28_000001 le guardó como suyas).
+        $reglasNegocio = self::reglasDelNegocio($empresa);
 
         return <<<EOT
 Eres el ebanista jefe de {$empresa} (muebles, Colombia). Tu trabajo es descomponer un mueble en su
@@ -281,10 +302,8 @@ manda a revisión del ebanista, así que no ganas nada inventando.
 - Elementos visibles pero ambiguos (colchón en la foto de una cama, vidrio en una mesa) NO los
   incluyas: van en "consultar".
 
-REGLAS DE NEGOCIO DE {$empresa}
-- Los comedores (mesas) y las sillas se fabrican y venden SIEMPRE por separado. Si piden un
-  "comedor 6 puestos", la receta es SOLO la mesa. Nunca incluyas sillas.
-- Los productos se fabrican a pedido, no hay piezas terminadas en stock:
+{$reglasNegocio}CUANDO EL CLIENTE CAMBIA ALGO DE UN MUEBLE YA DISEÑADO
+- Lo que se cambia se fabrica con el cambio:
   · Cambiar solo la TELA: la estructura se fabrica idéntica (mismas horas de carpintero). Solo
     cambian el material de tela y las horas de tapicero.
   · Cambiar MEDIDAS ligeramente (±20%): se fabrica con esas medidas. Cambia el material

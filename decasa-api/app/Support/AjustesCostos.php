@@ -47,6 +47,39 @@ class AjustesCostos
         return is_numeric($v) && (float) $v > 0 ? (float) $v : self::FACTOR_RESTAURACION_DEFAULT;
     }
 
+    /**
+     * Las reglas del negocio que el cotizador de IA tiene que respetar al armar una receta
+     * ("los comedores y las sillas se venden por separado", "todo se fabrica a pedido"…).
+     * Fase 5 (usuario, 2026-12-23): eran de Decasa y estaban escritas en el texto que se le
+     * manda a la IA (BomBuilder); ahora cada empresa escribe las suyas en Costos → Tarifas. La
+     * migración 2026_12_28_000001 le guardó a Decasa las de siempre. De fábrica, ninguna.
+     * Un renglón = una regla.
+     */
+    public const CLAVE_REGLAS_COTIZADOR = 'costos_reglas_cotizador';
+    public const MAX_REGLAS_COTIZADOR   = 3000;
+
+    public static function reglasCotizador(): string
+    {
+        if (! Esquema::tabla('configuracion')) return '';
+
+        return trim((string) Configuracion::valor(self::CLAVE_REGLAS_COTIZADOR));
+    }
+
+    /** Sin espacios de más ni renglones vacíos repetidos; vacío = sin reglas propias. */
+    public static function guardarReglasCotizador(string $texto): string
+    {
+        $lineas = array_map(fn ($l) => rtrim(preg_replace('/[ \t]+/u', ' ', $l)), explode("\n", str_replace("\r", '', $texto)));
+        $limpio = trim(preg_replace("/\n{3,}/", "\n\n", implode("\n", $lineas)));
+
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => self::CLAVE_REGLAS_COTIZADOR],
+            ['valor' => $limpio, 'updated_at' => now()],
+        );
+        Configuracion::olvidar();
+
+        return $limpio;
+    }
+
     public static function guardar(string $clave, float $pct): void
     {
         DB::table('configuracion')->updateOrInsert(

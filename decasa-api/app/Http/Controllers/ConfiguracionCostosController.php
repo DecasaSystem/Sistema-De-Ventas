@@ -38,7 +38,25 @@ class ConfiguracionCostosController extends Controller
             'pct_desperdicio'       => AjustesCostos::pctDesperdicio(),
             'pct_indirectos'        => AjustesCostos::pctIndirectos(),
             'historial_tarifas'     => $this->historialTarifas(),
+            // Lo que el cotizador de IA respeta del negocio (Fase 5: antes escrito en BomBuilder)
+            'reglas_cotizador'      => AjustesCostos::reglasCotizador(),
         ] + $extra);
+    }
+
+    /**
+     * PUT /configuracion/costos/reglas-cotizador — las reglas del negocio que el cotizador de
+     * IA respeta al armar una receta. No cambia ningún costo guardado: vale para las
+     * cotizaciones que se pidan desde ahora.
+     */
+    public function guardarReglasCotizador(Request $request)
+    {
+        $data = $request->validate([
+            'reglas_cotizador' => 'nullable|string|max:' . AjustesCostos::MAX_REGLAS_COTIZADOR,
+        ]);
+
+        return response()->json([
+            'reglas_cotizador' => AjustesCostos::guardarReglasCotizador((string) ($data['reglas_cotizador'] ?? '')),
+        ]);
     }
 
     /** Los últimos cambios del valor por hora de cada oficio (mejora 4). */

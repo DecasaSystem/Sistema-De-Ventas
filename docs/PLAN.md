@@ -104,13 +104,9 @@ Decidido por el usuario el 2026-12-23: se vende o alquila a varias empresas **en
 una sola base** (como Trello), "personalizable, que cada empresa vaya metiendo las funciones que necesite,
 sin datos de una empresa en el código". No hay prisa, pero se va preparando el camino. Campos
 personalizados, API pública y webhooks: no por ahora. La contabilidad se queda en Alegra.
-Hecho: paso 1, la empresa como dato; paso 2, el consecutivo de cada tienda en la base, y paso 3, el logo
-desde Gestión (`PROYECTO.md` §6.20). Lo que sigue, en este orden y de a uno:
-- **Lo que la fábrica trae de muebles, a la base de Decasa:** listas de fabricación (`specsConfig.js`), los
-  anexos de garantías y de restauración (`AnexoGarantiaTexto`, `AnexoRestauracionTexto`), los mensajes de
-  WhatsApp con 🛋️, las reglas del cotizador de costos (comedores y sillas por separado…). Primero guardar
-  lo de Decasa como versión suya y después dejar la fábrica neutra o escogida por industria (plantillas por
-  industria al crear una empresa). Cuidado con los anexos firmados con la versión de fábrica.
+Hecho: paso 1, la empresa como dato; paso 2, el consecutivo de cada tienda en la base; paso 3, el logo
+desde Gestión, y paso 4, los textos de muebles de la fábrica a la base de Decasa (`PROYECTO.md` §6.20). Lo
+que sigue, en este orden y de a uno:
 - **`empresa_id` tabla por tabla**, empezando por las que no tienen dueño claro: `configuracion` (la llave
   pasa a ser empresa + clave), `plantillas_documento`, `modulos`, `roles`, `productos`, `clientes`; después
   órdenes y todo lo que cuelga de ellas. Cada tabla con su migración que llena la 1.
@@ -125,7 +121,14 @@ desde Gestión (`PROYECTO.md` §6.20). Lo que sigue, en este orden y de a uno:
 - **Alta de una empresa nueva** (super admin de la plataforma, distinto del super admin de una empresa) y
   cómo entra cada una (ver §6, preguntas de la Fase 5).
 - **Palabras de muebles en pantalla** (Telas, Restauración, Taller, Ebanista, Mueble: cientos de textos):
-  nombres por empresa, empezando por lo que se ve en el menú (ya se puede con Gestión → Módulos).
+  nombres por empresa, empezando por lo que se ve en el menú (ya se puede con Gestión → Módulos). Con eso,
+  qué campos lleva cada mueble (`specsConfig.js`: las listas ya están en la base, los campos no).
+- **Lo de muebles que quedó en el código después del paso 4:** la leyenda "no se hacen devoluciones de
+  dinero" del PDF de la orden (`NoDevolucionesDeDinero`), los oficios de base del cotizador (carpintero,
+  tapicero… en `ConfiguracionCostosController::eliminarCargo`), el mapa de categorías de `FichaRetriever`
+  ('comedor' → 'BASES COMEDOR'), las categorías de muebles de `AgentService` y los plazos de garantía de
+  fábrica (`Garantia::MESES`: 60/24/6). Al dar de alta una empresa: plantillas por industria (anexo,
+  declaración, mensajes, reglas del cotizador, listas) que se copian a su base.
 - Contabilidad propia: solo si el mercado la pide (decisión del usuario: se queda en Alegra).
 
 ### Arquitectura (cada vez que se toque el código, sin reescribir en bloque)

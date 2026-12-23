@@ -168,11 +168,21 @@ class AnexoGarantiaTest extends TestCase
         return [$r->json('id'), $r->json('token')];
     }
 
+    /** Las preguntas del check list de fábrica: la primera con "no", las demás con "sí". */
+    private function checklistConUnNo(): array
+    {
+        $ids = array_column(\App\Support\AnexoGarantiaTexto::checklist(), 'id');
+
+        return array_combine($ids, array_map(fn ($i) => $i === 0 ? 'no' : 'si', array_keys($ids)));
+    }
+
     private function respuestas(array $extra = []): array
     {
         return array_merge([
             'secciones' => array_column(\App\Support\AnexoGarantiaTexto::secciones(), 'id'),
-            'checklist' => ['proceso_garantias' => 'si', 'cobertura' => 'si', 'garantia_espuma' => 'no', 'entregas' => 'si'],
+            // Todas sí menos la primera (Fase 5: las preguntas son las del texto de fábrica,
+            // que ya no es el de Decasa).
+            'checklist' => $this->checklistConUnNo(),
             'nombre'    => 'Ana Ruiz',
             'documento' => '123',
             // Una firma de verdad pesa varios KB; esta solo tiene que parecer un PNG.
@@ -198,7 +208,7 @@ class AnexoGarantiaTest extends TestCase
         $a = AnexoGarantia::find($id);
         $this->assertSame('firmado', $a->estado);
         $this->assertSame('https://res.cloudinary.com/x/firma.png', $a->firma_url);
-        $this->assertSame('no', $a->respuestas['checklist']['garantia_espuma']);
+        $this->assertSame('no', $a->respuestas['checklist'][\App\Support\AnexoGarantiaTexto::checklist()[0]['id']]);
         $this->assertSame(1, DB::table('notificaciones')->where('usuario_id', $v->id)->where('tipo', 'anexo_firmado')->count());
 
         // Darle dos veces no es un error ni cambia nada.
@@ -212,7 +222,7 @@ class AnexoGarantiaTest extends TestCase
         [, $token] = $this->anexoRemoto($this->vendedor());
 
         $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas(['secciones' => ['garantia']]))->assertStatus(422);
-        $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas(['checklist' => ['cobertura' => 'si']]))->assertStatus(422);
+        $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas(['checklist' => array_slice($this->checklistConUnNo(), 0, 1)]))->assertStatus(422);
         $this->postJson("/api/public/anexos/{$token}/firmar", $this->respuestas(['firma' => 'data:image/png;base64,AAAA']))->assertStatus(422);
         $this->getJson('/api/public/anexos/' . str_repeat('x', 48))->assertNotFound();
     }
@@ -381,7 +391,7 @@ class AnexoGarantiaTest extends TestCase
 
         $preguntas = $this->actingAs($v)->getJson("/api/anexos/{$id}")->assertOk()->json('respuestas_no');
         $this->assertCount(1, $preguntas);
-        $this->assertStringContainsString('espuma', $preguntas[0]);
+        $this->assertSame(\App\Support\AnexoGarantiaTexto::checklist()[0]['pregunta'], $preguntas[0]);
     }
 
     public function test_la_huella_ve_el_cambio_de_tela_pero_no_los_centavos_del_descuento(): void
@@ -846,16 +856,19 @@ class AnexoGarantiaTest extends TestCase
     public function test_una_restauracion_firma_el_anexo_de_restauraciones_con_la_espuma_a_6_meses(): void
     {
         $this->conColumnaDePlantilla();
+        // El anexo de restauraciones de Decasa (espuma a 6 meses) está en su base desde la Fase 5.
+        $this->conLosTextosDeDecasa();
+        $titulo = 'Anexo informativo orden de pedido — Refacciones';
         $v = $this->vendedor();
         [$id, $token] = $this->anexoEnTienda($v, restauracion: true);
 
         $a = AnexoGarantia::find($id);
         $this->assertSame('anexo_restauracion', $a->plantilla);
-        $this->assertSame(\App\Support\AnexoRestauracionTexto::VERSION, $a->version);
+        $this->assertSame('restauracion-2026-12', $a->version);
 
         $pub = $this->getJson("/api/public/anexos/{$token}")->assertOk()->assertJsonPath('restauracion', true);
         $contenido = $pub->json('contenido');
-        $this->assertSame(\App\Support\AnexoRestauracionTexto::TITULO, $contenido['titulo']);
+        $this->assertSame($titulo, $contenido['titulo']);
         $espuma = collect($contenido['secciones'])->firstWhere('id', 'garantia_espuma');
         $this->assertStringContainsString('6 meses', $espuma['parrafos'][0]);
         $this->assertStringNotContainsString('1 año', json_encode($contenido, JSON_UNESCAPED_UNICODE));
@@ -873,7 +886,7 @@ class AnexoGarantiaTest extends TestCase
         \Illuminate\Support\Facades\View::composer('pdf.anexo_garantia', function ($vista) use (&$texto) { $texto = $vista->getData()['texto']; });
         $this->actingAs($v)->get("/api/anexos/{$id}/pdf")->assertOk();
         set_time_limit(0);
-        $this->assertSame(\App\Support\AnexoRestauracionTexto::TITULO, $texto['titulo']);
+        $this->assertSame($titulo, $texto['titulo']);
     }
 
     public function test_una_venta_sigue_con_el_anexo_de_garantias(): void

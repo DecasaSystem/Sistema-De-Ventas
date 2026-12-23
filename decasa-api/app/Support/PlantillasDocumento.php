@@ -105,7 +105,7 @@ final class PlantillasDocumento
     public static function deFabrica(string $clave): array
     {
         if (EsquemasPlantillas::tiene($clave)) {
-            return ['version' => self::VERSION_FABRICA_ENTREGA, 'contenido' => EsquemasPlantillas::fabrica($clave)];
+            return ['version' => EsquemasPlantillas::version($clave), 'contenido' => EsquemasPlantillas::fabrica($clave)];
         }
 
         return match ($clave) {
@@ -142,7 +142,8 @@ final class PlantillasDocumento
     }
 
     /**
-     * La versión vigente: la última guardada o, si no hay, la de fábrica.
+     * La versión vigente: la última guardada en Gestión; si no hay, el texto
+     * inicial de la empresa (`origen = inicial`) y, si tampoco, la de fábrica.
      * @return array{version:string,contenido:array}
      */
     public static function vigente(string $clave): array
@@ -150,12 +151,34 @@ final class PlantillasDocumento
         if (isset(self::$vigentes[$clave])) return self::$vigentes[$clave];
 
         $fila = self::hayTabla()
-            ? PlantillaDocumento::where('clave', $clave)->orderByDesc('id')->first(['version', 'contenido'])
+            ? self::primeroLoGuardado(PlantillaDocumento::where('clave', $clave))->first(['version', 'contenido'])
             : null;
 
         return self::$vigentes[$clave] = $fila
             ? ['version' => $fila->version, 'contenido' => self::conFaltantes($clave, $fila->contenido)]
             : self::deFabrica($clave);
+    }
+
+    /**
+     * Fase 5 (2026-12-23): el texto con que arrancó una empresa se guarda como
+     * filas con `origen = 'inicial'` (a Decasa, la migración 2026_12_28_000001
+     * le guardó los que traía el código). Lo guardado en Gestión (origen vacío)
+     * manda siempre sobre esas, aunque se hayan insertado después; entre las
+     * del mismo tipo, la más nueva.
+     */
+    private static function primeroLoGuardado($q)
+    {
+        if (self::hayOrigen()) $q->orderByRaw('CASE WHEN origen IS NULL THEN 1 ELSE 0 END DESC');
+
+        return $q->orderByDesc('id');
+    }
+
+    /** Las versiones con que arrancó la empresa (no las guardó nadie en Gestión). */
+    public const ORIGEN_INICIAL = 'inicial';
+
+    private static function hayOrigen(): bool
+    {
+        return self::hayTabla() && Esquema::columna('plantillas_documento', 'origen');
     }
 
     /**
@@ -179,33 +202,19 @@ final class PlantillasDocumento
         $fabrica = self::deFabrica($clave);
         if ($fabrica['version'] === $version) return $fabrica;
 
-        return self::fabricaAnterior($clave, $version) ?? $vigente;
+        // Las versiones de fábrica que firmó Decasa antes de la Fase 5 ("2026-10",
+        // "restauracion-2026-11", "2026-12"…) ya no están en el código: la
+        // migración 2026_12_28_000001 las guardó como filas, y se encuentran
+        // arriba por su versión. Una versión que no existe en ningún lado sale
+        // con la vigente, como siempre.
+        return $vigente;
     }
 
     /**
-     * Las versiones de fábrica de antes de "No se hacen devoluciones de dinero"
-     * (2026-11-30): el mismo texto sin esa sección. Así un anexo firmado con el
-     * texto viejo se sigue leyendo e imprimiendo como lo firmó el cliente.
-     * @return array{version:string,contenido:array}|null
+     * Todas las versiones guardadas, de la más nueva a la más vieja, y al
+     * final el texto de fábrica: el inicial de la empresa si lo tiene (el más
+     * nuevo de ellos), si no el que trae el código.
      */
-    private static function fabricaAnterior(string $clave, string $version): ?array
-    {
-        $anteriores = [
-            self::ANEXO              => '2026-10',
-            self::ANEXO_RESTAURACION => 'restauracion-2026-11',
-        ];
-        if (($anteriores[$clave] ?? null) !== $version) return null;
-
-        $contenido = self::deFabrica($clave)['contenido'];
-        $contenido['secciones'] = array_values(array_filter(
-            $contenido['secciones'],
-            fn ($s) => ($s['id'] ?? null) !== NoDevolucionesDeDinero::ID,
-        ));
-
-        return ['version' => $version, 'contenido' => $contenido];
-    }
-
-    /** Todas las versiones guardadas, de la más nueva a la más vieja, y al final la de fábrica. */
     public static function historial(string $clave): array
     {
         $usos = match ($clave) {
@@ -219,7 +228,13 @@ final class PlantillasDocumento
             ? PlantillaDocumento::with('autor:id,nombre')->where('clave', $clave)->orderByDesc('id')->get()
             : collect();
 
-        $lista = $filas->map(fn (PlantillaDocumento $p) => [
+        // El texto inicial de la empresa hace las veces del de fábrica: sale al
+        // final y se marca igual (la pantalla no cambia). De sus versiones solo
+        // la más nueva: las viejas solo sirven para leer anexos ya firmados.
+        $iniciales = $filas->filter(fn ($p) => ($p->origen ?? null) === self::ORIGEN_INICIAL);
+        $guardadas = $filas->reject(fn ($p) => ($p->origen ?? null) === self::ORIGEN_INICIAL);
+
+        $lista = $guardadas->map(fn (PlantillaDocumento $p) => [
             'version'   => $p->version,
             'nota'      => $p->nota,
             'autor'     => $p->autor?->nombre,
@@ -227,9 +242,11 @@ final class PlantillasDocumento
             'contenido' => self::conFaltantes($clave, $p->contenido),
             'firmados'  => $usos[$p->version] ?? 0,
             'fabrica'   => false,
-        ])->all();
+        ])->values()->all();
 
-        $fabrica = self::deFabrica($clave);
+        $fabrica = ($inicial = $iniciales->first())
+            ? ['version' => $inicial->version, 'contenido' => self::conFaltantes($clave, $inicial->contenido)]
+            : self::deFabrica($clave);
         $lista[] = [
             'version'   => $fabrica['version'],
             'nota'      => 'Texto de fábrica (el que traía el sistema).',
@@ -489,8 +506,17 @@ final class PlantillasDocumento
     {
         if (! $fecha || ! self::hayTabla()) return self::vigente($clave);
 
-        $fila = PlantillaDocumento::where('clave', $clave)->where('created_at', '<=', $fecha)
-            ->orderByDesc('id')->first(['version', 'contenido']);
+        $q = PlantillaDocumento::where('clave', $clave)->where('created_at', '<=', $fecha);
+        // Lo guardado en Gestión cuenta desde el día en que se guardó; el texto
+        // inicial de la empresa es el de antes de cualquier cambio, sin importar
+        // cuándo se insertó (Fase 5).
+        if (self::hayOrigen()) $q->whereNull('origen');
+        $fila = $q->orderByDesc('id')->first(['version', 'contenido']);
+
+        if (! $fila && self::hayOrigen()) {
+            $fila = PlantillaDocumento::where('clave', $clave)->where('origen', self::ORIGEN_INICIAL)
+                ->orderByDesc('id')->first(['version', 'contenido']);
+        }
 
         return $fila
             ? ['version' => $fila->version, 'contenido' => self::conFaltantes($clave, $fila->contenido)]

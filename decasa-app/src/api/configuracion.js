@@ -16,6 +16,7 @@ export const getPrecisionCotizador = () => api.get('/cotizador/precision')
 // Desperdicio e indirectos generales: recalcula todas las recetas
 export const guardarExtrasCostos = (data) => api.put('/configuracion/costos/extras', data)
 export const guardarFactores     = (data) => api.put('/configuracion/costos/factor-venta', data)
+export const guardarReglasCotizador = (texto) => api.put('/configuracion/costos/reglas-cotizador', { reglas_cotizador: texto })
 // "¿Qué pasa si…?": no cambia nada, solo calcula
 export const simularCostos       = (data) => api.post('/costos/simular', data)
 export const getMargenVentas     = (params = {}) => api.get('/costos/margen-ventas', { params })
