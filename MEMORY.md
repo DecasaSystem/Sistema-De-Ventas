@@ -433,7 +433,10 @@ escribiendo precios (Fase 1b).
 - **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
   `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
   `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no
-  frena el arranque). Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
+  frena el arranque). **En `main` desde el 2026-12-23** (PR #12, sin tag). Revisado ese día en producción (solo lectura):
+  corrieron las 11 migraciones y faltó solo `bi_produccion` (`produccion` no tiene `created_at`); la rehace
+  `2026_12_28_000002_vista_bi_produccion` (**sin subir**, usuario: "sí, arréglala"), probada su consulta en producción: 406
+  piezas, todas con nombre. Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
   tiene Reportes**; al vencer una cotización **se le pide al vendedor** marcarla ganada o perdida y el motivo (lista de
   Gestión); **cómo nos conoció es obligatorio con cliente nuevo** (lista de Gestión; los de antes quedan sin dato); además
   **reportes por correo**, **de qué chat de Elena salió la venta** y **vistas para Metabase/Looker**; **no** avisos al cliente

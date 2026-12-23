@@ -2006,6 +2006,9 @@ tengan correo. Con Reportes apagado en Gestión → Módulos no sale.
 Bogotá, los nombres ya cruzados y sin datos personales del cliente. Para conectar Metabase o Looker
 Studio: crear en Aiven un usuario con `SELECT` solo sobre esas vistas (`GRANT SELECT ON defaultdb.bi_ventas
 TO 'bi'@'%'`, una por vista). En "vendido" se filtra `cancelada = 0`; en lo cobrado, no (como Reportes).
+`bi_produccion` la rehace `2026_12_28_000002_vista_bi_produccion`: la tabla `produccion` no tiene `created_at`,
+así que va con `fecha_inicio` (día que entró al taller), y el producto sale del renglón de la orden o de
+`nombre_custom` (diseños especiales y restauraciones), con su categoría.
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,
