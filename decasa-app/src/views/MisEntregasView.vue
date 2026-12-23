@@ -12,7 +12,7 @@ function nombresDeEntrega(item) {
     ? `${lista} (${cargados.length} de ${items.filter(i => !i.devuelto_en).length})`
     : lista
 }
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { hoyBogota } from '@/utils/fechas'
 import { useDespachoSocket } from '@/composables/useDespachoSocket'
 import { useToast } from '@/composables/useToast'
@@ -22,6 +22,9 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ComoLlegar from '@/components/despacho/ComoLlegar.vue'
+import NotaConductor from '@/components/despacho/NotaConductor.vue'
+import { useDespachoStore } from '@/stores/despacho'
+import { textoPagada } from '@/utils/formasDePago'
 import { getMiEfectivoDeEntregas } from '@/api/caja'
 import { TruckIcon, BanknotesIcon, CheckCircleIcon, ClockIcon, MapPinIcon, ChevronRightIcon, ArrowLeftIcon, PlayIcon } from '@heroicons/vue/24/outline'
 
@@ -55,13 +58,24 @@ async function cargarMiEfectivo() {
   }
 }
 
+// Una nota puede llegar con la ruta ya en marcha. El aviso recarga el store
+// (App.vue) y la lista se pone al día sola; también al volver a la app, porque
+// en segundo plano el celular corta el tiempo real.
+const despacho = useDespachoStore()
+watch(() => despacho.misEntregasArr, aplicar)
+function alVolver() {
+  if (document.visibilityState === 'visible') despacho.cargarMisEntregas()
+}
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', alVolver)
   cargarMiEfectivo()
   await cargar({ primeraVez: true })
   socket.conectar()
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', alVolver)
   socket.desconectar()
 })
 
@@ -70,18 +84,7 @@ async function cargar({ primeraVez = false } = {}) {
   error.value = ''
   try {
     const { data } = await misEntregas()
-    entregas.value = data
-
-    // La ruta que se estaba viendo puede haber desaparecido: el servidor solo
-    // manda las entregas pendientes, así que al registrar la última de la ruta
-    // ya no vuelve ninguna suya. Quedarse dentro dejaba la pantalla mostrando
-    // una ruta que ya no existe y el botón "Empezar ruta" reventaba al
-    // preguntarle el estado. Se vuelve a la lista, que es donde el conductor
-    // ve que esa ruta terminó y cuáles le quedan.
-    if (rutaSeleccionada.value
-        && ! rutasAgrupadas.value.some(g => g.despacho_id === rutaSeleccionada.value)) {
-      rutaSeleccionada.value = null
-    }
+    aplicar(data)
 
     // Con una sola ruta se entra directo, pero solo al abrir la pantalla: si
     // se hiciera después de cada entrega, al terminar una ruta lo metería solo
@@ -94,6 +97,21 @@ async function cargar({ primeraVez = false } = {}) {
   } finally {
     cargando.value = false
   }
+}
+
+function aplicar(data) {
+    entregas.value = data
+
+    // La ruta que se estaba viendo puede haber desaparecido: el servidor solo
+    // manda las entregas pendientes, así que al registrar la última de la ruta
+    // ya no vuelve ninguna suya. Quedarse dentro dejaba la pantalla mostrando
+    // una ruta que ya no existe y el botón "Empezar ruta" reventaba al
+    // preguntarle el estado. Se vuelve a la lista, que es donde el conductor
+    // ve que esa ruta terminó y cuáles le quedan.
+    if (rutaSeleccionada.value
+        && ! rutasAgrupadas.value.some(g => g.despacho_id === rutaSeleccionada.value)) {
+      rutaSeleccionada.value = null
+    }
 }
 
 // Agrupar entregas por despacho
@@ -220,7 +238,8 @@ function fmtFechaRuta(f) {
 function totalRuta(items) {
   // Redondeado: los saldos vienen con centavos y al sumarlos se arrastraban
   // hasta la pantalla — "$1.234.567,5" en el total de una ruta.
-  return Math.round(items.reduce((s, i) => s + (parseFloat(i.orden?.saldo_pendiente) || 0), 0))
+  // En una entrega parcial el saldo no se cobra hoy (igual que la hoja de ruta).
+  return Math.round(items.reduce((s, i) => s + (i.es_parcial ? 0 : parseFloat(i.orden?.saldo_pendiente) || 0), 0))
 }
 
 function pendientesRuta(items) {
@@ -469,12 +488,19 @@ function pendientesRuta(items) {
                   </p>
                   <div class="flex items-center gap-3 mt-2 text-sm">
                     <span class="text-gray-600"><MoneyDisplay :amount="item.orden?.valor_total" /></span>
-                    <span v-if="item.orden?.saldo_pendiente > 0" class="text-orange-600 text-xs font-medium">
+                    <span v-if="item.orden?.saldo_pendiente > 0 && item.es_parcial" class="text-gray-500 text-xs">
+                      Debe <MoneyDisplay :amount="item.orden.saldo_pendiente" /> · se cobra en la última entrega
+                    </span>
+                    <span v-else-if="item.orden?.saldo_pendiente > 0" class="text-orange-600 text-xs font-medium">
                       Cobra: <MoneyDisplay :amount="item.orden?.saldo_pendiente" />
                     </span>
+                    <span v-else class="text-green-600 text-xs font-semibold">{{ textoPagada(item.orden?.formas_pago) }}</span>
                   </div>
                 </div>
               </div>
+              <!-- Fuera del bloque que se apaga sin iniciar la ruta: la nota
+                   ("llega a las 11") sirve antes de salir. -->
+              <NotaConductor class="mt-3" :nota="item.nota" />
               <!-- Cómo llegar, a todo lo ancho de la tarjeta. `.stop` para
                    que tocarlos abra el mapa y no la entrega. -->
               <ComoLlegar v-if="item.estado !== 'entregado'" :orden="item.orden" class="mt-3" @click.stop />

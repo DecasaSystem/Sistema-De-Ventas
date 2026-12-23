@@ -14,6 +14,7 @@ import {
 import { getClientes, createCliente, updateCliente, exportarClientes, verificarDuplicadoCliente } from '@/api/clientes'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ClientesRedesPanel from '@/components/clientes/ClientesRedesPanel.vue'
+import OrigenCliente from '@/components/clientes/OrigenCliente.vue'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/api'
 
@@ -199,6 +200,7 @@ function abrirCrear() {
     tienda_id: auth.usuario?.tienda_default_id ?? '',
     categorias_interes: [],
     notas_interes: '',
+    origen: '',
   }
   mostrarCrear.value = true
 }
@@ -207,6 +209,11 @@ async function guardar() {
   formError.value = ''
   if (!nuevo.value.nombre.trim()) {
     formError.value = 'El nombre es obligatorio.'
+    return
+  }
+  // Cómo nos conoció: obligatorio en todo cliente nuevo (embudo, usuario 2026-12-23).
+  if (!nuevo.value.origen) {
+    formError.value = 'Escoge cómo nos conoció.'
     return
   }
   creando.value = true
@@ -498,6 +505,7 @@ onUnmounted(() => {
             </div>
           </template>
 
+          <OrigenCliente v-model="nuevo.origen" />
           <p v-if="formError" class="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{{ formError }}</p>
 
           <div class="flex gap-3 pt-1">

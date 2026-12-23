@@ -68,7 +68,7 @@ export async function armarLibroSimple(hojas) {
   const modulo  = await import('exceljs')
   const ExcelJS = modulo.default ?? modulo
   const libro   = new ExcelJS.Workbook()
-  libro.creator = 'Decasa'
+  libro.creator = 'SODEGE'
   libro.created = new Date()
 
   const usados = new Set()

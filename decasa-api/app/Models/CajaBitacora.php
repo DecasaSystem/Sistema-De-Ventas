@@ -61,9 +61,15 @@ class CajaBitacora extends Model
             return null;
         }
 
+        // De la caja propia solo si ya era independiente cuando entró el pago
+        // (lo de antes se queda en su tienda: CajaController::esDeCajaPropia).
         $vendedor = $a['vendedor_id'] ?? null;
-        if ($vendedor && Usuario::where('id', $vendedor)->value('independiente')) {
-            return ['tienda_id' => null, 'caja_usuario_id' => (int) $vendedor];
+        $indep = $vendedor ? Usuario::where('id', $vendedor)->first() : null;
+        if ($indep?->independiente) {
+            $desde = Esquema::columna('usuarios', 'independiente_desde') ? $indep->independiente_desde : null;
+            if (! $desde || empty($a['created_at']) || \Illuminate\Support\Carbon::parse($a['created_at'])->gte($desde)) {
+                return ['tienda_id' => null, 'caja_usuario_id' => (int) $vendedor];
+            }
         }
 
         $tienda = $a['tienda_id'] ?? null;

@@ -13,13 +13,16 @@ import { cloudinaryOpt } from '@/utils/cloudinary'
 
 
 const catalogos = ref([])
+// La empresa dueña de los catálogos: la manda el servidor (Fase 5).
+const empresa = ref({ nombre: '', nombre_completo: '', logo_url: null })
 const cargando   = ref(true)
 
 onMounted(async () => {
   try {
     const { data } = await portadaCatalogos()
     catalogos.value = data.catalogos ?? []
-    document.title = 'Catálogos — Decasa Muebles'
+    if (data.empresa) empresa.value = data.empresa
+    document.title = `Catálogos — ${empresa.value.nombre_completo}`
   } catch {
     catalogos.value = []
   } finally {
@@ -35,10 +38,10 @@ const portada = (url) => cloudinaryOpt(url, 700, { calidad: 'best' })
   <div class="min-h-screen bg-gray-50">
     <header class="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-gray-200 px-4 py-3">
       <div class="max-w-4xl mx-auto flex items-center gap-3">
-        <img src="/logo_192x192.png" alt="Decasa" class="w-9 h-9 rounded-lg" />
+        <img :src="empresa.logo_url || '/logo_192x192.png'" :alt="empresa.nombre" class="w-9 h-9 rounded-lg object-contain" />
         <div class="min-w-0">
           <p class="font-bold text-gray-800 leading-tight">Catálogos</p>
-          <p class="text-xs text-gray-400">Decasa Muebles</p>
+          <p class="text-xs text-gray-400">{{ empresa.nombre_completo }}</p>
         </div>
       </div>
     </header>

@@ -78,6 +78,12 @@ class AjustesSistema
      * prenderla se anota desde qué día: lo cobrado antes no se le cobra a nadie.
      */
     public const CAJA_CONDUCTOR = 'caja_conductor';
+    // Embudo comercial (usuario, 2026-12-23): cómo nos conoció el cliente y por
+    // qué se perdió una cotización. Se cambian en Gestión → Ajustes.
+    public const ORIGENES_CLIENTE = 'origenes_cliente';
+    public const MOTIVOS_PERDIDA = 'motivos_perdida';
+    public const ORIGENES_FABRICA = ['Instagram', 'Facebook', 'WhatsApp', 'Referido', 'Pasó por la tienda', 'Google', 'Ya era cliente', 'Otro'];
+    public const MOTIVOS_FABRICA = ['Precio', 'Tiempo de entrega', 'Compró en otro lado', 'No respondió', 'Lo pensó mejor', 'No había lo que buscaba', 'Otro'];
     public const CAJA_CONDUCTOR_DESDE = 'caja_conductor_desde';
 
     private const TRABAJOS_FABRICA = [
@@ -152,7 +158,7 @@ class AjustesSistema
 
     private static function clavesJuntas(): array
     {
-        return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION,
+        return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION, self::ORIGENES_CLIENTE, self::MOTIVOS_PERDIDA,
                 SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION, PlantillasTaller::CLAVE];
     }
 
@@ -174,6 +180,26 @@ class AjustesSistema
         DB::table('configuracion')->updateOrInsert(
             ['clave' => self::TRABAJOS_RESTAURACION],
             ['valor' => json_encode(self::limpiarTrabajos($trabajos), JSON_UNESCAPED_UNICODE)],
+        );
+        Configuracion::olvidar();
+    }
+
+    /** Una lista de texto de Gestión (orígenes, motivos), o la de fábrica. */
+    public static function lista(string $clave): array
+    {
+        $fabrica = $clave === self::ORIGENES_CLIENTE ? self::ORIGENES_FABRICA : self::MOTIVOS_FABRICA;
+        if (! Esquema::tabla('configuracion')) return $fabrica;
+        $valor = Configuracion::valor($clave, self::clavesJuntas());
+        $lista = $valor !== null ? json_decode($valor, true) : null;
+
+        return is_array($lista) && $lista ? self::limpiarTrabajos($lista) : $fabrica;
+    }
+
+    public static function definirLista(string $clave, array $valores): void
+    {
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => $clave],
+            ['valor' => json_encode(self::limpiarTrabajos($valores), JSON_UNESCAPED_UNICODE)],
         );
         Configuracion::olvidar();
     }
@@ -270,6 +296,8 @@ class AjustesSistema
             'tela_por_definir'               => self::pideTela(),
             'caja_conductor'                 => self::cajaConductor(),
             'trabajos_restauracion'          => self::trabajosRestauracion(),
+            'origenes_cliente'               => self::lista(self::ORIGENES_CLIENTE),
+            'motivos_perdida'                => self::lista(self::MOTIVOS_PERDIDA),
             // Solo las listas de fabricación cambiadas; la pantalla trae las de fábrica.
             'opciones_fabricacion'           => (object) self::opcionesFabricacion(),
             // Pasos y días del taller por tipo de mueble (PlantillasTaller).

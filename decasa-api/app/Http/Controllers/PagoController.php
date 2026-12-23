@@ -79,6 +79,9 @@ class PagoController extends Controller
             // Tienda donde se recibe el dinero: puede no ser la de la orden y es
             // la que determina a qué caja entra el efectivo.
             'tienda_id'       => 'nullable|exists:tiendas,id',
+            // A qué cuenta entró (si hay varias que reciben ese medio). Una que no
+            // lo recibe se ignora: la pone la conciliación (2026-12-22).
+            'cuenta_bancaria_id' => 'nullable|integer',
             // El vendedor confirma que ya le avisó al cliente que sube el total
             'aceptar_perdida_descuento' => 'nullable|boolean',
         ]);
@@ -140,6 +143,7 @@ class PagoController extends Controller
             'notas'          => $data['notas'] ?? null,
             'comprobante_url' => $fotosComprobante[0] ?? null,
             'comprobante_fotos' => $fotosComprobante ?: null,
+            'cuenta_bancaria_id' => \App\Models\CuentaBancaria::valida($data['cuenta_bancaria_id'] ?? null, $data['metodo']),
         ]);
 
         // La comisión se calcula sobre lo que de verdad le entra a la empresa,

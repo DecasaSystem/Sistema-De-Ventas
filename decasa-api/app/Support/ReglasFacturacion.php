@@ -76,6 +76,8 @@ class ReglasFacturacion
         // Sin cédula: 'bloquear' (el facturador la completa) o 'consumidor_final'.
         'sin_documento'           => 'bloquear',
         'consumidor_final_id'     => null,
+        // Numeración de Alegra para las notas crédito (null = la preferida de Alegra).
+        'numeracion_notas_credito' => null,
         // Contador, 2026-11-12: lo mínimo es nombre completo, cédula y correo.
         'exigir_correo'           => true,
 
@@ -279,7 +281,7 @@ class ReglasFacturacion
             $nuevo[$n] = in_array($n, ['iva_pct'], true) ? (float) $v : (int) $v;
         }
 
-        foreach (['impuesto_iva_id', 'item_producto_id', 'item_servicio_id', 'consumidor_final_id'] as $id) {
+        foreach (['impuesto_iva_id', 'item_producto_id', 'item_servicio_id', 'consumidor_final_id', 'numeracion_notas_credito'] as $id) {
             if (array_key_exists($id, $valores)) $nuevo[$id] = self::id($valores[$id]);
         }
         // Alegra deja 500 caracteres en cada uno.

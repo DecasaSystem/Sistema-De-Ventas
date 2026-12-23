@@ -229,6 +229,9 @@ class AuthController extends Controller
             // entrega aparte POST /auth/perfiles-alternos/sesiones.
             'perfiles_alternos'  => $this->listaDeAlternos($usuario),
             'firma_url'          => $usuario->firma_url,
+            // La empresa con la que trabaja (Fase 5: SODEGE es el programa,
+            // la empresa es Decasa u otra). La app pinta su nombre con esto.
+            'empresa'            => \App\Support\EmpresaActual::paraLaApp($usuario->empresa_id ?? null),
             // Su barra de abajo, si la personalizó. Null = la de siempre.
             'nav_favoritos'      => $usuario->nav_favoritos,
             // Lo que puso en "Más" (puede ser [] = vacío). Null = lo de siempre.

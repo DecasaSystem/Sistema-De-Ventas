@@ -118,6 +118,38 @@ class MisEstadisticasVendedorTest extends TestCase
         return Usuario::find(1);
     }
 
+    /** La misma persona, con Reportes: ve las tarjetas de su tienda. */
+    private function conReportes(): Usuario
+    {
+        $u = Usuario::find(1);
+        $u->setAttribute('acceso_reportes', true);
+
+        return $u;
+    }
+
+    /**
+     * "Los vendedores no pueden ver el total de la tienda" (usuario,
+     * 2026-12-23): sin Reportes, ni las tarjetas de tienda ni los pesos de la
+     * meta; sí el %, y lo suyo.
+     */
+    public function test_sin_reportes_el_vendedor_no_ve_el_total_de_su_tienda(): void
+    {
+        $esteMes = Carbon::now('America/Bogota')->startOfDay()->addHours(12)->setTimezone('UTC');
+        $this->orden($esteMes, 6_000_000, 1, 1);
+        $this->orden($esteMes, 4_000_000, 2, 1);
+
+        $yo = $this->yo();
+        $yo->setAttribute('acceso_reportes', false);
+        $this->actingAs($yo)->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->assertExactJson([]);
+
+        $s = $this->actingAs($yo)->getJson('/api/stats/vendedores/me?periodo=mes')->assertOk()->json();
+        $this->assertEquals(6_000_000, $s['total_vendido'], 'lo suyo sí');
+        $this->assertNull($s['meta_mes']['total_tienda']);
+        $this->assertNull($s['meta_mes']['meta']);
+        $this->assertTrue($s['meta_mes']['solo_pct']);
+        $this->assertArrayHasKey('pendientes', $s);
+    }
+
     public function test_el_recuadro_cuadra_y_dice_de_que_es_lo_vendido(): void
     {
         $esteMes = Carbon::now('America/Bogota')->startOfDay()->addHours(12)->setTimezone('UTC');
@@ -202,7 +234,7 @@ class MisEstadisticasVendedorTest extends TestCase
         $this->orden($esteMes, 4_000_000, 2, 1);
         $this->orden($esteMes, 9_000_000, 3, 3);
 
-        $filas = $this->actingAs($this->yo())->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->json();
+        $filas = $this->actingAs($this->conReportes())->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->json();
 
         $this->assertEqualsCanonicalizing([1, 2], array_column($filas, 'tienda_id'), 'Centro no sale');
 
@@ -222,7 +254,7 @@ class MisEstadisticasVendedorTest extends TestCase
 
     public function test_sin_ventas_sale_igual_la_tienda_de_la_ficha(): void
     {
-        $filas = $this->actingAs($this->yo())->getJson('/api/stats/mis-tiendas?periodo=hoy')->assertOk()->json();
+        $filas = $this->actingAs($this->conReportes())->getJson('/api/stats/mis-tiendas?periodo=hoy')->assertOk()->json();
 
         $this->assertCount(1, $filas);
         $this->assertSame(1, $filas[0]['tienda_id']);

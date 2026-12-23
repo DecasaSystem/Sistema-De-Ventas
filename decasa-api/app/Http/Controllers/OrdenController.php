@@ -346,27 +346,21 @@ class OrdenController extends Controller
                     ->where('orden_fijadas.usuario_id', $uid)
                     ->limit(1),
             ])
-            ->when($request->query('orden') === 'entrega', function ($q) {
-                // Por lo que se entrega primero. Solo lo que sigue pendiente:
-                // preguntarse "qué sale esta semana" no incluye lo que ya se
-                // entregó ni lo cancelado.
-                //
-                // La fecha de una orden es la del ítem MÁS LEJANO —el cliente
-                // recibe todo cuando esté listo el último— y se ignoran los que
-                // devolvió para cambiar, que ya no se entregan.
+            ->when($request->query('orden') === 'entrega', function ($q) use ($request) {
+                // Por fecha de entrega (usuario, 2026-12-23): ?sentido=lejanas
+                // voltea la lista. Nunca lo entregado ni lo cancelado.
                 //
                 // Acá no se respeta lo fijado a propósito: si uno pide ver por
                 // urgencia y algo fijado se cuela arriba sin que le toque, la
                 // lista deja de responder a la pregunta que se le hizo.
-                $fecha = '(SELECT MAX(oi.fecha_entrega_prom) FROM orden_items oi
-                           WHERE oi.orden_id = ordenes.id AND oi.devuelto_en IS NULL)';
-
-                $q->whereNotIn('estado', ['entregado', 'cancelado', 'borrador', 'cotizacion'])
-                  // Las que todavía no tienen fecha van al final: no se sabe
-                  // cuándo salen, así que no pueden encabezar una lista de
-                  // urgencias. En MySQL un NULL se ordenaría primero.
-                  ->orderByRaw("$fecha IS NULL")
-                  ->orderByRaw("$fecha ASC");
+                $q->whereNotIn('estado', ['entregado', 'cancelado', 'borrador', 'cotizacion']);
+                // Sin pedir un estado ni buscar a alguien, la pregunta es por lo
+                // que está en espera y lo atrasado. Quien quiera las de otro
+                // estado (en producción, listas…) lo escoge en Filtros.
+                if (! $request->query('estado') && ! $request->boolean('atrasados') && ! $request->query('search')) {
+                    $q->esperaOAtrasadas();
+                }
+                $q->porFechaDeEntrega($request->query('sentido') === 'lejanas');
             }, function ($q) use ($uid) {
                 $q->orderByRaw('(SELECT 1 FROM orden_fijadas f WHERE f.orden_id = ordenes.id AND f.usuario_id = ?) IS NOT NULL DESC', [$uid])
                   // Un borrador completado hoy es una venta de hoy, aunque se
@@ -410,6 +404,9 @@ class OrdenController extends Controller
             // ¿Algún producto que al cliente le falta ya pasó su fecha? (lo
             // entregado no cuenta; regla en Orden::estaAtrasada).
             $o->atrasado = $o->estaAtrasada($hoy);
+            // Para la tarjeta. Va como 'Y-m-d' pelado: con hora, el navegador
+            // en Colombia la corre al día anterior.
+            $o->fecha_entrega = $o->fechaEntregaDeLaTarjeta($hoy)?->toDateString();
 
             unset($o->items);
             return $o;
@@ -431,6 +428,9 @@ class OrdenController extends Controller
             'cliente_id'                    => 'required|exists:clientes,id',
             'tienda_id'                     => 'required|exists:tiendas,id',
             'canal'                         => 'required|in:fisica,whatsapp,instagram,facebook,pagina,red_social,otro',
+            // De qué chat de Elena salió (embudo, 2026-12-23): lo manda Nueva orden
+            // cuando se abrió desde "Armar orden" en la tarjeta de Redes.
+            'conversacion_wa_id'            => 'nullable|integer|min:1',
             'tipo'                          => 'nullable|in:venta,restauracion',
             // 0 es válido: el formulario ofrece "$0 — sin anticipo" y la orden
             // queda pendiente de pago. Con min:1 esa opción devolvía un error de
@@ -1063,6 +1063,12 @@ class OrdenController extends Controller
                 'vendedor_id'       => $request->user()->id,
                 'tienda_id'         => $tiendaId,
                 'canal'             => $data['canal'],
+                // Solo si vino de un chat que existe; si no, no se toca (un
+                // borrador que se sigue conserva el suyo).
+                ...(! empty($data['conversacion_wa_id']) && Esquema::columna('ordenes', 'conversacion_wa_id')
+                    && Esquema::tabla('conversaciones_wa')
+                    && DB::table('conversaciones_wa')->where('id', $data['conversacion_wa_id'])->exists()
+                    ? ['conversacion_wa_id' => (int) $data['conversacion_wa_id']] : []),
                 'tipo'              => $data['tipo'] ?? 'venta',
                 // Nace como venta normal aunque se lleve algo: la entrega del
                 // mostrador se registra abajo, por la misma puerta que las demás,
@@ -4615,7 +4621,7 @@ class OrdenController extends Controller
         $firmaVendedor = $this->urlToBase64($orden->vendedor?->firma_url);
 
         // Logo: leer AVIF y convertir a PNG base64 para DomPDF
-        $logoBase64 = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logoBase64 = \App\Support\EmpresaActual::logoParaPdf();
 
         // Los bocetos ya no van en el PDF: la orden se imprime y cada boceto
         // se llevaba media hoja. Se consultan en el detalle de la orden, que es
@@ -4680,15 +4686,6 @@ class OrdenController extends Controller
             );
         }
     }
-
-    // Tiendas que comparten secuencia de numeración por grupo
-    private const GRUPOS_SECUENCIA = [
-        'pereira' => ['Decasa Unicentro Pereira', 'Decasa Circunvalar'],
-        // Los independientes no tienen tienda propia, pero venden en Armenia:
-        // llevan su consecutivo. Antes no estaban en ningún grupo y caían en la
-        // rama de abajo, que reparte números sin reservarlos.
-        'armenia' => ['Decasa Norte', 'Decasa Vía El Edén', 'Decasa Vía Jardines', 'Bodega Fábrica', 'Tienda Virtual', 'Independientes'],
-    ];
 
     /**
      * Por qué no se puede compartir una venta con esta persona (null si sí).
@@ -5202,11 +5199,6 @@ class OrdenController extends Controller
     }
 
     /**
-     * Grupo de numeración al que pertenece una tienda ('armenia', 'pereira' o
-     * null si no está en ninguno). Lo usa también CotizacionController para
-     * numerar las COT-N por grupo.
-     */
-    /**
      * GET /api/ordenes/{id}/numeracion?serie=FV2&correr=1
      *
      * Qué pasaría, sin tocar nada. Se muestra antes de aplicar porque correr
@@ -5333,19 +5325,15 @@ class OrdenController extends Controller
         return Orden::with('cliente:id,nombre')->findOrFail($id);
     }
 
+    /**
+     * Con qué consecutivo numera la tienda ('armenia', 'pereira'…), o null si
+     * no tiene. Antes se buscaba por el nombre de la tienda en una lista del
+     * código; ahora es un dato de la tienda (Gestión → Tiendas). Ver
+     * App\Support\ZonasDeNumeracion.
+     */
     public static function grupoDeTienda(?int $tiendaId): ?string
     {
-        if (! $tiendaId) return null;
-
-        $tiendaNombre = DB::table('tiendas')->where('id', $tiendaId)->value('nombre');
-
-        foreach (self::GRUPOS_SECUENCIA as $key => $nombres) {
-            if (in_array($tiendaNombre, $nombres, true)) {
-                return $key;
-            }
-        }
-
-        return null;
+        return \App\Support\ZonasDeNumeracion::deTienda($tiendaId);
     }
 
     /**
@@ -5425,7 +5413,15 @@ class OrdenController extends Controller
                 $actual = DB::table('orden_secuencias')
                     ->where('grupo', $grupo)
                     ->lockForUpdate()
-                    ->value('ultimo_numero') ?? 0;
+                    ->value('ultimo_numero');
+
+                // Una zona nueva (Gestión → Tiendas) todavía no tiene contador:
+                // sin la fila, el update de abajo no cambiaba nada y todas sus
+                // órdenes salían con el número 1.
+                if ($actual === null) {
+                    DB::table('orden_secuencias')->insert(['grupo' => $grupo, 'ultimo_numero' => 0]);
+                    $actual = 0;
+                }
 
                 $siguiente = $actual + 1;
 
@@ -5444,21 +5440,27 @@ class OrdenController extends Controller
                 // siguiente venta de Armenia lo repetia. Paso de verdad con la
                 // tienda de Independientes.
                 //
-                // Se usa el consecutivo de Armenia, que es de donde ese MAX
-                // salia igualmente, pero reservandolo. Y se deja aviso para que
-                // alguien la meta en su grupo.
-                Log::warning('Orden de una tienda sin grupo de consecutivo: se numera con el de Armenia', [
+                // Se usa el consecutivo por defecto (en Decasa, Armenia, que es
+                // de donde ese MAX salia igualmente), pero reservandolo. Y se
+                // deja aviso para que alguien le ponga su zona en Gestión →
+                // Tiendas (ZonasDeNumeracion).
+                $porDefecto = \App\Support\ZonasDeNumeracion::porDefecto();
+                Log::warning("Orden de una tienda sin grupo de consecutivo: se numera con el de {$porDefecto}", [
                     'orden_id'  => $orden->id,
                     'tienda_id' => $orden->tienda_id,
                     'tienda'    => DB::table('tiendas')->where('id', $orden->tienda_id)->value('nombre'),
                 ]);
 
-                $actual = DB::table('orden_secuencias')->where('grupo', 'armenia')
-                    ->lockForUpdate()->value('ultimo_numero') ?? 0;
+                $actual = DB::table('orden_secuencias')->where('grupo', $porDefecto)
+                    ->lockForUpdate()->value('ultimo_numero');
+                if ($actual === null) {
+                    DB::table('orden_secuencias')->insert(['grupo' => $porDefecto, 'ultimo_numero' => 0]);
+                    $actual = 0;
+                }
                 $siguiente = $actual + 1;
-                DB::table('orden_secuencias')->where('grupo', 'armenia')
+                DB::table('orden_secuencias')->where('grupo', $porDefecto)
                     ->update(['ultimo_numero' => $siguiente]);
-                $orden->update(['numero_orden' => $siguiente, 'grupo_secuencia' => 'armenia']);
+                $orden->update(['numero_orden' => $siguiente, 'grupo_secuencia' => $porDefecto]);
             }
         });
     }

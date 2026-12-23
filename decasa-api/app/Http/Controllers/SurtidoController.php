@@ -340,7 +340,7 @@ class SurtidoController extends Controller
             ? (Tienda::where('es_fabrica', true)->value('nombre') ?? 'Fábrica')
             : 'Inventario general';
 
-        $logoBase64 = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logoBase64 = \App\Support\EmpresaActual::logoParaPdf();
 
         $pdf = \App\Support\TextoPdf::vista('pdf.surtido', compact('surtido', 'tiendas', 'origen', 'logoBase64'));
         $pdf->setPaper('letter');

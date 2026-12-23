@@ -37,9 +37,9 @@
             <tr>
                 <td style="vertical-align: middle;">
                     @if(!empty($logoBase64))
-                        <img src="{{ $logoBase64 }}" style="height: 38px; max-width: 150px; object-fit: contain;" alt="Decasa">
+                        <img src="{{ $logoBase64 }}" style="height: 38px; max-width: 150px; object-fit: contain;" alt="{{ \App\Support\EmpresaActual::nombre() }}">
                     @else
-                        <h1 style="font-size: 20px; font-weight: bold; color: #2563eb; margin: 0;">DECASA</h1>
+                        <h1 style="font-size: 20px; font-weight: bold; color: #2563eb; margin: 0;">{{ mb_strtoupper(\App\Support\EmpresaActual::nombre()) }}</h1>
                     @endif
                 </td>
                 <td style="text-align: right; vertical-align: middle;">

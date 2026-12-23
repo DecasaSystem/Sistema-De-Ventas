@@ -243,6 +243,7 @@ class DespachoController extends Controller
 
         $rutas->each(fn($ruta) => $ruta->items->each(function ($item) {
             if ($item->orden) {
+                self::anotarParcial($item);
                 $pagado = (float) $item->orden->pagos->sum('monto');
                 $item->orden->saldo_pendiente = (float) $item->orden->valor_total - $pagado;
                 unset($item->orden->pagos);
@@ -328,6 +329,7 @@ class DespachoController extends Controller
             // El flete de este viaje si es el segundo o uno posterior (ver
             // FleteDeViaje). Sin él, el de la orden.
             'flete'    => 'nullable|numeric|min:0|max:100000000',
+            'nota'     => 'nullable|string|max:500',
         ]);
         $ruta  = Despacho::where('estado', 'borrador')->findOrFail($id);
         $orden = Orden::with('items.produccion')->findOrFail($data['orden_id']);
@@ -355,6 +357,7 @@ class DespachoController extends Controller
             'posicion'    => $posicion,
             'estado'      => 'pendiente',
             ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($data['flete'] ?? null, $orden)] : []),
+            ...(! empty($data['nota']) ? ['nota' => $data['nota']] : []),
         ]);
         EntregaService::fijarLineas($item, $lineas);
 
@@ -364,6 +367,7 @@ class DespachoController extends Controller
             'lineas',
         );
         if ($item->orden) {
+            self::anotarParcial($item);
             $pagado = (float) $item->orden->pagos->sum('monto');
             $item->orden->saldo_pendiente = (float) $item->orden->valor_total - $pagado;
             unset($item->orden->pagos);
@@ -417,6 +421,45 @@ class DespachoController extends Controller
         $item->update(['flete' => round((float) $data['flete'], 2)]);
 
         return response()->json(['id' => $item->id, 'flete' => (float) $item->flete]);
+    }
+
+    /**
+     * PATCH /api/despacho/entregas/{despachoItemId}/nota  { nota }
+     *
+     * La nota de una parada. Se puede cambiar también con la ruta ya enviada:
+     * "la señora solo está después de las 11" casi siempre se sabe cuando el
+     * camión ya está asignado, y por eso al conductor le llega el aviso.
+     */
+    public function fijarNota(Request $request, int $despachoItemId)
+    {
+        $data = $request->validate(['nota' => 'present|nullable|string|max:500']);
+        $item = DespachoItem::with('despacho', 'orden.cliente:id,nombre')->findOrFail($despachoItemId);
+
+        if ($item->estado !== 'pendiente' || ! in_array($item->despacho?->estado, DespachoItem::DESPACHOS_VIVOS, true)) {
+            return response()->json(['message' => 'Esa entrega ya se hizo: su nota no se puede cambiar.'], 422);
+        }
+
+        $nota = trim((string) $data['nota']) ?: null;
+        if ($nota === $item->nota) {
+            return response()->json(['id' => $item->id, 'nota' => $nota]);
+        }
+
+        $item->update(['nota' => $nota]);
+
+        // En borrador el conductor todavía no sabe de la ruta.
+        $conductorId = $item->despacho->conductor_id;
+        if ($item->despacho->estado !== 'borrador' && $conductorId && (int) $conductorId !== (int) $request->user()->id) {
+            $cliente = $item->orden?->cliente?->nombre ?? $item->orden?->referencia;
+            NotificacionService::crear(
+                'despacho_asignado',
+                $nota ? "Nota en la entrega de {$cliente}" : "Se quitó la nota de {$cliente}",
+                $nota ?? 'La entrega ya no tiene nota.',
+                ['despacho_id' => $item->despacho_id, 'orden_id' => $item->orden_id],
+                $conductorId,
+            );
+        }
+
+        return response()->json(['id' => $item->id, 'nota' => $nota]);
     }
 
     /**
@@ -534,6 +577,7 @@ class DespachoController extends Controller
 
         $items->each(function ($item) {
             if ($item->orden) {
+                self::anotarParcial($item);
                 $totalPagado = (float) $item->orden->pagos->sum('monto');
                 $item->orden->total_pagado    = $totalPagado;
                 $item->orden->saldo_pendiente = (float) $item->orden->valor_total - $totalPagado;
@@ -562,6 +606,7 @@ class DespachoController extends Controller
             'ordenes.*.lineas'   => 'nullable|array',
             // El flete del viaje si es el segundo o uno posterior (FleteDeViaje).
             'ordenes.*.flete'    => 'nullable|numeric|min:0|max:100000000',
+            'ordenes.*.nota'     => 'nullable|string|max:500',
             'nombre_ruta'        => 'nullable|string|max:120',
             'instrucciones'      => 'nullable|string|max:2000',
             'notas'              => 'nullable|string|max:1000',
@@ -624,6 +669,7 @@ class DespachoController extends Controller
                     'posicion'    => $item['posicion'],
                     'estado'      => 'pendiente',
                     ...(FleteDeViaje::hayColumnas() ? ['flete' => FleteDeViaje::leer($item['flete'] ?? null, $orden)] : []),
+                    ...(! empty($item['nota']) ? ['nota' => $item['nota']] : []),
                 ]);
                 EntregaService::fijarLineas($entrega, $lineas);
 
@@ -1108,7 +1154,7 @@ class DespachoController extends Controller
             'orden.tienda:id,nombre,ciudad',
             'orden.items.producto:id,nombre,foto_url',
             'orden.items.variante', 'orden.items.comboConfig.tipo', 'orden.items.comboConfig.opcion',
-            'orden.pagos:id,orden_id,monto',
+            'orden.pagos:id,orden_id,monto,metodo,tipo',
             'lineas',
         ])->whereHas('despacho', function ($q) use ($usuario) {
             $q->where('conductor_id', $usuario->id)
@@ -1123,11 +1169,41 @@ class DespachoController extends Controller
         $items->each(function ($item) {
             $totalPagado = (float) $item->orden->pagos->sum('monto');
             $item->orden->total_pagado    = $totalPagado;
-            $item->orden->saldo_pendiente = (float) $item->orden->valor_total - $totalPagado;
+            // Lo que cobra el conductor es lo mismo que dicen el detalle y la
+            // hoja de ruta: con el flete del viaje extra, y en una entrega
+            // parcial no se cobra hoy (es_parcial).
+            $item->flete_sin_cobrar       = FleteDeViaje::sinCobrar($item);
+            self::anotarParcial($item);
+            $item->orden->saldo_pendiente = (float) $item->orden->valor_total - $totalPagado + $item->flete_sin_cobrar;
+            $item->orden->formas_pago     = self::formasDePago($item->orden->pagos);
             unset($item->orden->pagos);
         });
 
         return response()->json($items);
+    }
+
+    /**
+     * ¿Al cliente le seguirá faltando algo después de esta parada? Entonces el
+     * saldo no se cobra hoy. Contar productos no sirve: en el último viaje van
+     * menos de los que tiene la orden y aun así la completa.
+     */
+    private static function anotarParcial(DespachoItem $item): void
+    {
+        $item->es_parcial = ! DespachoItem::lineasCubren($item->orden, $item->lineas);
+    }
+
+    /**
+     * Con qué medios ha pagado el cliente, para que el conductor lea "pagada
+     * con tarjeta" sin que nadie lo tenga que escribir en una nota. Las
+     * devoluciones y el saldo pasado desde otra orden no son un medio.
+     *
+     * @return list<string>
+     */
+    private static function formasDePago(\Illuminate\Support\Collection $pagos): array
+    {
+        return $pagos
+            ->filter(fn ($p) => (float) $p->monto > 0 && $p->metodo && $p->tipo !== 'traslado_saldo')
+            ->pluck('metodo')->unique()->values()->all();
     }
 
     /**
@@ -1178,7 +1254,7 @@ class DespachoController extends Controller
             'orden.items.producto:id,nombre,foto_url',
             'orden.items.produccion:id,orden_item_id,estado',
             'orden.items.variante', 'orden.items.comboConfig.tipo', 'orden.items.comboConfig.opcion',
-            'orden.pagos:id,orden_id,monto,metodo,referencia,created_at',
+            'orden.pagos:id,orden_id,monto,metodo,referencia,tipo,created_at',
             'lineas',
         ])->findOrFail($despachoItemId);
 
@@ -1187,6 +1263,7 @@ class DespachoController extends Controller
         }
 
         $item->orden->total_pagado    = $item->orden->totalPagado();
+        $item->orden->formas_pago     = self::formasDePago($item->orden->pagos);
         // Con el flete de este viaje extra, que se suma al entregar.
         $item->flete_sin_cobrar       = FleteDeViaje::sinCobrar($item);
         $item->orden->saldo_pendiente = $item->orden->saldoPendiente() + $item->flete_sin_cobrar;
@@ -1931,7 +2008,7 @@ class DespachoController extends Controller
         }
 
         $pdf = \App\Support\TextoPdf::vista('pdf.orden_entrega', $hoja + [
-            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64' => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -1974,7 +2051,7 @@ class DespachoController extends Controller
 
         $pdf = \App\Support\TextoPdf::vista('pdf.ordenes_entrega_ruta', [
             'hojas'      => $hojas,
-            'logoBase64' => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64' => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -2275,7 +2352,10 @@ class DespachoController extends Controller
                 'total'      => $total,
                 'abonado'    => $abonado,
                 'saldo'      => max(0, $total - $abonado),
+                'formas'     => self::formasDePago($orden->pagos),
                 'notas'      => $orden->notas,
+                // La de Despacho para esta parada.
+                'nota'       => $item->nota,
             ];
         })->values();
 
@@ -2284,7 +2364,7 @@ class DespachoController extends Controller
             'paradas'     => $paradas,
             // Solo lo que se cobra hoy: en una parcial el saldo espera.
             'totalCobrar' => $paradas->reject(fn ($p) => $p['parcial'])->sum('saldo'),
-            'logoBase64'  => $this->avifToPngBase64(public_path('img/logo.avif')),
+            'logoBase64'  => \App\Support\EmpresaActual::logoParaPdf(),
         ]);
         $pdf->setPaper('letter');
 
@@ -2337,7 +2417,7 @@ class DespachoController extends Controller
         [$entregados, $devueltos, $pendientes] = $this->lineasDelActa($orden, $item);
 
         $firmaBase64 = $this->urlToBase64($item->firma_recibido_url);
-        $logoBase64  = $this->avifToPngBase64(public_path('img/logo.avif'));
+        $logoBase64  = \App\Support\EmpresaActual::logoParaPdf();
 
         // El texto del acta (Gestión → Documentos) que estaba vigente el día de
         // la entrega: lo que firmó quien recibió, aunque después se cambie.

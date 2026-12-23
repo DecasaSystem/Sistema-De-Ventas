@@ -92,6 +92,8 @@ export const calcularLiquidacion    = (payload) => api.post('/nomina/liquidacion
 export const registrarLiquidacion   = (payload) => api.post('/nomina/liquidaciones', payload)
 export const anularLiquidacion      = (id, motivo) => api.post(`/nomina/liquidaciones/${id}/anular`, { motivo })
 export const pdfLiquidacion         = (id) => api.get(`/nomina/liquidaciones/${id}/pdf`, { responseType: 'blob' })
+export const pdfDesprendible        = (pagoId) => api.get(`/nomina/pagos/${pagoId}/desprendible`, { responseType: 'blob' })
+export const pdfCertificadoLaboral  = (empleadoId, params) => api.get(`/nomina/empleados/${empleadoId}/certificado`, { params, responseType: 'blob' })
 
 // ── Trabajo del taller: lo que hizo cada uno en Producción, para su hoja ──
 // params: { periodicidad, fecha } o { desde, hasta }; en el PDF, usuario_id opcional.

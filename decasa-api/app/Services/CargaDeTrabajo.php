@@ -258,7 +258,7 @@ class CargaDeTrabajo
     /**
      * La fecha de una orden es la del producto que falte MÁS LEJANO: el
      * cliente recibe todo cuando esté lo último. Es la misma regla de la
-     * lista de Órdenes "Por entregar".
+     * lista de Órdenes (salvo en las atrasadas).
      */
     private function fechaDeLaOrden(Collection $vivos): ?string
     {
@@ -270,14 +270,10 @@ class CargaDeTrabajo
     private function piezasEnTaller(): Collection
     {
         $piezas = Produccion::query()
-            ->whereIn('estado', self::ESTADOS_PIEZA_EN_TALLER)
             // Una pieza cuya orden ya se canceló, se entregó o es solo un
             // borrador no es trabajo de nadie. Las de la Reserva no tienen orden.
-            ->where(function ($q) {
-                $q->whereNull('orden_item_id')
-                  ->orWhereHas('ordenItem', fn ($i) => $i->whereNull('devuelto_en')
-                      ->whereHas('orden', fn ($o) => $o->whereIn('estado', self::ESTADOS_ORDEN_ABIERTA)));
-            })
+            // La regla vive en el modelo: el filtro por paso de Producción la usa.
+            ->enElTaller()
             // El mismo filtro que la lista de Producción.
             ->when($this->usuario->soloVeSusOrdenes(), fn ($q) => $q
                 ->whereHas('ordenItem.orden', fn ($o) => $o->visiblesPara($this->usuario)))
@@ -380,8 +376,10 @@ class CargaDeTrabajo
             ] : null,
             'fecha_compromiso' => $fechaCompromiso,
             'dias_restantes'   => $fechaCompromiso ? $this->diasEntre($this->hoy, $fechaCompromiso) : null,
-            // Cuánto lleva esperando a que alguien la arranque.
-            'dias_esperando'   => $etapa === 'sin_arrancar' && $fechaInicio ? max(0, $this->diasEntre($fechaInicio, $this->hoy)) : null,
+            // Cuánto lleva esperando a que alguien la arranque. La programada
+            // (2026-12-22) no espera a nadie: arranca sola el día que le toca.
+            'dias_esperando'   => $etapa === 'sin_arrancar' && $fechaInicio && ! $p->esperaSuDia() ? max(0, $this->diasEntre($fechaInicio, $this->hoy)) : null,
+            'programada_para'  => $p->esperaSuDia() ? $this->fecha($p->programada_para) : null,
             'paso_actual' => $actual ? [
                 'clave'        => $actual->tipo_proceso,
                 'nombre'       => TipoProceso::nombreDe($actual->tipo_proceso),

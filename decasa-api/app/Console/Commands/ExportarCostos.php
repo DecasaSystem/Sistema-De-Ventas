@@ -26,7 +26,7 @@ class ExportarCostos extends Command
         $archivo = $this->option('output');
         $lines   = [];
 
-        $lines[] = '-- Decasa — Seed de costos y catálogo';
+        $lines[] = '-- SODEGE — Seed de costos y catálogo de ' . \App\Support\EmpresaActual::nombre();
         $lines[] = '-- Generado: ' . now()->toDateTimeString();
         $lines[] = '-- Importar en Aiven: mysql -h HOST -P PORT -u USER -pPASS --ssl-ca=... DB < ' . $archivo;
         $lines[] = '';

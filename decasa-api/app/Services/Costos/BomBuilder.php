@@ -70,7 +70,7 @@ class BomBuilder
         $contenido = $contexto
             . "\n\nMATERIALES DEL CATÁLOGO QUE PUEDES USAR (elige material_id de esta lista, y solo de esta lista):\n"
             . json_encode($candidatos, JSON_UNESCAPED_UNICODE)
-            . "\n\nFICHAS TÉCNICAS DE REFERENCIA (muebles reales de Decasa con sus cantidades y horas reales):\n"
+            . "\n\nFICHAS TÉCNICAS DE REFERENCIA (muebles reales de " . \App\Support\EmpresaActual::nombre() . " con sus cantidades y horas reales):\n"
             . json_encode($referencia, JSON_UNESCAPED_UNICODE);
 
         // Aprendizaje: correcciones reales de ebanistas sobre muebles parecidos (AGENT.md, Fase 5)
@@ -199,6 +199,23 @@ class BomBuilder
         ];
     }
 
+    /**
+     * El bloque "REGLAS DE NEGOCIO DE …" del texto para la IA, con lo que la empresa escribió
+     * en Costos → Tarifas (un renglón = una regla). Vacío si no escribió nada.
+     */
+    public static function reglasDelNegocio(string $empresa): string
+    {
+        $reglas = array_values(array_filter(
+            array_map('trim', explode("\n", \App\Support\AjustesCostos::reglasCotizador())),
+            fn ($l) => $l !== '',
+        ));
+        if (! $reglas) return '';
+
+        $lineas = array_map(fn ($l) => preg_match('/^[-·•*]/u', $l) ? $l : "- $l", $reglas);
+
+        return "REGLAS DE NEGOCIO DE {$empresa}\n" . implode("\n", $lineas) . "\n\n";
+    }
+
     private function systemPrompt(): string
     {
         $cargos = implode(', ', $this->cargos());
@@ -213,8 +230,14 @@ class BomBuilder
               . "No repitas ese mismo trabajo como horas en \"mano_obra\": se cobraría dos veces."
             : '';
 
+        $empresa = \App\Support\EmpresaActual::nombre();
+
+        // Las reglas del negocio las escribe cada empresa en Costos → Tarifas (Fase 5: antes
+        // estaban aquí las de Decasa, que la migración 2026_12_28_000001 le guardó como suyas).
+        $reglasNegocio = self::reglasDelNegocio($empresa);
+
         return <<<EOT
-Eres el ebanista jefe de Decasa (muebles, Colombia). Tu trabajo es descomponer un mueble en su
+Eres el ebanista jefe de {$empresa} (muebles, Colombia). Tu trabajo es descomponer un mueble en su
 RECETA DE FABRICACIÓN: qué materiales lleva, cuántas unidades de cada uno, y cuántas horas de
 cada oficio.
 
@@ -258,7 +281,7 @@ REGLAS DEL BOM
 
 CÓMO CONSTRUIR LA RECETA — MÉTODO OBLIGATORIO
 No inventes la receta desde cero. Trabaja SIEMPRE por diferencias contra las fichas de referencia,
-que son muebles reales que Decasa ya fabrica:
+que son muebles reales que {$empresa} ya fabrica:
 1. Elige la ficha de referencia más parecida al mueble pedido.
 2. COPIA su lista de materiales y sus horas de mano de obra tal cual. Ese es tu punto de partida.
 3. Ajusta SOLO lo que el cliente pidió distinto: si es más grande, sube las cantidades de material
@@ -273,16 +296,14 @@ manda a revisión del ebanista, así que no ganas nada inventando.
   receta tal cual, sin "mejorarla".
 - Mueble HÍBRIDO (combina funciones: cama+escritorio, cajonero+librero): crea UN COMPONENTE POR
   FUNCIÓN y suma los materiales y horas de cada uno por separado.
-- Distingue lo que Decasa FABRICA (carpintería, tapizado, lacado) de lo que COMPRA YA HECHO
+- Distingue lo que {$empresa} FABRICA (carpintería, tapizado, lacado) de lo que COMPRA YA HECHO
   (colchón, vidrio, espejo, patas metálicas, herrajes). Lo comprado va en "materiales", nunca en
   "mano_obra".
 - Elementos visibles pero ambiguos (colchón en la foto de una cama, vidrio en una mesa) NO los
   incluyas: van en "consultar".
 
-REGLAS DE NEGOCIO DECASA
-- Los comedores (mesas) y las sillas se fabrican y venden SIEMPRE por separado. Si piden un
-  "comedor 6 puestos", la receta es SOLO la mesa. Nunca incluyas sillas.
-- Los productos se fabrican a pedido, no hay piezas terminadas en stock:
+{$reglasNegocio}CUANDO EL CLIENTE CAMBIA ALGO DE UN MUEBLE YA DISEÑADO
+- Lo que se cambia se fabrica con el cambio:
   · Cambiar solo la TELA: la estructura se fabrica idéntica (mismas horas de carpintero). Solo
     cambian el material de tela y las horas de tapicero.
   · Cambiar MEDIDAS ligeramente (±20%): se fabrica con esas medidas. Cambia el material

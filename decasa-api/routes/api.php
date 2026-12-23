@@ -296,6 +296,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/pagos',                [NominaPagoController::class, 'index']);
         Route::post('/pagos',               [NominaPagoController::class, 'store']);
         Route::delete('/pagos/{id}',        [NominaPagoController::class, 'destroy'])->whereNumber('id');
+        // Desprendible (colilla) de un pago y certificado laboral, en PDF.
+        Route::get('/pagos/{id}/desprendible', [NominaPagoController::class, 'desprendible'])->whereNumber('id');
+        Route::get('/empleados/{id}/certificado', [NominaPagoController::class, 'certificado'])->whereNumber('id');
 
         Route::get('/ausencias',            [NominaAusenciaController::class, 'index']);
         Route::post('/ausencias',           [NominaAusenciaController::class, 'store']);
@@ -590,6 +593,22 @@ Route::middleware('auth:sanctum')->group(function () {
     // La plata que el cliente tiene pagada de más: devolvérsela (supervisor)
     // y la lista de órdenes con saldo a favor (supervisor o facturación).
     Route::get('/ordenes/{id}/saldo-a-favor/destinos', [\App\Http\Controllers\SaldoAFavorController::class, 'destinos'])->whereNumber('id');
+    // Conciliación bancaria (usuario, 2026-12-22). Quién: ConciliacionController::autorizar.
+    Route::get('/cuentas-bancarias/para-pagar',                [\App\Http\Controllers\ConciliacionController::class, 'paraPagar']);
+    Route::prefix('conciliacion')->group(function () {
+        Route::get('/cuentas',                          [\App\Http\Controllers\ConciliacionController::class, 'cuentas']);
+        Route::post('/cuentas',                         [\App\Http\Controllers\ConciliacionController::class, 'crearCuenta']);
+        Route::patch('/cuentas/{id}',                   [\App\Http\Controllers\ConciliacionController::class, 'actualizarCuenta'])->whereNumber('id');
+        Route::post('/cuentas/{id}/leer',               [\App\Http\Controllers\ConciliacionController::class, 'leer'])->whereNumber('id');
+        Route::post('/cuentas/{id}/importar',           [\App\Http\Controllers\ConciliacionController::class, 'importar'])->whereNumber('id');
+        Route::get('/cuentas/{id}/lineas',              [\App\Http\Controllers\ConciliacionController::class, 'lineas'])->whereNumber('id');
+        Route::get('/cuentas/{id}/extractos',           [\App\Http\Controllers\ConciliacionController::class, 'extractos'])->whereNumber('id');
+        Route::get('/sin-llegar',                       [\App\Http\Controllers\ConciliacionController::class, 'sinLlegar']);
+        Route::get('/lineas/{id}/candidatos',           [\App\Http\Controllers\ConciliacionController::class, 'candidatos'])->whereNumber('id');
+        Route::post('/lineas/{id}/confirmar',           [\App\Http\Controllers\ConciliacionController::class, 'confirmar'])->whereNumber('id');
+        Route::post('/lineas/{id}/ignorar',             [\App\Http\Controllers\ConciliacionController::class, 'ignorar'])->whereNumber('id');
+        Route::post('/lineas/{id}/soltar',              [\App\Http\Controllers\ConciliacionController::class, 'soltar'])->whereNumber('id');
+    });
     Route::post('/ordenes/{id}/aplicar-saldo',          [\App\Http\Controllers\SaldoAFavorController::class, 'aplicar'])->whereNumber('id');
     Route::post('/ordenes/{id}/devolver-plata',         [\App\Http\Controllers\SaldoAFavorController::class, 'devolver'])->whereNumber('id');
     Route::get('/saldos-a-favor',                       [\App\Http\Controllers\SaldoAFavorController::class, 'index']);
@@ -846,8 +865,20 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Producción — listado y gestión (supervisor y vendedor)
     Route::get('/produccion',        [ProduccionController::class, 'index']);
+    // Cuántas piezas hay en cada paso, para el filtro por paso (2026-12-23).
+    Route::get('/produccion/por-paso', [ProduccionController::class, 'porPaso']);
     // Fabricar contra stock: crea una producción para la Reserva de Fábrica.
     Route::post('/produccion/producir', [ProduccionController::class, 'producir']);
+    // Programación de producción (2026-12-22): el plan del taller por día o semana.
+    // Se programa desde Producir (`programar`); aquí se ve, se mueve y se arranca.
+    Route::get('/produccion/programaciones',                  [\App\Http\Controllers\ProgramacionProduccionController::class, 'index']);
+    Route::get('/produccion/programaciones/{id}',             [\App\Http\Controllers\ProgramacionProduccionController::class, 'show'])->whereNumber('id');
+    Route::patch('/produccion/programaciones/{id}',           [\App\Http\Controllers\ProgramacionProduccionController::class, 'update'])->whereNumber('id');
+    Route::delete('/produccion/programaciones/{id}',          [\App\Http\Controllers\ProgramacionProduccionController::class, 'destroy'])->whereNumber('id');
+    Route::post('/produccion/programaciones/{id}/arrancar',   [\App\Http\Controllers\ProgramacionProduccionController::class, 'arrancarTodo'])->whereNumber('id');
+    Route::get('/produccion/programaciones/{id}/pdf',         [\App\Http\Controllers\ProgramacionProduccionController::class, 'pdf'])->whereNumber('id');
+    Route::post('/produccion/{id}/arrancar-programada',       [\App\Http\Controllers\ProgramacionProduccionController::class, 'arrancarPieza'])->whereNumber('id');
+    Route::patch('/produccion/{id}/programa',                 [\App\Http\Controllers\ProgramacionProduccionController::class, 'cambiarPieza'])->whereNumber('id');
     Route::patch('/produccion/{id}', [ProduccionController::class, 'update'])->whereNumber('id');
     // Cancelado que el cliente vuelve a querer, y cancelado que sale de la orden (2026-11-17).
     Route::post('/produccion/{id}/descancelar',        [ProduccionController::class, 'descancelar'])->whereNumber('id');
@@ -965,6 +996,10 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/pendientes',                [ReporteController::class, 'pendientes']);
             Route::get('/interesados',               [ReporteController::class, 'interesados']);
             Route::get('/canales',                   [ReporteController::class, 'canalVentas']);
+            // El Tablero: los números del negocio (antes en el Inicio, usuario 2026-12-23).
+            Route::get('/tablero',                   [\App\Http\Controllers\InicioController::class, 'tablero']);
+            Route::get('/tablero/correo',            [\App\Http\Controllers\InicioController::class, 'correo']);
+            Route::put('/tablero/correo',            [\App\Http\Controllers\InicioController::class, 'guardarCorreo']);
             Route::get('/resumen-mensual',           [ReporteController::class, 'resumenMensual']);
             Route::get('/resumen-mensual/exportar',  [ReporteController::class, 'exportarResumenMensual']);
         });
@@ -1008,6 +1043,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('/rutas/{id}/ordenes/{itemId}',       [DespachoController::class, 'quitarOrdenDeRuta'])->whereNumber('id')->whereNumber('itemId');
             // El flete de un viaje extra ya programado (entrega por partes).
             Route::patch('/entregas/{despachoItemId}/flete',    [DespachoController::class, 'fijarFlete'])->whereNumber('despachoItemId');
+            // La nota de una parada, también con la ruta ya enviada.
+            Route::patch('/entregas/{despachoItemId}/nota',     [DespachoController::class, 'fijarNota'])->whereNumber('despachoItemId');
             Route::patch('/rutas/{id}/reordenar',               [DespachoController::class, 'reordenarRuta'])->whereNumber('id');
             Route::patch('/rutas/{id}/enviar',                  [DespachoController::class, 'enviarRuta'])->whereNumber('id');
             Route::get('/{id}',          [DespachoController::class, 'show'])->whereNumber('id');
@@ -1086,6 +1123,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/facturas/{id}/actualizar',          'actualizar')->whereNumber('id');
         Route::post('/facturas/{id}/registrar-pagos',     'registrarPagos')->whereNumber('id');
         Route::post('/facturas/{id}/diferencia-resuelta', 'diferenciaResuelta')->whereNumber('id');
+        Route::get('/facturas/{id}/nota-credito', 'notaCreditoPropuesta')->whereNumber('id');
+        Route::post('/facturas/{id}/nota-credito', 'hacerNotaCredito')->whereNumber('id');
     });
 
     // Agente de IA
@@ -1116,6 +1155,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/configuracion/costos/factor-venta',         [ConfiguracionCostosController::class, 'guardarFactorVenta']);
         // Desperdicio e indirectos generales: recalcula todas las recetas
         Route::put('/configuracion/costos/extras',               [ConfiguracionCostosController::class, 'guardarExtras']);
+        // Reglas del negocio para el cotizador de IA (Fase 5: cada empresa las suyas)
+        Route::put('/configuracion/costos/reglas-cotizador',     [ConfiguracionCostosController::class, 'guardarReglasCotizador']);
         // Simulador: "si la espuma sube 10 %, ¿qué pasa con mis costos y márgenes?" (solo lee)
         Route::post('/costos/simular',                           [\App\Http\Controllers\SimuladorCostosController::class, 'simular']);
         // Margen de lo vendido, con el costo congelado el día de la venta

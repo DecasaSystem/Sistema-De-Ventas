@@ -37,7 +37,7 @@ class UploadController extends Controller
         // convertirla, y Cloudinary la recibe igual.
         $request->validate([
             'foto'  => 'required|file|mimes:jpg,jpeg,png,gif,webp,bmp,heic,heif' . ($aceptaPdf ? ',pdf' : '') . '|max:10240',
-            'folder' => 'nullable|string|in:productos,facturas,firmas,bocetos,comprobantes,telas,anexos,compras,catalogos,modulos,chat-ordenes,devoluciones,garantias,produccion,soportes,gastos,borradores',
+            'folder' => 'nullable|string|in:productos,facturas,firmas,bocetos,comprobantes,telas,anexos,compras,catalogos,modulos,empresa,chat-ordenes,devoluciones,garantias,produccion,soportes,gastos,borradores',
         ], [
             'foto.max'   => $aceptaPdf ? 'El archivo pesa más de 10 MB.' : 'La foto pesa más de 10 MB.',
             'foto.mimes' => $aceptaPdf

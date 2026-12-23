@@ -1,5 +1,7 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import { nombreEmpresa } from '@/utils/textosNegocio'
+import { listasEmbudo, MOTIVOS_FABRICA } from '@/utils/listasEmbudo'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
@@ -147,7 +149,7 @@ const mensajeWhatsapp = computed(() => {
   })
 
   const partes = [
-    `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de Decasa.`,
+    `Hola! Te comparto la cotización ${c.cotizacion_ref ?? ''} de ${nombreEmpresa()}.`,
     '',
     ...lineas,
     ...(Number(c.costo_envio) > 0 ? [`• Flete (envío) — ${pesos(c.costo_envio)}`] : []),
@@ -203,6 +205,7 @@ async function marcar(estado, motivo = null) {
     await cambiarEstadoCotizacion(cotizacion.value.id, {
       cotizacion_estado: estado,
       motivo_perdida:    motivo,
+      ...(estado === 'perdida' ? { motivo_lista: motivoLista.value } : {}),
     })
     toast.success(estado === 'enviada' ? 'Marcada como enviada.' : 'Marcada como perdida.')
     showPerdida.value = false
@@ -215,9 +218,14 @@ async function marcar(estado, motivo = null) {
 }
 
 // ── Marcar perdida ────────────────────────────────────────────────────────────
+// El motivo se escoge de la lista de Gestión → Ajustes y es obligatorio
+// (embudo, usuario 2026-12-23): así Reportes → Tablero dice por qué se pierden.
+// Lo escrito debajo es un detalle opcional.
 const showPerdida  = ref(false)
 const motivoPerdida = ref('')
-const motivosPerdida = ['Precio muy alto', 'Compró en otro lado', 'Ya no lo necesita', 'No volvió a responder']
+const motivoLista   = ref('')
+const motivosPerdida = ref(MOTIVOS_FABRICA)
+listasEmbudo().then(l => { motivosPerdida.value = l.motivos })
 
 // ── Pasar a orden ────────────────────────────────────────────────────────────
 // Se hace en Nueva orden con la cotización cargada (usuario, 2026-12-03): así
@@ -295,8 +303,8 @@ onMounted(cargar)
         class="bg-gray-100 border border-gray-200 rounded-xl p-3"
       >
         <p class="text-sm font-semibold text-gray-700">Marcada como perdida</p>
-        <p v-if="cotizacion.motivo_perdida" class="text-xs text-gray-500 mt-0.5">
-          {{ cotizacion.motivo_perdida }}
+        <p v-if="cotizacion.motivo_perdida_lista || cotizacion.motivo_perdida" class="text-xs text-gray-500 mt-0.5">
+          <span v-if="cotizacion.motivo_perdida_lista" class="font-semibold">{{ cotizacion.motivo_perdida_lista }}</span><span v-if="cotizacion.motivo_perdida_lista && cotizacion.motivo_perdida"> · </span>{{ cotizacion.motivo_perdida }}
         </p>
       </div>
 
@@ -586,21 +594,21 @@ onMounted(cargar)
 
           <div class="p-5 space-y-3 overflow-y-auto">
             <p class="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 leading-snug">
-              Opcional, pero sirve para saber qué mejorar en las próximas cotizaciones.
+              Escoge el motivo: Reportes → Tablero junta todos para saber qué mejorar.
             </p>
-            <!-- Atajos: llenan el motivo, y se puede escribir encima -->
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Motivo">
               <button
                 v-for="m in motivosPerdida" :key="m" type="button"
-                @click="motivoPerdida = m"
+                role="radio" :aria-checked="motivoLista === m"
+                @click="motivoLista = m"
                 :class="[
-                  'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
-                  motivoPerdida === m ? 'border-gray-700 bg-gray-700 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50',
+                  'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                  motivoLista === m ? 'border-gray-700 bg-gray-700 text-white' : 'border-gray-300 text-gray-600 hover:bg-gray-50',
                 ]"
               >{{ m }}</button>
             </div>
             <div>
-              <label for="motivo-perdida" class="block text-xs font-semibold text-gray-500 mb-1.5">Motivo</label>
+              <label for="motivo-perdida" class="block text-xs font-semibold text-gray-500 mb-1.5">Detalle (opcional)</label>
               <textarea
                 id="motivo-perdida"
                 v-model="motivoPerdida"
@@ -615,7 +623,7 @@ onMounted(cargar)
             <button @click="showPerdida = false" class="flex-1 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-200 transition-colors">Cancelar</button>
             <button
               @click="marcar('perdida', motivoPerdida.trim() || null)"
-              :disabled="guardando"
+              :disabled="guardando || !motivoLista"
               class="flex-1 bg-gray-700 text-white text-sm font-semibold rounded-xl px-4 py-2.5 hover:bg-gray-800 transition-colors disabled:opacity-50"
             >{{ guardando ? 'Guardando...' : 'Marcar perdida' }}</button>
           </div>

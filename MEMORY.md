@@ -404,6 +404,86 @@ escribiendo precios (Fase 1b).
   cuenta el efectivo de la entrega directa que registra un vendedor (queda a su cargo hasta pasarlo a la caja); el
   ingreso del efectivo recibido no se anula. **Trampa:** en un script de node, `s.replace(a, b)` con `b` que trae
   `$'` o `$&` mete texto de más (pasó con `'$' + …`): usar `s.replace(a, () => b)`.
+- **Fase 3, segunda tanda** (usuario, 2026-12-22: "hazme las preguntas que necesites y sigue", **sin subir**, trae **4
+  migraciones** que solo agregan: `2026_12_25_000004_independiente_desde_en_usuarios`, `000005_conciliacion_bancaria`,
+  `000006_notas_credito_electronicas`, `000007_ficha_de_nomina_en_usuarios`). Detalle en `docs/PROYECTO.md` §6.4 y §6.13.
+  Decisiones del usuario: el **efectivo viejo de quien se vuelve independiente se queda en la tienda donde entró** (solo lo
+  cobrado desde que se marca va a su caja); **conciliación subiendo el extracto y cruzando**; **cuentas bancarias que se
+  escogen en la pantalla** ("por si cambian"); concilia **quien tiene Finanzas o facturación**; en Registrar pago se pregunta
+  la cuenta **solo si hay más de una**; **notas crédito desde el sistema, las hace el facturador desde Diferencias**; los
+  recibos de caja son el interruptor "Registrar pagos" que ya existía (el usuario pensaba que solo registraba "cuando la
+  orden ya está pagada completa"; en realidad manda los pagos al facturar, contra la factura). Nómina: "convertirlo en un
+  apartado profesional como los ERP", escogió las 4 partes (desprendibles y certificados, PILA, nómina electrónica DIAN,
+  ficha completa) y no sabe el proveedor ni el operador: hechos desprendible, certificado y ficha; DIAN y PILA esperan al
+  contador. Por defecto mío (**falta confirmar**): el aviso de caja abierta sale a las 8:00 a supervisores y a quien la abrió;
+  cruce con ventana de 4 días antes a 2 después y ± $0,5, solo entradas, automático si hay un solo pago; "no aparecen en el
+  banco" mira los días que cubre algún extracto menos los 2 últimos; quien deja de ser independiente vuelve a tener todo en
+  la tienda; la nota de una orden que bajó propone "devolución" por la diferencia y la de una cancelada "anular"; el
+  certificado calcula el salario como valor del día × 30; el desprendible muestra la cuenta cortada. No probado contra Alegra
+  real (respuesta de `POST /credit-notes`, CUDE y numeración de notas). El selector de cuenta no está en el anticipo de
+  Nueva orden ni en la entrega. **Subido a `develop`** el 2026-12-23 (8effe65c).
+- **Los números no van en el Inicio, van en Reportes** (usuario, 2026-12-23: "eso va en reportes… los vendedores no pueden
+  ver el total de la tienda"; "los números de los vendedores van en sus estadísticas y los de la tienda y todos los datos que
+  tenemos que saber van en reportes"). **Sin subir**, sin migración propia. El Inicio es solo de accesos; lo general va en
+  **Reportes → Tablero** (`TableroDireccion`, `GET /reportes/tablero`, solo quien ve Reportes) y lo de cada vendedor en
+  **Mis estadísticas** (`pendientes`). Quien no ve Reportes ve la meta de su tienda **solo en %** y ya no ve las tarjetas de
+  "Mis tiendas" (lo vendido por toda la tienda). `/inicio/indicadores` responde vacío para la app vieja. **No volver a poner
+  cifras de la tienda o de la empresa en el Inicio ni en Mis estadísticas.** Por defecto mío (**falta confirmar**): la lista
+  de lo que le deben (cartera) sigue en Mis estadísticas del vendedor, porque son las órdenes que él cobra.
+- **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
+  `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
+  `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no
+  frena el arranque). Detalle en `docs/PROYECTO.md` §6.2, §6.3 y §6.18. Decisiones del usuario: el Tablero lo ve **quien
+  tiene Reportes**; al vencer una cotización **se le pide al vendedor** marcarla ganada o perdida y el motivo (lista de
+  Gestión); **cómo nos conoció es obligatorio con cliente nuevo** (lista de Gestión; los de antes quedan sin dato); además
+  **reportes por correo**, **de qué chat de Elena salió la venta** y **vistas para Metabase/Looker**; **no** avisos al cliente
+  por WhatsApp por ahora. Por defecto mío (**falta confirmar**): el correo sale los lunes 7:00 (semana de lunes a domingo) y
+  el día 1 a las 7:05 (mes anterior), con lo vendido y cobrado contra el periodo anterior y el Tablero de ese día; quién lo
+  recibe lo escoge un supervisor entre quienes ven Reportes; "se cierran" = ganadas ÷ (ganadas + perdidas + vencidas sin
+  respuesta) de las cotizaciones del mes; "entregado a tiempo" mira lo entregado en 30 días contra la fecha prometida de cada
+  producto (sin fecha no cuenta); ABC con lo vendido en 90 días; "sin venderse" = productos con unidades en tiendas abiertas
+  sin ventas en 90 días; al abrir Nueva orden desde Redes el origen del cliente nuevo viene puesto (WhatsApp/Instagram); un
+  borrador que se sigue conserva su chat; las vistas no traen datos personales del cliente. Las vistas **no se probaron en
+  MySQL** (aquí no hay): revisar el log `[vistas-bi]` el día que se suba. El repo de los agentes no cambió.
+
+### SODEGE para varias empresas (usuario, 2026-12-23, Fase 5)
+- **SODEGE es el programa; Decasa es la empresa 1.** Se va a vender o alquilar a varias empresas **en una sola
+  instalación y una sola base** ("no creo que Trello tenga un servidor por empresa"). No es para ya, pero se va
+  preparando el camino. "Que sea personalizable y las empresas vayan metiendo las funciones que necesiten; **no tiene
+  que haber datos predeterminados en el código de una empresa en particular**." Campos personalizados, API pública y
+  webhooks: no por ahora. **La contabilidad se queda en Alegra** (contestó la pregunta 1 de `PLAN.md` §6).
+- **Regla:** nada nuevo con "Decasa", sus tiendas, sus ciudades o sus muebles escrito en el código: va en la base
+  (`empresas`, `configuracion`, plantillas) y el código lee la empresa con `EmpresaActual`. Un registro nuevo de una tabla
+  con `empresa_id` la recibe solo (`DeLaEmpresa`). Lo que es del programa dice SODEGE.
+- **Paso 1 hecho el 2026-12-23, subido a `develop`** ese día (51ee7e36), no a `main`, trae **migración** `2026_12_27_000001_empresas` (crea `empresas` con Decasa
+  como la 1 y agrega `usuarios.empresa_id` y `tiendas.empresa_id`, todos en la 1; solo agrega). Detalle en
+  `docs/PROYECTO.md` §6.20; lo que sigue en `docs/PLAN.md`, Fase 5. A Decasa no le cambia nada salvo el encabezado del
+  catálogo público ("Muebles y Decoración" en vez de "Muebles") y el respaldo, que dice "de SODEGE". **Trampas:** las marcas
+  `DECASA-…` de Alegra no se cambian (facturas dobles); `AnexoGarantiaTexto::TITULO` ya no existe (es `titulo()`);
+  `empresa_id` no va en `$fillable`. Por defecto mío (**falta confirmar**): sin sesión vale la primera empresa activa;
+  el creador de los Excel dice SODEGE.
+- **Paso 2 hecho el 2026-12-23, subido a `develop`** ese día, no a `main`, trae **migración** `2026_12_27_000002_zona_de_numeracion_en_tiendas`
+  (agrega `tiendas.grupo_secuencia`, llenada con la lista que estaba en `OrdenController`, y
+  `configuracion.numeracion_zona_por_defecto` = armenia). No cambia ningún número; el consecutivo se escoge en
+  Gestión → Tiendas. **Trampa:** una tienda nueva sin consecutivo numera con Armenia (lo de antes); renombrar una ya
+  no la saca de su cuenta. Por defecto mío (**falta confirmar**): lo cambia cualquier supervisor (como el resto de
+  Tiendas), con aviso en pantalla; la zona por defecto no se edita desde la app todavía.
+- **Paso 3 hecho el 2026-12-23, subido a `develop`** ese día, no a `main`, sin migración: el logo se sube en Gestión → Documentos → Datos de la
+  empresa y va a `empresas.logo`; lo usan los PDF y el catálogo público. El logo de la barra de la app y de la entrada
+  es el de SODEGE y se queda. **Trampa:** `url()` en Render da `http://`; para enlaces del servidor usar `APP_URL`.
+  Por defecto mío (**falta confirmar**): lo cambia quien edita Documentos (supervisor); se sube sin comprimir; no se
+  probó con una subida real a Cloudinary.
+- **Paso 4 hecho el 2026-12-23, sin subir**, trae **migración** `2026_12_28_000001_textos_de_decasa_en_la_base` (agrega
+  `plantillas_documento.origen` e inserta los textos de Decasa; no borra ni pisa nada). Decisiones del usuario: fábrica de
+  SODEGE **neutra y corta** (las plantillas por industria llegan con el alta de empresas); reglas del cotizador **editables**
+  en Costos → Tarifas, vacías de fábrica y con las dos de siempre para Decasa; listas de fabricación de hoy **guardadas**
+  para Decasa (los campos de cada mueble siguen en `specsConfig.js`). Para Decasa no cambia ni una letra. Detalle en
+  `docs/PROYECTO.md` §6.20. **Trampas:** la vigente de un documento es lo guardado en Gestión (`origen` vacío) y, si no hay,
+  lo `inicial`; nunca ordenar solo por id. Las versiones `2026-10`, `2026-12`, `restauracion-2026-11/12` y `fabrica`
+  (declaración, mensajes) son de Decasa: la fábrica nueva se llama `sodege-1`. Cuando `plantillas_documento` lleve
+  `empresa_id`, su única (clave, version) tiene que incluirlo. Una prueba que revisa texto de Decasa llama
+  `conLosTextosDeDecasa()`. Por defecto mío (**falta confirmar**): el texto de muestra del anexo y la declaración; el
+  rótulo de fábrica del resumen del pedido "📦 *Productos:*"; reglas del cotizador hasta 3.000 letras.
 
 ### Otras
 - Descuento condicionado: solo vale si pagan en efectivo/transferencia; tarjeta,
@@ -547,6 +627,22 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
+- **Filtro por paso en Producción** (usuario, 2026-12-23: "saber cuáles están en ebanistería o tapicería", sin
+  migración). Detalle en `docs/PROYECTO.md` §6.8. **Regla:** "qué es trabajo del taller" vive en
+  `Produccion::scopeEnElTaller()` y la usan Carga de trabajo y este filtro; no volver a escribirla aparte o los números
+  de las dos pantallas dejan de cuadrar. Por defecto mío (**falta confirmar**): el número de cada botón es lo que está
+  ahí ahora; "Le llegan después" cuenta las que tienen ese paso pendiente; "Limpiar" de Filtros también quita el paso.
+- **Programación de producción** (usuario, 2026-12-23: "producir programado… en ese día, en esa semana… a quién
+  se lo van a asignar… el mismo formulario", **subido a `develop`** ese día (c379142d), no a `main`, trae **migración** `2026_12_26_000001_programacion_de_produccion`,
+  solo agrega). Producir → "Programar": la misma hoja dentro de una programación de un día o una semana; Producción →
+  Programación para verla, cambiarla, arrancarla o imprimirla. Detalle en `docs/PROYECTO.md` §6.8. Por defecto mío (**falta
+  confirmar**): la pieza se crea al programar, así la **tela y los materiales quedan apartados desde ese día**; arranca sola
+  cada hora de 6 a. m. a 6 p. m. el día que toca (también un día cerrado si se programó igual); la semana es lunes a sábado;
+  "quién lo hace" es opcional y sirve también en Producir ya; el aviso de capacidad solo avisa; "Quitar lo que espera"
+  cancela las piezas (se ven como canceladas) y borra la programación si no queda nada; programa quien tiene
+  `gestiona_produccion` (igual que Producir) y la mira quien ve Producción. **Trampa:** una pieza programada es
+  `pendiente` con `plan` y sin `plan.arrancada_at` (`Produccion::esperaSuDia()`); no tratarla como una pendiente
+  olvidada. Visto con servidor falso (390 px, claro y oscuro); la hoja PDF no se vio impresa.
 - **Venta de independiente abonada a una tienda** (`docs/PROYECTO.md §6.10`):
   el documento dice "sin implementar", pero **ya está hecho**: migración
   `2026_08_06_000004_agregar_tienda_abonada_a_ordenes`, selector en
@@ -1954,6 +2050,22 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   factura. Sin municipio, el facturador tiene que escogerlo. La dirección de la factura sigue solo con
   la lista oficial (la DIAN no acepta otra cosa): no ponerle `permite-otro`.
 
+- **Nota por parada en Despacho** (usuario, 2026-12-23, **subido a `develop`** ese día (8a52357c), no a `main`, trae **migración**
+  `2026_12_26_000001_nota_por_parada_en_despacho_items`, solo agrega la columna). Pidió poner a cada
+  entrega una nota opcional ("está paga con tarjeta", "llega a las 11 que la señora no está") y aprobó
+  la propuesta: nota por parada, visible al conductor y en la hoja de ruta, no en los papeles del
+  cliente; lo de "pagada con tarjeta" lo pone solo el sistema. De paso se corrigió (aprobado) que la
+  lista del conductor mostraba "Cobra" en entregas parciales y sin el flete del viaje extra, y que
+  Despacho llamaba "parcial" a la última entrega por contar productos. Detalle en `docs/PROYECTO.md` §6.9.
+
+- **Fecha de entrega en la tarjeta de Órdenes** (usuario, 2026-12-23, **subido a `develop`** ese día, no a `main`, sin migración): "para no
+  tener que entrar a cada una". Solo en **en espera** y **atrasadas**, que fue lo que pidió (detalle en
+  `docs/PROYECTO.md` §6.1). Por defecto mío (**falta confirmar**): en una atrasada sale la fecha vencida más
+  vieja, no la última de la orden.
+  Mismo día (usuario: "un filtro por fecha de entrega… las que se entregan más rápido a las que menos, de las que
+  están en espera o atrasadas"): el botón "Por entregar" pasó a ser **Fecha de entrega**, en los dos sentidos.
+  Consecuencia: ya no salen ahí las de producción o listas que van al día (salen escogiendo el estado).
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`
@@ -2169,6 +2281,16 @@ Decisiones del dueño del 2026-10-08:
   Trampa: en un `<input type="number" v-model>` Vue guarda un número, y `.trim()` revienta. Usar `String(v ?? '')`.
 
 ## 6. Trampas conocidas
+
+- **Órdenes volvía arriba al salir de una orden** (usuario, 2026-12-23, **subido a `develop`** ese día, sin migración, solo front). La
+  restauración ya existía pero nunca corrió: `let dondeIba` estaba dentro de `<script setup>`, que nace de nuevo en cada
+  montaje. **Lo que tenga que sobrevivir a la pantalla va en un `<script>` normal aparte (o en un módulo), no en el setup.**
+  Ahora la lista vuelve a la misma altura con lo ya cargado y se pone al día por debajo (varios bloques si bajó más de 200;
+  el servidor da máximo 200). El sitio se apunta en `onBeforeRouteLeave`, y `seVolvioAtras()` / `pantallaAnterior()` se
+  saben antes de montar (`router.afterEach`). También si la app se recargó dentro de la orden (sessionStorage). Por defecto
+  mío (**falta confirmar**): regresar de la orden tocando Órdenes en la barra también vuelve al sitio; desde otra pantalla
+  por el menú, arranca arriba. Trampa de pruebas: con el panel del navegador escondido casi no hay cuadros y el scroll
+  infinito no carga; usar Chrome headless.
 
 - **La Reserva muestra quién tiene apartado cada producto** (usuario, 2026-12-22, **sin subir**, sin migración: "ver los
   reservados como las órdenes donde están reservados, como en inventario"). "Reservado" de cada tarjeta abre la misma

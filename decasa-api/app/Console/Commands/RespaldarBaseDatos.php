@@ -108,7 +108,7 @@ class RespaldarBaseDatos extends Command
             ->map(fn ($t) => (array) $t)
             ->map(fn ($t) => ['nombre' => array_values($t)[0], 'tipo' => array_values($t)[1]]);
 
-        $sql = "-- Copia de seguridad de Decasa\n"
+        $sql = "-- Copia de seguridad de SODEGE (todas las empresas)\n"
              . '-- ' . now()->format('d/m/Y H:i') . " (hora de Colombia)\n"
              . "-- base: {$bd}\n\n"
              . "SET NAMES utf8mb4;\n"
@@ -240,7 +240,7 @@ class RespaldarBaseDatos extends Command
 
     private function cuerpoDelCorreo(array $resumen, string $sql, string $gz, float $inicio): string
     {
-        return "Copia de seguridad de la base de datos de Decasa.\n\n"
+        return "Copia de seguridad de la base de datos de SODEGE (todas las empresas).\n\n"
              . 'Fecha: ' . now()->format('d/m/Y H:i') . " (hora de Colombia)\n"
              . "Tablas: {$resumen['tablas']}\n"
              . 'Filas: ' . number_format($resumen['filas']) . "\n"

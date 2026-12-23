@@ -171,7 +171,7 @@ async function firmar(payload) {
     <header class="bg-gray-900 text-white px-4 py-4">
       <div class="max-w-lg mx-auto flex items-center gap-3">
         <div class="flex-1 min-w-0">
-          <p class="text-lg font-bold">Decasa Muebles &amp; Decoración</p>
+          <p class="text-lg font-bold">{{ datos?.empresa?.nombre_completo }}</p>
           <p class="text-xs text-gray-300">Revisa tu pedido y fírmalo junto con el documento de garantías</p>
         </div>
         <!-- Para quien no ve bien: agranda el pedido y el documento. -->

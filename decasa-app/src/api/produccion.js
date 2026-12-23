@@ -58,3 +58,18 @@ export const getMaterialesTaller = () => api.get('/produccion/materiales')
 export const getSugeridoFabricar = () => api.get('/produccion/sugerido')
 export const getCostoReal        = (params) => api.get('/costos/costo-real', { params })
 export const guardarAlertaCosto  = (alerta_pct) => api.put('/costos/costo-real/ajustes', { alerta_pct })
+
+// Programación de producción (2026-12-22): el plan del taller por día o semana.
+// Se programa con producir({ ...lo de siempre, programar: { … } }).
+export const getProgramaciones       = (params) => api.get('/produccion/programaciones', { params })
+export const getProgramacionesAbiertas = () => api.get('/produccion/programaciones', { params: { abiertas: 1 } })
+export const getProgramacion         = (id) => api.get(`/produccion/programaciones/${id}`)
+export const cambiarProgramacion     = (id, data) => api.patch(`/produccion/programaciones/${id}`, data)
+export const quitarProgramacion      = (id) => api.delete(`/produccion/programaciones/${id}`)
+export const arrancarProgramacion    = (id) => api.post(`/produccion/programaciones/${id}/arrancar`)
+export const pdfProgramacion         = (id) => api.get(`/produccion/programaciones/${id}/pdf`, { responseType: 'blob' })
+export const arrancarPiezaProgramada = (id) => api.post(`/produccion/${id}/arrancar-programada`)
+export const cambiarPiezaProgramada  = (id, data) => api.patch(`/produccion/${id}/programa`, data)
+
+// Cuántas piezas hay en cada paso del taller, para el filtro por paso (2026-12-23).
+export const getPorPaso = (params = {}) => api.get('/produccion/por-paso', { params })

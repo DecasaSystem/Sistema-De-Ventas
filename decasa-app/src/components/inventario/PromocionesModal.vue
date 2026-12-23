@@ -12,6 +12,7 @@
  * para fabricar. Ver la migración promociones_a_que_aplican.
  */
 import { ref, computed, watch } from 'vue'
+import { sinNombreEmpresa } from '@/utils/textosNegocio'
 import api from '@/api'
 import { getPromociones, crearPromocion, actualizarPromocion, eliminarPromocion } from '@/api/promociones'
 import { useToast } from '@/composables/useToast'
@@ -83,7 +84,7 @@ function tituloDe(p) {
   return `${nombres[0]}, ${nombres[1]} y ${nombres.length - 2} más`
 }
 function nombreCorto(nombre) {
-  return (nombre ?? '').replace(/^Decasa\s+/i, '').trim() || nombre
+  return sinNombreEmpresa(nombre ?? '') || nombre
 }
 
 const ocupado = ref(null)   // id de la que se está apagando/borrando

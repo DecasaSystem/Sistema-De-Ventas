@@ -22,6 +22,8 @@ class Cliente extends Model
         'tienda_id',
         'categorias_interes',
         'notas_interes',
+        // Cómo nos conoció (embudo comercial, 2026-12-23).
+        'origen',
         // Datos que pide la DIAN para la factura electrónica (Facturación electrónica).
         'tipo_documento',
         'dv',

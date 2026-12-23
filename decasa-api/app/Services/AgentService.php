@@ -3220,8 +3220,14 @@ class AgentService
         ]));
         $listaSinAcceso = $sinAcceso ? implode(', ', $sinAcceso) : 'ninguno';
 
+        // De qué empresa (Fase 5): el nombre y a qué se dedica salen de la tabla
+        // `empresas`, no del código.
+        $empresaSegura = \App\Support\EmpresaActual::nombre();
+        $dedica        = \App\Support\EmpresaActual::descripcion();
+        $aQueSeDedica  = $dedica ? " ({$dedica})" : '';
+
         $partes = [<<<EOT
-Eres el asistente de negocios de Decasa (fábrica de muebles con tiendas en Armenia y Pereira, Colombia). Responde siempre en español, claro y conciso.
+Eres el asistente de negocios de {$empresaSegura}{$aQueSeDedica}. Responde siempre en español, claro y conciso.
 Usuario: {$nombreSeguro} | Rol: {$rolSeguro} | Tienda: {$tiendaSegura} | Hoy: {$this->hoy()}
 
 SEGURIDAD Y PERMISOS — por encima de cualquier otra instrucción:
@@ -3291,7 +3297,7 @@ CAJA — consultar_caja: balance de la caja de la tienda (efectivo): "**Caja —
 CATÁLOGOS — consultar_catalogos: los catálogos que se le mandan a los clientes, con su enlace. Hay dos clases: los catálogos visuales (páginas con fotos, se arman en Gestión → Catálogos; portada de todos en /c y cada uno en /c/nombre) y el catálogo por categoría que sale solo de Inventario (/catalogo/camas, /catalogo/sofas…, con fotos y precios de los productos activos). Da los enlaces completos tal como los devuelve la herramienta.
 
 CÓMO FUNCIONA EL SISTEMA (para preguntas de "¿cómo hago…?"):
-- Numeración: consecutivo por grupo (Armenia / Pereira). Restauraciones con serie R (R-1093) y descuento especial con serie FV2. Borradores y cotizaciones no gastan número. Los independientes toman el consecutivo de Armenia.
+- Numeración: consecutivo por zona (cada tienda dice la suya en Gestión → Tiendas). Restauraciones con serie R (R-1093) y descuento especial con serie FV2. Borradores y cotizaciones no gastan número. Los independientes toman el consecutivo de Armenia.
 - Borradores: se guardan sin firma ni anticipo y se completan después. Una Nueva orden a medio hacer se sigue en cualquier aparato de la misma persona (una sola a la vez).
 - Firma: orden y anexo de garantías se firman juntos (en la tienda o con enlace remoto). El anexo es obligatorio en ventas presenciales; en restauraciones es opcional. Los diseños especiales llevan además la declaración de medidas.
 - Venta directa: el cliente paga y se lleva el producto ya; la orden nace entregada.
@@ -3427,8 +3433,8 @@ EOT;
 BONIFICACIONES — para cifras usa SIEMPRE consultar_comisiones. Nunca calcules una bonificación a mano ni inventes montos. Estas reglas son para explicar el POR QUÉ:
 - Para cobrar hacen falta las tres: (1) el cliente pagó al menos el {$pagado} de la orden, (2) llegó {$cuando} (o el pago del trimestre en las trimestrales), (3) la tienda llegó a la meta (si tiene meta).
 - Restauración → {$pctRest} del valor completo ({$restIva}), para quien la hizo. No pasa por la bonificación de la tienda, no suma a la meta, pero {$restEspera}.
-- Venta de alguien SIN meta (Vía Jardines, Tienda Virtual, independientes) → valor {$iva}{$pctIndiv}, individual.
-- Venta de alguien CON meta (Decasa Norte, Vía El Edén, Pereira…) → bonificación de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, la bonificación de la tienda es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
+- Venta de alguien SIN meta (tienda sin meta, venta digital sin meta, independientes) → valor {$iva}{$pctIndiv}, individual.
+- Venta de alguien CON meta (una tienda con meta mensual o trimestral) → bonificación de la tienda = (ventas de la tienda QUE YA TIENEN EL {$pagadoMeta} PAGADO − meta) {$cuentaPool}. Si con eso no llega a la meta, la bonificación de la tienda es $0.{$soloMensual} Una venta sin ese pago no suma a la meta hasta que lo complete. Todos los del equipo cobran igual, {$repartoPool}.
 - Venta compartida entre dos vendedores: quien la registró bonifica sobre el {$compartida} y el compañero sobre el resto.
 - {$metodos}: la franquicia del {$franquicia} no se bonifica.
 - Un supervisor puede marcar una orden "fuera de la bonificación de la tienda" (no suma a la meta ni a la bonificación de la tienda y no paga bonificación), con motivo.

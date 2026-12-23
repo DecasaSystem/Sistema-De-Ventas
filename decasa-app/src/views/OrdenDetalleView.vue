@@ -1912,7 +1912,7 @@ function whatsappLink() {
     ...(enlaces.declaracion ? [``, `📐 *Declaración de diseños especiales:*`, enlaces.declaracion] : []),
   ]
   const lineasOrden = que === 'anexo' ? [] : [
-    `🛋️ *Productos:*`,
+    rellenar(textosNegocio.mensajes.resumen_productos ?? '', datos),
     productos,
     ``,
     `💰 *Total:* $${total} COP`,

@@ -11,17 +11,34 @@
 import { reactive } from 'vue'
 import api from '@/api'
 
+/**
+ * La empresa que llega con la sesión (/auth/me → empresa). Fase 5: el código no
+ * trae el nombre de ninguna empresa; mientras cargan los textos se usa el de la
+ * sesión guardada y, sin sesión, uno neutro.
+ */
+export const SIN_NOMBRE = 'Mi empresa'
+function empresaDeLaSesion() {
+  try {
+    return JSON.parse(localStorage.getItem('usuario') ?? 'null')?.empresa ?? null
+  } catch {
+    return null
+  }
+}
+const deLaSesion = empresaDeLaSesion()
+
 export const FABRICA = {
   empresa: {
-    nombre: 'Decasa', nombre_completo: 'Decasa Muebles y Decoración',
+    nombre: deLaSesion?.nombre || SIN_NOMBRE,
+    nombre_completo: deLaSesion?.nombre_completo || deLaSesion?.nombre || SIN_NOMBRE,
     nit: '', direccion: '', telefono: '', correo: '', sitio_web: '',
   },
   mensajes: {
     firma_pedido: 'Hola {cliente}, soy {asesor} de {empresa}. Aquí puedes revisar tu pedido completo y firmarlo junto con el documento de garantías: {enlace}',
     firma_orden: 'Hola {cliente}, soy {asesor} de {empresa}. Aquí puedes revisar tu orden {referencia} completa y firmarla junto con el documento de garantías: {enlace}',
     resumen_saludo: 'Hola {cliente} 👋\n\nAquí tienes el resumen de tu pedido en *{empresa}* (Orden {referencia}):',
-    resumen_despedida: 'Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra! 🛋️',
-    saludo_redes: 'Hola {cliente}, soy {asesor} de {empresa_completo} 🛋️ Me da mucho gusto atenderte.',
+    resumen_despedida: 'Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra!',
+    resumen_productos: '📦 *Productos:*',
+    saludo_redes: 'Hola {cliente}, soy {asesor} de {empresa_completo}. Me da mucho gusto atenderte.',
   },
   acta: {
     titulo: 'ACTA DE SATISFACCIÓN',
@@ -80,4 +97,24 @@ export function rellenar(texto, datos = {}) {
 /** Los datos de la empresa que van en todos los mensajes. */
 export function datosEmpresa(t = estado) {
   return { empresa: t.empresa.nombre, empresa_completo: t.empresa.nombre_completo }
+}
+
+/** El nombre corto de la empresa ("Decasa"), reactivo: se llena al cargar los textos. */
+export function nombreEmpresa() {
+  cargarTextosNegocio()
+  return estado.empresa.nombre || SIN_NOMBRE
+}
+
+/**
+ * Quita el nombre de la empresa del comienzo del nombre de una tienda para
+ * una etiqueta corta: "Decasa Norte" → "Norte". Si queda vacío, el de siempre.
+ * (El servidor hace lo mismo en EmpresaActual::sinNombreDeEmpresa.)
+ */
+export function sinNombreEmpresa(tienda) {
+  const t = String(tienda ?? '')
+  const nombre = nombreEmpresa().trim()
+  if (!nombre || nombre === SIN_NOMBRE) return t
+  const escapado = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const corto = t.replace(new RegExp('^' + escapado + '\\s+', 'i'), '').trim()
+  return corto || t
 }

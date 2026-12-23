@@ -240,3 +240,97 @@ Artisan::command('produccion:revisar-retrasos', function () {
 
     $this->info('Revisión completada. Ver logs en storage/logs/laravel.log');
 })->purpose('Marca como retrasadas las producciones vencidas y alerta las que vencen en ≤ 3 días');
+
+// Caja abierta de un día para otro (usuario, 2026-12-22, cierre diario con
+// arqueo): a quien la abrió y a los supervisores, una vez al día. No cierra
+// nada sola: contar la plata es de una persona.
+Artisan::command('caja:avisar-abiertas', function () {
+    if (! \App\Support\Esquema::tabla('caja_cierres')) return;
+
+    $hoy = \App\Services\RangoFechas::hoyTexto();
+    $abiertas = \App\Models\CajaCierre::with(['tienda:id,nombre', 'abiertaPor:id,nombre'])
+        ->whereNull('cerrada_at')
+        ->whereDate('fecha', '<', $hoy)
+        ->get();
+
+    foreach ($abiertas as $c) {
+        $caja = $c->caja_usuario_id
+            ? 'la caja de ' . (\App\Models\Usuario::find($c->caja_usuario_id)?->nombre ?? 'un independiente')
+            : 'la caja de ' . ($c->tienda?->nombre ?? 'una tienda');
+        $fecha = \Illuminate\Support\Carbon::parse($c->fecha)->locale('es')->isoFormat('D [de] MMMM');
+        $titulo  = 'Caja sin cerrar: ' . ($c->tienda?->nombre ?? 'caja propia');
+        $mensaje = ucfirst($caja) . " sigue abierta desde el {$fecha}"
+            . ($c->abiertaPor ? " (la abrió {$c->abiertaPor->nombre})" : '')
+            . '. Hay que contar la plata y cerrarla.';
+        $datos = ['caja_cierre_id' => $c->id, 'tienda_id' => $c->tienda_id];
+
+        \App\Services\NotificacionService::crear('caja_abierta', $titulo, $mensaje, $datos);
+        if ($c->abierta_por_id) {
+            \App\Services\NotificacionService::crear('caja_abierta', $titulo, $mensaje, $datos, (int) $c->abierta_por_id);
+        }
+    }
+    $this->info('Cajas sin cerrar: ' . $abiertas->count());
+})->purpose('Avisa las cajas que quedaron abiertas de un día para otro');
+
+Schedule::command('caja:avisar-abiertas')
+    ->dailyAt('08:00')
+    ->timezone('America/Bogota')
+    ->name('caja-avisar-abiertas')
+    ->when(fn () => \App\Support\CalendarioNegocio::abiertoHoy())
+    ->withoutOverlapping();
+
+// Programación de producción (2026-12-22): lo programado arranca solo el día que
+// le toca (pasos, trabajadores asignados y avisos). Cada hora de 6 a. m. a 6 p. m.
+// para que, si el servidor estuvo caído, se ponga al día en la siguiente; no de
+// noche, para no mandarle avisos al taller a medianoche. Corre también los días
+// cerrados: si alguien lo programó para ese día, dijo "programar igual".
+Schedule::command('produccion:arrancar-programadas')
+    ->hourlyAt(5)
+    ->between('6:00', '18:00')
+    ->timezone('America/Bogota')
+    ->name('produccion-arrancar-programadas')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('produccion'))
+    ->withoutOverlapping(30);
+
+Artisan::command('produccion:arrancar-programadas', function () {
+    $n = \App\Services\Produccion\ProgramacionDelTaller::arrancarLasDeHoy();
+    $this->info($n ? "Arrancaron $n piezas programadas." : 'No había piezas programadas para hoy.');
+})->purpose('Arranca en el taller lo programado para hoy (o antes) que siga esperando');
+
+// El resumen del negocio por correo (Fase 4, usuario 2026-12-23): el lunes el
+// de la semana que pasó y el día 1 el del mes, a quien se escoja en Reportes →
+// Tablero (solo personas que siguen viendo Reportes y tienen correo).
+Artisan::command('reportes:resumen-correo {tipo=semana}', function (string $tipo) {
+    $tipo = $tipo === 'mes' ? 'mes' : 'semana';
+    $ids  = \App\Services\TableroDireccion::destinatarios();
+    $personas = \App\Models\Usuario::whereIn('id', $ids)->where('activo', true)->whereNotNull('email')->get()
+        ->filter(fn ($u) => $u->puede('reportes.ver'));
+    if ($personas->isEmpty()) { $this->info('Nadie escogido para el resumen.'); return; }
+
+    $enviados = 0;
+    foreach ($personas as $u) {
+        try {
+            // Se arma con quien lo recibe (las atrasadas salen con su visibilidad).
+            $datos = (new \App\Services\TableroDireccion($u))->paraCorreo($tipo);
+            \Illuminate\Support\Facades\Mail::to($u->email)->send(new \App\Mail\ResumenNegocioMail($datos));
+            $enviados++;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("[resumen-correo] No se pudo mandar a {$u->email}: " . $e->getMessage());
+        }
+    }
+    $this->info("Resumen ({$tipo}) enviado a {$enviados} de {$personas->count()}.");
+})->purpose('Manda por correo el resumen del negocio (semana o mes) a quien se escogió en Reportes → Tablero');
+
+Schedule::command('reportes:resumen-correo semana')
+    ->weeklyOn(1, '07:00')
+    ->timezone('America/Bogota')
+    ->name('reportes-resumen-semana')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('reportes'))
+    ->withoutOverlapping();
+
+Schedule::command('reportes:resumen-correo mes')
+    ->monthlyOn(1, '07:05')
+    ->timezone('America/Bogota')
+    ->name('reportes-resumen-mes')
+    ->skip(fn () => \App\Models\Modulo::estaApagado('reportes'))
+    ->withoutOverlapping();

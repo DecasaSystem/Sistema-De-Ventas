@@ -4,6 +4,7 @@
 // honesta para decidir si una tienda se sostiene. La UTILIDAD le resta además
 // su parte de lo general (taller, administración), que siempre se discute.
 import { ref, computed, watch } from 'vue'
+import { sinNombreEmpresa } from '@/utils/textosNegocio'
 import { getPorTienda, getPorCanal, getFoto } from '@/api/finanzas'
 import { pesos, pesosCorto, pct, nombreMes } from '@/utils/finanzas'
 import GraficaFinanzas from './GraficaFinanzas.vue'
@@ -58,7 +59,7 @@ async function cargar() {
 watch(() => [props.mes, props.version], cargar, { immediate: true })
 
 const tiendas = computed(() => datos.value?.tiendas ?? [])
-const corto = (n) => n.replace('Decasa ', '')
+const corto = (n) => sinNombreEmpresa(n)
 
 const REPARTO = { ventas: 'según lo que vendió cada una', partes_iguales: 'en partes iguales', ninguno: 'sin repartir' }
 

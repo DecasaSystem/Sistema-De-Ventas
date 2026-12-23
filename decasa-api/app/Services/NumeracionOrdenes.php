@@ -619,12 +619,13 @@ class NumeracionOrdenes
             return $grupo;
         }
 
-        Log::warning('Orden de una tienda sin grupo de consecutivo: se numera con el de Armenia', [
+        $porDefecto = \App\Support\ZonasDeNumeracion::porDefecto();
+        Log::warning("Orden de una tienda sin grupo de consecutivo: se numera con el de {$porDefecto}", [
             'orden_id'  => $orden->id,
             'tienda_id' => $orden->tienda_id,
         ]);
 
-        return 'armenia';
+        return $porDefecto;
     }
 
     private static function anotar(Orden $orden, Usuario $usuario, array $cambios): void

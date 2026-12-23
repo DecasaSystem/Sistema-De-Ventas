@@ -22,6 +22,7 @@ import DesglosePorTipo from '@/components/reportes/DesglosePorTipo.vue'
 import CarteraLista from '@/components/reportes/CarteraLista.vue'
 import ProduccionAtrasos from '@/components/reportes/ProduccionAtrasos.vue'
 import SaldosAFavorLista from '@/components/reportes/SaldosAFavorLista.vue'
+import TableroReportes from '@/components/reportes/TableroReportes.vue'
 import { formatPct } from '@/utils/descuentos'
 import { useAuthStore } from '@/stores/auth'
 import { StarIcon } from '@heroicons/vue/24/solid'
@@ -58,6 +59,8 @@ function aplicarCustom() { if (desdeCustom.value && hastaCustom.value) { modoCus
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
 const todosTabs = [
+  // Los números del negocio (antes en el Inicio, usuario 2026-12-23).
+  { id: 'tablero',          label: 'Tablero' },
   { id: 'resumen',          label: 'Resumen' },
   { id: 'vendedores',       label: 'Vendedores' },
   { id: 'tiendas',          label: 'Tiendas' },
@@ -74,7 +77,7 @@ const tabsVisibles = computed(() => {
   if (auth.puedeReportes) return todosTabs
   return todosTabs.filter(t => ['resumen', 'productos', 'cartera', 'produccion'].includes(t.id))
 })
-const tabActivo = ref('resumen')
+const tabActivo = ref(auth.puedeReportes ? 'tablero' : 'resumen')
 
 async function switchTab(id) {
   tabActivo.value = id
@@ -672,8 +675,8 @@ onBeforeUnmount(() => {
     <!-- Header -->
     <h2 class="text-lg font-bold text-gray-800">Reportes</h2>
 
-    <!-- Filtros globales -->
-    <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+    <!-- Filtros globales (el Tablero no los usa: es "cómo va hoy") -->
+    <div v-show="tabActivo !== 'tablero'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
       <!-- Período -->
       <div class="flex gap-1.5 flex-wrap">
         <button v-for="p in presets" :key="p.value"
@@ -725,8 +728,10 @@ onBeforeUnmount(() => {
       >{{ tab.label }}</button>
     </div>
 
-    <!-- Loading -->
-    <AppSpinner v-if="loading" />
+    <TableroReportes v-if="tabActivo === 'tablero'" />
+
+    <!-- Loading (con el Tablero a la vista, lo demás carga por detrás) -->
+    <div v-if="loading" v-show="tabActivo !== 'tablero'"><AppSpinner /></div>
 
     <template v-else>
 

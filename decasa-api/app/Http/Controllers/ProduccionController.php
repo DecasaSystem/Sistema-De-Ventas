@@ -18,6 +18,7 @@ use App\Models\TipoProceso;
 use App\Models\Usuario;
 use App\Services\MovimientoPrefabricado;
 use App\Services\NotificacionService;
+use App\Services\Produccion\ProgramacionDelTaller;
 use App\Services\ReservaDeposito;
 use App\Services\RetornoAlTaller;
 use Illuminate\Http\Request;
@@ -100,10 +101,23 @@ class ProduccionController extends Controller
             $query->whereHas('ordenItem.orden', fn($q) => $q->where('tienda_id', $tiendaId));
         }
 
+        // En qué paso va (?paso=clave&paso_modo=ahora|despues, o ?paso=sin_arrancar).
+        // Solo lo que sigue en el taller: así la lista da lo mismo que el
+        // número del filtro (GET /produccion/por-paso) y que Carga de trabajo.
+        if (is_string($paso = $request->query('paso')) && $paso !== '') {
+            $query->enElTaller();
+            $paso === 'sin_arrancar'
+                ? $query->where('produccion.estado', 'pendiente')
+                : $query->enElPaso($paso, $request->query('paso_modo') === 'despues' ? 'despues' : 'ahora');
+        }
+
         if ($search = $request->query('search')) {
             $term = '%' . mb_strtolower($search) . '%';
             $query->where(function ($q) use ($term) {
                 $q->whereHas('ordenItem.producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
+                  // Las piezas para la Reserva no tienen orden: el producto cuelga
+                  // de la pieza. Antes no salían al buscarlas (2026-12-23).
+                  ->orWhereHas('producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
                   ->orWhereHas('ordenItem.orden.cliente', fn($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
             });
         }
@@ -150,6 +164,71 @@ class ProduccionController extends Controller
         });
 
         return response()->json($producciones);
+    }
+
+    /**
+     * GET /api/produccion/por-paso?tienda_id=
+     *
+     * Cuántas piezas hay en cada paso del taller, para el filtro de Producción
+     * (usuario, 2026-12-23: "saber cuáles están en ebanistería o tapicería").
+     * Por cada paso: las que están ahí ahora (`ahora`) y las que todavía lo
+     * tienen por delante (`despues`). Más las que no han arrancado.
+     *
+     * Los pasos salen del catálogo de Producción → Procesos (nombre, color y
+     * orden de hoy; se renombran y se crean ahí). Uno apagado solo sale si
+     * todavía tiene piezas; un paso que ya no existe en el catálogo pero quedó
+     * en piezas viejas también sale, con su clave como nombre.
+     */
+    public function porPaso(Request $request)
+    {
+        $usuario = $request->user();
+        if (! $usuario->soloVeSusOrdenes() && ! $usuario->veProduccion()) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
+        // Lo mismo que ve en la lista: sus órdenes si solo ve las suyas, y la tienda escogida.
+        $base = fn () => Produccion::query()->enElTaller()
+            ->when($usuario->soloVeSusOrdenes(), fn ($q) => $q->whereHas('ordenItem.orden', fn ($o) => $o->visiblesPara($usuario)))
+            ->when($request->query('tienda_id'), fn ($q, $t) => $q->whereHas('ordenItem.orden', fn ($o) => $o->where('tienda_id', $t)));
+
+        // Una sola consulta para todos los pasos: piezas distintas por paso y estado.
+        $conteos = ProduccionPaso::query()
+            ->whereIn('produccion_id', $base()->where('produccion.estado', '!=', 'pendiente')->select('produccion.id'))
+            ->whereIn('estado', ['en_proceso', 'pendiente'])
+            ->selectRaw('tipo_proceso, estado, COUNT(DISTINCT produccion_id) AS n')
+            ->groupBy('tipo_proceso', 'estado')
+            ->get();
+
+        $cuenta = [];
+        foreach ($conteos as $c) {
+            $cuenta[$c->tipo_proceso][$c->estado === 'en_proceso' ? 'ahora' : 'despues'] = (int) $c->n;
+        }
+
+        $tipos = TipoProceso::orderBy('orden')->get(['clave', 'nombre', 'color', 'orden', 'activo'])->keyBy('clave');
+
+        $pasos = [];
+        foreach ($tipos as $t) {
+            $ahora = $cuenta[$t->clave]['ahora'] ?? 0;
+            $despues = $cuenta[$t->clave]['despues'] ?? 0;
+            if (! $t->activo && ! $ahora && ! $despues) continue;
+            $pasos[] = ['clave' => $t->clave, 'nombre' => $t->nombre, 'color' => $t->color,
+                        'orden' => (int) $t->orden, 'ahora' => $ahora, 'despues' => $despues];
+        }
+        foreach ($cuenta as $clave => $c) {
+            if ($tipos->has($clave)) continue;
+            $pasos[] = ['clave' => $clave, 'nombre' => TipoProceso::nombreDe($clave), 'color' => null,
+                        'orden' => 999, 'ahora' => $c['ahora'] ?? 0, 'despues' => $c['despues'] ?? 0];
+        }
+
+        // Despacho va de último: es lo que sigue cuando el taller ya terminó.
+        usort($pasos, fn ($a, $b) => [$a['clave'] === ProduccionPaso::DESPACHO, $a['orden']]
+                                 <=> [$b['clave'] === ProduccionPaso::DESPACHO, $b['orden']]);
+
+        return response()->json([
+            'pasos'        => $pasos,
+            'sin_arrancar' => $base()->where('produccion.estado', 'pendiente')->count(),
+            'en_el_taller' => $base()->count(),
+        ]);
     }
 
     /**
@@ -1187,6 +1266,20 @@ class ProduccionController extends Controller
             $linea = TipoProceso::lineaDe((bool) ($produccion->ordenItem?->es_restauracion ?? false));
             $primerPaso = $this->crearPasos($produccion, $data['pasos'], $linea, conDespacho: ! $produccion->esReserva());
 
+            // Una pieza programada que se arranca a mano antes de su día (o la
+            // sin pasos a la que se los arman): quien estaba asignado a cada
+            // paso queda apuntado igual, y deja de esperar su día.
+            $plan = is_array($produccion->plan ?? null) ? $produccion->plan : null;
+            if ($plan) {
+                ProgramacionDelTaller::aplicarAsignados($produccion, $plan['asignados'] ?? [], $usuario->id);
+                if (empty($plan['arrancada_at'])) {
+                    $produccion->update([
+                        'plan'         => array_merge($plan, ['arrancada_at' => now()->toIso8601String(), 'arrancada_por' => $usuario->id]),
+                        'fecha_inicio' => \App\Services\RangoFechas::hoyTexto(),
+                    ]);
+                }
+            }
+
             if ($primerPaso) {
                 $produccion->load(['ordenItem.producto:id,nombre', 'ordenItem.orden.vendedor:id', 'producto:id,nombre']);
                 $productoNombre = $produccion->productoNombre() ?? 'Producto';
@@ -1351,7 +1444,32 @@ class ProduccionController extends Controller
             ...self::REGLAS_PREFABRICADO,
             // "Reponer" (2026-12-14): la fila de Prefabricados a la que vuelve.
             'para_prefabricado_id' => 'nullable|integer',
+            // Quién hace cada paso (2026-12-22): clave del paso => [usuario_id…].
+            // Opcional; quedan apuntados en el paso como al "Asignar" del tablero.
+            'asignados'           => 'nullable|array',
+            'asignados.*'         => 'nullable|array',
+            'asignados.*.*'       => 'integer',
+            // Programación de producción (2026-12-22): en vez de arrancar ya, va a
+            // una programación (una que existe o una nueva de un día o una semana)
+            // y arranca el día que toca. Ver ProgramacionDelTaller.
+            'programar'                      => 'nullable|array',
+            'programar.programacion_id'      => 'nullable|integer',
+            'programar.desde'                => 'nullable|date',
+            'programar.hasta'                => 'nullable|date',
+            'programar.nombre'               => 'nullable|string|max:120',
+            'programar.notas'                => 'nullable|string|max:1000',
+            'programar.arranca_el'           => 'nullable|date',
         ]);
+
+        $programar = ! empty($data['programar']) ? $data['programar'] : null;
+        if ($programar && ! ProgramacionDelTaller::hayEsquema()) {
+            return response()->json(['message' => 'Falta actualizar la base para programar la producción.'], 422);
+        }
+        // "Programar igual" en un día que no se abre: la app lo manda en la raíz
+        // al volver a intentar (api/index.js, como en citas y rutas).
+        if ($programar && $request->boolean(\App\Support\CalendarioNegocio::AUN_CERRADO)) {
+            $programar[\App\Support\CalendarioNegocio::AUN_CERRADO] = true;
+        }
 
         $conPasos = ! empty($data['pasos']);
 
@@ -1361,7 +1479,19 @@ class ProduccionController extends Controller
             return response()->json(['message' => 'Elige al menos un paso de taller.'], 422);
         }
 
-        [$produccion, $producto, $primerPaso] = DB::transaction(function () use ($data, $usuario, $conPasos) {
+        $asignados = ProgramacionDelTaller::limpiarAsignados($data['asignados'] ?? [], $data['pasos'] ?? []);
+
+        [$produccion, $producto, $primerPaso, $arrancaEl] = DB::transaction(function () use ($data, $usuario, $conPasos, $programar, $asignados) {
+            // 0. La programación y el día en que arranca. Programada para hoy,
+            //    arranca de una; para otro día, se crea pendiente y espera.
+            $prog = null;
+            $arrancaEl = null;
+            if ($programar) {
+                [$prog, $arrancaEl] = ProgramacionDelTaller::resolver($programar, $usuario);
+            }
+            $espera  = $prog && $arrancaEl > \App\Services\RangoFechas::hoyTexto();
+            $arranca = $conPasos && ! $espera;
+
             // 1. Producto: del catálogo o uno nuevo.
             if ($data['modo'] === 'nuevo') {
                 $producto = Producto::create([
@@ -1415,10 +1545,23 @@ class ProduccionController extends Controller
                 'cantidad'         => $data['cantidad'],
                 'specs'            => ! empty($data['specs']) ? $data['specs'] : null,
                 'creado_por'       => $usuario->id,
-                'fecha_inicio'     => \App\Services\RangoFechas::hoyTexto(),
+                // La programada "empieza" el día que le toca.
+                'fecha_inicio'     => $espera ? $arrancaEl : \App\Services\RangoFechas::hoyTexto(),
                 'fecha_compromiso' => $data['fecha_compromiso'] ?? null,
-                'estado'           => $conPasos ? 'en_proceso' : 'pendiente',
+                'estado'           => $arranca ? 'en_proceso' : 'pendiente',
             ]);
+            if ($prog) {
+                $produccion->update([
+                    'programacion_id' => $prog->id,
+                    'programada_para' => $arrancaEl,
+                    'plan'            => array_filter([
+                        'pasos'        => array_values($data['pasos'] ?? []),
+                        'asignados'    => $asignados ?: null,
+                        // Para hoy arranca ya: no queda esperando.
+                        'arrancada_at' => $espera ? null : now()->toIso8601String(),
+                    ], fn ($v) => $v !== null),
+                ]);
+            }
             if (! empty($data['para_prefabricado_id']) && \App\Support\Esquema::columna('produccion', 'para_prefabricado_id')
                 && Prefabricado::where('activo', true)->whereKey($data['para_prefabricado_id'])->exists()) {
                 $produccion->update(['para_prefabricado_id' => (int) $data['para_prefabricado_id']]);
@@ -1431,9 +1574,14 @@ class ProduccionController extends Controller
             }
 
             // 5. Pasos (sin despacho) + activar el primero.
-            $primerPaso = $conPasos
+            //    Con quien hace cada uno; la programada para otro día se los arma
+            //    al arrancar (ProgramacionDelTaller::arrancar).
+            $primerPaso = $arranca
                 ? $this->crearPasos($produccion, $data['pasos'], TipoProceso::LINEA_NORMAL, conDespacho: false)
                 : null;
+            if ($primerPaso) {
+                ProgramacionDelTaller::aplicarAsignados($produccion, $asignados, $usuario->id);
+            }
 
             // 6. La tela: igual que al vender para fabricar, se aparta la
             //    que lleva el producto con la variante elegida. Si no
@@ -1441,11 +1589,20 @@ class ProduccionController extends Controller
             \App\Services\ConsumoTelas::reservarProduccion($produccion);
             \App\Services\Materiales\ConsumoMateriales::reservarProduccion($produccion);
 
-            return [$produccion, $producto, $primerPaso];
+            return [$produccion, $producto, $primerPaso, $arrancaEl];
         });
 
         if ($primerPaso) {
             $this->notificarTrabajadores($primerPaso->tipo_proceso, $primerPaso->linea, $produccion->id, null, $producto->nombre);
+        }
+
+        ProgramacionDelTaller::avisarAsignados($produccion, $asignados, $producto->nombre, $arrancaEl);
+
+        // Programada para otro día: el aviso del taller sale cuando arranque.
+        if ($produccion->esperaSuDia()) {
+            $produccion->load(['producto:id,nombre,categoria,foto_url', 'creador:id,nombre']);
+
+            return response()->json($this->conDiasRestantes($produccion), 201);
         }
 
         NotificacionService::crear(

@@ -10,6 +10,7 @@
  * y su posición.
  */
 import { ref, computed, onMounted } from 'vue'
+import { nombreEmpresa } from '@/utils/textosNegocio'
 import { useToast } from '@/composables/useToast'
 import {
   listarCatalogos, crearCatalogo, actualizarCatalogo, eliminarCatalogo,
@@ -271,7 +272,7 @@ const thumb = (url) => cloudinaryOpt(url, 400)
       </div>
       <!-- El QR para imprimir: no cambia nunca, la portada se arma sola. -->
       <button
-        @click="qr = { url: `${origen}/c`, titulo: 'Catálogos Decasa', nota: 'Este QR es permanente: muestra siempre los catálogos activos, aunque agregues, quites o cambies catálogos.' }"
+        @click="qr = { url: `${origen}/c`, titulo: `Catálogos ${nombreEmpresa()}`, nota: 'Este QR es permanente: muestra siempre los catálogos activos, aunque agregues, quites o cambies catálogos.' }"
         class="w-full bg-white border border-blue-200 text-blue-700 rounded-lg py-2 text-sm font-semibold hover:bg-blue-100 flex items-center justify-center gap-1.5"
       >
         <QrCodeIcon class="w-4 h-4" /> QR permanente de todos los catálogos

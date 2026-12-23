@@ -17,9 +17,19 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import UsarPrefabricado from '@/components/produccion/UsarPrefabricado.vue'
 import { quitarPasos, devolverPasos, datosPrefabricado } from '@/utils/pasosPrefabricado'
 
+import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
+import AsignarPorPaso from '@/components/produccion/AsignarPorPaso.vue'
+import { getProgramacionesAbiertas, getProgramacion } from '@/api/produccion'
+import { hoyBogota } from '@/utils/fechas'
+
 // inicial (opcional): abrir ya con el producto y el prefabricado escogidos,
 // desde "A producción" de Prefabricados: { productos: [{id,nombre,categoria}], prefabricadoId, cantidad }
-const props = defineProps({ show: Boolean, inicial: { type: Object, default: null } })
+// programar (opcional, 2026-12-22): abrir ya en "Programar", con { programacionId } o { fecha }.
+const props = defineProps({
+  show: Boolean,
+  inicial: { type: Object, default: null },
+  programar: { type: Object, default: null },
+})
 const emit  = defineEmits(['close', 'creada'])
 
 const toast = useToast()
@@ -78,6 +88,118 @@ const specsNotas = ref('')
 // Pasos
 const pasosSel = ref([])              // [{ tipo_proceso, orden }]
 const prefab   = ref(null)            // prefabricado que se usa (fase 2)
+
+// Quién hace cada paso (2026-12-22): { clave: [usuario_id…] }. Opcional, ahora
+// o programado. Al quitar un paso se va también su gente.
+const asignados = ref({})
+watch(pasosSel, (ps) => {
+  const claves = new Set(ps.map(p => p.tipo_proceso))
+  const limpio = Object.fromEntries(Object.entries(asignados.value).filter(([k]) => claves.has(k)))
+  if (Object.keys(limpio).length !== Object.keys(asignados.value).length) asignados.value = limpio
+}, { deep: true })
+
+// ── Programar (2026-12-22) ───────────────────────────────────────────────────
+// "Producir programado": el mismo formulario, pero la pieza va a una
+// programación de un día o de una semana y arranca sola el día que le toca
+// (con la tela apartada desde ya). Ver ProgramacionDelTaller en el servidor.
+const cuando = ref('ahora')            // 'ahora' | 'programar'
+const abiertas = ref([])               // programaciones que no han terminado
+const progSel = ref('nueva')           // id | 'nueva'
+const nuevaProg = ref({ tipo: 'semana', fecha: '', nombre: '', notas: '' })
+const arrancaEl = ref('')
+const yaProgramado = ref([])           // lo que ya tiene la programación escogida
+
+// Fechas en texto 'YYYY-MM-DD', sin zonas: el día del negocio (Bogotá).
+const aFecha = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) }
+const aTexto = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const sumar = (s, n) => { const d = aFecha(s); d.setDate(d.getDate() + n); return aTexto(d) }
+const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const corto = (s) => { const d = aFecha(s); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}` }
+
+// La semana va de lunes a sábado. Un domingo cuenta como la semana que empieza.
+function semanaDe(s) {
+  const d = aFecha(s)
+  const lunes = d.getDay() === 0 ? sumar(s, 1) : sumar(s, 1 - d.getDay())
+  return { desde: lunes, hasta: sumar(lunes, 5) }
+}
+
+const rangoNuevo = computed(() => {
+  const f = nuevaProg.value.fecha
+  if (!f) return null
+  return nuevaProg.value.tipo === 'dia' ? { desde: f, hasta: f } : semanaDe(f)
+})
+
+const rango = computed(() => {
+  if (progSel.value === 'nueva') return rangoNuevo.value
+  const p = abiertas.value.find(x => x.id === progSel.value)
+  return p ? { desde: p.desde, hasta: p.hasta } : null
+})
+
+// Los días en que puede arrancar: los del rango que no han pasado.
+const diasDelRango = computed(() => {
+  const r = rango.value
+  if (!r) return []
+  const hoy = hoyBogota()
+  const out = []
+  for (let s = r.desde; s <= r.hasta && out.length < 32; s = sumar(s, 1)) {
+    if (s >= hoy) out.push({ fecha: s, label: corto(s), domingo: aFecha(s).getDay() === 0 })
+  }
+  return out
+})
+watch(diasDelRango, (dias) => {
+  if (!dias.some(d => d.fecha === arrancaEl.value)) arrancaEl.value = dias.find(d => !d.domingo)?.fecha ?? dias[0]?.fecha ?? ''
+})
+
+// Atajos: hoy, mañana, esta semana, la próxima.
+const ATAJOS = computed(() => {
+  const hoy = hoyBogota()
+  return [
+    { id: 'hoy',     label: 'Hoy',             tipo: 'dia',    fecha: hoy },
+    { id: 'manana',  label: 'Mañana',          tipo: 'dia',    fecha: sumar(hoy, 1) },
+    { id: 'semana',  label: 'Esta semana',     tipo: 'semana', fecha: hoy },
+    { id: 'proxima', label: 'La otra semana',  tipo: 'semana', fecha: sumar(semanaDe(hoy).desde, 7) },
+  ]
+})
+const atajoActivo = (a) => nuevaProg.value.tipo === a.tipo
+  && (a.tipo === 'dia' ? nuevaProg.value.fecha === a.fecha : semanaDe(nuevaProg.value.fecha || '1970-01-01').desde === semanaDe(a.fecha).desde)
+function usarAtajo(a) { nuevaProg.value = { ...nuevaProg.value, tipo: a.tipo, fecha: a.fecha } }
+
+const tituloRango = computed(() => {
+  const r = rango.value
+  if (!r) return ''
+  return r.desde === r.hasta ? corto(r.desde) : `del ${corto(r.desde)} al ${corto(r.hasta)}`
+})
+
+async function cargarAbiertas() {
+  try {
+    const { data } = await getProgramacionesAbiertas()
+    abiertas.value = data ?? []
+  } catch { abiertas.value = [] }
+}
+
+async function cargarYaProgramado() {
+  if (progSel.value === 'nueva') { yaProgramado.value = []; return }
+  try {
+    const { data } = await getProgramacion(progSel.value)
+    yaProgramado.value = (data.piezas ?? []).filter(p => p.etapa !== 'cancelada')
+  } catch { yaProgramado.value = [] }
+}
+watch(progSel, cargarYaProgramado)
+watch(cuando, (v) => { if (v === 'programar' && !abiertas.value.length) cargarAbiertas() })
+
+const listoParaProgramar = computed(() => cuando.value !== 'programar' || (!!rango.value && !!arrancaEl.value))
+
+function datosProgramar() {
+  if (cuando.value !== 'programar') return null
+  if (progSel.value !== 'nueva') return { programacion_id: progSel.value, arranca_el: arrancaEl.value }
+  return {
+    ...rangoNuevo.value,
+    nombre: nuevaProg.value.nombre.trim() || null,
+    notas: nuevaProg.value.notas.trim() || null,
+    arranca_el: arrancaEl.value,
+  }
+}
 
 // ── Derivados ────────────────────────────────────────────────────────────────
 const esTapizado = computed(() =>
@@ -257,9 +379,11 @@ function detalleVariante() {
 }
 
 // ── Enviar ───────────────────────────────────────────────────────────────────
-async function enviar() {
+// seguir = "Programar y agregar otro": queda abierto en la misma programación.
+async function enviar(seguir = false) {
   error.value = ''
   if (!listoParaProducir.value) { error.value = 'Completa el producto y la cantidad.'; return }
+  if (!listoParaProgramar.value) { error.value = 'Escoge para cuándo y qué día arranca.'; return }
 
   const specsLimpias = {}
   for (const [k, v] of Object.entries(specs.value)) {
@@ -276,6 +400,8 @@ async function enviar() {
     variante_detalle: detalleVariante(),
     ...(modo.value === 'catalogo' ? datosPrefabricado(prefab.value, pasosSel.value) : {}),
     ...(reponer.value ? { para_prefabricado_id: reponer.value.id } : {}),
+    ...(Object.keys(asignados.value).length ? { asignados: asignados.value } : {}),
+    ...(cuando.value === 'programar' ? { programar: datosProgramar() } : {}),
   }
 
   if (modo.value === 'catalogo') {
@@ -309,19 +435,54 @@ async function enviar() {
   guardando.value = true
   try {
     const { data } = await producir(payload)
-    toast.success(pasosSel.value.length
-      ? 'Fabricación creada y arrancada en el taller.'
-      : 'Fabricación creada. Queda pendiente: asígnale los pasos desde "Cambiar estado".')
+    if (cuando.value === 'programar') {
+      const nombre = nombreProd.value || 'El producto'
+      toast.success(data.estado === 'pendiente' && data.programada_para
+        ? `${nombre} x${cantidad.value} quedó programado: arranca el ${corto(arrancaEl.value)}.`
+        : `${nombre} x${cantidad.value} quedó en la programación y arrancó hoy en el taller.`)
+    } else {
+      toast.success(pasosSel.value.length
+        ? 'Fabricación creada y arrancada en el taller.'
+        : 'Fabricación creada. Queda pendiente: asígnale los pasos desde "Cambiar estado".')
+    }
     emit('creada', data)
+    if (seguir && data.programacion_id) {
+      // Misma programación y mismo día; el producto, de cero.
+      const dia = arrancaEl.value
+      limpiarParaOtro()
+      await cargarAbiertas()
+      progSel.value = data.programacion_id
+      await nextTick()
+      arrancaEl.value = dia
+      await cargarYaProgramado()
+      return
+    }
     cerrar()
   } catch (e) {
+    // "Ese día no se abre" lo pregunta api/index.js; si dijo que no, se queda aquí.
+    if (e.diaCerradoCancelado) return
     error.value = e.response?.data?.message ?? 'No se pudo crear la producción.'
   } finally {
     guardando.value = false
   }
 }
 
+// Lo del producto de cero, sin tocar a qué programación va ni cuándo.
+function limpiarParaOtro() {
+  const c = cuando.value, p = progSel.value, n = { ...nuevaProg.value }
+  resetear()
+  cuando.value = c
+  progSel.value = p
+  nuevaProg.value = n
+}
+
 function resetear() {
+  cuando.value = 'ahora'
+  progSel.value = 'nueva'
+  nuevaProg.value = { tipo: 'semana', fecha: '', nombre: '', notas: '' }
+  arrancaEl.value = ''
+  yaProgramado.value = []
+  asignados.value = {}
   modo.value = 'catalogo'
   busqueda.value = ''
   resultados.value = []
@@ -363,6 +524,17 @@ function cerrar() {
 watch(() => props.show, (v) => {
   if (!v) return
   resetear()
+  // Desde la Programación: "Agregar producto" a una que ya existe, o "Programar" un día.
+  if (props.programar) {
+    cuando.value = 'programar'
+    cargarAbiertas().then(() => {
+      if (props.programar.programacionId && abiertas.value.some(a => a.id === props.programar.programacionId)) {
+        progSel.value = props.programar.programacionId
+      } else if (props.programar.fecha) {
+        nuevaProg.value = { ...nuevaProg.value, tipo: props.programar.tipo ?? 'semana', fecha: props.programar.fecha }
+      }
+    })
+  }
   const ini = props.inicial
   if (!ini?.productos?.length) return
   cantidad.value = ini.cantidad || 1
@@ -389,10 +561,99 @@ watch(() => props.show, (v) => {
       <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-lg p-5 space-y-4 max-h-[92vh] overflow-y-auto pb-8">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-lg font-bold text-gray-800">Producir</h3>
-            <p class="text-xs text-gray-500">Fabricación interna, sin orden. Al terminar el último paso se elige si va a la Reserva de Fábrica o a despacho.</p>
+            <h3 class="text-lg font-bold text-gray-800">{{ cuando === 'programar' ? 'Programar producción' : 'Producir' }}</h3>
+            <p class="text-xs text-gray-500">
+              <template v-if="cuando === 'programar'">Lo mismo que Producir, pero arranca solo el día que le toca. La tela se aparta desde ya.</template>
+              <template v-else>Fabricación interna, sin orden. Al terminar el último paso se elige si va a la Reserva de Fábrica o a despacho.</template>
+            </p>
           </div>
           <button @click="cerrar" class="text-gray-400 text-2xl leading-none">&times;</button>
+        </div>
+
+        <!-- ¿Ya o programado? (2026-12-22) -->
+        <div class="flex bg-gray-100 rounded-xl p-1 text-sm font-semibold">
+          <button type="button" @click="cuando = 'ahora'"
+            :class="['flex-1 py-1.5 rounded-lg transition-colors', cuando === 'ahora' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+            Producir ya
+          </button>
+          <button type="button" @click="cuando = 'programar'"
+            :class="['flex-1 py-1.5 rounded-lg transition-colors', cuando === 'programar' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+            Programar
+          </button>
+        </div>
+
+        <!-- Programación: a cuál va y qué día arranca -->
+        <div v-if="cuando === 'programar'" class="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+          <div>
+            <p class="text-sm font-semibold text-gray-800 mb-1.5">¿En qué programación?</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="a in abiertas" :key="a.id" type="button" @click="progSel = a.id"
+                :class="['px-2.5 py-1 rounded-full text-xs font-semibold border text-left',
+                  progSel === a.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-gray-300 text-gray-700']">
+                {{ a.titulo }} · {{ a.productos }} prod.
+              </button>
+              <button type="button" @click="progSel = 'nueva'"
+                :class="['px-2.5 py-1 rounded-full text-xs font-semibold border',
+                  progSel === 'nueva' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-gray-300 text-gray-700']">
+                + Nueva
+              </button>
+            </div>
+          </div>
+
+          <!-- Nueva: un día o una semana -->
+          <div v-if="progSel === 'nueva'" class="space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="a in ATAJOS" :key="a.id" type="button" @click="usarAtajo(a)"
+                :class="['px-2.5 py-1 rounded-full text-xs font-semibold border',
+                  atajoActivo(a) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white border-gray-300 text-gray-700']">
+                {{ a.label }}
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="flex bg-white rounded-lg border border-gray-200 p-0.5 text-xs font-semibold">
+                <button type="button" @click="nuevaProg.tipo = 'dia'"
+                  :class="['flex-1 py-1.5 rounded-md', nuevaProg.tipo === 'dia' ? 'bg-gray-100 text-gray-800' : 'text-gray-500']">Un día</button>
+                <button type="button" @click="nuevaProg.tipo = 'semana'"
+                  :class="['flex-1 py-1.5 rounded-md', nuevaProg.tipo === 'semana' ? 'bg-gray-100 text-gray-800' : 'text-gray-500']">Una semana</button>
+              </div>
+              <input v-model="nuevaProg.fecha" type="date" :min="hoyBogota()" aria-label="Fecha de la programación"
+                class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <p v-if="rangoNuevo" class="text-xs text-indigo-800">
+              {{ nuevaProg.tipo === 'dia' ? 'Para el' : 'Semana' }} {{ tituloRango }}
+            </p>
+            <input v-model="nuevaProg.nombre" maxlength="120" placeholder="Nombre (opcional). Ej: Pedido de camas Unicentro"
+              class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <textarea v-model="nuevaProg.notas" rows="2" maxlength="1000" placeholder="Notas para el taller (opcional)"
+              class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm bg-white resize-none focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+
+          <!-- Qué día arranca este producto -->
+          <div v-if="diasDelRango.length > 1">
+            <p class="text-xs font-semibold text-gray-600 mb-1">¿Qué día arranca?</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="d in diasDelRango" :key="d.fecha" type="button" @click="arrancaEl = d.fecha"
+                :class="['px-2.5 py-1 rounded-full text-xs font-semibold border',
+                  arrancaEl === d.fecha ? 'bg-indigo-600 text-white border-indigo-600'
+                    : d.domingo ? 'bg-white border-gray-200 text-gray-400' : 'bg-white border-gray-300 text-gray-700']">
+                {{ d.label }}
+              </button>
+            </div>
+          </div>
+          <AvisoDiaCerrado v-if="arrancaEl" :fecha="arrancaEl" que="Ese día" @usar="f => arrancaEl = f" />
+          <p v-else-if="rango && !diasDelRango.length" class="text-xs text-red-700">Esa programación ya pasó: escoge otra fecha.</p>
+          <p v-if="arrancaEl === hoyBogota()" class="text-xs text-indigo-800">Arranca hoy: entra al taller apenas lo programes.</p>
+
+          <!-- Lo que ya va en esta programación -->
+          <div v-if="yaProgramado.length" class="rounded-lg bg-white border border-indigo-100 px-2.5 py-2">
+            <p class="text-xs font-semibold text-gray-600 mb-1">Ya en esta programación ({{ yaProgramado.length }})</p>
+            <ul class="space-y-0.5">
+              <li v-for="p in yaProgramado" :key="p.id" class="text-xs text-gray-700 flex gap-2">
+                <span class="flex-1 min-w-0 truncate">{{ p.producto }} <span class="text-gray-400">x{{ p.cantidad }}</span></span>
+                <span class="text-gray-500 shrink-0">{{ p.arranca_el ? corto(p.arranca_el) : '' }}</span>
+              </li>
+            </ul>
+          </div>
         </div>
 
         <!-- Modo: catálogo / nuevo -->
@@ -607,14 +868,35 @@ watch(() => props.show, (v) => {
           <p v-if="pasosSel.length" class="text-xs text-blue-600">
             {{ pasosSel.map(p => labelProceso(p.tipo_proceso)).join(' → ') }}
           </p>
+          <p v-else-if="cuando === 'programar'" class="text-xs text-amber-600">Sin pasos: el día que le toca queda pendiente y hay que armárselos desde el tablero.</p>
           <p v-else class="text-xs text-amber-600">Sin pasos: se crea pendiente, sin arrancar el taller.</p>
+        </div>
+
+        <!-- Quién hace cada paso (opcional, ahora o programado) -->
+        <div v-if="pasosSel.length" class="border-t border-gray-100 pt-3">
+          <AsignarPorPaso v-model="asignados" :pasos="pasosSel" :nombre-paso="labelProceso" />
         </div>
 
         <p v-if="error" class="text-xs text-red-600">{{ error }}</p>
 
-        <div class="flex gap-3">
+        <div v-if="cuando === 'programar'" class="space-y-2">
+          <button @click="enviar(true)" :disabled="guardando || !listoParaProducir || !listoParaProgramar"
+            class="w-full bg-white border border-indigo-300 text-indigo-700 rounded-lg py-2.5 text-sm font-semibold hover:bg-indigo-50 disabled:opacity-50">
+            Programar y agregar otro producto
+          </button>
+          <div class="flex gap-3">
+            <button @click="cerrar" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">
+              {{ yaProgramado.length ? 'Terminar' : 'Cancelar' }}
+            </button>
+            <button @click="enviar(false)" :disabled="guardando || !listoParaProducir || !listoParaProgramar"
+              class="flex-1 bg-indigo-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50">
+              {{ guardando ? 'Programando...' : 'Programar' }}
+            </button>
+          </div>
+        </div>
+        <div v-else class="flex gap-3">
           <button @click="cerrar" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
-          <button @click="enviar" :disabled="guardando || !listoParaProducir"
+          <button @click="enviar(false)" :disabled="guardando || !listoParaProducir"
             class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
             {{ guardando ? 'Creando...' : (pasosSel.length ? 'Producir' : 'Crear pendiente') }}
           </button>

@@ -28,6 +28,10 @@ class PlantillasDeGestionTest extends TestCase
             $t->string('rol')->nullable(); $t->boolean('activo')->default(true); $t->timestamp('created_at')->nullable();
         });
         (require base_path('database/migrations/2026_10_22_000001_crear_plantillas_documento.php'))->up();
+        // El nombre de la empresa ya no está en el código (Fase 5): sale de la
+        // tabla `empresas`, donde la migración deja a Decasa.
+        (require base_path('database/migrations/2026_12_27_000001_empresas.php'))->up();
+        \App\Support\CachesDePeticion::olvidarTodo();
     }
 
     private function usuario(string $rol): Usuario

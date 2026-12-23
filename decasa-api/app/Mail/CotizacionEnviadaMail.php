@@ -51,7 +51,7 @@ class CotizacionEnviadaMail extends Mailable
         try {
             $cotizacion    = $this->cargar();
             $firmaVendedor = $this->urlToBase64($cotizacion->vendedor?->firma_url);
-            $logoBase64    = $this->avifToPngBase64(public_path('img/logo.avif'));
+            $logoBase64    = \App\Support\EmpresaActual::logoParaPdf();
 
             $pdf = \App\Support\TextoPdf::vista('pdf.cotizacion', compact('cotizacion', 'firmaVendedor', 'logoBase64'));
             $pdf->setPaper('letter');

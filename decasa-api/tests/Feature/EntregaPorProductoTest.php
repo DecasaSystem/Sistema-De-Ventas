@@ -1564,4 +1564,97 @@ class EntregaPorProductoTest extends TestCase
 
         $this->actingAs($jefa)->patchJson("/api/despacho/entregas/{$parada['id']}/flete", ['flete' => 50000])->assertStatus(422);
     }
+
+    // ── La nota de cada parada ───────────────────────────────────────────────
+
+    public function test_la_nota_viaja_con_su_parada_y_el_conductor_la_lee(): void
+    {
+        $orden     = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa      = $this->despachadora();
+        $conductor = $this->conductor();
+
+        $parada = $this->rutaConLaOrden($jefa, $conductor, $orden, [
+            'lineas' => [['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]],
+            'nota'   => 'Llegar después de las 11',
+        ]);
+        $this->assertSame('Llegar después de las 11', DespachoItem::find($parada['id'])->nota);
+
+        $mias = $this->actingAs($conductor)->getJson('/api/despacho/mis-entregas')->assertOk()->json();
+        $this->assertSame('Llegar después de las 11', $mias[0]['nota']);
+        // El comedor sigue en el taller: hoy no se le cobra el saldo.
+        $this->assertTrue($mias[0]['es_parcial']);
+
+        $this->actingAs($conductor)->getJson("/api/despacho/mis-entregas/{$parada['id']}")
+            ->assertOk()->assertJsonPath('nota', 'Llegar después de las 11');
+
+        // Y sale en la hoja de ruta que se lleva impresa.
+        $despachoId = DespachoItem::find($parada['id'])->despacho_id;
+        $this->actingAs($conductor)->get("/api/despacho/{$despachoId}/hoja-ruta")->assertOk();
+        set_time_limit(0);
+    }
+
+    public function test_al_asignar_directo_cada_orden_se_va_con_su_nota(): void
+    {
+        Schema::create('camiones', function (Blueprint $t) {
+            $t->id(); $t->string('nombre')->nullable(); $t->string('placa')->nullable();
+            $t->unsignedBigInteger('conductor_id')->nullable(); $t->boolean('activo')->default(true);
+        });
+        $orden     = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $conductor = $this->conductor();
+        $conductor->forceFill(['activo' => true])->save();
+        $camion    = DB::table('camiones')->insertGetId(['nombre' => 'Turbo', 'conductor_id' => $conductor->id]);
+
+        $this->actingAs($this->despachadora())->postJson('/api/despacho/asignar', [
+            'camion_id' => $camion, 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
+            'ordenes' => [['orden_id' => $orden->id, 'posicion' => 1, 'nota' => 'Pagó con tarjeta, no cobrar']],
+        ])->assertStatus(201);
+
+        $this->assertSame('Pagó con tarjeta, no cobrar', DespachoItem::where('orden_id', $orden->id)->value('nota'));
+    }
+
+    public function test_cambiar_la_nota_con_la_ruta_enviada_le_avisa_al_conductor(): void
+    {
+        $orden     = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa      = $this->despachadora();
+        $conductor = $this->conductor();
+        $parada    = $this->rutaConLaOrden($jefa, $conductor, $orden);
+        $url       = "/api/despacho/entregas/{$parada['id']}/nota";
+        $avisos    = fn () => DB::table('notificaciones')->where('usuario_id', $conductor->id)->where('titulo', 'like', '%nota%')->count();
+
+        $this->actingAs($jefa)->patchJson($url, ['nota' => '  La señora llega a las 11  '])
+            ->assertOk()->assertJsonPath('nota', 'La señora llega a las 11');
+        $this->assertSame(1, $avisos());
+
+        // Guardar lo mismo no vuelve a avisar.
+        $this->actingAs($jefa)->patchJson($url, ['nota' => 'La señora llega a las 11'])->assertOk();
+        $this->assertSame(1, $avisos());
+
+        // Vacía = quitarla, y también se avisa: si no, sigue esperando hasta las 11.
+        $this->actingAs($jefa)->patchJson($url, ['nota' => ''])->assertOk()->assertJsonPath('nota', null);
+        $this->assertNull(DespachoItem::find($parada['id'])->nota);
+        $this->assertSame(2, $avisos());
+
+        $this->actingAs($jefa)->patchJson($url, ['nota' => str_repeat('a', 501)])->assertStatus(422);
+        // Solo quien maneja Despacho.
+        $this->actingAs($conductor)->patchJson($url, ['nota' => 'x'])->assertStatus(403);
+    }
+
+    public function test_en_borrador_la_nota_no_avisa_y_entregada_ya_no_se_cambia(): void
+    {
+        $orden = $this->venderConFlete($this->vendedora(), relojSeLoLleva: false);
+        $jefa  = $this->despachadora();
+        $ruta  = $this->actingAs($jefa)->postJson('/api/despacho/rutas', [
+            'nombre_ruta' => 'Norte', 'fecha_despacho' => now()->toDateString(), 'aunque_este_cerrado' => true,
+        ])->assertStatus(201)->json();
+        $parada = $this->actingAs($jefa)->postJson("/api/despacho/rutas/{$ruta['id']}/ordenes", ['orden_id' => $orden->id])
+            ->assertStatus(201)->json();
+        $url = "/api/despacho/entregas/{$parada['id']}/nota";
+
+        $antes = DB::table('notificaciones')->count();
+        $this->actingAs($jefa)->patchJson($url, ['nota' => 'Timbrar en la portería'])->assertOk();
+        $this->assertSame($antes, DB::table('notificaciones')->count());
+
+        DespachoItem::whereKey($parada['id'])->update(['estado' => 'entregado']);
+        $this->actingAs($jefa)->patchJson($url, ['nota' => 'Tarde'])->assertStatus(422);
+    }
 }

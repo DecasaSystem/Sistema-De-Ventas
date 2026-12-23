@@ -4,6 +4,7 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -25,6 +26,19 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         \App\Support\CachesDePeticion::olvidarTodo();
+
+        // Las zonas de numeración de Decasa para las pruebas que montan
+        // `tiendas` a mano sin `grupo_secuencia` (Fase 5: en la aplicación ya
+        // no hay nombres de tiendas; ver ZonasDeNumeracion). Es la lista que
+        // estaba en OrdenController y la que usó la migración para llenar la
+        // columna.
+        config([
+            'numeracion.zonas_por_nombre' => [
+                'pereira' => ['Decasa Unicentro Pereira', 'Decasa Circunvalar'],
+                'armenia' => ['Decasa Norte', 'Decasa Vía El Edén', 'Decasa Vía Jardines', 'Bodega Fábrica', 'Tienda Virtual', 'Independientes'],
+            ],
+            'numeracion.zona_por_defecto' => 'armenia',
+        ]);
     }
 
     /**
@@ -89,6 +103,40 @@ abstract class TestCase extends BaseTestCase
      *
      * Se llama desde el `setUp()` de la prueba, después de crear sus tablas.
      */
+    /**
+     * La base como la tiene Decasa: sus textos (anexos, declaración, mensajes), sus
+     * reglas del cotizador y sus listas de fabricación, que desde la Fase 5 viven en
+     * la base y no en el código (migración 2026_12_28_000001). Para las pruebas que
+     * revisan lo que dice el texto de Decasa (la espuma a 6 meses, Armenia…).
+     */
+    protected function conLosTextosDeDecasa(): void
+    {
+        if (! Schema::hasTable('plantillas_documento')) {
+            (require base_path('database/migrations/2026_10_22_000001_crear_plantillas_documento.php'))->up();
+        }
+        if (! Schema::hasTable('configuracion')) {
+            Schema::create('configuracion', function ($t) {
+                $t->string('clave', 100)->primary(); $t->text('valor'); $t->timestamp('updated_at')->nullable();
+            });
+        }
+        if (! Schema::hasTable('empresas')) {
+            Schema::create('empresas', function ($t) {
+                $t->id(); $t->string('nombre', 80); $t->string('nombre_completo', 160)->nullable();
+                $t->string('slug', 60)->unique(); $t->text('descripcion')->nullable(); $t->string('logo')->nullable();
+                $t->boolean('activa')->default(true); $t->timestamps();
+            });
+        }
+        if (! DB::table('empresas')->where('slug', 'decasa')->exists()) {
+            DB::table('empresas')->insert([
+                'nombre' => 'Decasa', 'nombre_completo' => 'Decasa Muebles y Decoración', 'slug' => 'decasa', 'activa' => true,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        (require base_path('database/migrations/2026_12_28_000001_textos_de_decasa_en_la_base.php'))->up();
+        \App\Support\CachesDePeticion::olvidarTodo();
+    }
+
     protected function completarEsquemaDeEntregas(): void
     {
         $agregar = function (string $tabla, string $columna, callable $def) {
@@ -122,6 +170,8 @@ abstract class TestCase extends BaseTestCase
         // Flete de cada viaje extra (2026_12_10_000003).
         $agregar('despacho_items', 'flete',              fn ($t) => $t->decimal('flete', 15, 2)->default(0));
         $agregar('despacho_items', 'flete_cobrado',      fn ($t) => $t->decimal('flete_cobrado', 15, 2)->default(0));
+        // La nota de Despacho por parada (2026_12_26_000001).
+        $agregar('despacho_items', 'nota',               fn ($t) => $t->string('nota', 500)->nullable());
         $agregar('orden_items',    'retapizar',          fn ($t) => $t->boolean('retapizar')->default(false));
         // Declaración de diseños especiales (2026_10_25_000001).
         $agregar('orden_items',    'ficha_especial',     fn ($t) => $t->json('ficha_especial')->nullable());
@@ -161,6 +211,7 @@ abstract class TestCase extends BaseTestCase
                 $t->string('observaciones_entrega')->nullable(); $t->string('foto_novedad_url')->nullable();
                 $t->string('firma_omitida_motivo')->nullable(); $t->timestamp('entregado_at')->nullable();
                 $t->decimal('flete', 15, 2)->default(0); $t->decimal('flete_cobrado', 15, 2)->default(0);
+                $t->string('nota', 500)->nullable();
             });
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('inventario_movimientos')) {

@@ -162,6 +162,9 @@ class CatalogoVisualTest extends TestCase
             return $id;
         };
         $consultasDe = function (string $url, bool $conSesion = false) use ($jefe) {
+            // Cada medición como una petición nueva en producción: sin lo que
+            // quedó recordado de la anterior (la empresa, el esquema…).
+            \App\Support\CachesDePeticion::olvidarTodo();
             $n = 0;
             \Illuminate\Support\Facades\DB::listen(function () use (&$n) { $n++; });
             $conSesion ? $this->actingAs($jefe)->getJson($url)->assertOk() : $this->getJson($url)->assertOk();

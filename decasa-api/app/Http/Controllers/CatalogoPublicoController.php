@@ -67,6 +67,7 @@ class CatalogoPublicoController extends Controller
         }
 
         return response()->json([
+            'empresa'   => \App\Support\EmpresaActual::paraLaApp(),
             // El nombre bonito sale del propio dato, no de una lista aparte.
             'seccion'   => self::titulo($deLaSeccion->first()->categoria),
             'productos' => $deLaSeccion->map(fn (Producto $p) => [
@@ -96,6 +97,7 @@ class CatalogoPublicoController extends Controller
         Catalogo::precargarPortadas($catalogos);
 
         return response()->json([
+            'empresa'   => \App\Support\EmpresaActual::paraLaApp(),
             'catalogos' => $catalogos->map(fn (Catalogo $c) => [
                 'nombre'      => $c->nombre,
                 'slug'        => $c->slug,
@@ -140,6 +142,7 @@ class CatalogoPublicoController extends Controller
         }
 
         return response()->json([
+            'empresa'     => \App\Support\EmpresaActual::paraLaApp(),
             'nombre'      => $catalogo->nombre,
             'slug'        => $catalogo->slug,
             'descripcion' => $catalogo->descripcion,

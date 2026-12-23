@@ -10,7 +10,6 @@ import { useVisitasStore } from '@/stores/visitas'
 import { useNotificacionesStore } from '@/stores/notificaciones'
 import { useModulosStore } from '@/stores/modulos'
 import RedesHerramientas from '@/components/RedesHerramientas.vue'
-import IndicadoresInicio from '@/components/inicio/IndicadoresInicio.vue'
 import {
   PlusIcon,
   ClipboardDocumentListIcon,
@@ -174,8 +173,9 @@ const accesosAdmin = computed(() => modulos.soloVisibles([
       <UserCircleIcon class="w-8 h-8 absolute top-4 right-4 opacity-80" />
     </div>
 
-    <!-- Los números de lo que hace cada uno (IndicadoresInicio en el servidor). -->
-    <IndicadoresInicio />
+    <!-- Los números ya no van aquí (usuario, 2026-12-23: "eso va en reportes"):
+         lo de la tienda y lo general en Reportes → Tablero; lo de cada vendedor
+         en sus estadísticas. El Inicio es solo de accesos. -->
 
     <div class="grid grid-cols-2 gap-3">
       <button

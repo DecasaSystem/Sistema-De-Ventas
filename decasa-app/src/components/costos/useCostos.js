@@ -11,8 +11,9 @@ import { getCostos, getTiposManoObra } from '@/api/configuracion'
 const salarios       = ref([])
 const procesos       = ref([])
 const factorVenta    = ref(2)
-// Lo general del costo (Tarifas): desperdicio, indirectos, factor de restauración e historial
-const ajustesCostos  = ref({ pct_desperdicio: 0, pct_indirectos: 0, factor_venta_restauracion: 1.8, historial_tarifas: [] })
+// Lo general del costo (Tarifas): desperdicio, indirectos, factor de restauración, historial
+// y las reglas del negocio que respeta el cotizador de IA
+const ajustesCostos  = ref({ pct_desperdicio: 0, pct_indirectos: 0, factor_venta_restauracion: 1.8, historial_tarifas: [], reglas_cotizador: '' })
 const tarifasCargadas = ref(false)
 const cargandoTarifas = ref(false)
 
@@ -36,6 +37,7 @@ async function cargarTarifas(forzar = false) {
       pct_indirectos:            Number(data.pct_indirectos) || 0,
       factor_venta_restauracion: Number(data.factor_venta_restauracion) || 1.8,
       historial_tarifas:         data.historial_tarifas ?? [],
+      reglas_cotizador:          data.reglas_cotizador ?? '',
     }
     tarifasCargadas.value = true
   } finally {

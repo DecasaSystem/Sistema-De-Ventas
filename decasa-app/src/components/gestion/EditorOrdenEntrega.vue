@@ -43,7 +43,7 @@ watch(f, () => {
 }, { deep: true })
 
 // Lo que se ve en el dibujo en lugar de {referencia}, {cliente}...
-const EJEMPLO = { referencia: 'A-1520', cliente: 'Ana Ruiz', tienda: 'Decasa Norte', asesor: 'Laura Gómez' }
+const EJEMPLO = { referencia: 'A-1520', cliente: 'Ana Ruiz', tienda: 'Tienda Centro', asesor: 'Laura Gómez' }
 const conEjemplo = (t) => t.replace(/\{(referencia|cliente|tienda|asesor)\}/g, (_, k) => EJEMPLO[k])
 
 const areaCondiciones = ref(null)

@@ -211,4 +211,63 @@ class CierreDeCajaTest extends TestCase
         $jefa = Usuario::where('rol', 'supervisor')->first();
         $this->actingAs($jefa)->deleteJson('/api/caja/movimiento/' . $mov->id, ['motivo' => 'x'])->assertStatus(422);
     }
+    public function test_al_volverse_independiente_lo_que_cobro_antes_se_queda_en_la_tienda(): void
+    {
+        (require database_path('migrations/2026_12_25_000004_independiente_desde_en_usuarios.php'))->up();
+        \App\Support\Esquema::olvidar();
+        $jefa  = Usuario::create(['nombre' => 'Daniela', 'email' => 'd@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+        $paola = $this->vendedora();
+
+        $this->travel(-10)->days();
+        Pago::create(['orden_id' => 1, 'vendedor_id' => $paola->id, 'tienda_id' => 1, 'tipo' => 'abono', 'monto' => 300000, 'metodo' => 'efectivo']);
+        $this->travelBack();
+
+        // Se vuelve independiente: desde hoy su efectivo va a su caja propia.
+        $paola->update(['independiente' => true]);
+        $this->assertNotNull($paola->fresh()->independiente_desde);
+        $this->travel(1)->minutes();
+        Pago::create(['orden_id' => 1, 'vendedor_id' => $paola->id, 'tienda_id' => 1, 'tipo' => 'abono', 'monto' => 100000, 'metodo' => 'efectivo']);
+
+        $this->actingAs($jefa)->getJson('/api/caja/balance?tienda_id=1')->assertJsonPath('balance', 300000);
+        $this->actingAs($paola)->getJson('/api/caja/balance')->assertJsonPath('balance', 100000);
+        $this->actingAs($paola)->getJson('/api/caja/movimientos')->assertJsonCount(1);
+
+        // Quien ya era independiente antes de esto (sin fecha) sigue como siempre.
+        DB::table('usuarios')->where('id', $paola->id)->update(['independiente_desde' => null]);
+        $this->actingAs($jefa)->getJson('/api/caja/balance?tienda_id=1')->assertJsonPath('balance', 0);
+        $this->actingAs($paola)->getJson('/api/caja/balance')->assertJsonPath('balance', 400000);
+    }
+
+    public function test_la_lista_de_movimientos_se_filtra_por_dias(): void
+    {
+        $paola = $this->vendedora();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 15:00:00'));
+        $this->efectivo(100000);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 15:00:00'));
+        $this->efectivo(200000);
+        // Las 8 p. m. del 10 en Colombia ya es el 11 en UTC: sigue siendo del 10.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-11 01:00:00'));
+        $this->efectivo(50000);
+
+        $this->actingAs($paola)->getJson('/api/caja/movimientos')->assertJsonCount(3);
+        $this->actingAs($paola)->getJson('/api/caja/movimientos?desde=2026-12-10&hasta=2026-12-10')->assertJsonCount(2);
+        $this->actingAs($paola)->getJson('/api/caja/movimientos?desde=2026-12-02&hasta=2026-12-01')->assertStatus(422);
+    }
+
+    public function test_una_caja_abierta_de_otro_dia_avisa_a_quien_la_abrio(): void
+    {
+        $paola = $this->vendedora();
+        $this->travel(-1)->days();
+        $this->actingAs($paola)->postJson('/api/caja/abrir', ['base' => 0])->assertCreated();
+        $this->travelBack();
+
+        $this->artisan('caja:avisar-abiertas')->assertSuccessful();
+        $this->assertSame(1, DB::table('notificaciones')->where('tipo', 'caja_abierta')->where('usuario_id', $paola->id)->count());
+
+        // Cerrada, ya no avisa.
+        $this->actingAs($paola)->postJson('/api/caja/cerrar', ['contado' => 0])->assertOk();
+        DB::table('notificaciones')->delete();
+        $this->artisan('caja:avisar-abiertas')->assertSuccessful();
+        $this->assertSame(0, DB::table('notificaciones')->where('tipo', 'caja_abierta')->count());
+    }
 }

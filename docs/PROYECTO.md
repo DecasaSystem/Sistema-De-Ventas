@@ -266,6 +266,14 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
   `?chat=<mensaje>` y baja hasta el chat. Las notas automáticas (cancelar, garantías,
   devoluciones, firma…) entran solo por `OrdenMensaje::delSistema` (`es_sistema`): salen en
   vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
+- **Fecha de entrega en la tarjeta** (usuario, 2026-12-23): en la lista, lo que está en espera o
+  atrasado dice cuándo se entrega (`fecha_entrega`, `Orden::fechaEntregaDeLaTarjeta`): la del
+  detalle, "Entrega por definir" si falta ponerla y, en las atrasadas, "Era para el…" con la más
+  vieja de lo que se quedó debiendo. Un separado no muestra nada (ya lo dice su chip).
+  El botón **Fecha de entrega** (antes "Por entregar") ordena por esa misma fecha, "Las más
+  próximas" o "Las más lejanas" (`?orden=entrega&sentido=lejanas`, `scopePorFechaDeEntrega`); las
+  sin fecha, al final. Muestra lo que está en espera y lo atrasado (`scopeEsperaOAtrasadas`); con un
+  estado escogido o una búsqueda, ordena eso.
 - **Visibilidad:** `Orden::scopeVisiblesPara` / `laPuedeVer` / `laPuedeCobrar` /
   `laPuedeEditar` (ver `MEMORY.md` §2). Ver no es tocar (2026-12-18): cobrar, editar y cambiar
   estado sin ser supervisor es solo en las suyas o, si es vendedor, las de su tienda
@@ -364,11 +372,19 @@ con `POST /api/precios/cotizar` (`PrecioController`; quien tiene Nueva orden, Co
 producción ni comisión, no gastan consecutivo (usan COT-N), cliente opcional.
 Estados propios (`cotizacion_estado`: `abierta, enviada, convertida, perdida`), validez
 (`esta_vencida` se calcula), envío por correo, PDF, conversión a orden.
-Job diario avisa las que van a vencer.
+Job diario avisa las que van a vencer y, al día siguiente de vencer, le pide al vendedor decir si se
+perdió. **Motivo de pérdida** (embudo, 2026-12-23): al marcarla perdida se escoge uno de la lista de
+Gestión → Ajustes (`ordenes.motivo_perdida_lista`, obligatorio; `perdida_at` dice cuándo) y el texto
+libre de antes queda como detalle (`motivo_perdida`). Reportes → Tablero los junta.
 
 ### 6.3 Clientes
 `ClienteController`: CRUD, verificación de duplicados, exportar a Excel,
-órdenes del cliente. Borrar solo supervisor.
+órdenes del cliente. Borrar solo supervisor. **Cómo nos conoció** (`clientes.origen`, embudo,
+2026-12-23): obligatorio al crear un cliente nuevo en Nueva orden y en Clientes (`OrigenCliente.vue`;
+el servidor no lo exige, para no frenar una app vieja). La lista sale de Gestión → Ajustes
+(`origenes_cliente`, `AjustesSistema::lista`); los clientes de antes quedan sin dato. El que se crea
+desde Clientes → Redes trae el origen del canal, y Nueva orden abierta desde "Armar orden" de Redes lo
+trae puesto y guarda de qué chat salió la venta (`ordenes.conversacion_wa_id`, solo si el chat existe).
 
 **¿Ya existe?** (2026-12-15): `GET /clientes/verificar-duplicado` → `Services/ClientesRepetidos`
 (única regla de qué cuenta como repetido: misma cédula/NIT, teléfono o correo aunque estén
@@ -452,6 +468,32 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     entregas" → Recibir (`POST /caja/recibir-efectivo`): entra como ingreso a su caja y queda una fila en
     `efectivo_entregas_recibido`. Ese ingreso no se anula. La persona ve lo que lleva en Mis entregas
     (`GET /mi-efectivo-de-entregas`).
+  - **El efectivo de quien se vuelve independiente se queda en su tienda** (usuario, 2026-12-22).
+    `usuarios.independiente_desde` se pone solo al marcarlo (`Usuario::booted`) y se borra al
+    desmarcarlo: solo lo cobrado **desde ese momento** va a su caja propia. Null = "desde siempre" (los
+    independientes de antes no cambian). Lo usan `CajaController::esDeCajaPropia` y `CajaBitacora::cajaDe`.
+  - **Filtro de días** en la lista (`GET /caja/movimientos?desde=&hasta=`, hasta 1.000 renglones; sin
+    días, los últimos 60 como antes) y **aviso de caja abierta**: `caja:avisar-abiertas` a las 8:00 (días
+    que se abre) avisa a los supervisores y a quien la abrió si una sesión de otro día sigue abierta
+    (`caja_abierta`, grupo "Cambios de plata").
+- **Conciliación bancaria** (usuario, 2026-12-22; Finanzas → Conciliación y Facturación electrónica →
+  Conciliación; la usa quien tiene Finanzas o facturación, `conciliacion.usar`). `ConciliacionController`,
+  `Services/Conciliacion/LeerExtracto` y `CruzarExtracto`, tablas `cuentas_bancarias`,
+  `extractos_bancarios`, `extracto_lineas` y `pagos.cuenta_bancaria_id`.
+  - **Cuentas:** se crean en la pantalla (nombre, tipo banco/datáfono/billetera, últimos dígitos, si
+    recibe transferencias y/o tarjeta). Se cambian cuando cambien.
+  - **Registrar pago** pregunta a qué cuenta entró solo si hay más de una para ese medio
+    (`CuentaDelPago.vue`); con una sola se pone sola (`Pago::creating`). El efectivo nunca lleva cuenta.
+  - **Subir el extracto** (Excel o CSV de cualquier banco): se escogen las columnas (fecha, descripción,
+    referencia, valor o crédito/débito) y quedan recordadas por cuenta. El CSV se lee a mano (el lector de
+    PhpSpreadsheet tomaba "99.000" como 99). Solo se guardan las **entradas**; un renglón repetido de un
+    extracto que se cruza con otro no se guarda dos veces (huella).
+  - **Cruce:** cada entrada busca pagos del mismo valor (± $0,5) de 4 días antes a 2 después, sin
+    traslados de saldo y sin cuenta o con esa misma cuenta. Uno solo → cruzado solo; varios → se sugiere
+    el más cercano y se confirma; ninguno → "Buscar el pago" (por orden o cliente) o "No es de ventas"
+    (con nota). Al cruzar, el pago queda con esa cuenta.
+  - **"No aparecen en el banco":** pagos por transferencia/tarjeta de los días que ya cubre algún
+    extracto de esa cuenta (menos los 2 últimos) que no se cruzaron con nada.
 - **Pasar el saldo a favor a otra orden del mismo cliente** (usuario, 2026-12-22, supervisor,
   `saldo_a_favor.aplicar`). En el detalle de la orden, junto a "Devolver plata": "Pasar a otra orden"
   (`GET /ordenes/{id}/saldo-a-favor/destinos`, `POST /ordenes/{id}/aplicar-saldo`). Son **dos pagos
@@ -483,8 +525,18 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     (botón "Usar 2,5 %"). Las ventas de independientes son ingresos de Decasa.
   - **Pagos:** cada abono lo digita el contador en Alegra como anticipo; "Tomar → Marcar facturado"
     del detalle de la orden = **recibo digitado**, no factura. "Registrar pagos" en Alegra viene
-    apagado. El cruce de anticipos y las notas crédito se hacen a mano en Alegra (la orden que
-    cambió de plata después de facturar sale en "Diferencias").
+    apagado: prendido, al facturar manda cada pago como recibo contra la factura (con su cuenta de
+    Ajustes). Mandar cada abono al entrar no se hizo: la API de Alegra no documenta cómo cruzar después un
+    anticipo con la factura. El cruce de anticipos sigue a mano en Alegra.
+  - **Notas crédito desde el sistema** (usuario, 2026-12-22: "el facturador, desde Diferencias";
+    `Services/Facturacion/HacerNotaCredito`, tabla `notas_credito_electronicas`, `NotaCreditoFactura.vue`).
+    La factura de una orden que se canceló o bajó de valor ofrece "Hacer nota crédito": cancelada → **anular**
+    con las mismas líneas de la factura; bajó → **devolución** por la diferencia, en una línea con el motivo
+    (IVA como en la factura). El facturador puede cambiar el tipo (rebaja, otro) y el valor (hasta lo que
+    falta de la factura). Sigue el modo de las facturas (borrador o DIAN) y la numeración de notas de Ajustes.
+    Hecha, la diferencia queda resuelta por lo que cubre. Sin respuesta de Alegra queda "incierta" y no deja
+    hacer otra (marca `[DECASA-NC-id]` para buscarla allá). Una diferencia hecha a mano en Alegra se sigue
+    anotando como antes.
   - **Nunca dos facturas de lo mismo** (Alegra no tiene idempotencia): `facturas_electronicas.clave`
     única tomada con `lockForUpdate`; la marca `[DECASA-ORDEN-ID]` en las observaciones permite
     adoptar una factura "incierta" si Alegra no respondió; un rechazo de la DIAN deja un borrador que
@@ -826,6 +878,49 @@ descontar).
   Si el vendedor promete antes, al crear la orden se le pide confirmar y la orden guarda
   `ordenes.fecha_taller_sugerida` con una nota del sistema en su chat; el detalle lo dice debajo
   de la fecha prometida. Solo avisa: no frena la venta.
+- **Filtro por paso** (usuario, 2026-12-23, sin migración): debajo del buscador de Producción,
+  un botón por paso del taller con cuántas piezas están ahí ahora (más "Todos" y "Sin
+  arrancar"). Al escoger uno: **Están ahí ahora** (su paso en proceso es ese) o **Le llegan
+  después** (todavía lo tienen pendiente). Los pasos, sus nombres, colores y orden salen de
+  Procesos (se buscan por la clave, que no cambia al renombrar); uno apagado solo sale si
+  tiene piezas. Cuenta solo lo que sigue en el taller, con la misma regla de Carga de trabajo
+  (`Produccion::scopeEnElTaller` / `scopeEnElPaso`), así los números coinciden; Carga de
+  trabajo lleva a Producción con el paso puesto ("Ver en Producción", "Le llegan").
+  `GET /produccion?paso=clave&paso_modo=ahora|despues` (o `paso=sin_arrancar`) y
+  `GET /produccion/por-paso?tienda_id=` (los conteos). De paso, el buscador ya encuentra
+  las piezas para la Reserva por el nombre del producto (antes solo buscaba en la orden).
+- **Programación de producción** (usuario, 2026-12-23; migración
+  `2026_12_26_000001_programacion_de_produccion`, solo agrega: tabla `programaciones_produccion`
+  y en `produccion` las columnas `programacion_id`, `programada_para` y `plan` JSON). Producir
+  tiene dos modos: **Producir ya** (lo de siempre) y **Programar**: el mismo formulario
+  (catálogo o producto nuevo, cantidad, tela, pasos) dentro de una programación de **un día o
+  una semana** (lunes a sábado), con nombre y notas opcionales y el día en que arranca cada
+  producto. "Programar y agregar otro producto" deja la programación escogida para seguir
+  llenándola. En los dos modos se puede decir **quién hace cada paso** (`AsignarPorPaso.vue`,
+  `asignados = {paso: [ids]}`, opcional): al arrancar quedan apuntados como participantes y a
+  cada uno le llega `produccion_programada` (grupo Producción).
+  - La pieza se crea de una vez (`pendiente`, sin pasos), así la **tela y los materiales se
+    apartan desde que se programa**; los pasos y la gente esperan en `produccion.plan`.
+    `Produccion::esperaSuDia()` la distingue de una pendiente normal.
+  - **Arranca sola** el día que le toca: tarea `produccion:arrancar-programadas` cada hora de
+    6 a. m. a 6 p. m. (Bogotá), que hace lo mismo que mandarla al taller a mano (pasos,
+    gente, aviso a los trabajadores) y manda a los supervisores un solo aviso por programación.
+    "Arrancar ya" (una pieza o toda la programación) la adelanta. Un día que no se abre
+    (`CalendarioNegocio`) pide "¿Programarlo igual?".
+  - Producción → **Programación** (`ProgramacionTaller.vue`): semana a semana, cada
+    programación con sus productos por día, en qué va cada uno (programada / en el taller /
+    terminada), pasos y quién; **aviso si no alcanza el taller** (lo programado por paso
+    contra `PlantillasTaller::capacidad` en los días abiertos; solo avisa); cambiar el día o
+    la gente de lo que espera, cambiar nombre y fechas (lo que espera se corre igual),
+    "Quitar lo que espera" (lo cancela y suelta la tela) e **Imprimir hoja** para el taller
+    (`GET /produccion/programaciones/{id}/pdf`, sin plata).
+  - En el tablero la pieza dice "Programada: arranca el …"; Carga de trabajo la cuenta en
+    "Sin arrancar" con su día y sin días de espera.
+  - Rutas: `GET/PATCH/DELETE /produccion/programaciones[/{id}]`, `POST …/{id}/arrancar`,
+    `POST /produccion/{id}/arrancar-programada`, `PATCH /produccion/{id}/programa`. Programa y
+    cambia quien maneja Producción (`gestiona_produccion`, lo mismo que Producir); la mira quien
+    ve Producción. Regla en `Services/Produccion/ProgramacionDelTaller`; pruebas en
+    `ProgramacionProduccionTest`.
 
 ### 6.8b Carga de trabajo (órdenes + taller)
 `CargaTrabajoController` (`GET /api/carga-trabajo?tienda_id=`), `Services/CargaDeTrabajo`,
@@ -863,6 +958,18 @@ Pedido del dueño (2026-10-28): "saber cuánto trabajo tenemos y vamos a tener".
 
 - **Rutas**: el supervisor (o quien tenga `acceso_despacho`) arma rutas
   (borrador → enviada), asigna conductor y camión, reordena paradas, imprime hoja de ruta.
+- **Nota por parada** (`despacho_items.nota`, hasta 500 caracteres): "llega después de las 11",
+  "timbrar en la portería". Se escribe al marcar la orden en la cola, al agregarla a una ruta, en la
+  parada (borrador) o con la ruta ya enviada (`PATCH /despacho/entregas/{id}/nota`, solo quien tiene
+  Despacho y mientras no se haya entregado); si la ruta ya salió del borrador, al conductor le llega
+  aviso al cambiarla o quitarla. Es de ese viaje: la siguiente entrega de la orden empieza en blanco,
+  y quitar la parada o borrar la ruta la pierde (la pantalla lo pregunta o lo advierte). El conductor
+  la ve en la tarjeta (aun sin iniciar la ruta) y en el detalle, y sale en la **hoja de ruta**; no en
+  la orden de entrega ni en el acta, que son del cliente. No confundir con `instrucciones` (toda la
+  ruta) ni con `ordenes.notas` (de la venta, sale en los papeles del cliente).
+- **Lo que se cobra en la parada**: el servidor manda `es_parcial` (`DespachoItem::lineasCubren`;
+  contar productos no sirve en el segundo viaje) y los totales de la ruta no suman las parciales. Si no
+  debe nada, el conductor ve "✓ Pagada · tarjeta" (`formas_pago`), sin que nadie lo anote.
 - **Conductor** (`MisEntregasView`): inicia la ruta, registra pago, fotos, acta
   firmada, devoluciones, y entrega.
 - **Entrega directa** (`acceso_entregas`): el vendedor entrega sin ruta
@@ -1616,6 +1723,21 @@ producciones, bonificaciones), `NominaLiquidador`, `CicloNomina`. Bajo `acceso_n
   el paso al cerrarlo es **opcional** por ahora (usuario, 2026-11-27): un paso cerrado
   sin nadie no sale en la hoja de nadie. Lo que queda: `docs/PLAN.md` §3.
 
+- **Nómina profesional, primer paso** (usuario, 2026-12-22: "como los ERP profesionales"):
+  - **Desprendible** de cada pago (Historial → "Desprendible", `GET /nomina/pagos/{id}/desprendible`,
+    `Services/Nomina/Desprendible`, PDF `pdf/desprendible_nomina`): devengado y deducciones leídos de lo
+    congelado en el pago, neto, adelantos y lo entregado, con firmas. Si un pago viejo no cuadra, la
+    diferencia sale como "Ajuste de redondeo": el papel nunca dice otra cifra que el pago. En el celular se
+    comparte (WhatsApp, correo) o se descarga (`utils/compartirPdf.js`).
+  - **Certificado laboral** (Gente → "Certificado", `GET /nomina/empleados/{id}/certificado`): con o sin
+    salario (en número y en letras, `NumeroEnLetras`), dirigido a quien se escriba; "labora" o "laboró"
+    según el retiro. El salario mensual = valor del día × 30.
+  - **Ficha completa** (editar en Gente): hasta cuándo va el contrato (si no es indefinido), EPS, fondo de
+    pensión, caja de compensación, ARL, banco, tipo y número de cuenta (columnas `usuarios.nomina_*`). El
+    desprendible muestra la cuenta cortada (··últimos 4).
+  - Falta (`docs/PLAN.md`): nómina electrónica DIAN y archivo PILA (dependen del proveedor y del operador
+    que diga el contador), aviso de contratos por vencer.
+
 ### 6.14 Encargos (herramientas a cargo)
 `EncargoController`, `RevisionEncargos`. Qué herramientas/equipos tiene cada
 trabajador, revistas periódicas (no se editan), lo dañado/perdido y su descuento.
@@ -1842,23 +1964,48 @@ Tiendas, cobrado y flujo de caja de Finanzas, asistente) va
 `Orden::ESTADOS_FUERA_DE_LO_COBRADO`: el anticipo de una cancelada cuenta el día
 que entró y la devolución (pago negativo `reembolso`) resta el día que sale.
 
-**Números del Inicio** (2026-12-22, auditoría ERP §4.16). `GET /api/inicio/indicadores`
-(`InicioController` → `Services/IndicadoresInicio`) y `components/inicio/IndicadoresInicio.vue`
-encima de los accesos. Solo lee. Cada número sale de la cuenta de su módulo, no de una propia:
-vendido como Estadísticas (sin canceladas ni flete), cobrado como Reportes → Ventas (por fecha del
-pago, con las canceladas), por cobrar con `Cartera::de`, atrasadas con `Orden::atrasadas` +
-`visiblesPara`, la meta con `ComisionController::avanceDeMetas` (lo del 50 % pagado; se guarda 5
-minutos en caché porque es la cuenta de Bonificaciones) y las cotizaciones por vencer con la regla del
-aviso diario (3 días). Secciones por permisos, no por rol:
-- **El negocio** (vendido, cobrado, por cobrar, atrasadas) y **Metas del mes** de todas las tiendas:
-  quien ve Reportes (`reportes.ver`).
-- **Lo tuyo**: quien vende (Nueva orden o Cotizaciones). Sus cotizaciones por vencer; si no ve
-  Reportes, además la meta de su tienda, atrasadas, para entregar esta semana y por cobrar (lo de su
-  tienda, como Cartera).
-- **Taller** (`produccion.ver`): piezas atrasadas, sin arrancar y el paso con más piezas ahora.
-- **Despacho** (`acceso_despacho`): listas para entregar, rutas de hoy y devoluciones sin decidir.
-"Ocultar números" los esconde en ese aparato (`localStorage`). Tests en `IndicadoresInicioTest`.
-Un número nuevo del Inicio sale de la cuenta que ya tiene su módulo; si no hay, primero se hace ahí.
+**Reportes → Tablero** (2026-12-23). Los números del negocio en una pantalla, primera pestaña de
+Reportes. Nacieron en el Inicio (2026-12-22) y el usuario los pasó aquí: "eso va en reportes", y "los
+vendedores no pueden ver el total de la tienda". `GET /api/reportes/tablero` (`permiso:acceso_reportes`,
+`InicioController::tablero` → `Services/TableroDireccion`) y `components/reportes/TableroReportes.vue`.
+Solo lee, y cada número sale de la cuenta de su módulo: vendido como Estadísticas (sin canceladas ni
+flete), cobrado como Reportes → Ventas (por fecha del pago, con las canceladas), por cobrar con
+`Cartera::de`, atrasadas con `Orden::atrasadas` + `visiblesPara`, la meta con
+`ComisionController::avanceDeMetas` (lo del 50 % pagado; 5 minutos en caché). Secciones:
+- **El negocio**: vendido y cobrado del mes (y de hoy), por cobrar, órdenes atrasadas.
+- **Metas del mes** de todas las tiendas.
+- **Cotizaciones y clientes** (embudo): lo cotizado en el mes y qué pasó (ganadas, perdidas, abiertas);
+  "se cierran" = ganadas ÷ (ganadas + perdidas + vencidas sin respuesta); por qué se pierden (90 días,
+  `motivo_perdida_lista`); clientes nuevos del mes por origen; lo vendido desde un chat de Elena.
+- **Taller**: piezas atrasadas, sin arrancar y el paso con más piezas ahora (cuello de botella).
+- **Entregas**: listas para entregar, rutas de hoy, devoluciones sin decidir y "entregado a tiempo"
+  (lo entregado en 30 días, `entrega_lineas`, contra la fecha prometida de cada producto, en hora de Bogotá).
+- **Inventario y garantías**: cuántos productos hacen el 80 % de lo vendido en 90 días (ABC), productos
+  con unidades en tiendas abiertas sin venderse en 90 días (y cuántos en 180), garantías de 90 días y el
+  producto que más tuvo.
+Cada tarjeta trae `ayuda` (cómo se calcula) del diccionario `TableroDireccion::AYUDA`; la pantalla la
+abre con "?". **Un número nuevo lleva su ayuda** (`TableroDireccionTest` lo revisa) y sale de la cuenta
+que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (para la app vieja).
+
+**Mis estadísticas sin el total de la tienda** (2026-12-23). `GET /stats/vendedores/me` trae
+`pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
+atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Quien no ve Reportes
+recibe la meta de su tienda **solo en %** (`meta`, `total_tienda` y `sin_mitad` en null, `solo_pct`) y
+`/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
+viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
+
+**Resumen por correo** (2026-12-23). `reportes:resumen-correo semana` los lunes 7:00 (lunes a domingo de
+la semana pasada) y `reportes:resumen-correo mes` el día 1 a las 7:05 (mes anterior), con lo vendido y
+cobrado contra el periodo anterior y el Tablero de ese día (`ResumenNegocioMail`,
+`emails/resumen_negocio`). Lo reciben los escogidos en Reportes → Tablero → "Resumen por correo"
+(`configuracion.reporte_correo_destinatarios`; lo cambia un supervisor) que sigan viendo Reportes y
+tengan correo. Con Reportes apagado en Gestión → Módulos no sale.
+
+**Vistas para BI** (2026-12-23, migración `2026_12_26_000002_vistas_para_bi`, solo MySQL): `bi_ventas`,
+`bi_items`, `bi_pagos`, `bi_cotizaciones`, `bi_inventario`, `bi_produccion`, con la fecha en hora de
+Bogotá, los nombres ya cruzados y sin datos personales del cliente. Para conectar Metabase o Looker
+Studio: crear en Aiven un usuario con `SELECT` solo sobre esas vistas (`GRANT SELECT ON defaultdb.bi_ventas
+TO 'bi'@'%'`, una por vista). En "vendido" se filtra `cancelada = 0`; en lo cobrado, no (como Reportes).
 
 ### 6.18b Finanzas
 `FinanzasController`, `GastoController`, `GastoRecurrenteController`,
@@ -2027,6 +2174,124 @@ mismo editor (`EditorCampos.vue`) sirve para todas:
 - La app los lee de `GET /textos-del-negocio` (cualquiera con sesión, sin plata) con
   `utils/textosNegocio.js` (`useTextosNegocio`, `rellenar`; fábrica de respaldo copiada
   de `EsquemasPlantillas`: si cambia allá, cambiarla aquí).
+
+### 6.20 Empresas: SODEGE para varias empresas (Fase 5)
+
+**SODEGE es el programa; Decasa es la empresa 1** (usuario, 2026-12-23: "quiero que usen SODEGE y
+venderlo o alquilarlo a varias empresas… no tiene que haber datos predeterminados en el código de una
+empresa en particular"). El camino es **una sola instalación y una sola base** para todas (como Trello),
+con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `docs/PLAN.md`, Fase 5.
+
+**Paso 1, la empresa como dato (2026-12-23)** — migración `2026_12_27_000001_empresas`, solo agrega:
+- Tabla `empresas` (`Models\Empresa`): `nombre`, `nombre_completo`, `slug`, `descripcion` (a qué se
+  dedica: lo lee el asistente de IA), `logo` (ruta dentro de `public/` o enlace https) y `activa`. La
+  migración deja a Decasa como la 1 con lo que el código traía escrito (o con lo guardado en
+  Gestión → Documentos → Datos de la empresa), logo `img/logo.avif`.
+- `usuarios.empresa_id` y `tiendas.empresa_id`, todos en la 1. Lo nuevo la recibe solo
+  (`Models\Concerns\DeLaEmpresa`: la de quien lo crea o, sin sesión, la primera). `empresa_id` no
+  está en `$fillable`: no se escoge desde afuera. **Todavía no filtra consultas** (ver PLAN).
+- `Support\EmpresaActual`: con sesión, la empresa de la persona; sin sesión (catálogo público, firma,
+  tareas de la noche) la primera activa. `nombre()`, `nombreCompleto()`, `descripcion()`,
+  `sinNombreDeEmpresa('Decasa Norte')` → "Norte", `logoParaPdf()` (data URI para DomPDF, recordado
+  por petición), `paraLaApp(?empresaId)`. Sin la tabla, un nombre neutro (`SIN_NOMBRE` = "Mi empresa").
+  Se olvida en `CachesDePeticion`.
+- **Lo que salía con "Decasa" escrito en el código ahora sale de la empresa:** la fábrica de "Datos
+  de la empresa" (`EsquemasPlantillas`), el pie de la orden de entrega, el título y la pregunta del
+  anexo de garantías (`AnexoGarantiaTexto::titulo()`, ya no la constante `TITULO`), el logo de los 11
+  PDF y correos que lo pintan, el nombre en la hoja de ruta y el surtido, el asistente de IA ("Eres el
+  asistente de negocios de {empresa} ({a qué se dedica})"; los ejemplos de tiendas con y sin meta
+  quedaron sin nombres) y el cotizador de costos (`BomBuilder`). Para Decasa todo dice lo mismo.
+- Guardar "Datos de la empresa" en Gestión → Documentos pone al día también `empresas.nombre` y
+  `nombre_completo` (`PlantillasDocumento::guardar`): un solo nombre.
+- `/auth/me` y el login mandan `empresa` (`id`, `nombre`, `nombre_completo`, `logo_url`). Las páginas
+  públicas también: el catálogo (`/catalogo/:seccion`, `/c`, `/c/:slug`) y la firma del cliente (la
+  empresa de quien mandó el enlace).
+- En la app: `utils/textosNegocio.js` toma el nombre de la sesión guardada mientras cargan los textos
+  y trae `nombreEmpresa()` y `sinNombreEmpresa(tienda)` (las etiquetas cortas de tienda de Inventario,
+  Promociones, Finanzas y los Excel de Bonificaciones ya no quitan "Decasa " a mano). Asistente,
+  mensaje de la orden de compra y de la cotización, catálogo público (encabezado "Decasa · Muebles y
+  Decoración": antes decía solo "Muebles"), portada de catálogos y firma del anexo usan la empresa.
+  Lo que es del programa dice SODEGE: el creador de los Excel, el respaldo de la base ("todas las
+  empresas") y "usuario que ya tenga cuenta en SODEGE" de Perfil.
+- **No se tocó a propósito:** las marcas de Alegra (`[DECASA-ORDEN-…]`, `DECASA-PAGO`, `DECASA-NC`:
+  `EmitirFactura` busca por ellas antes de crear otra factura; cambiarlas crearía facturas dobles), la
+  etiqueta `[DECASA]` de los logs (la usan para buscar en Render) y las zonas de numeración (paso 2).
+- Pruebas en `EmpresaComoDatoTest`.
+
+**Paso 2, el consecutivo de cada tienda en la base (2026-12-23)** — migración
+`2026_12_27_000002_zona_de_numeracion_en_tiendas`, solo agrega:
+- Antes `OrdenController::GRUPOS_SECUENCIA` buscaba la tienda por su nombre escrito en el código
+  ("Decasa Norte" → Armenia, "Decasa Unicentro Pereira" → Pereira). Renombrar una tienda la sacaba de
+  su consecutivo sin avisar. Ahora es `tiendas.grupo_secuencia` y se escoge en **Gestión → Tiendas →
+  Número de las órdenes** (pastillas con los consecutivos que ya existen, o "Uno nuevo…").
+- La migración lo llena con esa misma lista y la misma comparación (nombre exacto): Norte, Vía El Edén,
+  Vía Jardines, Bodega Fábrica, Tienda Virtual e Independientes en `armenia`; Unicentro Pereira y
+  Circunvalar en `pereira`; las demás (Feria…) sin consecutivo. **Ningún número cambia.**
+- `Support\ZonasDeNumeracion`: `deTienda()` (lo que llama `OrdenController::grupoDeTienda`, que
+  usan órdenes, cotizaciones —`cot_<zona>`— y `NumeracionOrdenes`), `porDefecto()` y
+  `normalizar()` ("Eje Cafetero" → `eje_cafetero`; no deja `fv2`, `r`, `fb2` ni `cot_…`).
+- Una tienda sin consecutivo numera con el **por defecto** (`configuracion.numeracion_zona_por_defecto`;
+  la migración pone `armenia` solo si ese contador ya existe, que es lo que se hacía antes) y deja el
+  aviso de siempre en el log. Una base nueva sin nada usa `general`.
+- Un consecutivo nuevo crea su contador y empieza en 1 (antes, sin la fila, todas sus órdenes habrían
+  salido con el 1).
+- Cambiar el consecutivo de una tienda solo afecta las órdenes nuevas; la pantalla lo avisa. Las que ya
+  tienen número no se mueven (pasar **una orden** a otra zona sigue siendo `NumeracionOrdenes::alCambiarDeZona`).
+- Las pruebas que montan `tiendas` a mano sin la columna dicen las zonas de Decasa por configuración
+  (`numeracion.zonas_por_nombre` en `TestCase`); en producción esa lista no existe. Pruebas en
+  `ZonaDeNumeracionEnTiendasTest`.
+
+**Paso 3, el logo desde Gestión (2026-12-23)** — sin migración (`empresas.logo` ya existía):
+- **Gestión → Documentos → Datos de la empresa** tiene el campo **Logo** (tipo `imagen` en
+  `EsquemasPlantillas`): Subir / Cambiar, Quitar y Deshacer. Se sube a Cloudinary, carpeta `empresa`, sin
+  comprimir (pasarlo a JPG le pondría fondo negro a un PNG transparente). Al guardar, la versión nueva lo
+  pasa a `empresas.logo`, igual que el nombre.
+- Solo vale vacío (sin logo), el que ya tenía (el de Decasa es el archivo `img/logo.avif` del servidor) o
+  una foto https de Cloudinary/S3 (`UrlsPermitidas::esFoto`): el servidor la descarga para los PDF.
+- Lo leen todos los PDF (`EmpresaActual::logoParaPdf`, que pide el de Cloudinary en PNG y a 600 px con
+  `comoPng`, porque DomPDF no pinta WEBP ni HEIC), el catálogo público (`logo_url`) y la sesión. El logo
+  de la barra de la app y de la entrada es el de SODEGE (es del programa) y no cambia.
+- `urlDelLogo` arma el enlace de un archivo del servidor con `APP_URL`: con `url()` salía `http://` en
+  Render (la petición llega sin el https del proxy) y el navegador lo bloqueaba en el catálogo público.
+- Pruebas al final de `EmpresaComoDatoTest`.
+
+**Paso 4, los textos de muebles de la fábrica a la base de Decasa (2026-12-23)** — migración
+`2026_12_28_000001_textos_de_decasa_en_la_base`, solo agrega:
+- Lo que el código traía escrito y era de Decasa (anexo de garantías, anexo de restauraciones,
+  declaración de diseños especiales con "Armenia, Quindío", mensajes de WhatsApp con 🛋️, reglas del
+  cotizador de costos y listas de fabricación) **queda en la base como suyo** y la fábrica de SODEGE queda
+  **neutra y corta** (decisiones del usuario: muestra sin nombre de empresa ni muebles; reglas del
+  cotizador editables y vacías de fábrica; listas de hoy guardadas para Decasa). **Para Decasa no cambia
+  ni una letra.**
+- Columna nueva `plantillas_documento.origen`: vacía = guardado en Gestión; `inicial` = el texto con el
+  que arrancó la empresa. La migración inserta como `inicial` **todas** las versiones de fábrica que pudo
+  firmar Decasa (`2026-10` y `2026-12` del anexo, `restauracion-2026-11` y `restauracion-2026-12`,
+  declaración y mensajes `fabrica`), sacadas del código de antes al JSON
+  `database/migrations/datos/2026_12_28_textos_de_decasa.json` (el nombre de la empresa va como marca y se
+  pone al migrar). Solo si existe la empresa con slug `decasa`; no inserta lo que ya está.
+- `PlantillasDocumento`: la vigente es lo último guardado en Gestión y, si no hay, lo último `inicial`, y
+  si tampoco, la fábrica del código. `vigenteEn(fecha)` igual (lo inicial vale para cualquier fecha). Un
+  anexo firmado se lee con **su** versión (`deVersion`); si no la encuentra, con la vigente. El historial
+  de Gestión → Documentos muestra lo inicial como "texto de fábrica", como antes.
+- Fábrica neutra: `AnexoGarantiaTexto` versión `sodege-1` (garantía, exclusiones, cómo pedirla, entregas;
+  preguntas de cobertura y entregas), `AnexoRestauracionTexto` versión `restauracion-sodege-1` (estado del
+  producto, cotización, garantía, aceptación; sin check list), declaración versión `sodege-1` (sin ciudad
+  ni muebles; `EsquemasPlantillas::version()`). Los nombres nuevos no chocan con ninguna versión de Decasa.
+- Mensajes de WhatsApp: el rótulo del resumen del pedido ("🛋️ *Productos:*") ya no está escrito en
+  `OrdenDetalleView`: es el campo `resumen_productos` de los mensajes (fábrica "📦 *Productos:*"). La
+  migración se lo pone a Decasa con el 🛋️, también en las versiones que ya guardó en Gestión.
+- **Costos → Tarifas → Reglas del negocio para el cotizador**: un renglón por regla
+  (`configuracion.costos_reglas_cotizador`, máx. 3.000 letras, `PUT /configuracion/costos/reglas-cotizador`,
+  quien tiene Costos o el ebanista). `BomBuilder::reglasDelNegocio` las pone en el prompt como "REGLAS DE
+  NEGOCIO DE {empresa}"; sin reglas no va el bloque. A Decasa se le guardan las dos de siempre (comedores
+  y sillas por separado; todo a pedido). Cómo se arma una receta (cambios de tela o medida, retapizado,
+  ajuste de altura) sigue en el código: es del programa.
+- **Listas de fabricación**: la migración guarda en `configuracion.opciones_fabricacion` las 29 listas de
+  `specsConfig.js` de hoy (`datos/2026_12_28_listas_de_fabricacion_de_decasa.json`), sin pisar ninguna que
+  Decasa ya haya cambiado en Gestión (tampoco la de antes de partirse, `antes`). Qué campos lleva cada
+  mueble sigue en `specsConfig.js` hasta el paso de las palabras de muebles.
+- Pruebas en `TextosDeDecasaEnLaBaseTest`; las de anexos, declaración y "no devoluciones" corren con la
+  base de Decasa (`TestCase::conLosTextosDeDecasa`).
 
 ---
 

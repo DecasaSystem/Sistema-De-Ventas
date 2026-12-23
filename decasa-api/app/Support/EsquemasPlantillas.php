@@ -55,10 +55,14 @@ final class EsquemasPlantillas
                 'datos'       => [],
                 'aviso'       => null,
                 'campos'      => [
-                    self::campo('nombre', 'texto', 'Nombre corto', 'Decasa', max: 60, requerido: true,
+                    self::campo('nombre', 'texto', 'Nombre corto', EmpresaActual::nombre(), max: 60, requerido: true,
                         ayuda: 'El que va en los asuntos de correo y los pies de página.'),
-                    self::campo('nombre_completo', 'texto', 'Nombre completo', 'Decasa Muebles y Decoración', max: 120, requerido: true,
+                    self::campo('nombre_completo', 'texto', 'Nombre completo', EmpresaActual::nombreCompleto(), max: 120, requerido: true,
                         ayuda: 'El que va en los encabezados de los documentos y en los saludos.'),
+                    // El logo vive en `empresas.logo` (Fase 5): de fábrica, el que ya
+                    // tiene. Lo leen los PDF, los correos y el catálogo público.
+                    self::campo('logo', 'imagen', 'Logo', (string) EmpresaActual::get()?->logo, max: 255,
+                        ayuda: 'Sale en los PDF, los correos y el catálogo público. Mejor un PNG con fondo blanco o transparente.'),
                     self::campo('nit', 'texto', 'NIT', '', max: 30),
                     self::campo('direccion', 'texto', 'Dirección principal', '', max: 150),
                     self::campo('telefono', 'texto', 'Teléfono', '', max: 40),
@@ -117,17 +121,21 @@ final class EsquemasPlantillas
                 'datos'       => [],
                 'aviso'       => 'Cada declaración firmada guarda el texto que leyó el cliente: cambiarlo aquí no cambia las ya firmadas. En qué productos se pide se escoge en Gestión → Ajustes.',
                 'campos'      => [
-                    self::campo('titulo', 'texto', 'Título', 'DECLARACIÓN PARA LA FABRICACIÓN DE MUEBLES CON DISEÑOS Y MEDIDAS ESPECIALES', max: 200, requerido: true),
-                    self::campo('ciudad', 'texto', 'Ciudad del encabezado', 'Armenia, Quindío', max: 80,
-                        ayuda: 'Sale antes de la fecha: "Armenia, Quindío, 21 de octubre de 2026".'),
-                    self::campo('introduccion', 'multilinea', 'Antes de los productos', 'De los muebles descritos a continuación:', max: 600, requerido: true),
+                    // Fase 5: de fábrica, neutra. La de Decasa ("muebles", "Armenia, Quindío",
+                    // "DE CASA MUEBLES Y DECORACIÓN") quedó guardada como su texto inicial
+                    // (migración 2026_12_28_000001), con la versión "fabrica" que tienen sus
+                    // declaraciones firmadas.
+                    self::campo('titulo', 'texto', 'Título', 'DECLARACIÓN PARA LA FABRICACIÓN DE PRODUCTOS CON DISEÑOS Y MEDIDAS ESPECIALES', max: 200, requerido: true),
+                    self::campo('ciudad', 'texto', 'Ciudad del encabezado', '', max: 80,
+                        ayuda: 'Sale antes de la fecha: "Armenia, Quindío, 21 de octubre de 2026". Vacía, sale solo la fecha.'),
+                    self::campo('introduccion', 'multilinea', 'Antes de los productos', 'De los productos descritos a continuación:', max: 600, requerido: true),
                     self::campo('rotulo_descripcion', 'texto', 'I. Rótulo de la descripción',
-                        'Descripción del producto a fabricar (tipo de madera, tela, relleno y pintura)', max: 200, requerido: true),
+                        'Descripción del producto a fabricar (materiales y acabados)', max: 200, requerido: true),
                     self::campo('rotulo_medidas', 'texto', 'II. Rótulo de las medidas',
-                        'Descripción detallada de las medidas (ancho, largo, altura y profundidad)', max: 200, requerido: true),
-                    self::campo('rotulo_tipo', 'texto', 'III. Rótulo del tipo de mueble', 'Descripción del tipo de mueble a fabricar', max: 200, requerido: true),
+                        'Descripción detallada de las medidas', max: 200, requerido: true),
+                    self::campo('rotulo_tipo', 'texto', 'III. Rótulo del tipo de producto', 'Descripción del tipo de producto a fabricar', max: 200, requerido: true),
                     self::campo('constancia', 'multilinea', 'Constancia del cliente',
-                        'Igualmente me permito dejar constancia de que suministré las medidas y el tamaño de los muebles que deseo que DE CASA MUEBLES Y DECORACIÓN fabrique y, por ende, lo exonero de cualquier responsabilidad en cuanto a las mismas, toda vez que, por tratarse de un diseño exclusivo, las medidas, condiciones y especificaciones técnicas obedecen a una labor que desempeñé personalmente teniendo en cuenta el lugar y el espacio donde quedarán ubicados una vez realicen su entrega, además de que los mismos son diseñados a mi gusto y expectativas.',
+                        'Dejo constancia de que suministré las medidas y especificaciones de los productos que deseo que ' . EmpresaActual::nombreCompleto() . ' fabrique y, por tratarse de un diseño exclusivo hecho a mi gusto, la exonero de cualquier responsabilidad en cuanto a ellas.',
                         max: 4000, requerido: true),
                     self::campo('aprobacion', 'texto', 'Botón para aprobar cada producto', 'Revisé este diseño y lo apruebo', max: 120, requerido: true,
                         ayuda: 'El cliente lo toca en cada producto antes de poder firmar.'),
@@ -151,14 +159,27 @@ final class EsquemasPlantillas
                         "Hola {cliente} 👋\n\nAquí tienes el resumen de tu pedido en *{empresa}* (Orden {referencia}):",
                         max: 1000, requerido: true, ayuda: 'Después de esto el sistema pone los productos, el total, lo pagado y el saldo.'),
                     self::campo('resumen_despedida', 'multilinea', 'Resumen del pedido — final',
-                        "Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra! 🛋️",
+                        "Adjunto encontrarás la cotización en PDF con todos los detalles.\n¡Gracias por tu compra!",
                         max: 1000),
+                    // Antes escrito en OrdenDetalleView ("🛋️ *Productos:*"); el de Decasa quedó
+                    // guardado como suyo (migración 2026_12_28_000001).
+                    self::campo('resumen_productos', 'texto', 'Resumen del pedido — rótulo de los productos', '📦 *Productos:*',
+                        max: 80, requerido: true, ayuda: 'Va antes de la lista de productos.'),
                     self::campo('saludo_redes', 'multilinea', 'Saludo al tomar un cliente de Redes o Citas',
-                        'Hola {cliente}, soy {asesor} de {empresa_completo} 🛋️ Me da mucho gusto atenderte.',
+                        'Hola {cliente}, soy {asesor} de {empresa_completo}. Me da mucho gusto atenderte.',
                         max: 1000, requerido: true, ayuda: 'Después el sistema agrega lo de la cita o lo que el cliente pidió.'),
                 ],
             ],
         };
+    }
+
+    /**
+     * La versión del texto de fábrica. La de la declaración no puede ser "fabrica":
+     * esa es la que tienen firmada los clientes de Decasa con su texto (Fase 5).
+     */
+    public static function version(string $clave): string
+    {
+        return $clave === self::DECLARACION ? 'sodege-1' : 'fabrica';
     }
 
     /** El texto de fábrica de un esquema. */

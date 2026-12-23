@@ -276,7 +276,7 @@ onMounted(() => {
             <div><dt>Más adelante</dt><dd>Más de 30 días.</dd></div>
             <div><dt>Sin fecha</dt><dd>Nadie le puso fecha. Conviene ponérsela: sin fecha no se puede planear.</dd></div>
           </dl>
-          <p>Para una <b>orden</b>, la fecha es la del producto que falte <b>más lejano</b>: el cliente lo recibe todo cuando esté lo último. Es la misma fecha de "Por entregar" en Órdenes. Las órdenes que ya van en camino no entran en esta cuenta.</p>
+          <p>Para una <b>orden</b>, la fecha es la del producto que falte <b>más lejano</b>: el cliente lo recibe todo cuando esté lo último. Es la misma fecha que dice cada orden en Órdenes, salvo en las atrasadas, que allá muestran la que se venció primero. Las órdenes que ya van en camino no entran en esta cuenta.</p>
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
             <p>Orden con un cojín para el 30 de octubre y un sofá para el 2 de noviembre: cae en "Próximos 7 días" por el 2 de noviembre.</p>

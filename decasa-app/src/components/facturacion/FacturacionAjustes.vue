@@ -58,6 +58,7 @@ const MOMENTOS = [
 ]
 
 const numeraciones = computed(() => (cat.value?.numeraciones ?? []).filter(n => n.activa !== false))
+const numeracionesNc = computed(() => (cat.value?.numeraciones_nc ?? []).filter(n => n.activa !== false))
 
 // Cómo se ve cada resolución en la lista: con su estado, para no escoger una
 // vencida (2026-11-11: FEU y FP PEREIRA estaban vencidas y salían como las demás).
@@ -343,7 +344,7 @@ onMounted(cargar)
       <div class="divide-y divide-gray-100">
         <AjusteInterruptor v-model="r.iva_en_restauraciones" titulo="Las restauraciones llevan IVA" />
         <AjusteInterruptor v-model="r.registrar_pagos" titulo="Registrar en Alegra los pagos del cliente"
-          aviso="Déjelo apagado: en Decasa cada pago se digita en Alegra como recibo (anticipo de clientes) al entrar y se cruza al facturar. Prenderlo registraría cada pago otra vez y la caja de Alegra quedaría doble." />
+          aviso="Déjelo apagado si cada pago se digita en Alegra como recibo (anticipo de clientes) al entrar y se cruza al facturar: prenderlo registraría cada pago otra vez y la caja de Alegra quedaría doble." />
         <div v-if="r.registrar_pagos" class="py-3">
           <p :class="ETIQUETA">Fecha con que va cada pago a Alegra</p>
           <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
@@ -442,6 +443,15 @@ onMounted(cargar)
           <p v-if="avisoNum(r.numeraciones['*'])" :class="['text-xs mt-1', avisoNum(r.numeraciones['*']).grave ? 'text-red-600' : 'text-amber-700']">
             {{ avisoNum(r.numeraciones['*']).texto }}
           </p>
+        </div>
+
+        <div>
+          <label :class="ETIQUETA" for="fe-num-nc">Numeración de las notas crédito</label>
+          <select id="fe-num-nc" v-model="r.numeracion_notas_credito" :class="CAMPO">
+            <option :value="null">La preferida de Alegra</option>
+            <option v-for="n in numeracionesNc" :key="n.id" :value="n.id">{{ textoNum(n) }}</option>
+          </select>
+          <p class="text-xs text-gray-500 mt-1">Las notas crédito se hacen desde la factura cuando la orden baja de valor o se cancela.</p>
         </div>
 
         <div>

@@ -50,8 +50,8 @@ class TiposNotificacion
         ],
         'cambios_dinero' => [
             'nombre'      => 'Cambios de plata en órdenes',
-            'descripcion' => 'Cuando cambia el valor de una orden ya facturada, el descuento por pago en efectivo se pierde o se devuelve, o una caja se cierra con faltante o sobrante.',
-            'tipos'       => ['cambio_dinero', 'descuento_devuelto', 'descuento_revertido', 'caja_descuadre'],
+            'descripcion' => 'Cuando cambia el valor de una orden ya facturada, el descuento por pago en efectivo se pierde o se devuelve, una caja se cierra con faltante o sobrante, o queda abierta de un día para otro.',
+            'tipos'       => ['cambio_dinero', 'descuento_devuelto', 'descuento_revertido', 'caja_descuadre', 'caja_abierta'],
             'urgente_siempre' => 'Estos ya llegan siempre como urgentes: son cambios de plata.',
         ],
         'solicitudes' => [
@@ -67,8 +67,8 @@ class TiposNotificacion
         ],
         'produccion' => [
             'nombre'      => 'Avance de producción',
-            'descripcion' => 'Lo que entra al taller, cada paso terminado o asignado, y cuando una orden queda lista para entregar.',
-            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion', 'producto_por_completar', 'prefabricado_bajo_minimo'],
+            'descripcion' => 'Lo que entra al taller, lo programado (y a quién se le asigna), cada paso terminado o asignado, y cuando una orden queda lista para entregar.',
+            'tipos'       => ['en_produccion', 'paso_produccion', 'listo_entrega', 'produccion', 'producto_por_completar', 'prefabricado_bajo_minimo', 'produccion_programada'],
         ],
         'atrasados' => [
             'nombre'      => 'Productos atrasados',
