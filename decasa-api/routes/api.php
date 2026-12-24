@@ -652,6 +652,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/ordenes/{id}/mensajes/{mensajeId}', [OrdenMensajeController::class, 'destroy'])->whereNumber(['id', 'mensajeId']);
     // Cuántos mensajes sin leer tiene cada orden (lista de Órdenes).
     Route::get('/mensajes-de-ordenes/sin-leer', [OrdenMensajeController::class, 'sinLeer']);
+    // La burbuja flotante: los chats por contestar y "Marcar todos como leídos".
+    Route::get('/mensajes-de-ordenes/pendientes', [OrdenMensajeController::class, 'pendientes']);
+    Route::post('/mensajes-de-ordenes/visto',     [OrdenMensajeController::class, 'vistoTodos']);
 
     // Cotizaciones — propuestas de precio; no reservan stock ni generan comisión
     // Módulo Cotizaciones (ModulosDeVenta).

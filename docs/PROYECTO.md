@@ -298,6 +298,15 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
   `?chat=<mensaje>` y baja hasta el chat. Las notas automáticas (cancelar, garantías,
   devoluciones, firma…) entran solo por `OrdenMensaje::delSistema` (`es_sistema`): salen en
   vivo, se pintan aparte y no meten a quien hizo la acción en los avisos del hilo.
+- **Burbuja de mensajes** (2026-12-24, `BurbujaMensajes.vue`, montada en `App.vue`): el atajo tipo
+  Messenger al chat de la orden. A quien le escribieron le sale en cualquier pantalla, con quién y
+  qué dijo; con varios chats abre una lista. Dentro va el mismo `ChatOrden` (`flotante`), así que
+  todo queda en la orden. Se arrastra y recuerda el lado. **No tiene estado propio**: "por contestar"
+  son los avisos `orden_mensaje` sin leer (`stores/chatsOrdenes.js`, `GET /mensajes-de-ordenes/pendientes`),
+  los mismos de la campana y de la marca en la lista. Se va al responder (`store` da por leído lo anterior
+  de esa orden), con "Marcar leído" o "Marcar todos" (`POST /mensajes-de-ordenes/visto`, con `hasta`), o si
+  se ve en la orden o se abre desde la campana; abrir la burbuja no la quita. El canal en vivo lo comparten
+  los dos chats por `utils/canalOrden.js`: nunca `Echo.leave('orden.…')` directo.
 - **Fecha de entrega en la tarjeta** (usuario, 2026-12-23): en la lista, lo que está en espera o
   atrasado dice cuándo se entrega (`fecha_entrega`, `Orden::fechaEntregaDeLaTarjeta`): la del
   detalle, "Entrega por definir" si falta ponerla y, en las atrasadas, "Era para el…" con la más

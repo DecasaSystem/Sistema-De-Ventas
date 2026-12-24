@@ -5,6 +5,9 @@ import api from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useNotificacionesStore } from '@/stores/notificaciones'
+import { useChatsOrdenesStore } from '@/stores/chatsOrdenes'
+import { marcarChatVisto } from '@/api/ordenes'
+import { escucharChatOrden, contarMensajeNuevo, contarMensajeCambiado } from '@/utils/canalOrden'
 import IconoS from '@/components/common/IconoS.vue'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { conReintento } from '@/utils/colaPeticiones'
@@ -18,11 +21,15 @@ import {
 const props = defineProps({
   ordenId: { type: [Number, String], required: true },
   estado:  { type: String, default: '' },
+  // Dentro de la burbuja (BurbujaMensajes): llena la ventana, sin título propio,
+  // y tenerlo abierto NO lo da por visto; ahí se contesta o se marca leído.
+  flotante: { type: Boolean, default: false },
 })
 
 const auth  = useAuthStore()
 const toast = useToast()
 const notif = useNotificacionesStore()
+const chats = useChatsOrdenesStore()
 const route = useRoute()
 
 const mensajes      = ref([])
@@ -271,7 +278,7 @@ function respaldo() {
 // El aviso del chat abre la orden con ?chat=<mensaje>: se baja hasta el chat,
 // que está al final de una página larga. Antes había que buscarlo.
 async function enfocarSiLoPiden() {
-  if (!route.query.chat) return
+  if (props.flotante || !route.query.chat) return
   await alFinal()
   // El resto del detalle termina de pintarse un momento después (fotos,
   // pagos…) y empuja el chat hacia abajo: se espera a que se asiente y se
@@ -301,7 +308,8 @@ function crecer() {
   const el = cajaTexto.value
   if (!el) return
   el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 128)}px`
+  // Más el borde: sin él quedaba 2 px corta y le salía barra de scroll vacía.
+  el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 128)}px`
 }
 
 // Clave de este envío: si la señal se corta justo después de que el servidor
@@ -330,6 +338,9 @@ async function enviar() {
     claveEnvio = null
     // Se agrega de una: el eco del WebSocket puede tardar y se siente lento
     if (!mensajes.value.some(m => m.id === data.id)) mensajes.value.push(data)
+    contarMensajeNuevo(props.ordenId, data)
+    // Contestó: el servidor ya dio por leído lo anterior y la burbuja se va.
+    chats.quitar(props.ordenId, data.id)
     texto.value = ''
     await nextTick(); crecer()
     quitarTodas()
@@ -372,7 +383,7 @@ async function guardarEdicion() {
   try {
     const { data } = await api.patch(`/ordenes/${props.ordenId}/mensajes/${editando.value.id}`,
       { mensaje: editando.value.texto }, { silencioso: true })
-    reemplazar(data)
+    contarMensajeCambiado(props.ordenId, data)
     editando.value = null
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo guardar el cambio.')
@@ -385,33 +396,30 @@ async function eliminarMensaje(m) {
   if (!await confirmar('¿Eliminar este mensaje? Queda la marca "Mensaje eliminado" con la fecha y la hora.', { boton: 'Eliminar', tono: 'peligro' })) return
   try {
     const { data } = await api.delete(`/ordenes/${props.ordenId}/mensajes/${m.id}`, { silencioso: true })
-    reemplazar(data)
+    contarMensajeCambiado(props.ordenId, data)
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo eliminar el mensaje.')
   }
 }
 
 // ── Tiempo real ─────────────────────────────────────────────────────────────
-let canal = null
+let soltarCanal = null
 function conectar() {
-  if (!window.Echo || canal) return
-  canal = `orden.${props.ordenId}`
-  window.Echo.private(canal)
-    .stopListening('.orden.mensaje')
-    .stopListening('.orden.mensaje.editado')
-    .listen('.orden.mensaje', (m) => {
+  soltarCanal ??= escucharChatOrden(props.ordenId, {
+    alLlegar(m) {
       // El propio ya se agregó al enviar; sin esto saldría dos veces
       if (mensajes.value.some(x => x.id === m.id)) return
       const habiaAbajo = estaAbajo()
       mensajes.value.push(m)
       if (habiaAbajo || esMio(m)) alFinal()
-    })
+    },
     // Alguien corrigió o borró su mensaje
-    .listen('.orden.mensaje.editado', (m) => reemplazar(m))
+    alCambiar: reemplazar,
+  })
 }
 function desconectar() {
-  if (window.Echo && canal) window.Echo.leave(canal)
-  canal = null
+  soltarCanal?.()
+  soltarCanal = null
 }
 
 // ── Visto ───────────────────────────────────────────────────────────────────
@@ -424,20 +432,22 @@ let observador = null
 let marcando   = false
 
 async function marcarVisto() {
-  if (!aLaVista.value || marcando || !mensajes.value.length || document.hidden) return
+  if (props.flotante || !aLaVista.value || marcando || !mensajes.value.length || document.hidden) return
   // Solo si hay algo suyo sin leer de esta orden: no gastar una petición por nada.
   const pendientes = notif.items.filter(n => !n.leida && n.tipo === 'orden_mensaje'
     && Number(n.datos?.orden_id) === Number(props.ordenId))
-  if (!pendientes.length) return
+  if (!pendientes.length && !chats.tiene(props.ordenId)) return
   marcando = true
   try {
-    const { data } = await api.post(`/ordenes/${props.ordenId}/mensajes/visto`, null, { silencioso: true })
+    const { data } = await marcarChatVisto(props.ordenId)
     notif.marcarLeidasLocal(data?.leidas ?? [])
+    chats.quitar(props.ordenId)
   } catch { /* se intenta otra vez la próxima que se vea */ }
   finally { marcando = false }
 }
 
 function observar() {
+  if (props.flotante) return
   if (!caja.value || typeof IntersectionObserver === 'undefined') { aLaVista.value = true; return }
   observador = new IntersectionObserver(([e]) => {
     aLaVista.value = e.isIntersecting
@@ -449,6 +459,7 @@ function observar() {
 // Lo que llega por la campana mientras el chat se ve, también queda visto.
 watch(() => notif.items.length, () => marcarVisto())
 watch(() => mensajes.value.length, () => marcarVisto())
+watch(() => chats.chats, () => marcarVisto())
 function alVolver() {
   if (document.hidden) return
   marcarVisto()
@@ -464,6 +475,8 @@ onMounted(async () => {
   relojRespaldo = setInterval(respaldo, CADA_RESPALDO)
   await cargar()
   enfocarSiLoPiden()
+  // En el celular no: el teclado taparía lo que se vino a leer.
+  if (props.flotante && !esTactil) { await nextTick(); cajaTexto.value?.focus() }
 })
 onBeforeUnmount(() => {
   desconectar(); quitarTodas()
@@ -474,7 +487,7 @@ onBeforeUnmount(() => {
 watch(() => props.estado, () => cargar({ silencioso: true }))
 // Ya estaba en esta orden y tocó otro aviso del mismo chat.
 watch(() => route.query.chat, async (v) => {
-  if (!v) return
+  if (!v || props.flotante) return
   await cargar({ silencioso: true })
   enfocarSiLoPiden()
 })
@@ -496,8 +509,12 @@ function iniciales(nombre) {
 </script>
 
 <template>
-  <div v-if="permitido" ref="caja" class="bg-white rounded-xl shadow-sm overflow-hidden scroll-mt-20">
-    <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+  <p v-if="flotante && !permitido" class="text-sm text-gray-500 text-center px-6 py-12">
+    Ya no participas en el chat de esta orden.
+  </p>
+  <div v-else-if="permitido" ref="caja"
+    :class="flotante ? 'flex-1 min-h-0 flex flex-col bg-white' : 'bg-white rounded-xl shadow-sm overflow-hidden scroll-mt-20'">
+    <div v-if="!flotante" class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
       <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
         <ChatBubbleLeftRightIcon class="w-4 h-4" />
         Dudas de esta orden
@@ -512,7 +529,7 @@ function iniciales(nombre) {
     </div>
 
     <!-- Hilo -->
-    <div ref="hilo" class="max-h-80 overflow-y-auto px-4 py-3 space-y-3 bg-gray-50">
+    <div ref="hilo" :class="['overflow-y-auto px-4 py-3 space-y-3 bg-gray-50', flotante ? 'flex-1 min-h-0 overscroll-contain' : 'max-h-80']">
       <div v-if="cargando" class="flex justify-center py-6">
         <IconoS class="w-6 h-6 text-blue-500" />
       </div>
@@ -634,10 +651,10 @@ function iniciales(nombre) {
     </div>
 
     <!-- Escribir -->
-    <div v-if="!cargando" class="border-t border-gray-100 p-3 space-y-2">
+    <div v-if="!cargando" class="border-t border-gray-100 p-3 space-y-2 flex-shrink-0">
       <template v-if="abierto">
         <!-- A quién se le pregunta -->
-        <div v-if="mostrarMenciones && destinatarios.length" class="space-y-2 pb-1">
+        <div v-if="mostrarMenciones && destinatarios.length" :class="['space-y-2 pb-1', flotante ? 'max-h-40 overflow-y-auto' : '']">
           <!-- Los dueños de la venta: quien la subió y con quien la compartió -->
           <div v-if="deLaVenta.length" class="flex flex-wrap gap-1.5">
             <button
@@ -738,7 +755,7 @@ function iniciales(nombre) {
             ref="cajaTexto"
             v-model="texto"
             rows="1"
-            placeholder="Escribe tu duda..."
+            :placeholder="flotante ? 'Escribe tu respuesta...' : 'Escribe tu duda...'"
             @keydown.enter="alEnter"
             @input="crecer"
             @paste="onPegar"

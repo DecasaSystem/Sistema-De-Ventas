@@ -413,6 +413,80 @@ class ChatOrdenNotificacionTest extends TestCase
             ->assertOk()->assertJsonMissingPath("ordenes.{$this->orden->id}");
     }
 
+    private function chatsDe(Usuario $quien): array
+    {
+        return $this->actingAs($quien)->getJson('/api/mensajes-de-ordenes/pendientes')->assertOk()->json('chats');
+    }
+
+    public function test_la_burbuja_trae_el_chat_y_se_va_al_responder(): void
+    {
+        Queue::fake();
+        $this->escribir($this->paola, ['mensaje' => '¿Hay tela?', 'mencionados' => [$this->admin->id]]);
+        $this->escribir($this->paola, ['mensaje' => 'Es para mañana']);
+
+        $chats = $this->chatsDe($this->admin);
+        $this->assertCount(1, $chats);
+        $this->assertSame($this->orden->id, $chats[0]['orden_id']);
+        $this->assertSame('FV2-150', $chats[0]['referencia']);
+        $this->assertSame(2, $chats[0]['total']);
+        $this->assertTrue($chats[0]['mencion']);
+        $this->assertSame('Paola', $chats[0]['autor']);
+        $this->assertSame('Es para mañana', $chats[0]['texto']);
+        // A quien escribió no le sale burbuja de lo suyo.
+        $this->assertSame([], $this->chatsDe($this->paola));
+
+        // Responde: la suya se va (sin borrar los avisos) y le sale a quien preguntó.
+        $this->escribir($this->admin, ['mensaje' => 'Sí hay'])->assertCreated();
+        $this->assertSame([], $this->chatsDe($this->admin));
+        $this->assertSame(2, Notificacion::where('usuario_id', $this->admin->id)->count());
+        $this->assertSame('Sí hay', $this->chatsDe($this->paola)[0]['texto']);
+    }
+
+    public function test_responder_en_una_orden_no_quita_la_burbuja_de_otra(): void
+    {
+        Queue::fake();
+        $otra = Orden::forceCreate(['vendedor_id' => $this->paola->id, 'estado' => 'en_produccion', 'numero_orden' => 900]);
+        $this->escribir($this->paola, ['mensaje' => 'Uno', 'mencionados' => [$this->admin->id]]);
+        $this->actingAs($this->paola)->postJson("/api/ordenes/{$otra->id}/mensajes",
+            ['mensaje' => 'Dos', 'mencionados' => [$this->admin->id]])->assertCreated();
+
+        // La del mensaje más nuevo, primero.
+        $this->assertSame(['#900', 'FV2-150'], array_column($this->chatsDe($this->admin), 'referencia'));
+
+        $this->escribir($this->admin, ['mensaje' => 'Listo']);
+        $this->assertSame(['#900'], array_column($this->chatsDe($this->admin), 'referencia'));
+    }
+
+    public function test_marcar_todos_como_leidos_no_toca_lo_que_llego_despues_ni_lo_de_otro(): void
+    {
+        Queue::fake();
+        $ambos = [$this->admin->id, $this->otroSup->id];
+        $this->escribir($this->paola, ['mensaje' => 'Uno', 'mencionados' => $ambos]);
+        $hasta = $this->chatsDe($this->admin)[0]['aviso_id'];
+        $this->escribir($this->paola, ['mensaje' => 'Dos', 'mencionados' => $ambos]);
+
+        $this->actingAs($this->admin)->postJson('/api/mensajes-de-ordenes/visto', ['hasta' => $hasta])
+            ->assertOk()->assertJsonPath('leidas', [$hasta]);
+
+        $chats = $this->chatsDe($this->admin);
+        $this->assertSame(1, $chats[0]['total']);
+        $this->assertSame('Dos', $chats[0]['texto']);
+        $this->assertSame(2, $this->chatsDe($this->otroSup)[0]['total']);
+    }
+
+    public function test_la_burbuja_no_muestra_ordenes_borradas_ni_las_que_ya_no_puede_ver(): void
+    {
+        Queue::fake();
+        $this->escribir($this->paola, ['mensaje' => 'Uno', 'mencionados' => [$this->admin->id]]);
+        $this->admin->forceFill(['rol' => 'conductor'])->save();
+        $this->assertSame([], $this->chatsDe($this->admin));
+
+        $this->admin->forceFill(['rol' => 'supervisor'])->save();
+        $this->assertCount(1, $this->chatsDe($this->admin));
+        Orden::whereKey($this->orden->id)->toBase()->delete();
+        $this->assertSame([], $this->chatsDe($this->admin));
+    }
+
     public function test_leer_la_notificacion_no_la_borra(): void
     {
         Queue::fake();

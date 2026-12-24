@@ -179,7 +179,11 @@ class OrdenMensajeController extends Controller
             $ya = OrdenMensaje::with('usuario:id,nombre,rol')
                 ->where('orden_id', $id)->where('usuario_id', $usuario->id)
                 ->where('clave_envio', $clave)->first();
-            if ($ya) return response()->json($this->formato($ya), 200);
+            if ($ya) {
+                // Si el primer intento se cortó antes de llegar a esto, se hace ahora.
+                $this->darPorVistos($usuario->id, $id, $ya->id);
+                return response()->json($this->formato($ya), 200);
+            }
         }
 
         // Uno mismo no cuenta como mencionado aunque venga en la lista
@@ -218,6 +222,11 @@ class OrdenMensajeController extends Controller
         } catch (\Throwable) {}
 
         $this->notificar($orden, $usuario, $msg, $mencionados);
+
+        // Responder es haber leído: lo que le habían escrito antes de esto queda
+        // visto y la burbuja de mensajes se va, conteste desde ella o desde la
+        // orden (usuario, 2026-12-24). Lo que entre después sigue pendiente.
+        $this->darPorVistos($usuario->id, $id, $msg->id);
 
         return response()->json($payload, 201);
     }
@@ -346,6 +355,111 @@ class OrdenMensajeController extends Controller
     }
 
     /**
+     * GET /api/mensajes-de-ordenes/pendientes
+     *
+     * Los chats que tiene por contestar, para la burbuja flotante (usuario,
+     * 2026-12-24: "como Messenger", sin tener que ir a la orden y bajar hasta el
+     * chat). Uno por orden, el del mensaje más nuevo primero, con quién escribió
+     * de último y qué dijo.
+     *
+     * Sale de sus avisos sin leer, igual que `sinLeer` y la campana: no hay otro
+     * estado de "pendiente" que se pueda descuadrar. Solo lee.
+     */
+    public function pendientes(Request $request)
+    {
+        $usuario = $request->user();
+
+        $avisos = Notificacion::where('usuario_id', $usuario->id)
+            ->where('tipo', 'orden_mensaje')
+            ->where('leida', false)
+            ->orderByDesc('id')
+            ->limit(500)
+            ->get(['id', 'datos', 'mensaje', 'created_at'])
+            ->groupBy(fn ($n) => (int) ($n->datos['orden_id'] ?? 0))
+            ->forget(0);
+        if ($avisos->isEmpty()) return response()->json(['chats' => []]);
+
+        // La orden que se borró, o la que ya no puede abrir (se cambió de
+        // tienda), no sale: tocar la burbuja no llevaría a ningún lado.
+        $ordenes = Orden::with('cliente:id,nombre')->whereIn('id', $avisos->keys())->get()
+            ->filter(fn ($o) => self::puedeParticipar($usuario, $o))->keyBy('id');
+
+        // El mensaje de verdad, no el texto del aviso: si lo corrigieron o lo
+        // borraron, el aviso sigue diciendo lo de antes.
+        $ultimos = OrdenMensaje::with('usuario:id,nombre,rol')
+            ->whereIn('id', $avisos->map(fn ($g) => (int) ($g->first()->datos['mensaje_id'] ?? 0))->values())
+            ->get()->keyBy('id');
+
+        $chats = $avisos->filter(fn ($g, $ordenId) => $ordenes->has($ordenId))
+            ->map(function ($grupo, $ordenId) use ($ordenes, $ultimos) {
+                $orden  = $ordenes[$ordenId];
+                $aviso  = $grupo->first();
+                $ultimo = $ultimos->get((int) ($aviso->datos['mensaje_id'] ?? 0));
+
+                return [
+                    'orden_id'   => (int) $ordenId,
+                    'referencia' => $orden->referencia,
+                    'cliente'    => $orden->contacto_display,
+                    'estado'     => $orden->estado,
+                    'total'      => $grupo->count(),
+                    'mencion'    => $grupo->contains(fn ($n) => ! empty($n->datos['mencion'])),
+                    // El aviso más nuevo que se cuenta aquí ("marcar todos" va hasta este).
+                    'aviso_id'   => $aviso->id,
+                    'autor'      => $ultimo?->usuario?->nombre,
+                    'texto'      => match (true) {
+                        ! $ultimo                     => $aviso->mensaje,
+                        (bool) $ultimo->eliminado_at  => 'Mensaje eliminado',
+                        $ultimo->mensaje !== ''       => \Illuminate\Support\Str::limit($ultimo->mensaje, 140),
+                        default                       => count($ultimo->imagenes ?? []) > 1 ? 'Mandó varias fotos' : 'Mandó una foto',
+                    },
+                    'created_at' => $aviso->created_at,
+                ];
+            })->values();
+
+        return response()->json(['chats' => $chats]);
+    }
+
+    /**
+     * POST /api/mensajes-de-ordenes/visto — "Marcar todos como leídos".
+     *
+     * `hasta` es el aviso más nuevo que tenía en pantalla: lo que haya llegado
+     * mientras tocaba el botón no se da por leído sin haberlo visto.
+     */
+    public function vistoTodos(Request $request)
+    {
+        $data = $request->validate(['hasta' => 'required|integer']);
+
+        $ids = Notificacion::where('usuario_id', $request->user()->id)
+            ->where('tipo', 'orden_mensaje')->where('leida', false)
+            ->where('id', '<=', $data['hasta'])
+            ->pluck('id')->all();
+        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
+
+        return response()->json(['leidas' => $ids]);
+    }
+
+    /**
+     * Marca leídos los avisos del chat de una orden, y solo los de esa persona.
+     * Con `$antesDe`, solo los de mensajes anteriores a ese.
+     *
+     * @return int[] los avisos que quedaron leídos
+     */
+    private function darPorVistos(int $usuarioId, int $ordenId, ?int $antesDe = null): array
+    {
+        $ids = Notificacion::where('usuario_id', $usuarioId)
+            ->where('tipo', 'orden_mensaje')
+            ->where('leida', false)
+            ->get(['id', 'datos'])
+            ->filter(fn ($n) => (int) ($n->datos['orden_id'] ?? 0) === $ordenId
+                && ($antesDe === null || (int) ($n->datos['mensaje_id'] ?? 0) < $antesDe))
+            ->pluck('id')->all();
+
+        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
+
+        return $ids;
+    }
+
+    /**
      * POST /api/ordenes/{id}/mensajes/visto
      *
      * La persona tiene el chat de la orden a la vista: sus avisos de este chat
@@ -362,16 +476,7 @@ class OrdenMensajeController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        $ids = Notificacion::where('usuario_id', $usuario->id)
-            ->where('tipo', 'orden_mensaje')
-            ->where('leida', false)
-            ->get(['id', 'datos'])
-            ->filter(fn ($n) => (int) ($n->datos['orden_id'] ?? 0) === $id)
-            ->pluck('id')->all();
-
-        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
-
-        return response()->json(['leidas' => $ids]);
+        return response()->json(['leidas' => $this->darPorVistos($usuario->id, $id)]);
     }
 
     /**
