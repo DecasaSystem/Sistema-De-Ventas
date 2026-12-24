@@ -442,6 +442,29 @@ class ChatOrdenNotificacionTest extends TestCase
         $this->assertSame('Sí hay', $this->chatsDe($this->paola)[0]['texto']);
     }
 
+    public function test_verlo_sin_contestar_no_quita_la_burbuja(): void
+    {
+        Queue::fake();
+        $this->escribir($this->paola, ['mensaje' => '¿Hay tela?', 'mencionados' => [$this->admin->id]]);
+        $aviso = Notificacion::where('usuario_id', $this->admin->id)->sole();
+
+        // Lo ve en la orden, y abre el aviso en la campana: leído, pero sin contestar.
+        $this->actingAs($this->admin)->postJson("/api/ordenes/{$this->orden->id}/mensajes/visto")
+            ->assertOk()->assertJsonPath('leidas', [$aviso->id]);
+        $this->actingAs($this->admin)->patchJson("/api/notificaciones/{$aviso->id}/leida")->assertOk();
+        $this->assertTrue($aviso->fresh()->leida);
+        $this->assertCount(1, $this->chatsDe($this->admin));
+
+        // "Marcar leído" sí la quita, y el aviso conserva a dónde lleva.
+        $this->actingAs($this->admin)->postJson("/api/ordenes/{$this->orden->id}/mensajes/visto", ['contestado' => true])->assertOk();
+        $this->assertSame([], $this->chatsDe($this->admin));
+        $this->assertSame($this->orden->id, $aviso->fresh()->datos['orden_id']);
+
+        // Y vuelve cuando le escriben otra vez.
+        $this->escribir($this->paola, ['mensaje' => '¿?']);
+        $this->assertSame(1, $this->chatsDe($this->admin)[0]['total']);
+    }
+
     public function test_responder_en_una_orden_no_quita_la_burbuja_de_otra(): void
     {
         Queue::fake();

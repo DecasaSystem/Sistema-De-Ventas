@@ -7,13 +7,13 @@
  * un atajo: la conversación es la misma de la orden (el mismo ChatOrden) y queda
  * guardada allá.
  *
- * Abrirla no la quita: se va al contestar o con "Marcar leído". También si el
- * chat se ve en la orden, que siempre ha contado como visto.
+ * No se va hasta que se contesten todos los chats o se marquen leídos; verlos
+ * (aquí, en la orden o en la campana) no la quita. Vuelve con un mensaje nuevo.
  */
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  XMarkIcon, CheckIcon, ChevronLeftIcon, ArrowTopRightOnSquareIcon, ChatBubbleOvalLeftEllipsisIcon,
+  XMarkIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ArrowTopRightOnSquareIcon, ChatBubbleOvalLeftEllipsisIcon,
 } from '@heroicons/vue/24/outline'
 import ChatOrden from '@/components/ordenes/ChatOrden.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -30,11 +30,11 @@ const store  = useChatsOrdenesStore()
 const toast  = useToast()
 
 // ── Cuándo se pide ──────────────────────────────────────────────────────────
-// Al abrir la app y cada vez que cambian los avisos de chat sin leer de la
-// campana (llegó uno en vivo, se leyó en otro aparato). Sin reloj propio: la
+// Al abrir la app y cada vez que cambian los avisos por contestar de la
+// campana (llegó uno en vivo, se contestó en otro aparato). Sin reloj propio: la
 // campana ya se pone al día sola.
 const avisosDeChat = computed(() => notif.items
-  .filter(n => !n.leida && n.tipo === 'orden_mensaje').map(n => n.id).join(','))
+  .filter(n => n.tipo === 'orden_mensaje' && n.datos?.por_contestar).map(n => n.id).join(','))
 let montada = true
 let yaPidio = false
 watch(avisosDeChat, () => { if (yaPidio) store.cargar() })
@@ -280,6 +280,15 @@ function hace(iso) {
             <XMarkIcon class="w-5 h-5" />
           </button>
         </header>
+
+        <!-- Este ya está: al siguiente sin volver a la lista -->
+        <button v-if="actual && !pendienteActual && otros.length" type="button" @click="actual = otros[0]"
+          class="flex items-center gap-2 px-4 py-2.5 bg-blue-50 border-b border-blue-200 text-left flex-shrink-0">
+          <span class="flex-1 min-w-0 truncate text-sm text-blue-700">
+            {{ otros.length === 1 ? 'Te falta 1 chat' : `Te faltan ${otros.length} chats` }}: {{ otros[0].autor ?? 'Mensaje' }} · {{ otros[0].referencia }}
+          </span>
+          <span class="flex items-center gap-0.5 text-sm font-semibold text-blue-700 flex-shrink-0">Siguiente <ChevronRightIcon class="w-4 h-4" /></span>
+        </button>
 
         <ChatOrden v-if="actual" :key="actual.orden_id" :orden-id="actual.orden_id" flotante />
 

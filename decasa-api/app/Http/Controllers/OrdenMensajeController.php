@@ -181,7 +181,7 @@ class OrdenMensajeController extends Controller
                 ->where('clave_envio', $clave)->first();
             if ($ya) {
                 // Si el primer intento se cortó antes de llegar a esto, se hace ahora.
-                $this->darPorVistos($usuario->id, $id, $ya->id);
+                $this->darPorContestados($usuario->id, $id, $ya->id);
                 return response()->json($this->formato($ya), 200);
             }
         }
@@ -223,10 +223,9 @@ class OrdenMensajeController extends Controller
 
         $this->notificar($orden, $usuario, $msg, $mencionados);
 
-        // Responder es haber leído: lo que le habían escrito antes de esto queda
-        // visto y la burbuja de mensajes se va, conteste desde ella o desde la
+        // Respondió: lo que le habían escrito antes de esto queda contestado y la burbuja de mensajes se va, conteste desde ella o desde la
         // orden (usuario, 2026-12-24). Lo que entre después sigue pendiente.
-        $this->darPorVistos($usuario->id, $id, $msg->id);
+        $this->darPorContestados($usuario->id, $id, $msg->id);
 
         return response()->json($payload, 201);
     }
@@ -362,8 +361,10 @@ class OrdenMensajeController extends Controller
      * chat). Uno por orden, el del mensaje más nuevo primero, con quién escribió
      * de último y qué dijo.
      *
-     * Sale de sus avisos sin leer, igual que `sinLeer` y la campana: no hay otro
-     * estado de "pendiente" que se pueda descuadrar. Solo lee.
+     * Son sus avisos con la marca `por_contestar`, que se pone al avisar y solo se
+     * quita al responder o con "Marcar leído". No es lo mismo que sin leer: verlo en
+     * la orden o abrir el aviso lo deja leído en la campana, pero la burbuja sigue
+     * hasta que se conteste (usuario, 2026-12-24). Solo lee.
      */
     public function pendientes(Request $request)
     {
@@ -371,7 +372,7 @@ class OrdenMensajeController extends Controller
 
         $avisos = Notificacion::where('usuario_id', $usuario->id)
             ->where('tipo', 'orden_mensaje')
-            ->where('leida', false)
+            ->where('datos->por_contestar', true)
             ->orderByDesc('id')
             ->limit(500)
             ->get(['id', 'datos', 'mensaje', 'created_at'])
@@ -430,31 +431,36 @@ class OrdenMensajeController extends Controller
         $data = $request->validate(['hasta' => 'required|integer']);
 
         $ids = Notificacion::where('usuario_id', $request->user()->id)
-            ->where('tipo', 'orden_mensaje')->where('leida', false)
+            ->where('tipo', 'orden_mensaje')->where('datos->por_contestar', true)
             ->where('id', '<=', $data['hasta'])
             ->pluck('id')->all();
-        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
 
-        return response()->json(['leidas' => $ids]);
+        return response()->json(['leidas' => $this->quitarPorContestar($ids)]);
     }
 
     /**
-     * Marca leídos los avisos del chat de una orden, y solo los de esa persona.
-     * Con `$antesDe`, solo los de mensajes anteriores a ese.
+     * Lo que le escribieron a esa persona en el chat de una orden queda
+     * contestado (y leído). Con `$antesDe`, solo lo anterior a ese mensaje.
      *
      * @return int[] los avisos que quedaron leídos
      */
-    private function darPorVistos(int $usuarioId, int $ordenId, ?int $antesDe = null): array
+    private function darPorContestados(int $usuarioId, int $ordenId, ?int $antesDe = null): array
     {
-        $ids = Notificacion::where('usuario_id', $usuarioId)
+        return $this->quitarPorContestar(Notificacion::where('usuario_id', $usuarioId)
             ->where('tipo', 'orden_mensaje')
-            ->where('leida', false)
+            // Los de antes de la burbuja no traen la marca: esos, si están sin leer.
+            ->where(fn ($q) => $q->where('leida', false)->orWhere('datos->por_contestar', true))
             ->get(['id', 'datos'])
             ->filter(fn ($n) => (int) ($n->datos['orden_id'] ?? 0) === $ordenId
                 && ($antesDe === null || (int) ($n->datos['mensaje_id'] ?? 0) < $antesDe))
-            ->pluck('id')->all();
+            ->pluck('id')->all());
+    }
 
-        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
+    private function quitarPorContestar(array $ids): array
+    {
+        if ($ids) {
+            Notificacion::whereIn('id', $ids)->update(['leida' => true, 'datos->por_contestar' => false]);
+        }
 
         return $ids;
     }
@@ -466,6 +472,9 @@ class OrdenMensajeController extends Controller
      * quedan leídos. Así la urgente ("te preguntaron") sale de arriba de la
      * campana cuando de verdad la vio, sin tener que abrirla también desde ahí.
      * Solo marca leídos; no borra nada (los avisos solo los borra la persona).
+     *
+     * Con `contestado` es el botón "Marcar leído" de la burbuja: además la quita.
+     * Sin eso, la burbuja sigue: haberlo visto no es haberlo contestado.
      */
     public function visto(Request $request, int $id)
     {
@@ -476,7 +485,20 @@ class OrdenMensajeController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        return response()->json(['leidas' => $this->darPorVistos($usuario->id, $id)]);
+        if ($request->boolean('contestado')) {
+            return response()->json(['leidas' => $this->darPorContestados($usuario->id, $id)]);
+        }
+
+        $ids = Notificacion::where('usuario_id', $usuario->id)
+            ->where('tipo', 'orden_mensaje')
+            ->where('leida', false)
+            ->get(['id', 'datos'])
+            ->filter(fn ($n) => (int) ($n->datos['orden_id'] ?? 0) === $id)
+            ->pluck('id')->all();
+
+        if ($ids) Notificacion::whereIn('id', $ids)->update(['leida' => true]);
+
+        return response()->json(['leidas' => $ids]);
     }
 
     /**
@@ -544,7 +566,8 @@ class OrdenMensajeController extends Controller
                     ? "Te preguntaron en la orden {$ref}"
                     : "Mensaje nuevo en la orden {$ref}",
                 "{$autor->nombre}: {$resumen}",
-                ['orden_id' => $orden->id, 'mensaje_id' => $msg->id] + ($preguntado ? ['mencion' => true] : []),
+                // `por_contestar`: la burbuja, hasta que responda o la marque leída.
+                ['orden_id' => $orden->id, 'mensaje_id' => $msg->id, 'por_contestar' => true] + ($preguntado ? ['mencion' => true] : []),
                 $uid,
                 // Que lo arroben es urgente (pedido del usuario, 2026-11-17): rojo
                 // y fijado en la campana hasta que lo ve. Cada uno lo puede quitar

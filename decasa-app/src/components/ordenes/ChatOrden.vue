@@ -436,12 +436,12 @@ async function marcarVisto() {
   // Solo si hay algo suyo sin leer de esta orden: no gastar una petición por nada.
   const pendientes = notif.items.filter(n => !n.leida && n.tipo === 'orden_mensaje'
     && Number(n.datos?.orden_id) === Number(props.ordenId))
-  if (!pendientes.length && !chats.tiene(props.ordenId)) return
+  if (!pendientes.length) return
   marcando = true
   try {
     const { data } = await marcarChatVisto(props.ordenId)
+    // La burbuja no se quita por verlo: se va al contestar o con "Marcar leído".
     notif.marcarLeidasLocal(data?.leidas ?? [])
-    chats.quitar(props.ordenId)
   } catch { /* se intenta otra vez la próxima que se vea */ }
   finally { marcando = false }
 }
@@ -459,7 +459,6 @@ function observar() {
 // Lo que llega por la campana mientras el chat se ve, también queda visto.
 watch(() => notif.items.length, () => marcarVisto())
 watch(() => mensajes.value.length, () => marcarVisto())
-watch(() => chats.chats, () => marcarVisto())
 function alVolver() {
   if (document.hidden) return
   marcarVisto()

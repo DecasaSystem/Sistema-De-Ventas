@@ -301,11 +301,12 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
 - **Burbuja de mensajes** (2026-12-24, `BurbujaMensajes.vue`, montada en `App.vue`): el atajo tipo
   Messenger al chat de la orden. A quien le escribieron le sale en cualquier pantalla, con quién y
   qué dijo; con varios chats abre una lista. Dentro va el mismo `ChatOrden` (`flotante`), así que
-  todo queda en la orden. Se arrastra y recuerda el lado. **No tiene estado propio**: "por contestar"
-  son los avisos `orden_mensaje` sin leer (`stores/chatsOrdenes.js`, `GET /mensajes-de-ordenes/pendientes`),
-  los mismos de la campana y de la marca en la lista. Se va al responder (`store` da por leído lo anterior
-  de esa orden), con "Marcar leído" o "Marcar todos" (`POST /mensajes-de-ordenes/visto`, con `hasta`), o si
-  se ve en la orden o se abre desde la campana; abrir la burbuja no la quita. El canal en vivo lo comparten
+  todo queda en la orden. Se arrastra y recuerda el lado. "Por contestar" es la marca
+  `datos.por_contestar` de sus avisos `orden_mensaje` (`stores/chatsOrdenes.js`, `GET /mensajes-de-ordenes/pendientes`):
+  se pone al avisar y se quita al responder (lo anterior de esa orden), con "Marcar leído" (`mensajes/visto` con
+  `contestado`) o "Marcar todos" (`POST /mensajes-de-ordenes/visto`, con `hasta`). **Leído no es contestado**: verlo en la
+  orden o en la campana no la quita. Los avisos de antes no traen la marca y no salen. Tras contestar ofrece el siguiente chat.
+  El canal en vivo lo comparten
   los dos chats por `utils/canalOrden.js`: nunca `Echo.leave('orden.…')` directo.
 - **Fecha de entrega en la tarjeta** (usuario, 2026-12-23): en la lista, lo que está en espera o
   atrasado dice cuándo se entrega (`fecha_entrega`, `Orden::fechaEntregaDeLaTarjeta`): la del

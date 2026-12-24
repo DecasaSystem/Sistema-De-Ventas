@@ -6,9 +6,9 @@ import { useNotificacionesStore } from '@/stores/notificaciones'
 /**
  * Los chats de órdenes que la persona tiene por contestar (la burbuja).
  *
- * No es un estado aparte: son sus avisos `orden_mensaje` sin leer, los mismos
- * de la campana y de la marca en la lista de Órdenes. Por eso lo que se
- * contesta o se marca aquí también queda visto allá, y al revés.
+ * Son sus avisos `orden_mensaje` con la marca `por_contestar`. Contestar o
+ * marcar aquí también los deja leídos en la campana, pero no al revés: verlos en
+ * la orden o en la campana no los da por contestados.
  */
 export const useChatsOrdenesStore = defineStore('chatsOrdenes', () => {
   const notif = useNotificacionesStore()
@@ -28,6 +28,11 @@ export const useChatsOrdenesStore = defineStore('chatsOrdenes', () => {
     } catch { /* sin señal: se queda lo que había y se intenta con el próximo aviso */ }
   }
 
+  function yaContestados(avisos) {
+    notif.marcarLeidasLocal(avisos.map(n => n.id))
+    avisos.forEach(n => { n.datos.por_contestar = false })
+  }
+
   function tiene(ordenId) {
     return chats.value.some(c => c.orden_id === Number(ordenId))
   }
@@ -35,18 +40,18 @@ export const useChatsOrdenesStore = defineStore('chatsOrdenes', () => {
   /** Ya se contestó o se vio: se quita de una. `antesDe`: hasta qué mensaje. */
   function quitar(ordenId, antesDe = Infinity) {
     const id = Number(ordenId)
-    const suyos = notif.items.filter(n => !n.leida && n.tipo === 'orden_mensaje'
+    const suyos = notif.items.filter(n => n.tipo === 'orden_mensaje' && n.datos?.por_contestar
       && Number(n.datos?.orden_id) === id && Number(n.datos?.mensaje_id ?? 0) < antesDe)
     if (!suyos.length && !tiene(id)) return
     turno++
     chats.value = chats.value.filter(c => c.orden_id !== id)
-    notif.marcarLeidasLocal(suyos.map(n => n.id))
+    yaContestados(suyos)
     // Por si entró otro mensaje mientras tanto.
     cargar()
   }
 
   async function marcarLeido(ordenId) {
-    const { data } = await marcarChatVisto(ordenId)
+    const { data } = await marcarChatVisto(ordenId, true)
     notif.marcarLeidasLocal(data?.leidas ?? [])
     quitar(ordenId)
   }
@@ -56,7 +61,8 @@ export const useChatsOrdenesStore = defineStore('chatsOrdenes', () => {
     const { data } = await marcarChatsVistos(Math.max(...chats.value.map(c => c.aviso_id)))
     turno++
     chats.value = []
-    notif.marcarLeidasLocal(data?.leidas ?? [])
+    const ids = new Set(data?.leidas ?? [])
+    yaContestados(notif.items.filter(n => ids.has(n.id)))
     cargar()
   }
 
