@@ -128,15 +128,13 @@
     <table class="firmas">
         <tr>
             <td class="f">
+                {{-- Sin nombre: a veces entrega la plata otra persona (usuario, 2026-12-24). --}}
                 <strong>Firma de quien paga</strong>
-                <p>{{ collect($d['paga'])->pluck('nombre')->filter()->join(', ', ' y ') ?: ' ' }}</p>
-                <p>C.C. {{ count($d['paga']) === 1 && $d['paga'][0]['cedula'] ? $d['paga'][0]['cedula'] : '______________________' }}</p>
             </td>
             <td style="width: 10%;"></td>
             <td class="f">
                 <strong>Firma de quien recibe</strong>
                 <p>{{ $d['recibe']['nombre'] }}</p>
-                <p>C.C. {{ $d['recibe']['cedula'] ?: '______________________' }}</p>
             </td>
         </tr>
     </table>

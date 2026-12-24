@@ -3609,7 +3609,7 @@ class ComisionController extends Controller
                 $foto = \Illuminate\Support\Str::random(32);
                 \Illuminate\Support\Facades\Cache::put($llave($foto), $persona, now()->addMinutes(15));
             }
-            $datos = ComprobanteBonificacion::porPagar($persona, $meses, $usuario);
+            $datos = ComprobanteBonificacion::porPagar($persona, $meses);
             if (! $datos) return response()->json(['error' => 'No tiene nada listo para pagar de esos meses.'], 404);
 
             // Lo que la pantalla necesita para escoger meses y pagarlos.

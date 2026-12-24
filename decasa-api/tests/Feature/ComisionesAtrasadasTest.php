@@ -703,11 +703,13 @@ class ComisionesAtrasadasTest extends TestCase
 
         $this->assertEquals($p['entregar'], $r['neto']);
         $this->assertSame(['2026-09', '2026-10'], $r['meses']);
-        foreach (['Septiembre de 2026', 'Octubre de 2026', 'Firma de quien paga', 'Firma de quien recibe', 'Juan', 'Jefe',
+        foreach (['Septiembre de 2026', 'Octubre de 2026', 'Firma de quien paga', 'Firma de quien recibe', 'Juan',
                   '$420.168', '$210.084', '$' . number_format($p['entregar'], 0, ',', '.'), 'Total a pagar', 'Anticipo de septiembre de 2026'] as $t) {
             $this->assertStringContainsString($t, $r['html']);
         }
         $this->assertStringNotContainsString('Queda pendiente', $r['html']);
+        // Quien paga solo firma: a veces entrega la plata otra persona.
+        $this->assertStringNotContainsString('Jefe', $r['html']);
         $this->assertSame(0, Comision::where('estado', 'pagada')->count());
     }
 
@@ -744,7 +746,7 @@ class ComisionesAtrasadasTest extends TestCase
         $this->assertEquals($antes, $r['neto']);
         $this->assertStringContainsString('Total pagado', $r['html']);
         $this->assertStringContainsString('21 de noviembre de 2026', $r['html']);
-        $this->assertStringContainsString('Jefe', $r['html']);
+        $this->assertStringNotContainsString('Jefe', $r['html']);
 
         $solo = $this->comprobante(['fecha' => '2026-11-21', 'meses' => '2026-10'])->assertOk()->json();
         $this->assertEquals($pago['recibos'][1]['neto'], $solo['neto']);
