@@ -1,5 +1,6 @@
 <script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { hoyBogota } from '@/utils/fechas'
 import { miniatura } from '@/utils/video'
@@ -2400,7 +2401,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Orden {{ orden?.referencia ?? '...' }}
       </h2>

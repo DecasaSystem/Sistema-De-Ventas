@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -91,6 +92,7 @@ onMounted(() => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-2">
+      <BotonAtras />
       <ClipboardDocumentCheckIcon class="w-6 h-6 text-violet-600" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">Consultas de costo</h2>
     </div>

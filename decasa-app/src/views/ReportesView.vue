@@ -1,5 +1,6 @@
 ﻿<script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { fechaBogota } from '@/utils/fechas'
 import { partePagada, laParte } from '@/utils/reglasComision'
@@ -674,7 +675,10 @@ onBeforeUnmount(() => {
   <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
-    <h2 class="text-lg font-bold text-gray-800">Reportes</h2>
+    <div class="flex items-center gap-2">
+      <BotonAtras />
+      <h2 class="text-lg font-bold text-gray-800">Reportes</h2>
+    </div>
 
     <!-- Filtros globales (el Tablero no los usa: es "cómo va hoy") -->
     <div v-show="tabActivo !== 'tablero'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">

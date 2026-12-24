@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
@@ -377,10 +378,13 @@ onMounted(async () => {
   <div>
   <div class="pantalla px-4 py-4">
     <div class="flex items-center justify-between mb-4">
-      <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
-        <CalendarDaysIcon class="w-6 h-6 text-blue-600" />
-        {{ seccion === 'citas' ? 'Mis citas' : 'Visitas' }}
-      </h1>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+          <CalendarDaysIcon class="w-6 h-6 text-blue-600" />
+          {{ seccion === 'citas' ? 'Mis citas' : 'Visitas' }}
+        </h1>
+      </div>
       <button
         v-if="seccion === 'citas'"
         @click="abrirForm"

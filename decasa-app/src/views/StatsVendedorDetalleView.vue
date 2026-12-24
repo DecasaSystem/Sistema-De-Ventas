@@ -1,5 +1,6 @@
 ﻿<script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { partePagada, laParte } from '@/utils/reglasComision'
 const reglasCom = useReglasComision()
@@ -188,9 +189,7 @@ onBeforeUnmount(() => {
 
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-        <ArrowLeftIcon class="w-5 h-5 text-gray-600" />
-      </button>
+      <BotonAtras />
       <div class="flex-1">
         <h2 class="text-lg font-bold text-gray-800">{{ stats?.vendedor?.nombre ?? 'Estadísticas vendedor' }}</h2>
         <p v-if="stats?.vendedor?.tienda" class="text-xs text-gray-400 mt-0.5">{{ stats.vendedor.tienda }}</p>

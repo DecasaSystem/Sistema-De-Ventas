@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { ref, computed, reactive, onMounted, watch } from 'vue'
@@ -375,6 +376,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2">
+        <BotonAtras />
         <BanknotesIcon class="w-6 h-6 text-blue-600" />
         <h1 class="text-xl font-bold text-gray-900">Caja</h1>
       </div>

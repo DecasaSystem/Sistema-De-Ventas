@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
@@ -165,7 +166,7 @@ async function guardarDias() {
 <template>
   <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center gap-3 mb-4">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
         <BriefcaseIcon class="w-5 h-5 text-teal-600" />
         Encargos

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import { getCotizaciones } from '@/api/cotizaciones'
@@ -83,6 +84,7 @@ onMounted(cargar)
 
     <!-- Header -->
     <div class="flex items-center gap-2">
+      <BotonAtras />
       <DocumentTextIcon class="w-6 h-6 text-violet-600" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">Cotizaciones</h2>
       <span v-if="activasCount" class="text-xs bg-violet-100 text-violet-700 font-bold px-2 py-0.5 rounded-full">

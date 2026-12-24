@@ -20,6 +20,7 @@ function sitioGuardado() {
 
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { seVolvioAtras, pantallaAnterior } from '@/router'
 import { useAuthStore } from '@/stores/auth'
@@ -634,7 +635,10 @@ onUnmounted(() => {
   <div ref="raiz" class="p-4 pantalla space-y-3 pb-8 [overflow-anchor:none]">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-lg font-bold text-gray-800 flex-1">Órdenes</h2>
+      <div class="flex items-center gap-2 flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Órdenes</h2>
+      </div>
       <!-- Lo que se borró sigue a mano: el historial es del supervisor. -->
       <RouterLink
         v-if="auth.isSupervisor"

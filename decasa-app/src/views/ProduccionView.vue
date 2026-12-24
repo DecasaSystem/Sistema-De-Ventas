@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useAuthStore } from '@/stores/auth'
@@ -977,7 +978,10 @@ onUnmounted(() => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header. Envuelve porque en un teléfono no caben los cuatro botones. -->
     <div class="flex items-center flex-wrap gap-2">
-      <h2 class="text-lg font-bold text-gray-800 flex-1">Producción</h2>
+      <div class="flex items-center gap-2 flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Producción</h2>
+      </div>
       <button
         v-if="auth.isSupervisor || auth.puedeProduccion"
         @click="router.push({ name: 'carga-trabajo' })"

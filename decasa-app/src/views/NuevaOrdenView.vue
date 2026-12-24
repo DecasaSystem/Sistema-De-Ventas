@@ -1,5 +1,6 @@
 <script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { hoyBogota } from '@/utils/fechas'
 import { divisor } from '@/utils/reglasComision'
@@ -4234,11 +4235,7 @@ onBeforeUnmount(() => {
 
     <!-- Cabecera + progreso -->
     <div class="flex items-center gap-3">
-      <button
-        v-if="step > 1"
-        @click="step--"
-        class="text-blue-600 text-sm font-medium"
-      >← Atrás</button>
+      <BotonAtras :accion="step > 1 ? () => { step-- } : null" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         {{ modoCotizacion ? 'Nueva cotización' : cotizacionOrigenId ? 'Pasar cotización a orden' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
       </h2>

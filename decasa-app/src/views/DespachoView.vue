@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -764,7 +765,10 @@ onBeforeUnmount(() => {
   <div class="p-4 pantalla space-y-4">
     <!-- Header -->
     <div class="flex items-center justify-between">
-      <h1 class="text-xl font-bold text-gray-900">Despacho</h1>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-xl font-bold text-gray-900">Despacho</h1>
+      </div>
       <span v-if="despacho.ordenesPendientes > 0" class="text-sm text-gray-500">
         {{ despacho.ordenesPendientes }} pendiente(s)
       </span>

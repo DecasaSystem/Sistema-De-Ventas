@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
@@ -151,7 +152,10 @@ onBeforeUnmount(() => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-lg font-bold text-gray-800 flex-1">Trabajadores</h2>
+      <div class="flex items-center gap-2 flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Trabajadores</h2>
+      </div>
       <button
         @click="showFilters = !showFilters"
         class="text-sm text-blue-600 font-medium px-3 py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-colors"

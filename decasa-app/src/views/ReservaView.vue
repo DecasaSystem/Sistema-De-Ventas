@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import {
   MagnifyingGlassIcon, PlusIcon, ArchiveBoxIcon,
@@ -783,13 +784,6 @@ const vista = ref(!veTerminados.value || route.query.vista === 'prefabricados' ?
 let terminadosCargados = false
 let infoFabrica = null
 
-// Se llega desde Producción ("Prefabricados"), el Inicio o el menú. Cambiar de
-// pestaña no deja historial (replace), así que Atrás vuelve a donde estaba; si
-// se abrió directo (enlace o recarga sin página antes), va al Inicio.
-function volver() {
-  if (window.history.state?.back) router.back()
-  else router.push('/')
-}
 
 function cambiarVista(v) {
   vista.value = v
@@ -825,7 +819,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button type="button" @click="volver" class="text-blue-600 text-sm font-medium flex-shrink-0">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Reserva de Fábrica<span v-if="soloLectura && vista === 'terminados'" class="ml-2 text-xs font-normal text-gray-400">(solo lectura)</span>
       </h2>

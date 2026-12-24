@@ -1,5 +1,6 @@
 ﻿<script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   EnvelopeIcon,
@@ -261,7 +262,7 @@ onMounted(async () => {
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1 truncate">
         {{ usuario?.nombre ?? 'Cargando...' }}
       </h2>

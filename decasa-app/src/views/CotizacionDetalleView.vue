@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { nombreEmpresa } from '@/utils/textosNegocio'
 import { listasEmbudo, MOTIVOS_FABRICA } from '@/utils/listasEmbudo'
 import { ref, onMounted, computed } from 'vue'
@@ -270,7 +271,7 @@ onMounted(cargar)
 
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="text-violet-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         {{ cotizacion?.cotizacion_ref ?? 'Cotización' }}
       </h2>

@@ -1,5 +1,6 @@
 <script setup>
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { miniatura } from '@/utils/video'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { descargarFoto } from '@/utils/fotos'
@@ -327,7 +328,7 @@ watch(() => consulta.value?.estado, (estado) => {
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Consulta de costo — Orden {{ consulta?.orden?.referencia ?? (consulta?.orden_id ? `#${consulta.orden_id}` : '...') }}
       </h2>

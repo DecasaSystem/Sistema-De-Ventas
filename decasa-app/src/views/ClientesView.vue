@@ -1,5 +1,6 @@
 ﻿<script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter, useRoute } from 'vue-router'
 import {
@@ -259,7 +260,10 @@ onUnmounted(() => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-lg font-bold text-gray-800 flex-1">Clientes</h2>
+      <div class="flex items-center gap-2 flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Clientes</h2>
+      </div>
       <template v-if="seccion === 'clientes'">
       <button
         @click="exportar"

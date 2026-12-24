@@ -4,6 +4,7 @@
  * orden se entrega → le aparece aquí al facturador → entra, revisa todo y
  * toca Facturar. Qué sale aquí lo deciden los Ajustes (quien factura).
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -102,7 +103,10 @@ onMounted(() => {
 <template>
   <div class="p-4 pantalla space-y-4">
     <div class="flex items-center justify-between">
-      <h2 class="text-lg font-bold text-gray-800">Facturación electrónica</h2>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Facturación electrónica</h2>
+      </div>
       <button @click="cargar()" :disabled="cargando" class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40">
         <ArrowPathIcon class="w-5 h-5" />
       </button>

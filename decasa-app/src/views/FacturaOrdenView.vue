@@ -5,6 +5,7 @@
  * la orden (comprobantes, fotos de entrega, cambios de plata). Lo que se ve
  * aquí es exactamente lo que se manda: lo arma el servidor (ArmarFactura).
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSpinner from '@/components/common/AppSpinner.vue'
@@ -20,7 +21,7 @@ import {
   detalleFE, guardarClienteFE, facturarFE, externaFE, actualizarFE, diferenciaResueltaFE, registrarPagosFE, ESTADOS_FE,
   emparejarProductoFE, itemsAlegra,
 } from '@/api/facturacionElectronica'
-import { ArrowLeftIcon, ExclamationTriangleIcon, InformationCircleIcon, CheckCircleIcon, NoSymbolIcon, WrenchIcon } from '@heroicons/vue/24/outline'
+import { ExclamationTriangleIcon, InformationCircleIcon, CheckCircleIcon, NoSymbolIcon, WrenchIcon } from '@heroicons/vue/24/outline'
 
 const route  = useRoute()
 const router = useRouter()
@@ -303,9 +304,7 @@ onMounted(cargar)
 <template>
   <div class="p-4 pantalla space-y-4">
     <div class="flex items-center gap-2">
-      <button @click="router.push({ name: 'facturacion-electronica' })" class="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Facturar {{ armado?.referencia ?? '' }}<span v-if="pagoId" class="text-gray-400 font-normal"> · un pago</span>
       </h2>

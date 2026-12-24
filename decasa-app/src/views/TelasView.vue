@@ -9,6 +9,7 @@
  * botones, pero sus ítems viven aparte (/modulos/{clave}/items), se miden en
  * la unidad que la empresa le puso y nadie los aparta desde una venta.
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
@@ -582,8 +583,11 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
 <template>
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
-    <div class="flex items-center justify-between">
-      <h2 class="text-lg font-bold text-gray-800">Inventario de {{ nombre.toLowerCase() }}</h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Inventario de {{ nombre.toLowerCase() }}</h2>
+      </div>
       <div v-if="pestana === 'inventario'" class="flex items-center gap-3">
         <span class="text-xs text-gray-400">{{ itemsFiltrados.length }} / {{ items.length }}</span>
         <button

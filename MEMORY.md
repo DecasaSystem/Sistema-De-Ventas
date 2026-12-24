@@ -629,6 +629,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   app); los colores de Materiales en Costos siguen iguales porque ahí el color es el dato. Visto con datos de prueba a 1600 px y 390 px, claro y oscuro;
   no todas las pantallas en las cuatro combinaciones. Trampa: Tailwind 4 deja un tono distinto por uso (`--background-color-green-600`
   gana a `--color-green-600`).
+- **Botón Atrás en todas las pantallas** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front): "hay muchos módulos que no
+  tienen el botón de ir hacia atrás". Faltaba en 23 pantallas (Órdenes, Inventario, Clientes, Caja, Reportes…) y donde estaba era de
+  cuatro formas distintas. Ahora es uno solo (`BotonAtras`): vuelve a donde estaba la persona; abierta desde un aviso o recargada, a la
+  lista de esa pantalla o al Inicio. Por defecto mío (**falta confirmar**): también en las que están en la barra de abajo; en la factura vuelve a
+  donde estaba (antes siempre a la lista de facturación).
 - **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
   y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
   → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la

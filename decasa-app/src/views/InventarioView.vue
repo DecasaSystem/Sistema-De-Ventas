@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promosDelProducto, textoRebaja } from '@/utils/promociones'
@@ -2621,7 +2622,10 @@ onMounted(async () => {
     <div class="flex flex-wrap items-center gap-2">
       <!-- En móvil ocupa la línea entera y empuja los botones abajo; desde sm
            comparte línea con ellos como antes -->
-      <h2 class="text-lg font-bold text-gray-800 w-full sm:w-auto sm:flex-1">Inventario</h2>
+      <div class="flex items-center gap-2 w-full sm:w-auto sm:flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Inventario</h2>
+      </div>
       <button
         v-if="tiendaId && inventario.length"
         @click="exportarExcelInventario"

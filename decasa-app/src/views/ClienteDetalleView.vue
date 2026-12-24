@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -276,7 +277,7 @@ onMounted(async () => {
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1 truncate">
         {{ cliente?.nombre ?? 'Cargando...' }}
       </h2>

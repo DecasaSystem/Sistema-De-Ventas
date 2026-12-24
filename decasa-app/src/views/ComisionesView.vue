@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { mesBogota, fechaBogota } from '@/utils/fechas'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useToast } from '@/composables/useToast'
@@ -1908,11 +1909,14 @@ onMounted(() => {
     <!-- Encabezado: a la vista solo Excel y Metas; lo de menos uso (Recalcular,
          Reglas, Ayuda) va en el menú ⋯ (usuario, 2026-12-01: cinco botones de
          colores partidos en dos filas y no se sabía cuál era el principal). -->
-    <div class="flex items-center justify-between gap-2 mb-4">
-      <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 min-w-0">
-        <ReceiptPercentIcon class="w-6 h-6 text-blue-600 shrink-0" />
-        <span class="truncate">Bonificaciones</span>
-      </h1>
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 min-w-0">
+          <ReceiptPercentIcon class="w-6 h-6 text-blue-600 shrink-0" />
+          <span class="truncate">Bonificaciones</span>
+        </h1>
+      </div>
       <div class="flex items-center gap-2 shrink-0">
         <button
           v-if="auth.pagaComisiones"

@@ -1,5 +1,6 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { fechaHoraBogota } from '@/utils/fechas'
 import { ref, computed, watch, onMounted, markRaw } from 'vue'
 import { useRoute } from 'vue-router'
@@ -992,6 +993,7 @@ onMounted(async () => {
 
     <!-- Header -->
     <div class="flex items-center gap-2">
+      <BotonAtras />
       <ArchiveBoxArrowDownIcon class="w-6 h-6 text-blue-600" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">{{ auth.puedeSurtir ? 'Surtir tiendas' : 'Traslados' }}</h2>
     </div>

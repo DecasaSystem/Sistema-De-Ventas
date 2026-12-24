@@ -12,20 +12,19 @@
 // las reglas que rigen hoy (Comisiones → Reglas, Fase 3 de
 // docs/PROYECTO.md §6.10): con una regla cambiada la ayuda
 // habría explicado una cuenta que ya no es. Sin conexión, las de siempre.
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
   DEFECTO, cargarReglasVigentes, num, divisor, cuentaVenta, cuandoSePaga, laParte, partePagada, mediosConFranquicia,
   poolDeSiempre, cuentaPool, bonoTexto,
 } from '@/utils/reglasComision'
-import { useRouter } from 'vue-router'
 import {
-  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon, ArrowLeftIcon,
+  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon,
   BuildingStorefrontIcon, UserIcon, UsersIcon, WrenchScrewdriverIcon, CreditCardIcon,
   CalendarDaysIcon, BanknotesIcon, ArrowsRightLeftIcon, ClockIcon, LightBulbIcon,
   ReceiptPercentIcon, ChartBarIcon, DocumentTextIcon, ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 
-const router = useRouter()
 
 // ── Las reglas de hoy ─────────────────────────────────────────────────────────
 const vigentes = ref(null)
@@ -169,9 +168,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
 <template>
   <div class="ayuda-comisiones p-4 pantalla-media space-y-4 pb-24">
     <div class="flex items-center gap-2">
-      <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
         <QuestionMarkCircleIcon class="w-6 h-6 text-green-600" />
         Cómo funcionan las bonificaciones

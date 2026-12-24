@@ -6,14 +6,13 @@
  * cómo estaba —productos, pagos, comisiones—, quién la borró, cuándo, por qué
  * y qué pasó con su número. El servidor guarda la foto completa al borrarla.
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { getOrdenesEliminadas } from '@/api/ordenes'
 import { useToast } from '@/composables/useToast'
 import EmptyState from '@/components/common/EmptyState.vue'
 
-const router = useRouter()
 const toast  = useToast()
 
 const lista     = ref([])
@@ -64,7 +63,7 @@ function nombreItem(i) {
 <template>
   <div class="p-4 pantalla space-y-3 pb-8">
     <div class="flex items-center gap-2">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">Órdenes eliminadas</h2>
     </div>
 

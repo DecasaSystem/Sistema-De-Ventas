@@ -11,6 +11,7 @@
  * Solo lee (GET /carga-trabajo). Las cuentas las hace el servidor con las
  * mismas reglas de las listas; aquí solo se pintan.
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
 import IconoS from '@/components/common/IconoS.vue'
 import { useRouter } from 'vue-router'
@@ -31,12 +32,6 @@ import {
 const auth   = useAuthStore()
 const router = useRouter()
 
-// Se llega desde Producción, el Inicio, el menú o el asistente: Atrás vuelve
-// ahí. Abierta directo (enlace o recarga sin página antes), va al Inicio.
-function volver() {
-  if (window.history.state?.back) router.back()
-  else router.push('/')
-}
 const toast  = useToast()
 const { clasesDeColor } = useTiposProceso()
 
@@ -275,9 +270,9 @@ onMounted(async () => {
 <template>
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Encabezado -->
-    <button type="button" @click="volver" class="text-blue-600 text-sm font-medium -mb-2">← Atrás</button>
-    <div class="flex items-center gap-2">
-      <div class="flex-1 min-w-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <BotonAtras />
+      <div class="flex-1 min-w-[11rem]">
         <h2 class="text-lg font-bold text-gray-800">Carga de trabajo</h2>
         <p class="text-xs text-gray-400">
           <template v-if="horaActualizado">Cifras de las {{ horaActualizado }}</template>
