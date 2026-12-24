@@ -982,7 +982,7 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   de pago" con las dos firmas, los meses y el total, con vista previa e impresión. En el papel dice **Comprobante de pago**
   (una factura es un documento de la DIAN). Detalle en `docs/PROYECTO.md` §6.10. No cambió ninguna regla ni cifra. Por
   defecto mío (**falta confirmar**): el comprobante de un mes del medio se puede imprimir (con las cifras de Listas y lo más
-  viejo como pendiente), pero el pago no se deja registrar saltándose un mes; se firma a mano, no con la firma guardada; no
+  viejo como pendiente), pero el pago no se deja registrar saltándose un mes; se firma a mano, no con la firma guardada; (decidido por el usuario el mismo día: quien paga solo firma, sin nombre ni cédula, porque a veces paga otro; quien recibe lleva solo el nombre) no
   lleva consecutivo sino una referencia (fecha + persona) y no queda guardado: se vuelve a sacar de lo pagado ese día.
 - **Excel de Listas** (2026-10-28, **subido a `main`** ese día, commits db021a5 + 8bef5f1,
   sin migración, rama `claude/mystifying-wozniak-21d359`). Revisado con una copia de

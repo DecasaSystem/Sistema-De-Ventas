@@ -30,7 +30,7 @@ class ComprobanteBonificacion
      * @param array    $persona  una de `personas` de loQueHayPorPagar(null, true)
      * @param string[] $meses    los que se pagan ('YYYY-MM'); vacío = todos
      */
-    public static function porPagar(array $persona, array $meses, Usuario $paga): ?array
+    public static function porPagar(array $persona, array $meses): ?array
     {
         $todos   = collect($persona['bloques']);
         $bloques = $meses ? $todos->whereIn('mes', $meses)->values() : $todos;
@@ -50,7 +50,6 @@ class ComprobanteBonificacion
 
         return self::armar((int) $persona['vendedor_id'], $hoy, [
             'pagado'    => false,
-            'paga'      => [['nombre' => $paga->nombre, 'cedula' => $paga->cedula]],
             'renglones' => $bloques->map(fn ($b) => [
                 'mes'       => $b['mes'],
                 'mes_texto' => self::mes($b['mes']),
@@ -90,7 +89,7 @@ class ComprobanteBonificacion
      */
     public static function pagado(int $vendedorId, string $dia, array $meses = []): ?array
     {
-        $filas = Comision::with(['orden.cliente', 'tienda', 'pagadaPor'])
+        $filas = Comision::with(['orden.cliente', 'tienda'])
             ->where('vendedor_id', $vendedorId)->where('estado', 'pagada')
             ->whereBetween('fecha_pago', RangoFechas::utc($dia, $dia))
             ->when($meses, fn ($q) => $q->whereIn('mes_venta', $meses))
@@ -122,8 +121,6 @@ class ComprobanteBonificacion
 
         return self::armar($vendedorId, Carbon::parse($dia), [
             'pagado'    => true,
-            'paga'      => $filas->pluck('pagadaPor')->filter()->unique('id')
-                ->map(fn ($u) => ['nombre' => $u->nombre, 'cedula' => $u->cedula])->values()->all() ?: [['nombre' => null, 'cedula' => null]],
             'renglones' => $renglones,
             // Lo descontado queda por renglón pagado, no por anticipo, y lo que
             // se debía aquel día ya no se puede reconstruir: no se inventa.
