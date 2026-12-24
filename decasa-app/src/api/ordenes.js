@@ -3,6 +3,11 @@ import api from './index'
 export const getOrdenes = (params = {}, opciones = {}) => api.get('/ordenes', { params, ...opciones })
 // Cuántos mensajes del chat tiene sin leer cada orden (marca en la lista).
 export const getChatsSinLeer = () => api.get('/mensajes-de-ordenes/sin-leer', { silencioso: true })
+// La burbuja de mensajes: los chats por contestar, y darlos por leídos.
+export const getChatsPendientes = () => api.get('/mensajes-de-ordenes/pendientes', { silencioso: true })
+// `contestado`: el botón "Marcar leído" (quita la burbuja); sin eso, solo se vio.
+export const marcarChatVisto    = (ordenId, contestado = false) => api.post(`/ordenes/${ordenId}/mensajes/visto`, { contestado }, { silencioso: true })
+export const marcarChatsVistos  = (hasta) => api.post('/mensajes-de-ordenes/visto', { hasta }, { silencioso: true })
 // "¿Quisiste decir…?" del buscador: en segundo plano, sin encender la barra.
 // Los vendedores del filtro de la lista: los de las órdenes que uno ve.
 export const getVendedoresOrdenes = () => api.get('/ordenes/vendedores', { silencioso: true })

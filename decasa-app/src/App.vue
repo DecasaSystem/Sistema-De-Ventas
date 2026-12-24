@@ -37,6 +37,8 @@ import AvisoReemplazo from '@/components/common/AvisoReemplazo.vue'
 // vendedores, y meterlo en el paquete inicial lo bajaba también el conductor
 // y el taller (~45 KB + DOMPurify) antes de pintar la primera pantalla.
 const AgentChat = defineAsyncComponent(() => import('@/components/AgentChat.vue'))
+// Aparte por lo mismo: no hace falta para pintar la primera pantalla.
+const BurbujaMensajes = defineAsyncComponent(() => import('@/components/ordenes/BurbujaMensajes.vue'))
 import {
   HomeIcon,
   ClipboardDocumentListIcon,
@@ -1327,6 +1329,10 @@ function formatFecha(iso) {
 
     <!-- Confirmar con una hoja propia, no con el confirm() del navegador (useConfirmar) -->
     <HojaConfirmar />
+
+    <!-- Burbuja con los mensajes de órdenes por contestar. No depende del rol:
+         le sale a quien le escribieron. -->
+    <BurbujaMensajes v-if="showNav" />
 
     <!-- Agente de IA — solo supervisor, vendedor y ebanista -->
     <!-- Tampoco en las páginas para el cliente (catálogos): aunque quien las

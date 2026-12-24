@@ -2117,6 +2117,16 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   lista del conductor mostraba "Cobra" en entregas parciales y sin el flete del viaje extra, y que
   Despacho llamaba "parcial" a la última entrega por contar productos. Detalle en `docs/PROYECTO.md` §6.9.
 
+- **Burbuja de mensajes de las órdenes, tipo Messenger** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración): para que
+  vendedor y supervisor se contesten sin ir a la orden, buscarla y bajar. "Al responderlo la bolita se va… o lo marque como
+  leído"; es solo un atajo, el chat de la orden sigue igual. Detalle en `docs/PROYECTO.md` §6.1. **No se va hasta
+  responder todos los chats o marcarlos leídos** (usuario, mismo día); verlos en la orden o en la campana no la quita, y vuelve
+  con un mensaje nuevo. Por defecto mío (**falta confirmar**): una respuesta contesta todo lo anterior de esa orden; le sale a
+  todo el que recibe avisos del chat y no a quien los apagó; borrar el aviso en la campana sí la quita; los mensajes de antes
+  de estrenarla no salen.
+  **Sigue igual:** si un vendedor escribe sin arrobar a nadie y ningún supervisor ha participado, a ninguno le llega.
+  Trampa: `scale` sobre una caja ubicada con `transform: translate()` también achica el desplazamiento.
+
 - **Fecha de entrega en la tarjeta de Órdenes** (usuario, 2026-12-23, **subido a `develop`** ese día, no a `main`, sin migración): "para no
   tener que entrar a cada una". Solo en **en espera** y **atrasadas**, que fue lo que pidió (detalle en
   `docs/PROYECTO.md` §6.1). Por defecto mío (**falta confirmar**): en una atrasada sale la fecha vencida más
