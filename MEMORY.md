@@ -988,6 +988,8 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   consultas); ahora usa la que Listas dejó en caché una hora (`foto`, 7 consultas). Se bota si a la persona se le paga o se le mueve un
   anticipo; un pago de un cliente después de cargar Listas no la bota: el papel dice lo que mostraba Listas.
   **Descargar PDF baja el archivo de una** (usuario, mismo día, subido a `develop`: "lo único que me sale es para copiar y compartir"):
+  **Cabe en media hoja carta** (usuario, mismo día, subido a `develop`): sin "Forma de pago", y vuelve la cédula en las dos firmas (la de quien paga, en blanco
+  para escribirla, sin nombre). Es papel carta con todo en la mitad de arriba; con muchos meses pasa a la hoja completa.
   `descargarPdf`. Nómina sigue con la hoja de compartir (`compartirOBajarPdf`).
 - **Excel de Listas** (2026-10-28, **subido a `main`** ese día, commits db021a5 + 8bef5f1,
   sin migración, rama `claude/mystifying-wozniak-21d359`). Revisado con una copia de

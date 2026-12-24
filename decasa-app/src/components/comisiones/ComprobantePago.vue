@@ -101,7 +101,8 @@ const ANCHO_CARTA = 816
 const marco = ref(null)
 const caja  = ref(null)
 const anchoCaja = ref(ANCHO_CARTA)
-const alto  = ref(1056)
+const MEDIA_HOJA = 528   // todo va en la mitad de arriba de la carta
+const alto  = ref(MEDIA_HOJA)
 const escala = computed(() => Math.min(1, anchoCaja.value / ANCHO_CARTA))
 const observador = new ResizeObserver(([e]) => {
   // En el cuadro siguiente: cambiar el tamaño dentro del aviso vuelve a dispararlo.
@@ -110,7 +111,7 @@ const observador = new ResizeObserver(([e]) => {
 
 function medir() {
   const doc = marco.value?.contentDocument
-  if (doc?.body) alto.value = Math.max(1056, doc.body.scrollHeight)
+  if (doc?.body) alto.value = Math.max(MEDIA_HOJA, doc.body.scrollHeight)
 }
 
 function imprimir() {

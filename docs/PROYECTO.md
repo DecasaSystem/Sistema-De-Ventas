@@ -1189,7 +1189,7 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Comprobante para firmar** (2026-12-24, sin migración): botón en cada tarjeta de Listas, en el recibo al
   pagar y en cada bonificación de Pagadas (`components/comisiones/ComprobantePago.vue`). Hoja carta con los
   meses que se pagan (bonificación, anticipos y abonos, a entregar), total en número y letras, lo que se le
-  debía y lo que queda pendiente, casillas de forma de pago y las dos firmas; opcional, las órdenes de cada
+  debía y lo que queda pendiente y las dos firmas con cédula (cabe en media hoja carta); opcional, las órdenes de cada
   mes. `GET /comisiones/comprobante` devuelve el HTML (vista previa en un iframe, que es lo que se imprime) o
   el PDF con `pdf=1`: una sola plantilla, `pdf/comprobante_bonificacion`. `Services/ComprobanteBonificacion`
   no calcula plata: sin `fecha` sale de `loQueHayPorPagar` (la `foto` que deja Listas al
