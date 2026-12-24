@@ -266,7 +266,7 @@ onMounted(cargar)
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
 
     <!-- Header -->
     <div class="flex items-center gap-3">
@@ -280,6 +280,8 @@ onMounted(cargar)
 
     <template v-else-if="cotizacion">
 
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- Estado -->
       <div
         v-if="cotizacion.cotizacion_estado === 'convertida'"
@@ -409,6 +411,8 @@ onMounted(cargar)
         </div>
       </div>
 
+      </div>
+      <div class="columna">
       <!-- Consulta de costo: lo que va sin precio -->
       <div
         v-if="itemsSinPrecio.length || consulta"
@@ -571,6 +575,8 @@ onMounted(cargar)
           <TrashIcon v-else class="w-4 h-4" />
           {{ borrando ? 'Eliminando...' : 'Eliminar' }}
         </button>
+      </div>
+      </div>
       </div>
     </template>
 

@@ -154,8 +154,8 @@ onMounted(cargar)
     <AppSpinner v-if="cargando" />
 
     <template v-else>
-      <section v-for="g in agrupadas" :key="g.nombre" class="space-y-2">
-        <div class="flex items-center gap-2">
+      <section v-for="g in agrupadas" :key="g.nombre" class="rejilla">
+        <div class="col-span-full flex items-center gap-2">
           <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wide flex-1">{{ g.nombre }}</h4>
           <button @click="abrirNueva(g.nombre)" class="text-xs text-blue-600 font-medium hover:text-blue-700">
             + Agregar aquí

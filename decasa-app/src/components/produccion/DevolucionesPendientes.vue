@@ -218,7 +218,7 @@ async function confirmarReembolso() {
         <component :is="abierto ? ChevronUpIcon : ChevronDownIcon" class="w-4 h-4 text-orange-600 shrink-0" />
       </button>
 
-      <div v-if="abierto" class="px-3 pb-3 space-y-2">
+      <div v-if="abierto" class="px-3 pb-3 rejilla">
         <div v-for="d in pendientes" :key="d.id" class="bg-white rounded-xl p-3 border border-orange-200">
           <div class="flex items-start gap-3">
             <!-- La foto del daño se abre a tamaño completo: en miniatura no se

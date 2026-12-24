@@ -275,7 +275,7 @@ function rolLabel(usuario) {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-10">
+  <div class="p-4 pantalla-media space-y-4 pb-10">
 
     <!-- Encabezado: en el celular, dentro de una sección se vuelve a la lista -->
     <div class="flex items-center gap-2">

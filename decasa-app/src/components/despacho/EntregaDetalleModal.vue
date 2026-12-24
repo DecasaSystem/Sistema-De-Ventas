@@ -942,7 +942,7 @@ async function guardarPagoYEntregar() {
                 Una foto de cada producto como mínimo, hasta {{ MAX_FOTOS_POR_PRODUCTO }}. Si son varias unidades, que se vean todas.
               </p>
               <p v-if="!itemsQueVan.length" class="text-sm text-gray-500">Marca arriba qué se entrega hoy.</p>
-              <div class="space-y-2">
+              <div class="rejilla">
                 <!-- Toda la tarjeta recibe fotos arrastradas desde el computador -->
                 <div
                   v-for="oi in itemsQueVan" :key="'foto-' + oi.id"

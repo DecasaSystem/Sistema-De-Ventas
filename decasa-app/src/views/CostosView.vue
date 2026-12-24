@@ -110,7 +110,7 @@ watch(pestana, () => { fichaAbierta.value = null; productoAbierto.value = null }
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <div class="flex items-center justify-between gap-3">
       <h2 class="text-lg font-bold text-gray-800">Costos de producción</h2>
       <!-- Los productos se crean en Inventario; esto es para una ficha que no es de ningún

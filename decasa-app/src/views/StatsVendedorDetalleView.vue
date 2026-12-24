@@ -124,8 +124,8 @@ function buildLine() {
         {
           label: 'Valor órdenes',
           data: ordenes_valor,
-          borderColor: '#f59e0b',
-          backgroundColor: 'rgba(245,158,11,0.07)',
+          borderColor: '#94a1b3',
+          backgroundColor: 'rgba(148,161,179,0.10)',
           fill: true, tension: 0.4,
           pointRadius: labels.length > 20 ? 0 : 3,
         },
@@ -184,7 +184,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
     <div class="flex items-center gap-3">
@@ -232,6 +232,8 @@ onBeforeUnmount(() => {
 
     <template v-else-if="stats">
 
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- KPI cards -->
       <div class="grid grid-cols-2 gap-3">
         <div class="col-span-2 bg-green-50 border border-green-200 rounded-xl shadow-sm p-4">
@@ -386,6 +388,8 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
+      </div>
+      <div class="columna">
       <!-- Gráfica tendencia -->
       <div class="bg-white rounded-xl shadow-sm p-4">
         <p class="text-sm font-semibold text-gray-700 mb-3">Tendencia del período</p>
@@ -438,6 +442,8 @@ onBeforeUnmount(() => {
             </div>
           </li>
         </ul>
+      </div>
+      </div>
       </div>
 
       <EmptyState v-if="!stats.ordenes_creadas" message="No hay ventas en este período." />

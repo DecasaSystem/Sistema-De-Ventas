@@ -117,7 +117,7 @@ onBeforeUnmount(() => { barChart?.destroy() })
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
     <div>

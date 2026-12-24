@@ -637,7 +637,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
     <div v-if="cargando && !elementos.length" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-purple-500" /></div>
     <EmptyState v-else-if="!elementos.length"
       :message="(busqueda || categoria || existencia) ? 'Ningún producto coincide con el filtro.' : 'No hay productos en el inventario.'" />
-    <ul v-else class="space-y-2" :class="{ 'opacity-60': cargando }">
+    <ul v-else class="rejilla" :class="{ 'opacity-60': cargando }">
       <template v-for="e in elementos" :key="e.clave">
       <li v-if="e.suelto" :key="'s' + e.suelto.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border-l-4 border-purple-300">
         <div class="flex items-start gap-3">

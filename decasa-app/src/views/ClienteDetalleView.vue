@@ -273,7 +273,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-3">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
@@ -316,6 +316,8 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="cliente">
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- Canal badge -->
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
@@ -569,6 +571,8 @@ onMounted(async () => {
         </div>
       </div>
 
+      </div>
+      <div class="columna">
       <!-- Órdenes del cliente -->
       <div class="space-y-3">
         <div class="flex items-center gap-2">
@@ -589,7 +593,7 @@ onMounted(async () => {
 
         <!-- Lista -->
         <template v-else>
-          <ul class="space-y-2">
+          <ul class="rejilla">
             <li
               v-for="o in ordenes"
               :key="o.id"
@@ -625,6 +629,8 @@ onMounted(async () => {
             <div v-else-if="!tieneMasOrdenes" class="text-xs text-gray-300">No hay más órdenes.</div>
           </div>
         </template>
+      </div>
+      </div>
       </div>
     </template>
   </div>

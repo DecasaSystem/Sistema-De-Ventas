@@ -228,7 +228,7 @@ async function eliminar(id, marcaN, tipoN, colorN) {
               </div>
             </div>
             <p v-if="chipsDuplicados.size > 0" class="text-xs text-amber-600 mt-1">
-              Los chips en naranja ya existen y se omitirán al guardar.
+              Los marcados con borde ya existen y se omitirán al guardar.
             </p>
             <p v-else-if="colorInputDuplicado" class="text-xs text-amber-600 mt-1">
               Este color ya existe en el catálogo.

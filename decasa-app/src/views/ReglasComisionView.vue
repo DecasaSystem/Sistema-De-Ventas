@@ -251,7 +251,7 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-24">
+  <div class="p-4 pantalla space-y-4 pb-24">
     <div class="flex items-center gap-2">
       <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
         <ArrowLeftIcon class="w-5 h-5" />
@@ -279,8 +279,8 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
         </p>
       </div>
 
-      <section v-for="g in datos.grupos" :key="g.id" class="space-y-2">
-        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">{{ g.titulo }}</p>
+      <section v-for="g in datos.grupos" :key="g.id" class="rejilla">
+        <p class="col-span-full text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">{{ g.titulo }}</p>
 
         <div v-for="clave in g.claves" :key="clave" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
           <div class="flex items-start justify-between gap-3">

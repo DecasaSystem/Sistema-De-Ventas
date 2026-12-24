@@ -56,7 +56,7 @@ function guardado() {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl lg:max-w-4xl mx-auto space-y-4 pb-24">
+  <div class="p-4 pantalla space-y-4 pb-24">
     <!-- "+ Gasto" va arriba y no flotando: abajo a la derecha ya está el
          asistente de IA, y un botón flotante tapaba las cifras de las tarjetas. -->
     <div class="flex items-center justify-between gap-2">

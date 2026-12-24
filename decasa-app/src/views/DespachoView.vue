@@ -761,7 +761,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4">
+  <div class="p-4 pantalla space-y-4">
     <!-- Header -->
     <div class="flex items-center justify-between">
       <h1 class="text-xl font-bold text-gray-900">Despacho</h1>
@@ -866,10 +866,10 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Tab: Rutas (borradores) -->
-    <div v-if="tab === 'rutas'" class="space-y-4">
+    <div v-if="tab === 'rutas'" class="rejilla">
 
       <!-- Botón nueva ruta -->
-      <div class="flex items-center justify-between">
+      <div class="col-span-full flex items-center justify-between">
         <p class="text-xs text-gray-400">Crea rutas y asigna órdenes antes de enviarlas al conductor.</p>
         <button
           @click="mostrarFormRuta = !mostrarFormRuta"
@@ -880,7 +880,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Formulario nueva ruta -->
-      <div v-if="mostrarFormRuta" class="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
+      <div v-if="mostrarFormRuta" class="col-span-full bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
         <p class="text-xs font-semibold text-blue-700 uppercase">Nueva ruta</p>
         <input
           v-model="formRuta.nombre_ruta"
@@ -914,8 +914,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="cargandoRutas" class="text-center py-8 text-sm text-gray-400">Cargando rutas...</div>
-      <EmptyState v-else-if="rutas.length === 0 && !mostrarFormRuta" message="No hay rutas en preparación. Crea una para empezar." />
+      <div v-if="cargandoRutas" class="col-span-full text-center py-8 text-sm text-gray-400">Cargando rutas...</div>
+      <EmptyState class="col-span-full" v-else-if="rutas.length === 0 && !mostrarFormRuta" message="No hay rutas en preparación. Crea una para empezar." />
 
       <!-- Tarjetas de ruta -->
       <div v-for="ruta in rutas" :key="ruta.id" class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
@@ -1208,8 +1208,8 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Tab: Camiones -->
-    <div v-if="tab === 'camiones'" class="space-y-3">
-      <div class="flex items-center justify-between">
+    <div v-if="tab === 'camiones'" class="rejilla">
+      <div class="col-span-full flex items-center justify-between">
         <p class="text-xs text-gray-400">Toca el lápiz para editar nombre, placa o conductor.</p>
         <button
           @click="mostrarFormNuevo = !mostrarFormNuevo; editandoCamion = null"
@@ -1220,7 +1220,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Formulario nuevo camión -->
-      <div v-if="mostrarFormNuevo" class="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
+      <div v-if="mostrarFormNuevo" class="col-span-full bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3">
         <p class="text-xs font-semibold text-blue-700 uppercase">Nuevo camión</p>
         <input
           v-model="formNuevo.nombre"
@@ -1578,7 +1578,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <div class="space-y-2">
+        <div class="rejilla">
           <div
             v-for="d in historial"
             :key="d.id"

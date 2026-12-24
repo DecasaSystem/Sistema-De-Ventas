@@ -62,7 +62,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ayuda-carga p-4 max-w-2xl mx-auto space-y-4 pb-24">
+  <div class="ayuda-carga p-4 pantalla-media space-y-4 pb-24">
     <div class="flex items-center gap-2">
       <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
         <ArrowLeftIcon class="w-5 h-5" />
@@ -156,7 +156,7 @@ onMounted(() => {
             <div><dt>Órdenes abiertas</dt><dd>Todas las órdenes con trabajo pendiente. Debajo: cuántas tienen algo que pasa por el taller.</dd></div>
             <div><dt>Para entregar</dt><dd>Órdenes que tienen <b>algo que se puede llevar hoy</b> (ver <a @click="ir('ordenes')">Pestaña Órdenes</a>). Debajo: cuántas están completas y cuántas ya van en el camión.</dd></div>
             <div><dt>En el taller</dt><dd>Piezas que siguen en el taller (sin arrancar + empezadas), con sus unidades.</dd></div>
-            <div><dt>Sin arrancar</dt><dd>Piezas a las que nadie les ha puesto pasos. En naranja si hay alguna.</dd></div>
+            <div><dt>Sin arrancar</dt><dd>Piezas a las que nadie les ha puesto pasos. Se resalta si hay alguna.</dd></div>
           </dl>
 
           <p><b>Para atender</b> es una lista de alertas. Solo sale lo que hay:</p>
@@ -174,7 +174,7 @@ onMounted(() => {
 
           <p><b>Lo que viene</b> reparte por fechas, con dos barras por tramo: la oscura son las <b>órdenes</b> (por fecha prometida al cliente) y la azul las <b>piezas del taller</b> (por fecha de compromiso). El número de la derecha es "órdenes · piezas". Ver <a @click="ir('fechas')">Fechas</a>.</p>
 
-          <p><b>¿Se acumula o se despeja?</b> compara, semana por semana (de lunes a domingo, las últimas 8), las piezas que <b>entraron</b> al taller (barra amarilla) contra las que <b>salieron</b> terminadas (barra verde).</p>
+          <p><b>¿Se acumula o se despeja?</b> compara, semana por semana (de lunes a domingo, las últimas 8), las piezas que <b>entraron</b> al taller (barra gris) contra las que <b>salieron</b> terminadas (barra azul).</p>
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
             <p>Últimas 4 semanas: entraron 38 piezas y salieron 29.</p>
@@ -234,7 +234,7 @@ onMounted(() => {
             <li>A la derecha: cuánto falta para la fecha de compromiso. Rojo si ya venció, ámbar si faltan 3 días o menos.</li>
             <li>Si no ha arrancado: hace cuántos días está esperando.</li>
             <li>Si ya arrancó: el paso en que va, <b>hace cuánto</b> entró a ese paso y "paso 2 de 3".</li>
-            <li>La barra: <span class="text-green-600 font-semibold">verde</span> = pasos hechos, <span class="text-blue-600 font-semibold">azul</span> = el de ahora, gris = los que faltan.</li>
+            <li>La barra: <span class="text-blue-800 font-semibold">azul oscuro</span> = pasos hechos, <span class="text-blue-400 font-semibold">azul claro</span> = el de ahora, gris = los que faltan.</li>
             <li>Abajo: quién está apuntado en el paso (en ámbar "Nadie apuntado" si no hay nadie) y qué paso sigue.</li>
           </ul>
           <p class="nota">"Abrir en Producción" lleva al tablero de Producción, donde sí se arrancan las piezas y se cambian los estados.</p>

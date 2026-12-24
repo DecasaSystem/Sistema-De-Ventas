@@ -822,7 +822,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
       <button type="button" @click="volver" class="text-blue-600 text-sm font-medium flex-shrink-0">← Atrás</button>
@@ -1002,7 +1002,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           <p class="text-xs text-gray-400 mb-1">
             Por categoría<span v-if="verPlata"> · disponible para vender</span>
           </p>
-          <ul class="divide-y divide-gray-100">
+          <ul class="sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-x-8 divide-y divide-gray-100">
             <li v-for="c in resumenReserva.por_categoria" :key="c.categoria">
               <button
                 type="button"
@@ -1035,7 +1035,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <EmptyState v-else-if="inventario.length === 0" message="No hay productos en reserva de fábrica." />
 
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li v-for="item in inventario" :key="item.producto_id" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
           <div class="flex items-start gap-3">
             <!-- Foto -->

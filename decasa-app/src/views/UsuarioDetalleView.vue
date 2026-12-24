@@ -258,7 +258,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
@@ -289,6 +289,8 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="usuario">
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- Info del usuario -->
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3 text-sm">
         <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información</p>
@@ -508,6 +510,8 @@ onMounted(async () => {
         </div>
       </div>
 
+      </div>
+      <div class="columna">
       <!-- Va a cubrir o a apoyar en otra tienda unos días (no supervisores ni
            independientes: el servidor tampoco los deja). -->
       <ReemplazosTrabajador
@@ -583,6 +587,8 @@ onMounted(async () => {
         <p v-if="!usuario.stats.total_ordenes" class="text-sm text-gray-400 text-center py-4">
           Este vendedor aún no tiene órdenes.
         </p>
+      </div>
+      </div>
       </div>
     </template>
 

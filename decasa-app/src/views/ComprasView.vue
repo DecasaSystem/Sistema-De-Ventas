@@ -398,7 +398,7 @@ async function guardarComprado() {
 </script>
 
 <template>
-  <div :class="['max-w-lg mx-auto px-4 py-4', seleccion.size ? 'pb-40' : 'pb-24']">
+  <div :class="['pantalla px-4 py-4', seleccion.size ? 'pb-40' : 'pb-24']">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
@@ -464,7 +464,7 @@ async function guardarComprado() {
 
       <p v-else-if="!pendientesFiltrados.length" class="text-center py-12 text-gray-400 text-sm">Nada pendiente coincide con "{{ busqueda }}".</p>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <div v-for="c in pendientesFiltrados" :key="c.id"
           :class="['bg-white rounded-xl shadow-sm p-4', seleccion.has(c.id) ? 'ring-2 ring-blue-500' : '']">
           <div class="flex items-start justify-between gap-2">
@@ -588,7 +588,7 @@ async function guardarComprado() {
         <p class="text-gray-500 text-sm font-medium">{{ filtroOrdenes === 'abiertas' ? 'No hay órdenes de compra esperando mercancía.' : 'Todavía no hay órdenes cerradas.' }}</p>
         <p v-if="filtroOrdenes === 'abiertas'" class="text-xs text-gray-400 mt-1">En "Por comprar" marca lo que vas a pedirle a un proveedor.</p>
       </div>
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <button v-for="o in ordenes" :key="o.id" @click="ocAbierta = o.id" class="w-full text-left bg-white rounded-xl shadow-sm p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -660,7 +660,7 @@ async function guardarComprado() {
         Nada coincide<span v-if="busqueda"> con "{{ busqueda }}"</span><span v-if="rangoFecha"> en ese rango de fechas</span>.
       </p>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <div v-for="c in historialFiltrado" :key="c.id" class="bg-white rounded-xl shadow-sm p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">

@@ -265,7 +265,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
     </div>
 
     <!-- Semáforo -->
-    <div v-if="semaforo.length" class="space-y-2">
+    <div v-if="semaforo.length" class="rejilla">
       <div v-for="s in semaforo" :key="s.clave" :class="['bg-white rounded-xl shadow-sm border-l-4 px-3 py-2.5 flex gap-2.5', COLOR_NIVEL[s.nivel]]">
         <component :is="ICONO_NIVEL[s.nivel]" class="w-5 h-5 shrink-0 mt-0.5" />
         <div class="min-w-0">
@@ -274,13 +274,13 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
         </div>
       </div>
       <button v-if="(ind.semaforo ?? []).length > semaforo.length || verTodoSemaforo"
-        @click="verTodoSemaforo = !verTodoSemaforo" class="text-xs font-semibold text-blue-600">
+        @click="verTodoSemaforo = !verTodoSemaforo" class="col-span-full text-xs font-semibold text-blue-600">
         {{ verTodoSemaforo ? 'Ver menos' : 'Ver todos los indicadores' }}
       </button>
     </div>
 
     <!-- Cuatro cifras -->
-    <div class="grid grid-cols-2 gap-2.5">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
       <div class="bg-white rounded-xl shadow-sm p-3">
         <p class="text-xs text-gray-400">Vendido</p>
         <p class="text-lg font-bold text-gray-800" :title="pesos(m.ventas)">{{ pesosCorto(m.ventas) }}</p>
@@ -334,7 +334,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
     <!-- Cascada -->
     <div v-if="m.ventas" class="bg-white rounded-xl shadow-sm p-4">
       <p class="text-sm font-semibold text-gray-800">De lo vendido a la utilidad</p>
-      <p class="text-xs text-gray-400 mb-2">Cada barra naranja es lo que se lleva cada rubro.</p>
+      <p class="text-xs text-gray-400 mb-2">Cada barra gris es lo que se lleva cada rubro.</p>
       <GraficaFinanzas :armar="armarCascada" :datos="m" alto="h-72" descripcion="Cascada de ventas a utilidad" />
       <p v-if="m.costo_produccion.cobertura < 1" class="text-[11px] text-gray-400 mt-2">
         Materiales estimados con las fichas técnicas ({{ pct(m.costo_produccion.cobertura, 0) }} de lo vendido tiene ficha).

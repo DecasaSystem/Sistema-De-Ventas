@@ -490,16 +490,6 @@ function loQueTrae(p) {
   return [...porMes.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([mes, monto]) => ({ mes, monto }))
 }
 
-/**
- * Una parte del nombre del cliente para las listas en el celular: las dos
- * primeras palabras, y en mayúscula solo la inicial (muchos vienen escritos
- * TODO EN MAYÚSCULA). "MARIA FERNANDA GOMEZ LOPEZ" → "Maria Fernanda".
- */
-function nombreCorto(nombre) {
-  const palabras = String(nombre ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
-  return palabras.map(p => p.charAt(0).toLocaleUpperCase('es') + p.slice(1).toLocaleLowerCase('es')).join(' ')
-}
-
 /** "diciembre 2026" → "Diciembre 2026", para títulos y selectores. */
 function mayuscula(s) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''
@@ -1913,14 +1903,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="bonificaciones-vista max-w-lg mx-auto px-4 pt-4 pb-28">
+  <div class="bonificaciones-vista pantalla px-4 pt-4 pb-28">
 
     <!-- Encabezado: a la vista solo Excel y Metas; lo de menos uso (Recalcular,
          Reglas, Ayuda) va en el menú ⋯ (usuario, 2026-12-01: cinco botones de
          colores partidos en dos filas y no se sabía cuál era el principal). -->
     <div class="flex items-center justify-between gap-2 mb-4">
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 min-w-0">
-        <ReceiptPercentIcon class="w-6 h-6 text-green-600 shrink-0" />
+        <ReceiptPercentIcon class="w-6 h-6 text-blue-600 shrink-0" />
         <span class="truncate">Bonificaciones</span>
       </h1>
       <div class="flex items-center gap-2 shrink-0">
@@ -1954,7 +1944,7 @@ onMounted(() => {
           <!-- Fondo invisible: tocar afuera cierra el menú -->
           <div v-if="menuMas" class="fixed inset-0 z-30" @click="menuMas = false"></div>
           <div v-if="menuMas"
-               class="absolute right-0 mt-1 w-56 z-40 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
+               class="menu absolute right-0 mt-1 w-56 z-40 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
             <button
               v-if="auth.pagaComisiones"
               @click="menuMas = false; recalcular()"
@@ -1997,7 +1987,8 @@ onMounted(() => {
          Antes eran tres filas apiladas con estilos distintos (Por estado /
          Por vendedor / Resumen, y debajo Pendientes / Listas / Pagadas).
          "Por vendedor" pasó a ser el filtro de persona de abajo. -->
-    <div class="flex rounded-xl bg-gray-100 p-1 mb-3 gap-1">
+    <div class="lg:flex lg:items-center lg:gap-4 lg:mb-4">
+    <div class="flex rounded-xl bg-gray-100 p-1 mb-3 lg:mb-0 lg:flex-1 gap-1">
       <button
         v-for="t in [
           { key: 'lista',     label: 'Listas' },
@@ -2009,7 +2000,7 @@ onMounted(() => {
         type="button"
         @click="irAPestana(t.key)"
         :class="[
-          'flex-1 min-w-0 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1',
+          'flex-auto lg:flex-1 min-w-0 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1',
           (t.key === 'resumen' ? vistaTab === 'resumen' : vistaTab !== 'resumen' && tab === t.key)
             ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
         ]"
@@ -2018,7 +2009,7 @@ onMounted(() => {
         <span
           v-if="(t.key === 'lista' || t.key === 'pendiente') && badges[t.key] > 0"
           :class="['shrink-0 min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold leading-[18px] text-white',
-            t.key === 'lista' ? 'bg-green-600' : 'bg-amber-500']"
+            t.key === 'lista' ? 'bg-blue-600' : 'bg-gray-500']"
         >{{ badges[t.key] > 99 ? '99+' : badges[t.key] }}</span>
       </button>
     </div>
@@ -2026,14 +2017,14 @@ onMounted(() => {
     <!-- ── Persona y mes: un solo lugar para las cuatro pestañas ──────────────
          En "Por pagar" el mes es opcional (sin mes = todo lo que hay por pagar,
          de cualquier mes); en las demás es el mes que se mira. -->
-    <div class="flex items-center gap-2 mb-4">
+    <div class="flex items-center gap-2 mb-4 lg:mb-0 lg:w-[34rem] lg:shrink-0">
       <div v-if="vistaTab !== 'resumen'" class="relative flex-1 min-w-0">
         <UserGroupIcon class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <select
           v-model="vendedorSel"
           @change="cambiarPersona"
           aria-label="Persona"
-          class="w-full text-xs border border-gray-200 rounded-lg pl-8 pr-2 py-2 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          class="w-full text-xs border border-gray-200 rounded-lg pl-8 pr-2 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         >
           <option :value="null">Todas las personas</option>
           <option v-for="v in personasDelFiltro" :key="v.id" :value="v.id">{{ v.nombre }}</option>
@@ -2046,7 +2037,7 @@ onMounted(() => {
         :value="mesListas || ''"
         @change="e => { mesListas = e.target.value; cargarListas() }"
         aria-label="Mes"
-        class="w-[44%] shrink-0 text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+        class="w-[44%] shrink-0 text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
       >
         <option value="">Todos los meses</option>
         <option v-for="m in mesesDelSelector(mesListas)" :key="m" :value="m">{{ mayuscula(nombreMes(m)) }}</option>
@@ -2056,10 +2047,11 @@ onMounted(() => {
         :value="mesActual"
         @change="e => { mesActual = e.target.value; cambiarMes() }"
         aria-label="Mes"
-        class="w-[44%] shrink-0 text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+        class="w-[44%] shrink-0 text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
       >
         <option v-for="m in mesesDelSelector(mesActual)" :key="m" :value="m">{{ mayuscula(nombreMes(m)) }}</option>
       </select>
+    </div>
     </div>
 
     <!-- ── VISTA RESUMEN ────────────────────────────────────────────────────── -->
@@ -2085,7 +2077,7 @@ onMounted(() => {
             </span>
           </span>
         </button>
-        <div v-if="verIndependientes" class="px-4 pb-4 pt-3 border-t border-gray-100">
+        <div v-if="verIndependientes" class="despliega px-4 pb-4 pt-3 border-t border-gray-100">
           <p class="text-[11px] text-gray-500 mb-3">
             No van por meta. Sus ventas son de cada uno, {{ Math.round(indepData.porcentaje * 100) }}%
             con el IVA descontado primero. Las restauraciones sí se reparten: se suman
@@ -2224,7 +2216,7 @@ onMounted(() => {
         </div>
 
         <!-- ── GENERAL ──────────────────────────────────────────────────── -->
-        <div v-if="resumenFiltro === 'general'" class="space-y-3">
+        <div v-if="resumenFiltro === 'general'" class="grid gap-3 lg:grid-cols-3">
           <!-- Gran total: tarjeta blanca como el resto de la app (antes era un
                degradado verde que no existe en otra pantalla ni en modo oscuro). -->
           <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
@@ -2233,11 +2225,11 @@ onMounted(() => {
             <p class="text-sm text-gray-500">{{ totalGeneral.asesores }} asesores · {{ totalGeneral.ordenes }} órdenes</p>
           </div>
           <!-- Desglose estados: un punto de color dice el estado, sin rellenos -->
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-3 gap-3">
             <div v-for="e in [
-                   { n: totalGeneral.pendientes, t: 'Pendientes', c: 'bg-amber-500' },
-                   { n: totalGeneral.listas, t: 'Listas', c: 'bg-green-600' },
-                   { n: totalGeneral.pagadas, t: 'Pagadas', c: 'bg-gray-400' },
+                   { n: totalGeneral.pendientes, t: 'Pendientes', c: 'bg-gray-400' },
+                   { n: totalGeneral.listas, t: 'Listas', c: 'bg-blue-600' },
+                   { n: totalGeneral.pagadas, t: 'Pagadas', c: 'bg-gray-800' },
                  ]" :key="e.t"
                  class="bg-white rounded-xl shadow-sm border border-gray-100 p-3 text-center">
               <p class="text-xl font-bold text-gray-800">{{ e.n }}</p>
@@ -2247,7 +2239,7 @@ onMounted(() => {
             </div>
           </div>
           <!-- Ventas totales referencia -->
-          <div class="bg-white border border-gray-100 rounded-xl p-4 flex justify-between items-center">
+          <div class="bg-white shadow-sm border border-gray-100 rounded-xl p-4 flex justify-between items-center gap-3">
             <div>
               <p class="text-xs text-gray-400">Total ventas del mes</p>
               <p class="text-base font-bold text-gray-700">{{ cop(totalGeneral.ventas) }}</p>
@@ -2262,9 +2254,9 @@ onMounted(() => {
         </div>
 
         <!-- ── POR TIENDA ───────────────────────────────────────────────── -->
-        <div v-else-if="resumenFiltro === 'tienda'" class="space-y-3">
+        <div v-else-if="resumenFiltro === 'tienda'" class="rejilla-ancha">
           <!-- Subtotal global pequeño -->
-          <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center">
+          <div class="col-span-full bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center">
             <p class="text-xs font-semibold text-gray-600">Total general</p>
             <p class="text-lg font-bold text-green-800">{{ cop(totalGeneral.comision) }}</p>
           </div>
@@ -2304,7 +2296,7 @@ onMounted(() => {
             </div>
 
             <!-- Vendedores de esa tienda -->
-            <div v-if="expandidosTienda.has(t.tienda_id)" class="border-t border-gray-100 bg-gray-50 px-4 py-3 space-y-2">
+            <div v-if="expandidosTienda.has(t.tienda_id)" class="despliega border-t border-gray-100 bg-gray-50 px-4 py-3 space-y-2">
               <div
                 v-for="r in t.vendedores"
                 :key="r.vendedor_id"
@@ -2325,9 +2317,9 @@ onMounted(() => {
         </div>
 
         <!-- ── POR VENDEDOR ─────────────────────────────────────────────── -->
-        <div v-else class="space-y-3">
+        <div v-else class="rejilla-ancha">
           <!-- Subtotal global pequeño -->
-          <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center">
+          <div class="col-span-full bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center">
             <p class="text-xs font-semibold text-gray-600">Total general</p>
             <p class="text-lg font-bold text-green-800">{{ cop(totalGeneral.comision) }}</p>
           </div>
@@ -2409,7 +2401,7 @@ onMounted(() => {
                         @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
                         class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
                       >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
-                      <span v-if="o.cliente_nombre" class="text-gray-600 truncate" :title="o.cliente_nombre">{{ nombreCorto(o.cliente_nombre) }}</span>
+                      <span v-if="o.cliente_nombre" class="text-gray-600 min-w-0 break-words">{{ o.cliente_nombre }}</span>
                     </div>
                     <div class="text-right shrink-0">
                       <p class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</p>
@@ -2520,7 +2512,7 @@ onMounted(() => {
               </button>
 
               <!-- Las órdenes de la tarjeta, por estado y con el cliente (sin la fecha) -->
-              <div v-if="expandidosRes.has(claveFila(r))" class="mt-2 space-y-1.5">
+              <div v-if="expandidosRes.has(claveFila(r))" class="despliega mt-2 space-y-1.5">
                 <template v-for="g in gruposResumen(r)" :key="g.estado">
                   <div class="flex items-baseline justify-between gap-2 pt-1">
                     <p :class="['text-[11px] font-semibold uppercase tracking-wide', g.clase]">{{ g.titulo }}</p>
@@ -2543,8 +2535,8 @@ onMounted(() => {
                         <span v-else class="font-semibold text-gray-600 shrink-0">
                           {{ o.forma_pago === 'parte_pool' ? 'Su parte del equipo' : 'Sin orden' }}
                         </span>
-                        <span v-if="o.cliente_nombre" class="text-gray-600 truncate" :title="o.cliente_nombre">
-                          {{ nombreCorto(o.cliente_nombre) }}
+                        <span v-if="o.cliente_nombre" class="text-gray-600 min-w-0 break-words">
+                          {{ o.cliente_nombre }}
                         </span>
                       </div>
                       <div
@@ -2649,7 +2641,7 @@ onMounted(() => {
                         @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
                         class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
                       >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
-                      <span v-if="o.cliente_nombre" class="text-gray-600 truncate" :title="o.cliente_nombre">{{ nombreCorto(o.cliente_nombre) }}</span>
+                      <span v-if="o.cliente_nombre" class="text-gray-600 min-w-0 break-words">{{ o.cliente_nombre }}</span>
                     </div>
                     <div class="text-right shrink-0">
                       <p class="font-semibold text-green-700">{{ cop(o.monto_comision) }}</p>
@@ -2688,7 +2680,7 @@ onMounted(() => {
           </p>
         </div>
 
-        <div v-else class="space-y-3">
+        <div v-else class="rejilla-ancha">
           <!-- Lo que quedó sin pagar de un 20 que ya pasó -->
           <div
             v-for="a in listasData.atrasados"
@@ -2706,7 +2698,7 @@ onMounted(() => {
           <!-- La cifra grande es lo que falta entregar: con un abono ya dado,
                mostrar la bonificación entera hacía pensar que se debía todo
                (usuario, 2026-11-23). La bonificación completa va debajo. -->
-          <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center gap-3">
+          <div class="col-span-full bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex justify-between items-center gap-3">
             <div class="min-w-0">
               <p class="text-xs font-semibold text-gray-600">{{ totalesPorPagar.descuenta > 0 ? 'Falta por pagar' : 'Total por pagar' }}</p>
               <p class="text-[11px] text-gray-500">
@@ -2784,7 +2776,7 @@ onMounted(() => {
                   </button>
 
                   <!-- Las órdenes que entran en el pago de ese mes -->
-                  <div v-if="expandidosListas.has(claveBloque(p, b))" class="mt-2 space-y-1.5">
+                  <div v-if="expandidosListas.has(claveBloque(p, b))" class="despliega mt-2 space-y-1.5">
                     <!-- De dónde sale lo de este mes: lo que hay que poder decirle a la persona -->
                     <div class="rounded-lg bg-gray-50 px-3 py-2 space-y-1.5">
                       <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">De dónde sale</p>
@@ -2812,8 +2804,8 @@ onMounted(() => {
                             class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
                           >{{ o.orden_referencia ?? ('#' + o.orden_numero) }}</button>
                           <span v-else class="font-semibold text-gray-600 shrink-0">Sin orden</span>
-                          <span class="text-gray-600 truncate" :title="o.cliente_nombre || fmtFecha(o.fecha_venta)">
-                            {{ nombreCorto(o.cliente_nombre) || fmtFecha(o.fecha_venta) }}
+                          <span class="text-gray-600 min-w-0 break-words">
+                            {{ o.cliente_nombre || fmtFecha(o.fecha_venta) }}
                           </span>
                         </div>
                         <div
@@ -2877,9 +2869,9 @@ onMounted(() => {
                                 class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
                               >{{ o.referencia }}</button>
                               <span v-else class="font-semibold text-gray-700 shrink-0">{{ o.referencia }}</span>
-                              <span v-if="o.cliente" class="text-gray-600 truncate" :title="o.cliente">{{ nombreCorto(o.cliente) }}</span>
+                              <span v-if="o.cliente" class="text-gray-600 min-w-0 break-words">{{ o.cliente }}</span>
                             </div>
-                            <p class="text-[11px] text-gray-500 truncate">de {{ o.de }}</p>
+                            <p class="text-[11px] text-gray-500">de {{ o.de }}</p>
                           </div>
                           <div class="text-right shrink-0">
                             <p class="font-semibold text-green-700">{{ cop(o.aporte) }}</p>
@@ -2912,7 +2904,7 @@ onMounted(() => {
                             class="font-semibold text-blue-600 hover:text-blue-800 truncate"
                           >{{ o.referencia ?? 'Orden' }}</button>
                           <span v-else class="font-semibold text-gray-600 truncate">{{ o.referencia ?? 'Orden' }}</span>
-                          <span v-if="o.cliente" class="text-gray-500 truncate" :title="o.cliente">{{ nombreCorto(o.cliente) }}</span>
+                          <span v-if="o.cliente" class="text-gray-500 min-w-0 break-words">{{ o.cliente }}</span>
                         </div>
                         <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800">
                           {{ porQueNoCuenta(p, b, o) }}
@@ -2996,8 +2988,8 @@ onMounted(() => {
 
         <!-- Las tiendas donde nadie cobra en este pago, y por qué: también hay que
              poder decírselo al vendedor (dueño, 2026-11-04) -->
-        <div v-if="!cargandoListas && tiendasSinPago.length" class="mt-4 space-y-2">
-          <p class="text-xs font-semibold text-gray-600">Tiendas sin bonificación en este pago</p>
+        <div v-if="!cargandoListas && tiendasSinPago.length" class="mt-4 rejilla-ancha">
+          <p class="col-span-full text-xs font-semibold text-gray-600">Tiendas sin bonificación en este pago</p>
           <div
             v-for="t in tiendasSinPago"
             :key="`${t.tienda_id}_${t.mes}`"
@@ -3136,7 +3128,7 @@ onMounted(() => {
       </div>
 
       <!-- Lista bonificaciones -->
-      <div v-else class="space-y-3">
+      <div v-else class="rejilla-ancha">
         <div
           v-for="c in filtradas"
           :key="c.id"
@@ -3210,7 +3202,7 @@ onMounted(() => {
           </div>
 
           <!-- Detalle expandido -->
-          <div v-if="expandidos.has(c.id)" class="border-t border-gray-100 px-4 py-3 bg-gray-50 space-y-2">
+          <div v-if="expandidos.has(c.id)" class="despliega border-t border-gray-100 px-4 py-3 bg-gray-50 space-y-2">
             <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Requisitos</p>
             <div class="flex items-center justify-between text-xs">
               <div class="flex items-center gap-1.5">
@@ -3581,7 +3573,7 @@ onMounted(() => {
                   type="month"
                   v-model="mesActual"
                   @change="cambiarMesEnMetas"
-                  class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                  class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
               </label>
 
@@ -3621,7 +3613,7 @@ onMounted(() => {
                       <InputPesos
                         v-model="metaEdits[m.tienda_id]"
                         placeholder="0"
-                        class="w-full text-xs text-right border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                        class="w-full text-xs text-right border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       />
                     </div>
                     <div class="pt-4">

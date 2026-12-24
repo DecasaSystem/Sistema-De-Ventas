@@ -88,7 +88,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-2">
       <ClipboardDocumentCheckIcon class="w-6 h-6 text-violet-600" />
@@ -141,7 +141,7 @@ onMounted(() => {
         v-else-if="filtradas.length === 0"
         :message="tab === 'pendiente' ? 'No hay consultas pendientes.' : 'No hay consultas respondidas.'"
       />
-      <ul v-else class="space-y-3">
+      <ul v-else class="rejilla">
         <li
           v-for="c in filtradas"
           :key="c.id"
@@ -215,7 +215,7 @@ onMounted(() => {
       <AppSpinner v-if="loadingMonitoreo" />
       <EmptyState v-else-if="monitoreoFiltradas.length === 0" message="No hay consultas en este estado." />
 
-      <ul v-else class="space-y-3">
+      <ul v-else class="rejilla">
         <li
           v-for="c in monitoreoFiltradas"
           :key="c.id"

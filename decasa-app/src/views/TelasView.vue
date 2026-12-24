@@ -377,7 +377,7 @@ async function crearItem() {
   if (!crearForm.value.tipo.trim())      { crearError.value = 'Ingresa el tipo o nombre.'; return }
   if (!coloresEscritos.value.length)     { crearError.value = 'Ingresa al menos un color.'; return }
   if (hayColorMalo.value) {
-    crearError.value = `Hay un color repetido (marcado en naranja). Si llegaron más metros de uno que ya existe, usa "Recargar" en la lista.`
+    crearError.value = `Hay un color repetido (está marcado en la lista). Si llegaron más metros de uno que ya existe, usa "Recargar" en la lista.`
     return
   }
 
@@ -580,7 +580,7 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center justify-between">
       <h2 class="text-lg font-bold text-gray-800">Inventario de {{ nombre.toLowerCase() }}</h2>
@@ -671,7 +671,7 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
     </div>
 
     <!-- List -->
-    <div v-else class="space-y-2">
+    <div v-else class="rejilla">
       <div
         v-for="item in itemsFiltrados"
         :key="item.id"

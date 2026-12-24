@@ -1315,7 +1315,7 @@ async function hojasDeVariantes(tienda) {
         'Tienda':     ej.tienda ?? '',
         'Categoría':  ej.categoria ?? '',
         'Tipo':       ej.tipo,
-        'Variante':   total - asignado < 0 ? '⚠ FALTAN UNIDADES' : 'Sin asignar',
+        'Variante':   total - asignado < 0 ? '⚠︎ FALTAN UNIDADES' : 'Sin asignar',
         'En tienda':  total - asignado,
         'Apartado':   '',
         // Sin variante decidida se vende al precio base del producto.
@@ -2615,7 +2615,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header — en móvil los botones bajan a su propia línea en vez de
          desbordar la pantalla hacia la derecha -->
     <div class="flex flex-wrap items-center gap-2">
@@ -2676,6 +2676,7 @@ onMounted(async () => {
       </button>
     </div>
 
+    <div class="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-3 lg:items-end">
     <!-- Selector de tienda -->
     <div>
       <label class="block text-xs font-medium text-gray-500 mb-1">Tienda</label>
@@ -2699,6 +2700,7 @@ onMounted(async () => {
         placeholder="Buscar por nombre o categoría..."
         class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
+    </div>
     </div>
 
     <!-- ¿Quizás quisiste decir? — pegado al buscador.
@@ -2902,7 +2904,7 @@ onMounted(async () => {
           <p class="text-xs text-gray-400 mb-1">
             Por categoría<span v-if="verPlataInventario"> · disponible para vender</span>
           </p>
-          <ul class="divide-y divide-gray-100">
+          <ul class="sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-x-8 divide-y divide-gray-100">
             <li v-for="c in resumenCategoria.por_categoria" :key="c.categoria">
               <button
                 type="button"
@@ -3199,7 +3201,7 @@ onMounted(async () => {
 
     <!-- Lista -->
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="item in inventario"
           :key="item.id"
@@ -5034,7 +5036,7 @@ onMounted(async () => {
           <template v-else-if="eliminarVarianteUso">
             <!-- Advertencia de uso -->
             <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs">
-              <p class="font-semibold text-amber-800 flex items-center gap-1">⚠️ Esta variante está en uso:</p>
+              <p class="font-semibold text-amber-800 flex items-center gap-1">⚠︎ Esta variante está en uso:</p>
               <div class="flex justify-between text-amber-900">
                 <span>Stock total</span>
                 <span class="font-bold">{{ eliminarVarianteUso.stock_total }} unidad(es)</span>

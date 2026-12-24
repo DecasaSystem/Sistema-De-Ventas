@@ -151,7 +151,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="p-4 max-w-lg mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla-media space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>

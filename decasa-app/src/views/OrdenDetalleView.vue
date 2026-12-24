@@ -2397,7 +2397,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-3">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
@@ -2450,7 +2450,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       <span
         v-if="orden?.atrasado"
         class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"
-      >⚠ Atrasado</span>
+      >⚠︎ Atrasado</span>
       <span
         v-if="orden?.es_separado && !['entregado', 'cancelado'].includes(orden.estado)"
         class="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"
@@ -2488,6 +2488,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
     </div>
 
     <template v-else-if="orden">
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- Cambios de dinero pedidos: el pendiente arriba de todo, que es lo
            que viene a ver el supervisor al tocar la notificación. -->
       <SolicitudesCambioPanel ref="panelSolicitudes" :orden-id="orden.id" @aplicada="cargarOrden" />
@@ -3216,6 +3218,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
       </div>
 
+      </div>
+      <div class="columna">
       <!-- Trazabilidad de producción (solo supervisor) -->
       <div v-if="auth.isSupervisor && itemsConProduccion.length > 0" class="bg-white rounded-xl shadow-sm p-4 space-y-4">
         <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
@@ -4389,6 +4393,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
           >Pedir cancelar</button>
         </div>
       </div>
+      </div>
+      </div>
     </template>
 
     <!-- Modal: agregar lo que se olvidó a una orden entregada (super admin) -->
@@ -5276,7 +5282,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
 
             <div v-if="cancelarModo === 'correr' && cancelarPreview.corridas.length" class="space-y-1.5">
               <p v-if="cancelarPreview.ya_entregadas" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                ⚠️ {{ cancelarPreview.ya_entregadas }} de esas ya se entregaron: su papel impreso quedará con el número viejo.
+                ⚠︎ {{ cancelarPreview.ya_entregadas }} de esas ya se entregaron: su papel impreso quedará con el número viejo.
               </p>
               <div class="max-h-40 overflow-y-auto rounded-lg border border-gray-200 divide-y text-xs">
                 <div v-for="c in cancelarPreview.corridas" :key="c.id" class="flex items-center justify-between px-3 py-1.5">
@@ -5389,7 +5395,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
 
               <div v-if="eliminarModo === 'correr' && eliminarPreview.corridas.length" class="space-y-1.5">
                 <p v-if="eliminarPreview.ya_entregadas" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  ⚠️ {{ eliminarPreview.ya_entregadas }} de esas ya se entregaron: su papel impreso quedará con el número viejo.
+                  ⚠︎ {{ eliminarPreview.ya_entregadas }} de esas ya se entregaron: su papel impreso quedará con el número viejo.
                 </p>
                 <div class="max-h-40 overflow-y-auto rounded-lg border border-gray-200 divide-y text-xs">
                   <div v-for="c in eliminarPreview.corridas" :key="c.id" class="flex items-center justify-between px-3 py-1.5">

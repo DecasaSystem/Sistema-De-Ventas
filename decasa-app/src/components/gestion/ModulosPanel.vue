@@ -225,7 +225,7 @@ onMounted(cargar)
     <AppSpinner v-if="cargando" />
 
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="m in filtrados" :key="m.clave"
           :class="['bg-white rounded-xl p-3 shadow-sm border',

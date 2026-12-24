@@ -201,7 +201,7 @@ onMounted(cargar)
         No hay cambios anotados con esos filtros.
       </p>
 
-      <ul v-else class="space-y-2">
+      <ul v-else class="rejilla">
         <li v-for="f in filas" :key="f.id" class="bg-white rounded-xl shadow-sm p-3">
           <div class="flex items-center gap-2 flex-wrap">
             <span :class="['rounded-full text-xs font-semibold px-2 py-0.5', TONO[f.accion]]">{{ VERBO[f.accion] }}</span>

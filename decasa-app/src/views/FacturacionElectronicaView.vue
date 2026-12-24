@@ -100,7 +100,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4">
+  <div class="p-4 pantalla space-y-4">
     <div class="flex items-center justify-between">
       <h2 class="text-lg font-bold text-gray-800">Facturación electrónica</h2>
       <button @click="cargar()" :disabled="cargando" class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40">
@@ -155,7 +155,7 @@ onMounted(() => {
         {{ tab === 'pendientes' ? 'No hay nada por facturar.' : 'No hay nada aquí.' }}
       </div>
 
-      <div v-else class="space-y-2">
+      <div v-else class="rejilla">
         <button v-for="f in filas" :key="(f.id ?? '') + '-' + f.orden_id + '-' + (f.pago_id ?? '')" @click="abrir(f)"
           class="w-full bg-white rounded-xl shadow-sm p-3 text-left flex items-center gap-3 hover:shadow-md">
           <div class="flex-1 min-w-0">

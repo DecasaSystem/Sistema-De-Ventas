@@ -62,7 +62,7 @@ function nombreItem(i) {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <div class="flex items-center gap-2">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h2 class="text-lg font-bold text-gray-800 flex-1">Órdenes eliminadas</h2>

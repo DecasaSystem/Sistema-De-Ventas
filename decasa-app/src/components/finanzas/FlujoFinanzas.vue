@@ -186,7 +186,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
       </div>
       <div v-if="editandoSaldo" class="mt-3 space-y-2">
         <p class="text-[11px] text-gray-400">Cuánto había en caja y bancos al cierre de un mes. Desde ahí se suman las entradas y se restan las salidas.</p>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
           <InputPesos v-model="formSaldo.saldo_inicial" />
           <input v-model="formSaldo.saldo_fecha" type="month" class="text-sm border border-gray-200 rounded-lg px-2 py-2" />
         </div>

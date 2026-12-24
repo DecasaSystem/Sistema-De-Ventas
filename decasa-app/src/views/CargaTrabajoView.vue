@@ -95,7 +95,7 @@ const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`
 
 const CUBETAS = [
   { id: 'vencidas',       label: 'Vencidas',        bar: 'bg-red-500'     },
-  { id: 'esta_semana',    label: 'Próximos 7 días', bar: 'bg-amber-500'   },
+  { id: 'esta_semana',    label: 'Próximos 7 días', bar: 'bg-blue-800'   },
   { id: 'proxima_semana', label: 'La otra semana',  bar: 'bg-blue-500'    },
   { id: 'este_mes',       label: 'Este mes',        bar: 'bg-blue-300'    },
   { id: 'mas_adelante',   label: 'Más adelante',    bar: 'bg-gray-300'    },
@@ -232,8 +232,8 @@ function nombrePaso(clave) {
   return p.value?.pasos.find(x => x.clave === clave)?.nombre ?? clave
 }
 function clasePuntoPaso(estado) {
-  if (estado === 'completado') return 'bg-green-500'
-  if (estado === 'en_proceso') return 'bg-blue-500'
+  if (estado === 'completado') return 'bg-blue-800'
+  if (estado === 'en_proceso') return 'bg-blue-400'
   return 'bg-gray-200'
 }
 
@@ -273,7 +273,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Encabezado -->
     <button type="button" @click="volver" class="text-blue-600 text-sm font-medium -mb-2">← Atrás</button>
     <div class="flex items-center gap-2">
@@ -329,7 +329,7 @@ onMounted(async () => {
       <!-- ══════════════════ RESUMEN ══════════════════ -->
       <template v-if="tab === 'resumen'">
         <!-- Las cifras grandes -->
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <button @click="elegirTab('ordenes')" class="bg-white rounded-xl shadow-sm p-3 text-left">
             <div class="flex items-center gap-1.5 text-xs text-gray-500"><ClipboardDocumentListIcon class="w-4 h-4" /> Órdenes abiertas</div>
             <p class="text-2xl font-bold text-gray-800 mt-1">{{ o.abiertas }}</p>
@@ -380,6 +380,7 @@ onMounted(async () => {
           </p>
         </div>
 
+        <div class="dos-columnas">
         <!-- Lo que viene -->
         <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
           <div>
@@ -415,15 +416,15 @@ onMounted(async () => {
           <div class="flex items-end gap-1.5 h-24">
             <div v-for="s in flujo" :key="s.desde" class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
               <div class="w-full flex items-end gap-0.5 h-full">
-                <div class="flex-1 bg-amber-400 rounded-t" :style="{ height: (s.entraron / maxFlujo * 100) + '%' }" :title="`Entraron ${s.entraron}`"></div>
-                <div class="flex-1 bg-emerald-500 rounded-t" :style="{ height: (s.salieron / maxFlujo * 100) + '%' }" :title="`Salieron ${s.salieron}`"></div>
+                <div class="flex-1 bg-gray-400 rounded-t" :style="{ height: (s.entraron / maxFlujo * 100) + '%' }" :title="`Entraron ${s.entraron}`"></div>
+                <div class="flex-1 bg-blue-600 rounded-t" :style="{ height: (s.salieron / maxFlujo * 100) + '%' }" :title="`Salieron ${s.salieron}`"></div>
               </div>
               <span class="text-[9px] text-gray-400">{{ fechaCorta(s.desde) }}</span>
             </div>
           </div>
           <div class="flex gap-3 text-[11px] text-gray-500">
-            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span> Entraron</span>
-            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> Salieron</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-gray-400"></span> Entraron</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-blue-600"></span> Salieron</span>
           </div>
           <p class="text-xs" :class="balance.diferencia > 0 ? 'text-amber-700' : 'text-emerald-700'">
             Últimas 4 semanas: entraron {{ balance.entraron }} y salieron {{ balance.salieron }}.
@@ -431,6 +432,7 @@ onMounted(async () => {
             <template v-else-if="balance.diferencia < 0">El taller va sacando más de lo que entra.</template>
             <template v-else>Va parejo.</template>
           </p>
+        </div>
         </div>
 
         <!-- Adelantado en Prefabricados -->
@@ -454,7 +456,7 @@ onMounted(async () => {
       <!-- ══════════════════ ÓRDENES ══════════════════ -->
       <template v-else-if="tab === 'ordenes'">
         <!-- Por estado -->
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
           <button
             v-for="e in ESTADOS_ORDEN" :key="e.id"
             @click="irAOrdenes({ estado: e.id })"

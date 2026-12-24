@@ -1,6 +1,8 @@
-// Genera src/assets/modo-oscuro.css: cómo se ven los colores de Tailwind en
-// modo oscuro. Correr con `node scripts/generar-modo-oscuro.mjs` después de
-// cambiar algo aquí (el .css no se edita a mano).
+// Genera, a partir de scripts/paleta.mjs:
+//   src/assets/tema.css         los colores del sistema (tokens de Tailwind)
+//   src/assets/modo-oscuro.css  cómo se ven esos colores en modo oscuro
+// Correr con `node scripts/generar-tema.mjs` después de cambiar algo aquí o en
+// la paleta (los .css no se editan a mano).
 //
 // Por qué así (2026-12-03, el usuario: "se ve raro, el logo se pierde, para
 // alguien con problemas de los ojos no se lee"): la app no usa variantes
@@ -16,8 +18,9 @@
 // debajo (sirve igual sobre la tarjeta que sobre el fondo), y lo que era texto
 // oscuro (600–900) pasa a ser el mismo color claro. Los rellenos sólidos de
 // botón (500–700 con texto blanco) no se tocan: ya se leen.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { FAMILIAS, POR_USO, TINTE_OSCURO } from './paleta.mjs'
 
 const COLORES = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan',
   'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose']
@@ -57,16 +60,13 @@ const BORDE = { 50: 16, 100: 22, 200: 32, 300: 45, 400: 60 }
 // Texto de color: el paso de la escala al que se va en oscuro.
 const TEXTO_COLOR = { 400: 300, 500: 400, 600: 300, 700: 300, 800: 200, 900: 200 }
 
-// Los valores reales de la paleta de Tailwind (oklch), leídos de su theme.css:
-// Tailwind solo define en la página las variables de los colores que se usan,
-// así que un var(--color-lime-400) podía no existir y la regla se perdía.
-const THEME = readFileSync(fileURLToPath(new URL('../node_modules/tailwindcss/theme.css', import.meta.url)), 'utf8')
 const v = (c, n) => {
-  const m = THEME.match(new RegExp(`--color-${c}-${n}:\\s*([^;]+);`))
-  if (!m) throw new Error(`No está --color-${c}-${n} en tailwindcss/theme.css`)
-  return m[1].trim()
+  if (!FAMILIAS[c]?.[n]) throw new Error(`No está ${c}-${n} en paleta.mjs`)
+  return FAMILIAS[c][n]
 }
-const tinte = (c, pct) => `color-mix(in oklab, ${v(c, 400)} ${pct}%, transparent)`
+// Relleno sólido: el que de verdad se usa de fondo (el ámbar de fondo es marino).
+const relleno = (c, n) => POR_USO['background-color'][c]?.[n] ?? v(c, n)
+const tinte = (c, pct) => `color-mix(in oklab, ${TINTE_OSCURO[c] ?? v(c, 400)} ${pct}%, transparent)`
 const esc = (s) => s.replace(/[:/]/g, (m) => '\\' + m)
 const sel = (cls, pseudo = '') => `html.dark .${esc(cls)}${pseudo}`
 const grupoHover = (cls) => `html.dark .group:hover .${esc(cls)}`
@@ -130,13 +130,13 @@ for (const c of COLORES) {
   // Rellenos sólidos 500 (botón "Cerrar sesión", "Pendiente" en ámbar…): sobre
   // fondo oscuro brillan de más y cansan la vista. Bajan al 600, que además
   // le da más contraste al texto blanco que llevan encima.
-  r(sel(`bg-${c}-500`), `background-color: ${v(c, 600)}`)
+  r(sel(`bg-${c}-500`), `background-color: ${relleno(c, 600)}`)
   // …y su hover (casi siempre hover:bg-X-600) baja uno más, si no dejaría de cambiar.
-  r(sel(`hover:bg-${c}-600`, ':hover'), `background-color: ${v(c, 700)}`)
+  r(sel(`hover:bg-${c}-600`, ':hover'), `background-color: ${relleno(c, 700)}`)
 }
 const reglas = [...porDecl].map(([decl, s]) => `${s.join(',\n')} { ${decl} !important; }`)
 
-const css = `/* GENERADO por scripts/generar-modo-oscuro.mjs — no editar a mano.
+const css = `/* GENERADO por scripts/generar-tema.mjs — no editar a mano.
    Cómo se ven los colores de Tailwind en modo oscuro (ver el porqué allá). */
 html.dark {
   --oscuro-fondo: ${N.fondo};
@@ -156,3 +156,21 @@ ${reglas.join('\n')}
 const destino = fileURLToPath(new URL('../src/assets/modo-oscuro.css', import.meta.url))
 writeFileSync(destino, css)
 console.log(`modo-oscuro.css: ${reglas.length} reglas`)
+
+// ── tema.css: los tokens de color ──────────────────────────────────────────
+const tokens = []
+for (const [f, tonos] of Object.entries(FAMILIAS)) {
+  for (const [n, hex] of Object.entries(tonos)) tokens.push(`  --color-${f}-${n}: ${hex};`)
+}
+for (const [uso, familias] of Object.entries(POR_USO)) {
+  for (const [f, tonos] of Object.entries(familias)) {
+    for (const [n, hex] of Object.entries(tonos)) tokens.push(`  --${uso}-${f}-${n}: ${hex};`)
+  }
+}
+writeFileSync(fileURLToPath(new URL('../src/assets/tema.css', import.meta.url)),
+  `/* GENERADO por scripts/generar-tema.mjs desde scripts/paleta.mjs — no editar a mano. */
+@theme {
+${tokens.join('\n')}
+}
+`)
+console.log(`tema.css: ${tokens.length} colores`)

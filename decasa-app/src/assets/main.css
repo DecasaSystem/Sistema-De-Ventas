@@ -1,5 +1,7 @@
 @import "tailwindcss";
+@import "./tema.css";
 @import "./modo-oscuro.css";
+@import "./interfaz.css";
 
 /* ── La manito en todo lo que se toca ──────────────────────────────────────── */
 /* Tailwind 4 les quitó la manito a los botones (quedan con la flecha) y el
@@ -90,7 +92,7 @@ html.font-lg   { font-size: 18px; }
 /* ── Modo oscuro ───────────────────────────────────────────────────────────── */
 /* No hay variantes `dark:`: las clases de siempre se vuelven a pintar. Los
    colores (grises, tintes de chips y avisos, textos de color) están en
-   modo-oscuro.css, que se genera con scripts/generar-modo-oscuro.mjs; aquí va
+   modo-oscuro.css, que se genera con scripts/generar-tema.mjs; aquí va
    lo que no es una clase de color. Rediseñado el 2026-12-03 (el usuario: "el
    logo se pierde", "para alguien con problemas de los ojos no se lee"). */
 html.dark {

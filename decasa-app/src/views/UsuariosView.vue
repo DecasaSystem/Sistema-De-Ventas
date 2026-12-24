@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Trabajadores</h2>
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- Lista -->
-    <ul v-else class="space-y-2">
+    <ul v-else class="rejilla">
       <li
         v-for="u in usuarios"
         :key="u.id"

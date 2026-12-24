@@ -330,8 +330,8 @@ onMounted(async () => {
       </div>
 
       <!-- Entradas -->
-      <div v-if="cuenta" class="space-y-2">
-        <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+      <div v-if="cuenta" class="rejilla">
+        <div class="col-span-full flex gap-1 bg-gray-100 rounded-xl p-1">
           <button v-for="v in VISTAS" :key="v.id" @click="escogerVista(v.id)"
             :class="['flex-1 text-xs font-semibold rounded-lg px-2 py-2 whitespace-nowrap',
               vista === v.id ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
@@ -340,8 +340,8 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div v-if="cargandoLineas" class="flex justify-center py-8"><IconoS class="w-7 h-7 text-blue-500" /></div>
-        <p v-else-if="!lineas.length" class="py-8 text-center text-sm text-gray-400">
+        <div v-if="cargandoLineas" class="col-span-full flex justify-center py-8"><IconoS class="w-7 h-7 text-blue-500" /></div>
+        <p v-else-if="!lineas.length" class="col-span-full py-8 text-center text-sm text-gray-400">
           {{ vista === 'por_revisar' ? (cuenta.extracto_hasta ? 'Todo cruzado. No hay nada por revisar.' : 'Sube un extracto para empezar.') : 'No hay nada aquí.' }}
         </p>
 

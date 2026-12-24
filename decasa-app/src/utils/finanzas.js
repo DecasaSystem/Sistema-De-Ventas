@@ -1,4 +1,5 @@
 // Formatos y colores de Finanzas.
+import { tono } from '@/utils/tonoGrafica'
 import { pesos } from '@/utils/pesos'
 
 export { pesos }
@@ -61,16 +62,16 @@ export function coloresGrafica() {
     texto: oscuro ? '#b6b6be' : '#4b5563',
     rejilla: oscuro ? 'rgba(255,255,255,0.07)' : '#f3f4f6',
     ingresos: '#2563eb',
-    egresos: '#f97316',
-    utilidad: '#16a34a',
-    perdida: '#dc2626',
-    nomina: '#8b5cf6',
-    comisiones: '#ec4899',
-    gastos: '#f59e0b',
-    materiales: '#0ea5e9',
+    egresos: '#94a1b3',
+    utilidad: tono('#1f3153'),
+    perdida: '#d42c20',
+    nomina: tono('#1f3153'),
+    comisiones: '#7890b6',
+    gastos: '#479bdc',
+    materiales: tono('#114f83'),
     financieros: '#64748b',
     iva: '#94a3b8',
-    serie: ['#2563eb', '#f59e0b', '#16a34a', '#8b5cf6', '#ec4899', '#0ea5e9', '#f97316', '#64748b'],
+    serie: ['#2563eb', tono('#1f3153'), '#479bdc', '#94a1b3', '#93c5fd', tono('#114f83'), '#7890b6', '#c1ccda'],
   }
 }
 

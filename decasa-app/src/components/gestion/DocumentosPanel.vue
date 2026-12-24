@@ -153,8 +153,8 @@ const esAnexo = computed(() => ['anexo_garantia', 'anexo_restauracion'].includes
 
     <AppSpinner v-if="cargando" />
 
-    <section v-else v-for="g in porGrupo" :key="g.clave" class="space-y-2">
-      <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wide pt-1">{{ g.titulo }}</h4>
+    <section v-else v-for="g in porGrupo" :key="g.clave" class="rejilla">
+      <h4 class="col-span-full text-xs font-bold text-gray-500 uppercase tracking-wide pt-1">{{ g.titulo }}</h4>
       <button
         v-for="d in g.items" :key="d.clave" type="button" @click="abrir(d)"
         class="w-full text-left bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex items-start gap-3 hover:bg-gray-50 transition-colors"
@@ -220,7 +220,7 @@ const esAnexo = computed(() => ['anexo_garantia', 'anexo_restauracion'].includes
                 <EditorCampos v-else :key="editorKey" v-model="borrador" :campos="doc.campos ?? []" :datos="doc.datos ?? []" />
               </template>
 
-              <div v-else class="space-y-2">
+              <div v-else class="rejilla">
                 <div
                   v-for="(v, i) in doc.historial" :key="v.version"
                   class="bg-white rounded-xl border border-gray-200 p-3 space-y-1.5"
