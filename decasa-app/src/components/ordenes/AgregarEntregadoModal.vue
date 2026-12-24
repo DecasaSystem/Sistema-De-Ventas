@@ -265,7 +265,7 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
           <div v-if="tipo === 'otro' || producto" class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1.5">Cantidad</label>
-              <input v-model.number="cantidad" type="number" min="1" :class="inputCls" />
+              <input v-numero="'entero'" v-model.number="cantidad" type="number" min="1" :class="inputCls" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1.5">Precio unitario</label>

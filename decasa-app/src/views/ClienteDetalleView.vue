@@ -28,6 +28,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { confirmar } from '@/composables/useConfirmar'
+import { modoDocumento } from '@/utils/soloNumeros'
 
 const route = useRoute()
 const router = useRouter()
@@ -372,9 +373,9 @@ onMounted(async () => {
             <div>
               <label class="text-xs font-medium text-amber-800 mb-0.5 block">Cédula <span class="text-red-500">*</span></label>
               <input
+                v-numero="'documento'"
                 v-model="formConversion.cedula"
                 type="text"
-                inputmode="numeric"
                 placeholder="Número de cédula"
                 class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
@@ -382,6 +383,7 @@ onMounted(async () => {
             <div>
               <label class="text-xs font-medium text-amber-800 mb-0.5 block">Teléfono <span class="text-red-500">*</span></label>
               <input
+                v-numero="'tel'"
                 v-model="formConversion.telefono"
                 type="tel"
                 placeholder="Número de teléfono"
@@ -507,9 +509,9 @@ onMounted(async () => {
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">{{ esEmpresa(formEdit) ? 'NIT (sin el dígito de verificación)' : 'Cédula' }}</label>
           <input
+            v-numero="modoDocumento(formEdit.tipo_documento)"
             v-model="formEdit.cedula"
             type="text"
-            inputmode="numeric"
             :placeholder="esEmpresa(formEdit) ? 'Ej: 900623208' : 'Número de cédula'"
             class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
@@ -517,6 +519,7 @@ onMounted(async () => {
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">Teléfono</label>
           <input
+            v-numero="'tel'"
             v-model="formEdit.telefono"
             type="tel"
             placeholder="Número de teléfono"

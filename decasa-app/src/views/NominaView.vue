@@ -2013,7 +2013,7 @@ async function quitarAjuste(id) {
                     </div>
                     <div class="col-span-2">
                       <label class="block text-xs font-semibold text-gray-500 mb-1">Número de cuenta o celular</label>
-                      <input v-model="formEmpleado.nomina_cuenta" maxlength="40" inputmode="numeric" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+                      <input v-numero="'cuenta'" v-model="formEmpleado.nomina_cuenta" maxlength="40" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
                     </div>
                   </div>
                 </details>
@@ -2036,7 +2036,7 @@ async function quitarAjuste(id) {
                     </div>
                     <div v-if="c.estado === 'si'" class="flex items-center gap-1.5 mt-1.5">
                       <span class="text-[11px] text-gray-400">Su porcentaje</span>
-                      <input v-model.number="c.porcentaje_propio" type="number" step="0.001" min="0" max="100" inputmode="decimal"
+                      <input v-numero="'decimal'" v-model.number="c.porcentaje_propio" type="number" step="0.001" min="0" max="100"
                         :placeholder="String(c.porcentaje_empresa)"
                         class="w-20 text-right text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500" />
                       <span class="text-xs text-gray-400">%</span>
@@ -2208,6 +2208,7 @@ async function quitarAjuste(id) {
                   <div v-if="formSueldo.unidad === 'hora'">
                     <label class="block text-xs font-semibold text-gray-500 mb-1.5">Horas por día</label>
                     <input
+                      v-numero="'decimal'"
                       v-model.number="formSueldo.horas_dia" type="number" step="0.5" min="0.5" max="24"
                       class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                     />
@@ -2459,7 +2460,8 @@ async function quitarAjuste(id) {
                     <div>
                       <label for="gen-escalones" class="block text-xs font-medium text-gray-700 mb-1">Cuántos escalones</label>
                       <input
-                        id="gen-escalones" v-model.number="generador.escalones" type="number" min="1" max="60" inputmode="numeric"
+                        v-numero="'entero'"
+                        id="gen-escalones" v-model.number="generador.escalones" type="number" min="1" max="60"
                         class="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-base focus:outline-none focus:ring-2 focus:ring-purple-500"
                       />
                     </div>
@@ -2618,6 +2620,7 @@ async function quitarAjuste(id) {
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Cantidad</label>
                   <input
+                    v-numero="'entero'"
                     v-model.number="formProduccion.cantidad" type="number" step="1" min="1"
                     class="w-full rounded-xl border border-gray-200 px-2.5 py-2.5 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                   />
@@ -2657,6 +2660,7 @@ async function quitarAjuste(id) {
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Horas que faltó</label>
                   <input
+                    v-numero="'decimal'"
                     v-model.number="formFalta.horas" type="number" step="0.5" min="0.5" max="24"
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                   />
@@ -2734,6 +2738,7 @@ async function quitarAjuste(id) {
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Horas *</label>
                   <input
+                    v-numero="'decimal'"
                     v-model.number="formHoraExtra.horas" type="number" step="0.25" min="0.25" max="24"
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                   />
@@ -3243,7 +3248,7 @@ async function quitarAjuste(id) {
                   </div>
                   <div>
                     <label class="block text-xs font-semibold text-gray-500 mb-1">En cuántos pagos</label>
-                    <input v-model="formPrestamo.cuotas" type="number" min="1" inputmode="numeric" placeholder="4"
+                    <input v-numero="'entero'" v-model="formPrestamo.cuotas" type="number" min="1" placeholder="4"
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
                   </div>
                 </div>

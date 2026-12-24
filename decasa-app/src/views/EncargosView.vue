@@ -388,7 +388,7 @@ async function guardarDias() {
             <div class="p-5 space-y-3">
               <div class="flex items-center gap-2">
                 <span class="text-sm text-gray-600">Cada</span>
-                <input v-model="diasEditados" type="number" min="1" max="730" class="w-24 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 text-center focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
+                <input v-numero="'entero'" v-model="diasEditados" type="number" min="1" max="730" class="w-24 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 text-center focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
                 <span class="text-sm text-gray-600">días</span>
               </div>
               <p class="text-xs text-gray-500">

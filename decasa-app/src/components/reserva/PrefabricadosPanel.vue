@@ -836,7 +836,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
 
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1" for="pref-cant">{{ movTipo === 'ajuste' ? 'Cuántas hay' : movTipo === 'minimo' ? 'Mínimo' : 'Cantidad' }}</label>
-              <input id="pref-cant" v-model.number="movCant" type="number" min="0" inputmode="numeric"
+              <input v-numero="'entero'" id="pref-cant" v-model.number="movCant" type="number" min="0"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
               <p v-if="movTipo === 'minimo'" class="text-xs mt-1 text-gray-500">Hay {{ hayAhora }}</p>
               <p v-else class="text-xs mt-1" :class="quedan < 0 ? 'text-red-600' : 'text-gray-500'">Hay {{ hayAhora }} · quedan {{ quedan }}</p>
@@ -892,7 +892,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
 
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1" for="term-cant">Cuántas</label>
-              <input id="term-cant" v-model.number="termCant" type="number" min="1" :max="termFila?.cantidad" inputmode="numeric"
+              <input v-numero="'entero'" id="term-cant" v-model.number="termCant" type="number" min="1" :max="termFila?.cantidad"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
               <p class="text-xs mt-1 text-gray-500">Hay {{ termFila?.cantidad ?? 0 }}{{ termFila?.medida ? ' de ' + termFila.medida : '' }} en Prefabricados</p>
             </div>
@@ -1053,7 +1053,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
               </div>
               <div class="min-w-0">
                 <label class="block text-sm font-medium text-gray-700 mb-1" for="nv-cant">Cuántas hay</label>
-                <input id="nv-cant" v-model.number="nuevo.cantidad" type="number" min="0" inputmode="numeric"
+                <input v-numero="'entero'" id="nv-cant" v-model.number="nuevo.cantidad" type="number" min="0"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
               </div>
             </div>

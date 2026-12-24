@@ -214,6 +214,10 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
 - **Mobile first:** se usa en celulares (390 px). Revisa ahí y en oscuro.
 - Muchas peticiones a la vez → `src/utils/colaPeticiones.js` (`crearCola`,
   `conReintento`). Peticiones de fondo con `{ silencioso: true }`.
+- **Campos de números:** todo input que pida un número, teléfono, cédula o NIT lleva `v-numero="'entero'"`
+  (`decimal`, `tel`, `documento`, `nit`, `cuenta`, `mmdd`; `.negativo` si admite menos). Pone el teclado del
+  celular y no deja escribir ni pegar letras (`utils/soloNumeros.js`). La plata con puntos, en `InputPesos`.
+  Nunca `prompt()` para pedir una cifra: no saca el teclado de números.
 - Dinero con `src/utils/pesos.js` / `MoneyDisplay` / `InputPesos`.
 
 ---

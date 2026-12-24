@@ -422,7 +422,7 @@ onMounted(async () => {
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1.5">Últimos números de la cuenta</label>
-              <input v-model="formCuenta.ultimos_digitos" maxlength="8" inputmode="numeric" placeholder="Opcional, para reconocerla"
+              <input v-numero="'entero'" v-model="formCuenta.ultimos_digitos" maxlength="8" placeholder="Opcional, para reconocerla"
                 class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
             </div>
             <div class="space-y-2">

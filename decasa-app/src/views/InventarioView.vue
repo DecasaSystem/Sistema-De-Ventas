@@ -3076,6 +3076,7 @@ onMounted(async () => {
                 <p class="text-xs text-gray-400">Enviado: {{ item.cantidad }}</p>
               </div>
               <input
+                v-numero="'entero'"
                 type="number"
                 :min="0"
                 :max="item.cantidad"
@@ -3985,7 +3986,7 @@ onMounted(async () => {
                 <div class="grid grid-cols-2 gap-2">
                   <div>
                     <label class="text-xs text-gray-600">Piezas por juego</label>
-                    <input v-model.number="juegoForm.piezas" type="number" min="2" max="50"
+                    <input v-numero="'entero'" v-model.number="juegoForm.piezas" type="number" min="2" max="50"
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                   <div>
@@ -4006,7 +4007,7 @@ onMounted(async () => {
                   </p>
                   <div v-for="o in juegoOpciones" :key="o.id" class="flex items-center gap-2">
                     <span class="text-xs text-gray-600 flex-1 min-w-0 truncate">{{ o.opcion_nombre }}</span>
-                    <input v-model.number="juegoForm.opciones[o.id]" type="number" min="2" max="50"
+                    <input v-numero="'entero'" v-model.number="juegoForm.opciones[o.id]" type="number" min="2" max="50"
                       :placeholder="String(juegoForm.piezas || '')"
                       class="w-20 text-xs rounded border border-gray-300 px-2 py-1 text-right focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     <span class="text-xs text-gray-400 w-12">piezas</span>
@@ -4374,6 +4375,7 @@ onMounted(async () => {
               </div>
               <div class="flex gap-2">
                 <input
+                  v-numero="'entero'"
                   v-model.number="nuevoStock"
                   type="number"
                   min="1"
@@ -4416,6 +4418,7 @@ onMounted(async () => {
                 </p>
                 <div class="flex gap-2">
                   <input
+                    v-numero="'entero'"
                     v-model.number="quitarStockCant"
                     type="number"
                     min="1"
@@ -4959,7 +4962,7 @@ onMounted(async () => {
                 <span v-if="varianteStockModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ varianteStockSinAsignar }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ varianteStockItem?.variante?.stock_libre ?? 0 }})</span>
               </label>
-              <input v-model.number="varianteStockCantidad" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="varianteStockCantidad" type="number" min="1"
                 :max="varianteStockModo === 'agregar' ? varianteStockSinAsignar : (varianteStockItem?.variante?.stock_libre ?? 0)"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
@@ -5188,7 +5191,7 @@ onMounted(async () => {
                 <span v-if="combModalModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ combModalMaxCant }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ combModalQuitarMax }})</span>
               </label>
-              <input v-model.number="combModalCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="combModalCant" type="number" min="1"
                 :max="combModalModo === 'agregar' ? combModalMaxCant : combModalQuitarMax"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
@@ -5276,7 +5279,7 @@ onMounted(async () => {
                 <span v-if="vcStockModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ vcStockSinAsignar }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ vcStockItem?.config?.stock_disponible ?? 0 }})</span>
               </label>
-              <input v-model.number="vcStockCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="vcStockCant" type="number" min="1"
                 :max="vcStockModo === 'agregar' ? vcStockSinAsignar : (vcStockItem?.config?.stock_disponible ?? 0)"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>

@@ -139,7 +139,7 @@ async function guardar() {
                   </p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <input v-model="l.cant" inputmode="decimal" :disabled="!op.puede_confirmar" :aria-label="`Cantidad de ${l.descripcion}`"
+                  <input v-numero="'decimal'" v-model="l.cant" :disabled="!op.puede_confirmar" :aria-label="`Cantidad de ${l.descripcion}`"
                     class="w-20 rounded-lg border border-gray-300 px-2 py-2 text-right text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50" />
                   <span class="w-10 text-xs text-gray-500 truncate">{{ l.unidad }}</span>
                   <span class="w-7 flex justify-center">

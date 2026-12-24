@@ -327,7 +327,7 @@ async function quitar(t) {
                   </div>
                   <div>
                     <label class="block text-[11px] text-gray-500 mb-1">Orden en la lista</label>
-                    <input v-model.number="t.orden" type="number" min="0"
+                    <input v-numero="'entero'" v-model.number="t.orden" type="number" min="0"
                       class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                 </div>

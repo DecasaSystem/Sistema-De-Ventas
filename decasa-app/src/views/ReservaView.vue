@@ -1217,7 +1217,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Cantidad</label>
-            <input v-model.number="cantEntrada" type="number" min="1" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            <input v-numero="'entero'" v-model.number="cantEntrada" type="number" min="1" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Motivo (opcional)</label>
@@ -1248,7 +1248,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Cantidad</label>
-            <input v-model.number="cantSalida" type="number" min="1" :max="itemSalida?.stock_libre" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" />
+            <input v-numero="'entero'" v-model.number="cantSalida" type="number" min="1" :max="itemSalida?.stock_libre" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" />
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Motivo (opcional)</label>
@@ -1289,7 +1289,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">Cantidad en fábrica *</label>
-              <input v-model.number="nuevaVarianteCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="nuevaVarianteCant" type="number" min="1"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
             </div>
           </template>
@@ -1304,7 +1304,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               {{ marcaFinal }} · {{ telaFinal }} · {{ colorFinal }}
             </div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Cantidad en fábrica *</label>
-            <input v-model.number="nuevaVarianteCant" type="number" min="1"
+            <input v-numero="'entero'" v-model.number="nuevaVarianteCant" type="number" min="1"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
           </div>
           </template><!-- /v-else formulario tela -->
@@ -1360,7 +1360,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               Cantidad
               <span v-if="varianteStockModo === 'quitar'" class="text-gray-400 font-normal">(máx {{ varianteStockItem?.variante?.stock_libre ?? 0 }})</span>
             </label>
-            <input v-model.number="varianteStockCant" type="number" min="1"
+            <input v-numero="'entero'" v-model.number="varianteStockCant" type="number" min="1"
               :max="varianteStockModo === 'quitar' ? (varianteStockItem?.variante?.stock_libre ?? 0) : undefined"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
           </div>
@@ -1451,7 +1451,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
                 <span v-if="combModalModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ combModalMaxCant }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ combModalQuitarMax }})</span>
               </label>
-              <input v-model.number="combModalCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="combModalCant" type="number" min="1"
                 :max="combModalModo === 'agregar' ? combModalMaxCant : combModalQuitarMax"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
@@ -1528,7 +1528,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               <span v-if="vcStockModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ vcStockSinAsignar }})</span>
               <span v-else class="text-gray-400 font-normal">(máx {{ vcStockItem?.config?.stock_disponible ?? 0 }})</span>
             </label>
-            <input v-model.number="vcStockCant" type="number" min="1"
+            <input v-numero="'entero'" v-model.number="vcStockCant" type="number" min="1"
               :max="vcStockModo === 'agregar' ? vcStockSinAsignar : (vcStockItem?.config?.stock_disponible ?? 0)"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
           </div>

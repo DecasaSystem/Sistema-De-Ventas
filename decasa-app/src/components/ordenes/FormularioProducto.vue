@@ -48,6 +48,7 @@ import {
   XMarkIcon, SparklesIcon, MagnifyingGlassIcon, PlusIcon, PhotoIcon, WrenchScrewdriverIcon, GiftIcon,
   BuildingStorefrontIcon, PlayIcon, PencilIcon, CubeIcon, PaintBrushIcon,
 } from '@heroicons/vue/24/outline'
+import { modoEspecificacion } from '@/utils/soloNumeros'
 
 const props = defineProps({
   orden: { type: Object, required: true },
@@ -1096,7 +1097,7 @@ defineExpose({ hayPendiente, valorPendiente, descuentoPendiente, pendienteHecho,
                   t.marcado ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-300 text-gray-600']">
                 {{ t.marcado ? '✓ ' : '' }}{{ t.nombre }}
               </button>
-              <input v-if="t.marcado && (parseInt(nuevoItem.cantidad) || 1) > 1" v-model.number="t.cantidad"
+              <input v-numero="'entero'" v-if="t.marcado && (parseInt(nuevoItem.cantidad) || 1) > 1" v-model.number="t.cantidad"
                 type="number" min="1" :max="parseInt(nuevoItem.cantidad) || 1"
                 class="w-16 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 title="Cuántas unidades llevan este trabajo" />
@@ -1334,8 +1335,7 @@ defineExpose({ hayPendiente, valorPendiente, descuentoPendiente, pendienteHecho,
             <CampoOpciones v-else-if="campo.type === 'select'" v-model="nuevoItem.specs[campo.key]"
               :options="campo.options ?? []" :etiqueta="campo.label" />
             <div v-else class="relative">
-              <input v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
-                :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+              <input v-numero="modoEspecificacion(campo)" v-model="nuevoItem.specs[campo.key]" :type="campo.type || 'text'"
                 :placeholder="campo.placeholder" :min="campo.type === 'number' ? 1 : undefined"
                 :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']" />
               <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
@@ -1426,7 +1426,7 @@ defineExpose({ hayPendiente, valorPendiente, descuentoPendiente, pendienteHecho,
           <label class="block text-xs text-gray-500 mb-1">
             {{ nuevoItem._piezas_por_juego ? (nuevoItem._por_juego ? 'Juegos' : 'Piezas') : 'Cantidad' }}
           </label>
-          <input v-model="nuevoItem.cantidad" @input="nuevoItem._en_piezas = false" type="number" min="1" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <input v-numero="'entero'" v-model="nuevoItem.cantidad" @input="nuevoItem._en_piezas = false" type="number" min="1" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
         <div class="flex-1">
           <label class="block text-xs text-gray-500 mb-1">
@@ -1493,6 +1493,7 @@ defineExpose({ hayPendiente, valorPendiente, descuentoPendiente, pendienteHecho,
           class="w-28 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <input
+          v-numero="'decimal'"
           v-else
           v-model.number="nuevoItem._descuento_valor"
           type="number" min="0" max="100" step="1" placeholder="0"

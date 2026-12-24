@@ -789,6 +789,7 @@ onMounted(async () => {
         <div>
           <label class="block text-xs font-semibold text-gray-600 mb-1">Teléfono <span class="font-normal text-gray-400">(opcional)</span></label>
           <input
+            v-numero="'tel'"
             v-model="form.telefono"
             type="tel"
             placeholder="Ej: 3001234567"

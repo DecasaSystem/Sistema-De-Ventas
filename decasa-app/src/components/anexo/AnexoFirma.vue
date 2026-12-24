@@ -283,7 +283,7 @@ async function firmar() {
         </div>
         <div>
           <label class="text-[0.85em] text-gray-500">N° de documento</label>
-          <input v-model="docF" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-[1em]" inputmode="numeric" />
+          <input v-numero="'documento'" v-model="docF" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-[1em]" />
         </div>
       </div>
       <!-- Firmar sin haber terminado: tocar la firma lleva a lo que falta

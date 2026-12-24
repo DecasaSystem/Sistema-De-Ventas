@@ -22,6 +22,7 @@ import {
   emparejarProductoFE, itemsAlegra,
 } from '@/api/facturacionElectronica'
 import { ExclamationTriangleIcon, InformationCircleIcon, CheckCircleIcon, NoSymbolIcon, WrenchIcon } from '@heroicons/vue/24/outline'
+import { modoDocumento } from '@/utils/soloNumeros'
 
 const route  = useRoute()
 const router = useRouter()
@@ -477,10 +478,10 @@ onMounted(cargar)
             </select>
           </label>
           <label class="text-xs font-semibold text-gray-600">Número
-            <input v-model="cliente.cedula" inputmode="numeric" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+            <input v-numero="modoDocumento(cliente.tipo_documento)" v-model="cliente.cedula" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
           </label>
           <label v-if="cliente.tipo_documento === 'NIT'" class="text-xs text-gray-500">Dígito de verificación
-            <input v-model="cliente.dv" maxlength="1" placeholder="Se calcula solo" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+            <input v-numero="'entero'" v-model="cliente.dv" maxlength="1" placeholder="Se calcula solo" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
           </label>
           <label class="text-xs font-semibold text-gray-600">Tipo de persona
             <select v-model="cliente.tipo_persona" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
@@ -509,7 +510,7 @@ onMounted(cargar)
             <input v-model="cliente.email" type="email" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
           </label>
           <label class="text-xs font-semibold text-gray-600">Teléfono
-            <input v-model="cliente.telefono" inputmode="tel" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+            <input v-numero="'tel'" v-model="cliente.telefono" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
           </label>
           <button @click="guardarCliente" :disabled="guardandoCliente"
             class="col-span-2 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">

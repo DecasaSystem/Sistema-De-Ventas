@@ -329,9 +329,9 @@ async function copiarUsuario(usuario) {
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 mb-1.5">Teléfono</label>
                   <input
+                    v-numero="'tel'"
                     v-model="form.telefono"
                     placeholder="3158937683"
-                    inputmode="numeric"
                     class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                   />
                 </div>
@@ -361,7 +361,8 @@ async function copiarUsuario(usuario) {
               <div>
                 <label class="block text-xs font-semibold text-gray-500 mb-1.5">Días para pagarle</label>
                 <input
-                  v-model="form.dias_credito" type="number" min="0" max="365" inputmode="numeric"
+                  v-numero="'entero'"
+                  v-model="form.dias_credito" type="number" min="0" max="365"
                   placeholder="0 = de contado"
                   class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
                 />

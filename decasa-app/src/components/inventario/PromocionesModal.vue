@@ -628,7 +628,7 @@ async function guardar() {
                 </div>
                 <div class="flex items-center gap-2">
                   <label class="text-xs font-medium text-gray-600">¿Cuántas piezas?</label>
-                  <input v-model.number="formulario.cupo" type="number" min="1" max="999" step="1"
+                  <input v-numero="'entero'" v-model.number="formulario.cupo" type="number" min="1" max="999" step="1"
                     class="w-20 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <span class="text-xs text-gray-500">Al venderlas, deja de aplicar sola.</span>
                 </div>
@@ -677,6 +677,7 @@ async function guardar() {
               <div class="flex items-center gap-2">
                 <div v-if="formulario.tipo === 'porcentaje'" class="relative w-28">
                   <input
+                    v-numero="'decimal'"
                     v-model.number="formulario.valor" type="number" min="1" max="99" step="1" placeholder="15"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-7 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />

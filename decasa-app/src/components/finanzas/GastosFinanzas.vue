@@ -261,7 +261,7 @@ const categoriasPresupuesto = computed(() =>
         <p class="text-[11px] text-gray-400">Deja vacío lo que no quieras presupuestar.</p>
         <div v-for="c in categoriasPresupuesto" :key="c.categoria_gasto_id" class="flex items-center justify-between gap-2">
           <span class="text-xs text-gray-600 truncate">{{ c.nombre }}</span>
-          <input v-model.number="formPresupuesto[c.categoria_gasto_id]" type="number" min="0" step="10000" inputmode="numeric"
+          <input v-numero="'entero'" v-model.number="formPresupuesto[c.categoria_gasto_id]" type="number" min="0" step="10000"
             class="w-32 text-right text-sm border border-gray-200 rounded-lg px-2 py-1" />
         </div>
         <div class="flex gap-2 pt-1">

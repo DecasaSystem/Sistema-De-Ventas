@@ -561,7 +561,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
                   </div>
                   <div>
                     <label class="block text-xs font-semibold text-gray-500 mb-1.5">Teléfono</label>
-                    <input v-model="form.telefono" inputmode="numeric" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
+                    <input v-numero="'tel'" v-model="form.telefono" class="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow" />
                   </div>
                 </div>
                 <div>

@@ -276,13 +276,13 @@ onMounted(cargar)
         <div>
           <label :class="ETIQUETA" for="fe-iva">IVA</label>
           <div class="relative">
-            <input id="fe-iva" v-model.number="r.iva_pct" type="number" min="0" max="100" inputmode="decimal" :class="[CAMPO, 'pr-8']" />
+            <input v-numero="'decimal'" id="fe-iva" v-model.number="r.iva_pct" type="number" min="0" max="100" :class="[CAMPO, 'pr-8']" />
             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">%</span>
           </div>
         </div>
         <div>
           <label :class="ETIQUETA" for="fe-dec">Decimales sin IVA</label>
-          <input id="fe-dec" v-model.number="r.decimales" type="number" min="0" max="6" inputmode="numeric" :class="CAMPO" />
+          <input v-numero="'entero'" id="fe-dec" v-model.number="r.decimales" type="number" min="0" max="6" :class="CAMPO" />
         </div>
       </div>
 
@@ -296,7 +296,7 @@ onMounted(cargar)
             </button>
           </div>
           <div class="relative w-24 shrink-0">
-            <input id="fe-credito" v-model.number="r.dias_credito" type="number" min="0" max="365" inputmode="numeric" :class="[CAMPO, 'pr-10']" aria-label="Otro plazo en días" />
+            <input v-numero="'entero'" id="fe-credito" v-model.number="r.dias_credito" type="number" min="0" max="365" :class="[CAMPO, 'pr-10']" aria-label="Otro plazo en días" />
             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">días</span>
           </div>
         </div>
@@ -308,28 +308,28 @@ onMounted(cargar)
           <div>
             <label :class="ETIQUETA" for="fe-precio">Precio lejos de la lista</label>
             <div class="relative">
-              <input id="fe-precio" v-model.number="r.alerta_precio_pct" type="number" min="0" max="100" inputmode="decimal" :class="[CAMPO, 'pr-8']" />
+              <input v-numero="'decimal'" id="fe-precio" v-model.number="r.alerta_precio_pct" type="number" min="0" max="100" :class="[CAMPO, 'pr-8']" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">%</span>
             </div>
           </div>
           <div>
             <label :class="ETIQUETA" for="fe-horas">Plata cambiada hace</label>
             <div class="relative">
-              <input id="fe-horas" v-model.number="r.horas_cambio_reciente" type="number" min="0" max="720" inputmode="numeric" :class="[CAMPO, 'pr-14']" />
+              <input v-numero="'entero'" id="fe-horas" v-model.number="r.horas_cambio_reciente" type="number" min="0" max="720" :class="[CAMPO, 'pr-14']" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">horas</span>
             </div>
           </div>
           <div>
             <label :class="ETIQUETA" for="fe-numdias">Resolución vence en</label>
             <div class="relative">
-              <input id="fe-numdias" v-model.number="r.aviso_numeracion_dias" type="number" min="0" max="365" inputmode="numeric" :class="[CAMPO, 'pr-12']" />
+              <input v-numero="'entero'" id="fe-numdias" v-model.number="r.aviso_numeracion_dias" type="number" min="0" max="365" :class="[CAMPO, 'pr-12']" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">días</span>
             </div>
           </div>
           <div>
             <label :class="ETIQUETA" for="fe-numnum">…o le quedan</label>
             <div class="relative">
-              <input id="fe-numnum" v-model.number="r.aviso_numeracion_numeros" type="number" min="0" inputmode="numeric" :class="[CAMPO, 'pr-[4.5rem]']" />
+              <input v-numero="'entero'" id="fe-numnum" v-model.number="r.aviso_numeracion_numeros" type="number" min="0" :class="[CAMPO, 'pr-[4.5rem]']" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">números</span>
             </div>
           </div>

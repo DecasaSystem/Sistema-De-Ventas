@@ -228,7 +228,7 @@ async function guardar() {
                 </label>
                 <label class="flex items-center gap-2 text-sm text-gray-700">
                   <input v-model="form.corresponde" type="radio" value="varios" /> Cubre varios meses
-                  <input v-if="form.corresponde === 'varios'" v-model.number="form.prorratear_meses" type="number" min="2" max="36"
+                  <input v-numero="'entero'" v-if="form.corresponde === 'varios'" v-model.number="form.prorratear_meses" type="number" min="2" max="36"
                     class="w-16 text-sm border border-gray-200 rounded-lg px-2 py-1" />
                 </label>
                 <p class="text-[11px] text-gray-400">Así un seguro anual no hace ver un mes en pérdida: se reparte en los meses que cubre.</p>

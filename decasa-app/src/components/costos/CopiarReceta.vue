@@ -221,7 +221,7 @@ const signo = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',')
               <span class="block text-xs text-gray-400">Negativo si la medida es menor (−10).</span>
             </label>
             <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-              <input id="cr-pct" v-model="pctTexto" type="text" inputmode="decimal" placeholder="0"
+              <input v-numero.negativo="'decimal'" id="cr-pct" v-model="pctTexto" type="text" inputmode="decimal" placeholder="0"
                 class="w-16 px-2 py-2 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
               <span class="pr-2 text-sm text-gray-400">%</span>
             </div>
@@ -254,7 +254,7 @@ const signo = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',')
                     · {{ formatPeso(cantidadDe(f) * f.precio) }}
                   </p>
                 </div>
-                <input v-model="f.manual" type="text" inputmode="decimal" :placeholder="fmtCant(ajustada(f, pct))"
+                <input v-numero="'decimal'" v-model="f.manual" type="text" :placeholder="fmtCant(ajustada(f, pct))"
                   :aria-label="`Cantidad de ${f.descripcion} a mano`"
                   :class="['w-20 rounded-lg border px-2 py-1.5 text-sm text-right tabular-nums placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500', f.manual !== '' ? 'border-blue-400' : 'border-gray-300']" />
               </div>
@@ -274,7 +274,7 @@ const signo = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',')
                     · {{ formatPeso(cantidadDe(f) * f.precio) }}
                   </p>
                 </div>
-                <input v-model="f.manual" type="text" inputmode="decimal" :placeholder="fmtCant(ajustada(f, pct))"
+                <input v-numero="'decimal'" v-model="f.manual" type="text" :placeholder="fmtCant(ajustada(f, pct))"
                   :aria-label="`Cantidad de ${f.descripcion} a mano`"
                   :class="['w-20 rounded-lg border px-2 py-1.5 text-sm text-right tabular-nums placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500', f.manual !== '' ? 'border-blue-400' : 'border-gray-300']" />
               </div>
@@ -291,7 +291,7 @@ const signo = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',')
                 <span class="flex-1 text-sm text-gray-800">{{ o.version.opcion }}
                   <span class="text-xs text-gray-400">· venta {{ formatPeso(o.version.precio) }}</span></span>
                 <span class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-                  <input v-model="o.pctTexto" type="text" inputmode="decimal" placeholder="0" :aria-label="`% para ${o.version.opcion}`"
+                  <input v-numero.negativo="'decimal'" v-model="o.pctTexto" type="text" inputmode="decimal" placeholder="0" :aria-label="`% para ${o.version.opcion}`"
                     class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
                   <span class="pr-2 text-sm text-gray-400">%</span>
                 </span>

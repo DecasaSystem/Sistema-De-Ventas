@@ -55,6 +55,7 @@ function cantidad(i, v) {
         </span>
       </span>
       <input
+        v-numero="'entero'"
         v-if="lineas[i.id] && i.pendiente_entregar > 1"
         :value="lineas[i.id]"
         @input="cantidad(i, $event.target.value)"

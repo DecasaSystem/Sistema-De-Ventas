@@ -752,7 +752,7 @@ async function guardarComprado() {
                 <template v-if="material">
                   <p class="text-sm text-gray-800">{{ material.nombre }} <span class="text-xs text-gray-400">· hoy {{ formatoPesos(material.precio_unitario) }} por {{ material.unidad || 'und' }}</span></p>
                   <div class="flex items-center gap-2">
-                    <input v-model="cantidadMat" type="text" inputmode="decimal" placeholder="Cantidad" aria-label="Cuántas unidades trae la factura"
+                    <input v-numero="'decimal'" v-model="cantidadMat" type="text" placeholder="Cantidad" aria-label="Cuántas unidades trae la factura"
                       class="w-24 rounded-lg border border-gray-200 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
                     <span class="text-xs text-gray-500">{{ material.unidad || 'und' }} en la factura</span>
                   </div>

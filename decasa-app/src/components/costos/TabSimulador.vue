@@ -91,7 +91,7 @@ const signo = (v) => (v > 0 ? '+' : '') + formatPeso(v)
           <p class="text-xs text-gray-400">hoy {{ formatPeso(m.precio_unitario) }} → {{ formatPeso(m.precio_unitario * (1 + (n(m.pct) ?? 0) / 100)) }}</p>
         </div>
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-          <input v-model="m.pct" type="text" inputmode="decimal" :aria-label="`Cuánto sube ${m.nombre}`" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
+          <input v-numero.negativo="'decimal'" v-model="m.pct" type="text" inputmode="decimal" :aria-label="`Cuánto sube ${m.nombre}`" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
           <span class="pr-2 text-sm text-gray-400">%</span>
         </div>
         <button @click="materiales.splice(i, 1)" class="p-1 text-gray-400 hover:text-red-600" :aria-label="`Quitar ${m.nombre}`"><XMarkIcon class="w-4 h-4" /></button>
@@ -99,7 +99,7 @@ const signo = (v) => (v > 0 ? '+' : '') + formatPeso(v)
       <div class="flex items-center justify-between gap-2 pt-1 border-t border-gray-100">
         <label for="sim-todos" class="text-xs text-gray-600">Todos los materiales suben</label>
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-          <input id="sim-todos" v-model="todosPct" type="text" inputmode="decimal" placeholder="0" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
+          <input v-numero.negativo="'decimal'" id="sim-todos" v-model="todosPct" type="text" inputmode="decimal" placeholder="0" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
           <span class="pr-2 text-sm text-gray-400">%</span>
         </div>
       </div>
@@ -111,7 +111,7 @@ const signo = (v) => (v > 0 ? '+' : '') + formatPeso(v)
       <div v-for="(c, i) in cargos" :key="c.cargo" class="flex items-center gap-2">
         <p class="flex-1 text-sm text-gray-800">{{ nombreCargo(c.cargo) }}</p>
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-          <input v-model="c.pct" type="text" inputmode="decimal" :aria-label="`Cuánto sube ${nombreCargo(c.cargo)}`" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
+          <input v-numero.negativo="'decimal'" v-model="c.pct" type="text" inputmode="decimal" :aria-label="`Cuánto sube ${nombreCargo(c.cargo)}`" class="w-14 px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none" />
           <span class="pr-2 text-sm text-gray-400">%</span>
         </div>
         <button @click="cargos.splice(i, 1)" class="p-1 text-gray-400 hover:text-red-600" :aria-label="`Quitar ${nombreCargo(c.cargo)}`"><XMarkIcon class="w-4 h-4" /></button>
@@ -127,12 +127,12 @@ const signo = (v) => (v > 0 ? '+' : '') + formatPeso(v)
     <section class="bg-white rounded-xl shadow-sm p-4 grid grid-cols-2 gap-3">
       <div>
         <label for="sim-desp" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio general</label>
-        <input id="sim-desp" v-model="desp" type="text" inputmode="decimal" :placeholder="`hoy ${ajustesCostos.pct_desperdicio} %`"
+        <input v-numero="'decimal'" id="sim-desp" v-model="desp" type="text" :placeholder="`hoy ${ajustesCostos.pct_desperdicio} %`"
           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
       <div>
         <label for="sim-ind" class="block text-xs font-medium text-gray-600 mb-1">Indirectos</label>
-        <input id="sim-ind" v-model="ind" type="text" inputmode="decimal" :placeholder="`hoy ${ajustesCostos.pct_indirectos} %`"
+        <input v-numero="'decimal'" id="sim-ind" v-model="ind" type="text" :placeholder="`hoy ${ajustesCostos.pct_indirectos} %`"
           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
     </section>

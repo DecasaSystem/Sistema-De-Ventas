@@ -59,6 +59,7 @@ import FechaSugeridaTaller from '@/components/common/FechaSugeridaTaller.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { fechaCorta as fechaCortaCal } from '@/utils/calendario'
 import { useTelaFotos } from '@/composables/useTelaFotos'
+import { modoDocumento, modoEspecificacion } from '@/utils/soloNumeros'
 
 const router = useRouter()
 const route  = useRoute()
@@ -4560,7 +4561,7 @@ onBeforeUnmount(() => {
         </p>
         <input v-model="contactoNombre"   placeholder="Nombre o referencia (ej. Sr. Pérez)" class="input" />
         <div class="grid grid-cols-2 gap-2">
-          <input v-model="contactoTelefono" placeholder="Teléfono" class="input" />
+          <input v-numero="'tel'" v-model="contactoTelefono" placeholder="Teléfono" class="input" />
           <input v-model="contactoEmail"    placeholder="Correo" type="email" class="input" />
         </div>
       </div>
@@ -4631,9 +4632,9 @@ onBeforeUnmount(() => {
         />
         <div>
           <input
+            v-numero="modoDocumento(nuevoCliente.tipo_documento)"
             v-model="nuevoCliente.cedula"
             class="input"
-            inputmode="numeric"
             :placeholder="esEmpresa(nuevoCliente)
               ? (nuevoCliente.tipo === 'oficial' ? 'NIT sin el dígito de verificación *' : 'NIT (opcional)')
               : (nuevoCliente.tipo === 'oficial' ? 'Cédula *' : 'Cédula (opcional)')"
@@ -4643,6 +4644,7 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <input
+          v-numero="'tel'"
           v-model="nuevoCliente.telefono"
           class="input"
           type="tel"
@@ -5073,7 +5075,7 @@ onBeforeUnmount(() => {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="text-xs text-gray-500">Cantidad *</label>
-              <input v-model.number="productoCustomForm.cantidad" type="number" min="1" class="input text-sm" />
+              <input v-numero="'entero'" v-model.number="productoCustomForm.cantidad" type="number" min="1" class="input text-sm" />
             </div>
           </div>
           <!-- Fotos -->
@@ -5158,7 +5160,7 @@ onBeforeUnmount(() => {
           <!-- Cantidad arriba: los trabajos dicen a cuántas unidades se les hace -->
           <div>
             <label class="text-xs text-gray-500">¿Cuántas unidades trae el cliente?</label>
-            <input v-model.number="restauracionItem.cantidad" type="number" min="1" class="input text-sm" />
+            <input v-numero="'entero'" v-model.number="restauracionItem.cantidad" type="number" min="1" class="input text-sm" />
           </div>
 
           <!-- Trabajos a realizar, separados (lista de Gestión → Ajustes) -->
@@ -5175,6 +5177,7 @@ onBeforeUnmount(() => {
               </label>
               <template v-if="t.marcado && restauracionItem.cantidad > 1">
                 <input
+                  v-numero="'entero'"
                   v-model.number="t.cantidad" type="number" min="1" :max="restauracionItem.cantidad"
                   class="w-14 rounded-md border border-gray-300 px-1.5 py-1 text-sm text-center"
                   :aria-label="`Cuántas unidades llevan ${t.nombre}`"
@@ -5506,6 +5509,7 @@ onBeforeUnmount(() => {
                 {{ item._piezas_por_juego ? (item._por_juego ? 'Juegos' : 'Piezas') : 'Cantidad' }}
               </label>
               <input
+                v-numero="'entero'"
                 v-model.number="item.cantidad"
                 type="number" min="1"
                 :max="item.es_personalizado ? undefined : stockEnUnidad(item)"
@@ -5583,6 +5587,7 @@ onBeforeUnmount(() => {
               class="w-24 input text-sm text-right"
             />
             <input
+              v-numero="'decimal'"
               v-else
               v-model.number="item._descuento_valor"
               type="number"
@@ -5703,15 +5708,15 @@ onBeforeUnmount(() => {
                 <div class="grid grid-cols-3 gap-2 mt-0.5">
                   <div>
                     <label class="text-xs text-gray-400">Largo (cm)</label>
-                    <input v-model.number="item.specs.largo_cm" type="number" min="1" placeholder="ej: 220" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.largo_cm" type="number" min="1" placeholder="ej: 220" class="input text-sm" />
                   </div>
                   <div>
                     <label class="text-xs text-gray-400">Ancho (cm)</label>
-                    <input v-model.number="item.specs.ancho_cm" type="number" min="1" placeholder="ej: 95" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.ancho_cm" type="number" min="1" placeholder="ej: 95" class="input text-sm" />
                   </div>
                   <div>
                     <label class="text-xs text-gray-400">Alto (cm)</label>
-                    <input v-model.number="item.specs.alto_cm" type="number" min="1" placeholder="ej: 88" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.alto_cm" type="number" min="1" placeholder="ej: 88" class="input text-sm" />
                   </div>
                 </div>
               </div>
@@ -5815,15 +5820,15 @@ onBeforeUnmount(() => {
                 <div class="grid grid-cols-3 gap-2 mt-0.5">
                   <div>
                     <label class="text-xs text-gray-400">Largo (cm)</label>
-                    <input v-model.number="item.specs.largo_cm" type="number" min="1" placeholder="ej: 220" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.largo_cm" type="number" min="1" placeholder="ej: 220" class="input text-sm" />
                   </div>
                   <div>
                     <label class="text-xs text-gray-400">Ancho (cm)</label>
-                    <input v-model.number="item.specs.ancho_cm" type="number" min="1" placeholder="ej: 95" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.ancho_cm" type="number" min="1" placeholder="ej: 95" class="input text-sm" />
                   </div>
                   <div>
                     <label class="text-xs text-gray-400">Alto (cm)</label>
-                    <input v-model.number="item.specs.alto_cm" type="number" min="1" placeholder="ej: 88" class="input text-sm" />
+                    <input v-numero="'decimal'" v-model.number="item.specs.alto_cm" type="number" min="1" placeholder="ej: 88" class="input text-sm" />
                   </div>
                 </div>
               </div>
@@ -5872,9 +5877,9 @@ onBeforeUnmount(() => {
                     <!-- Text / Number (la unidad va dentro de la casilla) -->
                     <div v-else class="relative">
                       <input
+                        v-numero="modoEspecificacion(campo)"
                         v-model="item.specs[campo.key]"
                         :type="campo.type"
-                        :inputmode="campo.type === 'number' ? 'decimal' : undefined"
                         :placeholder="campo.placeholder"
                         :min="campo.type === 'number' ? 1 : undefined"
                         :class="['input text-sm', campo.unit ? 'pr-10' : '']"
@@ -6227,6 +6232,7 @@ onBeforeUnmount(() => {
                 :class="['input text-sm text-right', descuentoModo === 'pct' ? 'w-16' : 'w-28']"
               />
               <input
+                v-numero="'decimal'"
                 v-else
                 v-model.number="descuentoInput"
                 type="number" min="0"
@@ -6274,6 +6280,7 @@ onBeforeUnmount(() => {
                 :class="['input text-sm text-right', descuentoCondModo === 'pct' ? 'w-16' : 'w-28']"
               />
               <input
+                v-numero="'decimal'"
                 v-else
                   v-model.number="descuentoCondInput"
                   type="number" min="0"
@@ -6514,7 +6521,7 @@ onBeforeUnmount(() => {
             <p class="text-xs font-semibold text-blue-700 mt-1">¿Cómo le enviamos la cotización?</p>
             <p class="text-xs text-gray-500">El cliente no tiene email ni teléfono registrado. Ingresa al menos uno.</p>
             <input v-model="borradorEmailInput" type="email" placeholder="Email del cliente" class="input text-sm" />
-            <input v-model="borradorTelefonoInput" type="tel" placeholder="Teléfono / WhatsApp" class="input text-sm" />
+            <input v-numero="'tel'" v-model="borradorTelefonoInput" type="tel" placeholder="Teléfono / WhatsApp" class="input text-sm" />
             <div class="flex gap-2 mt-1">
               <button @click="borradorNecesitaContacto = false" class="btn-secondary flex-1 text-xs py-1.5">Cancelar</button>
               <button
@@ -6545,11 +6552,11 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="!clienteSeleccionado.cedula">
             <label class="text-xs text-gray-500 mb-1 block">Cédula / NIT <span class="text-red-500">*</span></label>
-            <input v-model="formCompletarCliente.cedula" type="text" inputmode="numeric" placeholder="Ej: 1012345678" class="input" />
+            <input v-numero="'documento'" v-model="formCompletarCliente.cedula" type="text" placeholder="Ej: 1012345678" class="input" />
           </div>
           <div v-if="!clienteSeleccionado.telefono">
             <label class="text-xs text-gray-500 mb-1 block">Teléfono <span class="text-red-500">*</span></label>
-            <input v-model="formCompletarCliente.telefono" type="tel" placeholder="Ej: 3001234567" class="input" />
+            <input v-numero="'tel'" v-model="formCompletarCliente.telefono" type="tel" placeholder="Ej: 3001234567" class="input" />
           </div>
           <div>
             <label class="text-xs text-gray-500 mb-1 block">Email <span class="text-gray-400 font-normal">(opcional)</span></label>

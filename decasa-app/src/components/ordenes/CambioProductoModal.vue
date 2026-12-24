@@ -228,7 +228,7 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
             </select>
             <div v-if="maxDev > 1" class="flex items-center gap-2">
               <label class="text-xs text-gray-600">¿Cuántas devuelve?</label>
-              <input v-model.number="cantidad" type="number" min="1" :max="maxDev"
+              <input v-numero="'entero'" v-model.number="cantidad" type="number" min="1" :max="maxDev"
                 class="w-20 rounded-xl border border-gray-200 px-3 py-1.5 text-sm" />
               <span class="text-[11px] text-gray-400">de {{ maxDev }}</span>
             </div>

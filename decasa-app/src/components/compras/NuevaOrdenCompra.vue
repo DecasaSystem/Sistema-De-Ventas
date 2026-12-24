@@ -205,7 +205,7 @@ const campo = 'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-g
             </label>
             <label class="block">
               <span class="block text-xs font-semibold text-gray-500 mb-1">Días para pagar</span>
-              <input v-model="diasCredito" type="number" min="0" inputmode="numeric" placeholder="0 = contado" :class="campo" />
+              <input v-numero="'entero'" v-model="diasCredito" type="number" min="0" placeholder="0 = contado" :class="campo" />
             </label>
           </div>
 
@@ -234,7 +234,7 @@ const campo = 'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-g
               <div class="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
                 <label class="block min-w-0">
                   <span class="block text-[11px] text-gray-500 mb-0.5">Cantidad</span>
-                  <input v-model="r.cantidad" inputmode="decimal" :class="[campo, 'text-right']" />
+                  <input v-numero="'decimal'" v-model="r.cantidad" :class="[campo, 'text-right']" />
                 </label>
                 <label class="block min-w-0">
                   <span class="block text-[11px] text-gray-500 mb-0.5">Unidad</span>

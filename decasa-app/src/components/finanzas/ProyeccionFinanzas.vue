@@ -206,7 +206,7 @@ const simulado = computed(() => {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-xs text-gray-600 mb-1">Contratar personas</label>
-            <input v-model.number="sim.personas" type="number" min="0" max="20" inputmode="numeric" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5" />
+            <input v-numero="'entero'" v-model.number="sim.personas" type="number" min="0" max="20" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5" />
           </div>
           <div>
             <label class="block text-xs text-gray-600 mb-1">Sueldo de cada una</label>

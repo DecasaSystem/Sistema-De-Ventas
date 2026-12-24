@@ -115,7 +115,8 @@ function escoger(clave) {
         <label class="block text-xs font-semibold text-gray-600 mb-1">Días de trabajo que tarda</label>
         <div class="flex items-center gap-2">
           <input
-            v-model="diasTexto" type="number" inputmode="numeric" min="1" max="180" placeholder="Sin definir"
+            v-numero="'entero'"
+            v-model="diasTexto" type="number" min="1" max="180" placeholder="Sin definir"
             @change="guardarDias" @keyup.enter="$event.target.blur()" :disabled="guardando"
             class="w-28 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />

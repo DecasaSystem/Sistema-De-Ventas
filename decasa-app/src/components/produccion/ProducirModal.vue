@@ -22,6 +22,7 @@ import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import AsignarPorPaso from '@/components/produccion/AsignarPorPaso.vue'
 import { getProgramacionesAbiertas, getProgramacion } from '@/api/produccion'
 import { hoyBogota } from '@/utils/fechas'
+import { modoEspecificacion } from '@/utils/soloNumeros'
 
 // inicial (opcional): abrir ya con el producto y el prefabricado escogidos,
 // desde "A producción" de Prefabricados: { productos: [{id,nombre,categoria}], prefabricadoId, cantidad }
@@ -728,7 +729,7 @@ watch(() => props.show, (v) => {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">Cantidad *</label>
-            <input v-model.number="cantidad" type="number" min="1"
+            <input v-numero="'entero'" v-model.number="cantidad" type="number" min="1"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
@@ -818,8 +819,7 @@ watch(() => props.show, (v) => {
                 <CampoOpciones v-if="campo.type === 'select'" :model-value="specs[campo.key] ?? ''" :options="campo.options ?? []"
                   :etiqueta="campo.label" @update:model-value="v => specs[campo.key] = v" />
                 <div v-else class="relative">
-                  <input v-model="specs[campo.key]" :type="campo.type" :placeholder="campo.placeholder"
-                    :inputmode="campo.type === 'number' ? 'decimal' : undefined"
+                  <input v-numero="modoEspecificacion(campo)" v-model="specs[campo.key]" :type="campo.type" :placeholder="campo.placeholder"
                     :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']" />
                   <span v-if="campo.unit" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{{ campo.unit }}</span>
                 </div>

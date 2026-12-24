@@ -1303,6 +1303,7 @@ onMounted(async () => {
             <div class="flex items-center gap-1 flex-shrink-0">
               <button @click="item.cantidad > 1 && item.cantidad--" class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 text-lg leading-none flex items-center justify-center hover:bg-gray-200">−</button>
               <input
+                v-numero="'entero'"
                 v-model.number="item.cantidad"
                 type="number"
                 min="1"
@@ -1451,6 +1452,7 @@ onMounted(async () => {
                   <div class="flex items-center gap-1">
                     <button @click.prevent="pi.cantidad > 1 && pi.cantidad--" class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm leading-none">−</button>
                     <input
+                      v-numero="'entero'"
                       v-model.number="pi.cantidad"
                       type="number"
                       min="1"
@@ -1733,6 +1735,7 @@ onMounted(async () => {
             <div class="flex items-center gap-1 flex-shrink-0">
               <button @click="item.cantidad > 1 && item.cantidad--" class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center hover:bg-gray-200">−</button>
               <input
+                v-numero="'entero'"
                 v-model.number="item.cantidad"
                 type="number"
                 :min="1"
@@ -2253,6 +2256,7 @@ onMounted(async () => {
                 class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
               >−</button>
               <input
+                v-numero="'entero'"
                 v-model.number="sinVarianteCant"
                 type="number"
                 :min="1"
@@ -2306,6 +2310,7 @@ onMounted(async () => {
                     class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
                   >−</button>
                   <input
+                    v-numero="'entero'"
                     v-model.number="vcPickerSelec[item.id]"
                     type="number"
                     :min="1"
@@ -2393,6 +2398,7 @@ onMounted(async () => {
                 class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
               >−</button>
               <input
+                v-numero="'entero'"
                 v-model.number="sinVarianteCant"
                 type="number"
                 :min="1"
@@ -2465,6 +2471,7 @@ onMounted(async () => {
                   class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-sm hover:bg-gray-300"
                 >−</button>
                 <input
+                  v-numero="'entero'"
                   v-model.number="selecVariantesFab[vKey(v)]"
                   type="number"
                   :min="1"

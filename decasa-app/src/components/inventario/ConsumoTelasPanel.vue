@@ -238,9 +238,9 @@ onMounted(cargar)
               {{ estadoCampo[clave(p.id, null)] === 'guardando' ? 'Guardando…' : estadoCampo[clave(p.id, null)] === 'ok' ? 'Guardado' : 'Error' }}
             </span>
             <input
+              v-numero="'decimal'"
               :value="valorCampo(p.metros)"
               :disabled="!puedeEditar"
-              inputmode="decimal"
               placeholder="0.00"
               class="w-24 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
               @change="e => guardar(p, null, e.target)"
@@ -268,9 +268,9 @@ onMounted(cargar)
                 {{ estadoCampo[clave(p.id, m.config_id)] === 'guardando' ? 'Guardando…' : estadoCampo[clave(p.id, m.config_id)] === 'ok' ? 'Guardado' : 'Error' }}
               </span>
               <input
+                v-numero="'decimal'"
                 :value="valorCampo(m.metros)"
                 :disabled="!puedeEditar"
-                inputmode="decimal"
                 :placeholder="p.metros != null ? `= ${valorCampo(p.metros)}` : '0.00'"
                 class="w-24 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
                 @change="e => guardar(p, m, e.target)"

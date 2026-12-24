@@ -601,6 +601,7 @@ watch(() => consulta.value?.estado, (estado) => {
                   <div>
                     <label class="block text-xs text-gray-400 mb-0.5">Cant.</label>
                     <input
+                      v-numero="'decimal'"
                       v-model.number="fila.cantidad"
                       type="number"
                       min="0.001"
@@ -648,6 +649,7 @@ watch(() => consulta.value?.estado, (estado) => {
                 <span class="text-sm text-gray-500">Ganancia</span>
                 <div class="flex items-center gap-1 flex-1">
                   <input
+                    v-numero="'decimal'"
                     v-model.number="formularios[item.id].margen_ganancia_pct"
                     type="number"
                     min="0"

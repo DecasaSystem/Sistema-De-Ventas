@@ -475,7 +475,7 @@ const { abrirFoto } = useVisorFoto()
         </div>
         <div class="col-span-3">
           <label for="ficha-desp-ed" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio de materiales <span class="font-normal text-gray-400">(%, vacío = el general: {{ Number(ficha.pct_desperdicio_general) || 0 }} %)</span></label>
-          <input id="ficha-desp-ed" v-model="borrador.pct_desperdicio" @input="marcar" type="number" min="0" max="100" step="0.5" inputmode="decimal"
+          <input v-numero="'decimal'" id="ficha-desp-ed" v-model="borrador.pct_desperdicio" @input="marcar" type="number" min="0" max="100" step="0.5"
             :placeholder="String(Number(ficha.pct_desperdicio_general) || 0)"
             class="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>

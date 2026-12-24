@@ -172,7 +172,7 @@ const campo = 'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-g
                 <div :class="['grid gap-2', conFactura ? 'grid-cols-2' : 'grid-cols-1']">
                   <label class="block min-w-0">
                     <span class="block text-[11px] text-gray-500 mb-0.5">{{ esRecibir ? 'Llegaron' : 'Cobra' }} ({{ l.unidad }})</span>
-                    <input v-model="l.cant" inputmode="decimal" placeholder="0" :class="[campo, 'text-right']" />
+                    <input v-numero="'decimal'" v-model="l.cant" placeholder="0" :class="[campo, 'text-right']" />
                   </label>
                   <label v-if="conFactura" class="block min-w-0">
                     <span class="block text-[11px] text-gray-500 mb-0.5">Precio de la factura c/u</span>

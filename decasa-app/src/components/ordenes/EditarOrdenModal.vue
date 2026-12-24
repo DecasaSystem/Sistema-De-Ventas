@@ -27,6 +27,7 @@ import { esVideo } from '@/utils/video'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import api from '@/api'
 import { confirmar } from '@/composables/useConfirmar'
+import { modoEspecificacion } from '@/utils/soloNumeros'
 
 const props = defineProps({
   show: Boolean,
@@ -1269,6 +1270,7 @@ function solicitudEnviada() {
               <div>
                 <label class="block text-xs font-medium text-gray-600 mb-1">% de anticipo sugerido</label>
                 <input
+                  v-numero="'decimal'"
                   v-model="anticipoPct"
                   type="number"
                   min="1"
@@ -1561,6 +1563,7 @@ function solicitudEnviada() {
                   class="w-24 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <input
+                  v-numero="'decimal'"
                   v-else
                   v-model.number="item._descuento_valor"
                   type="number"
@@ -1588,6 +1591,7 @@ function solicitudEnviada() {
                 <div>
                   <label class="block text-xs font-medium text-gray-600 mb-1">Cantidad</label>
                   <input
+                    v-numero="'entero'"
                     v-model="item.cantidad"
                     type="number"
                     min="1"
@@ -1768,9 +1772,9 @@ function solicitudEnviada() {
                         <!-- Text / Number (la unidad va dentro de la casilla) -->
                         <div v-else class="relative">
                           <input
+                            v-numero="modoEspecificacion(campo)"
                             v-model="item.specs[campo.key]"
                             :type="campo.type"
-                            :inputmode="campo.type === 'number' ? 'decimal' : undefined"
                             :placeholder="campo.placeholder"
                             :min="campo.type === 'number' ? 1 : undefined"
                             :class="['w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500', campo.unit ? 'pr-10' : '']"
@@ -1919,6 +1923,7 @@ function solicitudEnviada() {
                     descuentoModoEdit === 'pct' ? 'w-16' : 'w-28']"
               />
               <input
+                v-numero="'decimal'"
                 v-else
                   v-model.number="descuentoInputEdit"
                   type="number" min="0"
@@ -1956,6 +1961,7 @@ function solicitudEnviada() {
                   class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
                 <input
+                  v-numero="'decimal'"
                   v-else
                   v-model.number="descCondInputEdit"
                   type="number" min="0" max="100" step="0.1"

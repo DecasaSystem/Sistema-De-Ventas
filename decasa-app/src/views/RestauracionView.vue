@@ -471,6 +471,7 @@ onMounted(async () => {
                       <div class="flex-1">
                         <label class="text-xs text-gray-500 mb-1 block">Cant.</label>
                         <input
+                          v-numero="'entero'"
                           v-model.number="item.cantidad"
                           type="number"
                           min="1"

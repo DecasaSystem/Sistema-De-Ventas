@@ -132,7 +132,7 @@ onMounted(cargar)
           <!-- Editar contacto -->
           <div v-if="editando" class="bg-gray-50 rounded-xl p-3 space-y-2">
             <input v-model="edicion.nombre" placeholder="Nombre" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            <input v-model="edicion.telefono" type="tel" inputmode="tel" placeholder="Celular" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <input v-numero="'tel'" v-model="edicion.telefono" type="tel" placeholder="Celular" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <input v-model="edicion.ciudad" placeholder="Ciudad" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <textarea v-model="edicion.interes" rows="2" maxlength="500" placeholder="Lo que busca" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
             <div class="flex gap-2">

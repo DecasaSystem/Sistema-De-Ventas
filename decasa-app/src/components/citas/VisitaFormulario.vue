@@ -125,7 +125,7 @@ const campo = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-w
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Teléfono</label>
-              <input v-model="form.telefono" type="tel" maxlength="30" :class="campo" placeholder="3001234567" />
+              <input v-numero="'tel'" v-model="form.telefono" type="tel" maxlength="30" :class="campo" placeholder="3001234567" />
             </div>
           </div>
 

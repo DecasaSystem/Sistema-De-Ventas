@@ -388,7 +388,8 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
             <span class="text-xs font-semibold text-gray-600">Nuevo valor</span>
             <div v-if="['fraccion', 'numero', 'entero'].includes(reglaForm.tipo)" class="mt-1 flex items-center gap-2">
               <input
-                v-model="form.texto" inputmode="decimal"
+                v-numero="'decimal'"
+                v-model="form.texto"
                 class="w-32 border border-gray-200 rounded-lg px-3 py-2 text-sm text-right tabular-nums bg-white"
                 @input="simulacion = null"
               />
@@ -427,7 +428,8 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
             <div v-else-if="reglaForm.tipo === 'pesos'" class="mt-1 flex items-center gap-2">
               <span class="text-sm text-gray-500">$</span>
               <input
-                v-model="form.pesos" inputmode="numeric"
+                v-numero="'entero'"
+                v-model="form.pesos"
                 class="w-40 border border-gray-200 rounded-lg px-3 py-2 text-sm text-right tabular-nums bg-white"
                 @input="simulacion = null"
               />
@@ -438,13 +440,15 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
               <div v-for="(t, i) in form.tramos" :key="i" class="flex items-center gap-1.5 text-xs text-gray-600 flex-wrap">
                 <span>Desde el</span>
                 <input
-                  v-model="t.desde" inputmode="decimal" :disabled="i === 0"
+                  v-numero="'decimal'"
+                  v-model="t.desde" :disabled="i === 0"
                   class="w-16 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right tabular-nums bg-white disabled:bg-gray-100 disabled:text-gray-500"
                   @input="simulacion = null"
                 />
                 <span>% de la meta paga</span>
                 <input
-                  v-model="t.pct" inputmode="decimal"
+                  v-numero="'decimal'"
+                  v-model="t.pct"
                   class="w-14 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right tabular-nums bg-white"
                   @input="simulacion = null"
                 />

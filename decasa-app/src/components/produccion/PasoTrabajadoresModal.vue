@@ -234,7 +234,8 @@ function estrellasDe(promedio) {
                   <label class="block text-[11px] font-semibold text-gray-500 mb-1">Se demoró</label>
                   <div class="flex gap-1">
                     <input
-                      v-model="e.tiempo" type="number" min="0" step="0.5" inputmode="decimal"
+                      v-numero="'decimal'"
+                      v-model="e.tiempo" type="number" min="0" step="0.5"
                       placeholder="0"
                       class="w-full min-w-0 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />

@@ -124,7 +124,7 @@ async function guardarAlerta() {
           <button v-if="datos.puede_ajustar && !editandoAlerta" @click="abrirAlerta" class="shrink-0 text-xs font-semibold text-blue-600">Cambiar</button>
         </div>
         <div v-if="editandoAlerta" class="flex items-center gap-2">
-          <input v-model="alertaTexto" inputmode="decimal" aria-label="Porcentaje para avisar"
+          <input v-numero="'decimal'" v-model="alertaTexto" aria-label="Porcentaje para avisar"
             class="w-20 rounded-lg border border-gray-300 px-2 py-2 text-right text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <span class="text-sm text-gray-600">%</span>
           <button @click="editandoAlerta = false" class="ml-auto bg-gray-100 text-gray-700 text-xs font-semibold rounded-lg px-3 py-2">Cancelar</button>

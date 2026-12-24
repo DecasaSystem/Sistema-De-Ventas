@@ -2135,6 +2135,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   están en espera o atrasadas"): el botón "Por entregar" pasó a ser **Fecha de entrega**, en los dos sentidos.
   Consecuencia: ya no salen ahí las de producción o listas que van al día (salen escogiendo el estado).
 
+- **Teclado numérico y sin letras en los campos de números** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo
+  front). Directiva global `v-numero` (`utils/soloNumeros.js`); cómo usarla en `AGENT.md` §5. Por defecto mío (**falta
+  confirmar**): la cédula deja hasta 3 letras al principio (pasaporte AB123456, V-12345678) y sigue con teclado numérico;
+  con tipo de documento PP/PEP/DIE/NIT extranjero, letras libres y teclado normal. Libres a propósito: número de orden
+  (R-1098), referencias de pago, número de factura, placa, serial, direcciones, medidas en texto, cantidad de la solicitud
+  de compra ("2 cajas") y los buscadores. "Otros acordados" de la liquidación admite negativo. El anticipo de un mes en
+  Bonificaciones pasó de `prompt()` a hoja propia. No probado en un celular real.
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

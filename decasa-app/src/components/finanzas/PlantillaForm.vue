@@ -135,7 +135,7 @@ async function desactivar() {
             </div>
             <div v-if="!['semanal', 'quincenal'].includes(form.frecuencia)">
               <label class="block text-xs font-semibold text-gray-500 mb-1">Día de pago</label>
-              <input v-model.number="form.dia_pago" type="number" min="1" max="31" inputmode="numeric"
+              <input v-numero="'entero'" v-model.number="form.dia_pago" type="number" min="1" max="31"
                 class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             </div>
           </div>
@@ -168,7 +168,7 @@ async function desactivar() {
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1">Avisar días antes</label>
-              <input v-model.number="form.avisar_dias_antes" type="number" min="0" max="30" inputmode="numeric"
+              <input v-numero="'entero'" v-model.number="form.avisar_dias_antes" type="number" min="0" max="30"
                 class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             </div>
           </div>
