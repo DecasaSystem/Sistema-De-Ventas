@@ -361,7 +361,8 @@ class GuiaDeLaApp
             'finanzas'                => PermisosAsistente::veFinanzas($u),
             'reportes'                => $u->veReportes(),
             'usuarios', 'gestion'     => $sup,
-            // Inicio, Inventario, Citas y Configuración: todo el que usa el chat.
+            'inventario'              => $u->tienePermiso('acceso_inventario'),
+            // Inicio, Citas y Configuración: todo el que usa el chat.
             default                   => true,
         };
     }

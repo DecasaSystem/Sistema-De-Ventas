@@ -31,7 +31,7 @@ const routes = [
   { path: '/ordenes/eliminadas', name: 'ordenes-eliminadas', component: () => import('@/views/OrdenesEliminadasView.vue'), meta: { requiresAuth: true, requiresSupervisor: true } },
   { path: '/clientes', name: 'clientes',  component: () => import('@/views/ClientesView.vue'),   meta: { requiresAuth: true, requiresClientes: true } },
   { path: '/clientes/:id', name: 'cliente-detalle', component: () => import('@/views/ClienteDetalleView.vue'), meta: { requiresAuth: true, requiresClientes: true } },
-  { path: '/inventario', name: 'inventario', component: () => import('@/views/InventarioView.vue'), meta: { requiresAuth: true } },
+  { path: '/inventario', name: 'inventario', component: () => import('@/views/InventarioView.vue'), meta: { requiresAuth: true, requiresInventario: true } },
   { path: '/produccion', name: 'produccion', component: () => import('@/views/ProduccionView.vue'), meta: { requiresAuth: true, requiresProduccion: true } },
   // Cuánto trabajo hay: supervisor o quien ve producción (el backend lo vuelve a mirar).
   { path: '/carga-trabajo', name: 'carga-trabajo', component: () => import('@/views/CargaTrabajoView.vue'), meta: { requiresAuth: true, requiresCargaTrabajo: true } },
@@ -231,6 +231,7 @@ export function puedeAbrir(to, auth) {
   if (to.meta.requiresEstadisticas && !auth.puedeEstadisticas) return false
   // Consultar costo: quien pide (el módulo) o quien responde (Costos).
   if (to.meta.requiresConsultas && !auth.puedeConsultarCosto && !auth.puedeCostos) return false
+  if (to.meta.requiresInventario && !auth.puedeInventario) return false
   // Prefabricados (pestaña de Reserva) lo ve también quien tiene Producción (2026-12-11).
   if (to.meta.requiresReserva && !(auth.puedeReserva || auth.isSupervisor || auth.puedeProduccion)) return false
   if (to.meta.requiresTelas && !auth.puedeUsarTelas && !auth.puedeRecargarTelas) return false

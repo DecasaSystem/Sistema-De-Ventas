@@ -4871,7 +4871,7 @@ onBeforeUnmount(() => {
 
       <!-- Sin resultados: ofrecer crear producto nuevo -->
       <div
-        v-if="busquedaHecha && !productoResultados.length && !buscandoProducto && !mostrarCrearProducto"
+        v-if="auth.puedeCrearProductos && busquedaHecha && !productoResultados.length && !buscandoProducto && !mostrarCrearProducto"
         class="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-4 text-center space-y-2.5"
       >
         <p class="text-sm text-gray-500">No se encontró <strong class="text-gray-700">"{{ productoQuery }}"</strong> en el catálogo.</p>
@@ -4883,7 +4883,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Link para crear cuando SÍ hay resultados pero no es lo que busca -->
-      <div v-if="busquedaHecha && productoResultados.length && !mostrarCrearProducto" class="text-center">
+      <div v-if="auth.puedeCrearProductos && busquedaHecha && productoResultados.length && !mostrarCrearProducto" class="text-center">
         <button
           @click="abrirCrearProducto"
           class="text-xs text-gray-400 hover:text-green-700 transition-colors underline underline-offset-2"

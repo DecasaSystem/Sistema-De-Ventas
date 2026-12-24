@@ -35,6 +35,19 @@ class PrefabricadoController extends Controller
     }
 
     /**
+     * Crear, cambiar y eliminar productos es un permiso aparte de mirar y mover
+     * cantidades (usuario, 2026-12-24). Uno que ya está a la venta pide además
+     * "catalogo.editar": cambia lo que se vende.
+     */
+    private function autorizarEditar(Request $request): void
+    {
+        $this->autorizar($request);
+        if (! $request->user()->puede('prefabricados.editar')) {
+            abort(403, 'No tienes el permiso de editar los productos de Prefabricados.');
+        }
+    }
+
+    /**
      * GET /prefabricados?search=&producto_id=&etapa=&existencia=con|sin|bajo_minimo&archivados=1
      *
      * Toda la lista (son decenas, no miles), de más a menos unidades. Trae
@@ -138,7 +151,7 @@ class PrefabricadoController extends Controller
     /** POST /prefabricados — crear la pieza (con cuántas hay hoy, opcional). */
     public function store(Request $request)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $data = $this->validar($request, true);
 
         $pre = DB::transaction(function () use ($data, $request) {
@@ -188,7 +201,7 @@ class PrefabricadoController extends Controller
      */
     public function crearProducto(Request $request)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $u = $request->user();
 
         $d = $request->validate([
@@ -274,8 +287,8 @@ class PrefabricadoController extends Controller
      * como Gestionar de Inventario"). Sin precio: eso va en "Completar
      * producto" o en Inventario.
      *
-     * Un producto por completar (no se vende todavía) lo cambia quien ve
-     * Prefabricados. Uno que ya está a la venta cambia lo que Elena y el
+     * Un producto por completar (no se vende todavía) lo cambia quien tiene
+     * "Editar productos de Prefabricados". Uno que ya está a la venta cambia lo que Elena y el
      * catálogo le dicen al cliente: solo supervisor o quien edita el catálogo,
      * como en Inventario.
      */
@@ -285,8 +298,9 @@ class PrefabricadoController extends Controller
         $u = $request->user();
         $prod = \App\Models\Producto::findOrFail($productoId);
         $porCompletar = (bool) ($prod->por_completar ?? false);
-        if (! $porCompletar && ! $u->puede('catalogo.editar')) {
-            abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien edita el catálogo.');
+        if ($porCompletar) $this->autorizarEditar($request);
+        if (! $porCompletar && ! $u->puede('catalogo.editar') && ! $u->puede('reserva.editar')) {
+            abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien puede editar productos.');
         }
 
         $d = $request->validate(self::REGLAS_DATOS_PRODUCTO);
@@ -326,7 +340,7 @@ class PrefabricadoController extends Controller
      */
     public function eliminarProducto(Request $request, int $productoId)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $prod = \App\Models\Producto::findOrFail($productoId);
         if (! ($prod->por_completar ?? false)) {
             abort(422, 'Este producto ya está a la venta: se elimina desde Inventario.');
@@ -417,7 +431,7 @@ class PrefabricadoController extends Controller
     /** PATCH /prefabricados/{id} — nombre, etapa, medida, foto, productos, mínimo. La cantidad no. */
     public function update(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre  = Prefabricado::findOrFail($id);
         $data = $this->validar($request, false);
 
@@ -438,7 +452,7 @@ class PrefabricadoController extends Controller
      */
     public function activo(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre    = Prefabricado::findOrFail($id);
         $activo = $request->validate(['activo' => 'required|boolean'])['activo'];
 
@@ -930,7 +944,7 @@ class PrefabricadoController extends Controller
      */
     public function editarSuelto(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre = Prefabricado::where('activo', true)->findOrFail($id);
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: edítalo desde su tarjeta.');
 
@@ -957,7 +971,7 @@ class PrefabricadoController extends Controller
      */
     public function eliminarSuelto(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre = Prefabricado::findOrFail($id);
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: elimínalo desde su tarjeta.');
 
@@ -1016,8 +1030,8 @@ class PrefabricadoController extends Controller
     public function completarProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if (! $u->puede('catalogo.editar')) {
-            abort(403, 'Completar el producto lo hace un supervisor o quien edita el catálogo.');
+        if (! $u->puede('catalogo.editar') && ! $u->puede('reserva.editar')) {
+            abort(403, 'Completar el producto lo hace un supervisor o quien puede editar productos.');
         }
         $prod = \App\Models\Producto::findOrFail($productoId);
         if (! $prod->por_completar) abort(422, 'Este producto ya está completo: cámbialo en Inventario.');

@@ -36,7 +36,8 @@ final class RangoDeUsuarios
         'acceso_produccion', 'gestiona_produccion', 'acceso_reserva', 'acceso_nomina', 'acceso_finanzas',
         'acceso_compras', 'lleva_encargos', 'acceso_encargos', 'revisa_encargos',
         'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones', 'acceso_caja',
-        'acceso_consultas_costo', 'acceso_estadisticas', 'asigna_fechas', 'edita_catalogo',
+        'acceso_consultas_costo', 'acceso_estadisticas', 'asigna_fechas', 'edita_catalogo', 'edita_prefabricados',
+        'acceso_inventario', 'crea_productos', 'edita_reserva',
         'acceso_traslado', 'acceso_reportes', 'paga_comisiones',
     ];
 
@@ -52,7 +53,8 @@ final class RangoDeUsuarios
         'acceso_reportes'        => 'Reportes',
         'acceso_compras'         => 'Compras',
         'acceso_despacho'        => 'Despacho',
-        'edita_catalogo'         => 'Editar catálogo (precios)',
+        'edita_catalogo'         => 'Editar productos de Inventario (precios)',
+        'edita_reserva'          => 'Editar productos desde la Reserva (precios)',
     ];
 
     /** Recordado por petición: la lista de Trabajadores lo pregunta por cada fila. */

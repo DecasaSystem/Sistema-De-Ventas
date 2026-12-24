@@ -5,7 +5,7 @@ import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import {
   MagnifyingGlassIcon, PlusIcon, ArchiveBoxIcon,
-  PhotoIcon, XMarkIcon, ArrowsUpDownIcon, ChevronDownIcon, CheckIcon,
+  PhotoIcon, XMarkIcon, ArrowsUpDownIcon, ChevronDownIcon, CheckIcon, PencilSquareIcon,
 } from '@heroicons/vue/24/outline'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
@@ -851,7 +851,12 @@ onMounted(() => {
 
 // Productos que salieron de Prefabricados sin estar en el inventario: están
 // apagados hasta que les pongan precio y datos (usuario, 2026-12-12).
-const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo)
+const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo || (auth.puedeReserva && auth.puedeEditarReserva))
+// Editar los datos del producto aquí mismo: permiso de adentro de Reserva (usuario, 2026-12-24).
+const puedeEditarProducto = computed(() => auth.puedeReserva && auth.puedeEditarReserva)
+const editarProd    = ref(null)
+const editarAbierto = ref(false)
+function abrirEditarProducto(item) { editarProd.value = item.producto; editarAbierto.value = true }
 const completarAbierto = ref(false)
 const completarProd    = ref(null)
 function abrirCompletar(item) { completarProd.value = item.producto; completarAbierto.value = true }
@@ -1093,6 +1098,9 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
             </div>
 
             <div class="flex items-center gap-2 flex-shrink-0">
+              <button v-if="puedeEditarProducto && !item.producto?.por_completar" type="button" @click="abrirEditarProducto(item)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
+                <PencilSquareIcon class="w-4 h-4" /> Editar
+              </button>
               <button @click="openHistorial(item)" class="text-gray-500 text-xs font-medium flex items-center gap-1">
                 <ArchiveBoxIcon class="w-4 h-4" /> Historial
               </button>
@@ -1255,6 +1263,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <UbicarHoja :show="ubicarAbierto" tipo="producto" :nombre="ubicarItem?.producto?.nombre" :grupos="ubicarGrupos"
       @close="ubicarAbierto = false" @guardado="ubicado" />
     <CompletarProductoHoja :show="completarAbierto" :producto="completarProd" @close="completarAbierto = false" @completado="cargarInventario(true)" />
+    <CompletarProductoHoja editar :show="editarAbierto" :producto="editarProd" @close="editarAbierto = false" @completado="cargarInventario(true)" />
 
 
     <!-- Modal Agregar stock -->

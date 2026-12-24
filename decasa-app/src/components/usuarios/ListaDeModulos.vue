@@ -34,11 +34,16 @@ const COLOR = {
   'del rol': 'bg-gray-100 text-gray-500', agregado: 'bg-blue-100 text-blue-700', quitado: 'bg-amber-100 text-amber-700',
 }
 
-const prendidos = (g) => g.modulos.filter(m => props.form[m.campo]).length
-const dentroDe = (m) => props.form[m.campo] ? (m.dentro ?? []).filter(d => d.si?.(ctx.value) ?? true) : []
+// Un permiso con `vaEn` se pregunta debajo del primero de esos módulos prendido.
+const sueltos = (g) => g.modulos.filter(m => !m.vaEn)
+const prendidos = (g) => sueltos(g).filter(m => props.form[m.campo]).length
+const dondeVa = (x) => x.vaEn?.find(c => props.form[c])
+const dentroDe = (m) => props.form[m.campo]
+  ? [...(m.dentro ?? []), ...GRUPOS_DE_MODULOS.flatMap(g => g.modulos.filter(x => dondeVa(x) === m.campo))].filter(d => d.si?.(ctx.value) ?? true)
+  : []
 
 // Solo lo que está a la vista: lo de adentro de un módulo apagado no cuenta.
-const hayAjustes = computed(() => grupos.value.some(g => g.modulos.some(m =>
+const hayAjustes = computed(() => grupos.value.some(g => sueltos(g).some(m =>
   [m, ...dentroDe(m)].some(x => ['agregado', 'quitado'].includes(origen(x.campo))))))
 function dejarComoElRol() {
   for (const c of CAMPOS_DEL_ROL) props.form[c] = delRol.value.includes(c)
@@ -62,12 +67,12 @@ function dejarComoElRol() {
     <div v-for="g in grupos" :key="g.titulo" class="border border-gray-200 rounded-xl px-3 py-2.5">
       <div class="flex items-center justify-between gap-2">
         <p class="text-xs font-semibold text-gray-500">{{ g.titulo }}</p>
-        <p class="text-xs text-gray-400">{{ prendidos(g) }} de {{ g.modulos.length }}</p>
+        <p class="text-xs text-gray-400">{{ prendidos(g) }} de {{ sueltos(g).length }}</p>
       </div>
       <p v-if="g.ayuda" class="text-xs text-gray-500 mt-0.5">{{ g.ayuda }}</p>
 
       <div class="mt-1 divide-y divide-gray-100">
-        <div v-for="m in g.modulos" :key="m.campo" class="py-2">
+        <div v-for="m in sueltos(g)" :key="m.campo" class="py-2">
           <label class="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" v-model="form[m.campo]" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
             <span class="min-w-0 flex-1">
@@ -95,7 +100,7 @@ function dejarComoElRol() {
     </div>
 
     <p class="text-xs text-gray-500">
-      Inventario, Herramientas y Citas los ve todo el mundo. Trabajadores y Gestión son solo de
+      Herramientas y Citas los ve todo el mundo. Trabajadores y Gestión son solo de
       supervisores. Los pasos del taller se asignan en Producción → Procesos.
     </p>
   </section>

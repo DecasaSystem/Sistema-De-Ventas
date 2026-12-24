@@ -22,6 +22,7 @@ export const MODULOS_DEL_DIA = [
   { campo: 'acceso_produccion',  nombre: 'Producción',       ayuda: 'Ver el tablero del taller y en qué va cada pieza. Solo mirar.' },
   { campo: 'recarga_telas',      nombre: 'Telas: recargar',  ayuda: 'Sumar metros cuando llega tela.' },
   { campo: 'acceso_telas',       nombre: 'Telas: descontar', ayuda: 'Restar los metros que se usan en producción.' },
+  { campo: 'acceso_inventario',  nombre: 'Inventario',       ayuda: 'Ver los productos y el stock de las tiendas, y aceptar los traslados y surtidos que le mandan.' },
   { campo: 'acceso_reserva',     nombre: 'Reserva',          ayuda: 'Ver y mover el inventario de la fábrica.' },
   { campo: 'acceso_surtir',      nombre: 'Surtir',           ayuda: 'Mandar mercancía de la fábrica a las tiendas.' },
   { campo: 'acceso_traslado',    nombre: 'Traslado',         ayuda: 'Mover mercancía de una tienda a otra (la recibe otra persona).' },
@@ -33,7 +34,8 @@ export const MODULOS_DEL_DIA = [
 /**
  * La lista completa de la ficha, por grupos. Cada módulo se da solo, sin
  * depender de otro; lo de adentro (`dentro`) es configuración de ese módulo y
- * sale al prenderlo. `nota(ctx)` avisa lo que cambia según quién es la
+ * sale al prenderlo. `vaEn` es un permiso que se pregunta debajo del
+ * primero de esos módulos que esté prendido; sin ninguno no se pregunta. `nota(ctx)` avisa lo que cambia según quién es la
  * persona, y `si(ctx)` dice a quién le aplica.
  * ctx = { arquetipo, sinTienda, editando, paraRol }.
  */
@@ -75,10 +77,22 @@ export const GRUPOS_DE_MODULOS = [
         acceso_produccion: {
           dentro: [{ campo: 'gestiona_produccion', nombre: 'También la maneja', ayuda: 'Arranca procesos, arma los pasos y cambia el estado de una pieza.' }],
         },
+        acceso_inventario: {
+          dentro: [
+            { campo: 'edita_catalogo', nombre: 'Puede editar los productos', ayuda: 'Cambia precio, nombre, fotos y datos. Es lo que se vende en todas las tiendas y lo que se le dice al cliente.' },
+            { campo: 'crea_productos', nombre: 'Puede crear productos nuevos', ayuda: 'Desde Inventario, y también desde Nueva orden si vende.' },
+          ],
+        },
+        acceso_reserva: {
+          dentro: [{ campo: 'edita_reserva', nombre: 'Puede editar los productos de la Reserva', ayuda: 'Cambia precio, nombre, fotos y datos desde la Reserva. Son los mismos productos de Inventario: el cambio se ve en todas partes.' }],
+        },
         acceso_encargos: {
           dentro: [{ campo: 'revisa_encargos', nombre: 'Hace las revisiones', ayuda: 'Entrega herramientas, marca lo dañado o perdido y qué se descuenta. A esta persona le llega el aviso del día.' }],
         },
       }),
+      // Va dentro de Reserva; a quien solo tiene Producción (también ve
+      // Prefabricados) se le pregunta debajo de Producción.
+      { campo: 'edita_prefabricados', vaEn: ['acceso_reserva', 'acceso_produccion'], nombre: 'Puede editar los Prefabricados', ayuda: 'Crea, cambia y elimina los que todavía no se venden. Sin esto solo los ve y mueve cantidades.' },
       { campo: 'asigna_fechas', nombre: 'Asignar fechas de entrega', ayuda: 'Pone o corrige la fecha de cada producto de una orden que puede ver.' },
     ],
   },
@@ -86,7 +100,6 @@ export const GRUPOS_DE_MODULOS = [
     titulo: 'Delicados',
     ayuda: 'Plata y datos de la empresa. Dalos solo a quien de verdad los necesite.',
     modulos: [
-      { campo: 'edita_catalogo', nombre: 'Editar el catálogo', ayuda: 'Cambia precio, nombre y fotos de los productos en Inventario.' },
       { campo: 'acceso_despacho', nombre: 'Despacho', ayuda: 'Asignar conductores, armar rutas y ver el historial de entregas.' },
       { campo: 'facturacion', nombre: 'Facturación electrónica', ayuda: 'Factura en Alegra lo entregado y cambia los ajustes del módulo.' },
       { campo: 'acceso_costos', nombre: 'Costos', ayuda: 'Lo que cuesta fabricar: recetas, materiales y tarifas.' },
@@ -142,12 +155,14 @@ export function modulosParaGuardar(form, ctx) {
 const DEL_ARQUETIPO = {
   vendedor: [
     'acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones', 'acceso_consultas_costo', 'acceso_estadisticas',
+    'acceso_inventario', 'crea_productos',
     'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores',
   ],
+  taller: ['acceso_inventario'],
   supervisor: [
     ...MODULOS_DE_VENTA.map(m => m.campo),
     'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores',
-    'asigna_fechas', 'edita_catalogo',
+    'acceso_inventario', 'asigna_fechas', 'edita_catalogo', 'crea_productos', 'edita_reserva', 'edita_prefabricados',
   ],
 }
 

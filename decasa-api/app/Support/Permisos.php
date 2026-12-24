@@ -62,9 +62,12 @@ final class Permisos
 
         // ── Inventario, Reserva y catálogo ───────────────────────────────────
         'inventario.ver_valor'       => ['Ver cuánta plata hay en inventario', 'Supervisor', null],
-        'catalogo.editar'            => ['Editar productos del catálogo (precio, nombre, fotos)', 'Supervisor o quien tiene Editar el catálogo', null],
+        'catalogo.editar'            => ['Editar productos del catálogo (precio, nombre, fotos)', 'Supervisor o quien tiene Inventario: editar productos', null],
+        'catalogo.crear'             => ['Crear productos nuevos en Inventario y desde Nueva orden', 'Quien tiene Inventario: crear productos', null],
+        'reserva.editar'             => ['Editar productos desde la Reserva (precio, nombre, fotos)', 'Supervisor o quien tiene Reserva: editar productos', null],
         'reserva.manejar'            => ['Mover la Reserva de Fábrica', 'Supervisor o quien tiene Reserva', null],
         'prefabricados.ver'          => ['Ver y mover los Prefabricados', 'Supervisor o quien ve la Reserva o Producción', null],
+        'prefabricados.editar'       => ['Crear, cambiar y eliminar productos de Prefabricados que todavía no se venden', 'Quien ve Prefabricados y tiene Reserva: editar los Prefabricados', null],
         'telas.recargar'             => ['Recargar metros de tela', 'Supervisor o quien tiene Telas: recargar', null],
         'telas.descontar'            => ['Descontar metros de tela', 'Supervisor o quien tiene Telas: descontar', null],
 
@@ -175,9 +178,15 @@ final class Permisos
             'inventario.ver_valor'       => $sup,
             // PrefabricadoController (editar un producto a la venta, eliminar), ProductoController.
             'catalogo.editar'            => $sup || $u->tienePermiso('edita_catalogo'),
+            // ProductoController::store.
+            'catalogo.crear'             => $u->tienePermiso('crea_productos'),
+            // ProductoController::update, completar o editar desde Prefabricados.
+            'reserva.editar'             => $sup || ($u->acceso_reserva && $u->tienePermiso('edita_reserva')),
             // PrefabricadoController (pasar a terminados, mínimo).
             'reserva.manejar'            => $sup || (bool) $u->acceso_reserva,
             'prefabricados.ver'          => $u->vePrefabricados(),
+            // PrefabricadoController (nuevo, editar, eliminar, archivar). Usuario, 2026-12-24.
+            'prefabricados.editar'       => $u->vePrefabricados() && $u->tienePermiso('edita_prefabricados'),
             // InventarioTelaController, ModuloItemController.
             'telas.recargar'             => $sup || (bool) $u->recarga_telas,
             'telas.descontar'            => $sup || (bool) $u->acceso_telas,

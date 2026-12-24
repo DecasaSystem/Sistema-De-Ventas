@@ -945,6 +945,8 @@ const creandoProducto = ref(false)
 const subiendoFoto = ref(false)
 const errCrearProducto = ref('')
 const tiendasFormSeleccionadas = ref([])
+// Quien tiene tienda lo crea en la suya; el supervisor y el de la fábrica escogen.
+const escogeTiendas = computed(() => auth.isSupervisor || !auth.usuario?.tienda_default_id)
 
 const fotoFile = ref(null)
 const fotoPreviewUrl = ref('')
@@ -994,7 +996,7 @@ function quitarFoto() {
 async function abrirAgregarProducto() {
   formProducto.value = { nombre: '', categoria: '', precio_base: '', personalizable: false, es_tapizado: false, descripcion: '', medidas: '', material: '' }
   categoriaSeleccion.value = ''
-  tiendasFormSeleccionadas.value = auth.isSupervisor ? tiendas.value.map((t) => t.id) : []
+  tiendasFormSeleccionadas.value = escogeTiendas.value ? tiendas.value.map((t) => t.id) : []
   quitarFoto()
   errCrearProducto.value = ''
   mostrarAgregarProducto.value = true
@@ -1036,7 +1038,7 @@ async function crearProducto() {
     errCrearProducto.value = 'El precio base es obligatorio.'
     return
   }
-  if (auth.isSupervisor && tiendasFormSeleccionadas.value.length === 0) {
+  if (escogeTiendas.value && tiendasFormSeleccionadas.value.length === 0) {
     errCrearProducto.value = 'Selecciona al menos una tienda.'
     return
   }
@@ -1062,7 +1064,7 @@ async function crearProducto() {
       precio_base: Number(formProducto.value.precio_base),
       ...(foto_url ? { foto_url } : {}),
     }
-    if (auth.isSupervisor) payload.tiendas = tiendasFormSeleccionadas.value
+    if (escogeTiendas.value) payload.tiendas = tiendasFormSeleccionadas.value
     await api.post('/productos', payload)
     mostrarAgregarProducto.value = false
     if (tiendaId.value) await cargarInventario()
@@ -1086,6 +1088,11 @@ function nombreCorto(nombre) {
 const puedeGestionar  = computed(() =>
   auth.isSupervisor || String(tiendaId.value) === String(auth.usuario?.tienda_default_id)
 )
+
+// Editar el producto (precio, nombre, fotos) no depende de la tienda: quien
+// tiene ese permiso abre Gestionar en cualquiera, también si trabaja en la
+// fábrica y no tiene tienda. El stock y lo demás siguen con su regla.
+const puedeAbrirGestionar = computed(() => puedeGestionar.value || auth.puedeEditarCatalogo)
 
 const sentinel = ref(null)
 let observer = null
@@ -2663,6 +2670,7 @@ onMounted(async () => {
         Descuadres
       </button>
       <button
+        v-if="auth.puedeCrearProductos"
         @click="abrirAgregarProducto"
         class="flex-shrink-0 flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
       >
@@ -3156,7 +3164,7 @@ onMounted(async () => {
     <!-- Indicador solo consulta (tienda ajena) -->
     <div v-else-if="tiendaId && !puedeGestionar" class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
       <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 flex-shrink-0" />
-      <p class="text-xs text-amber-700 font-medium">Solo consulta — puedes ver el stock pero no modificarlo</p>
+      <p class="text-xs text-amber-700 font-medium">Solo consulta — puedes ver el stock pero no modificarlo{{ auth.puedeEditarCatalogo ? '. Los datos del producto sí, en Gestionar' : '' }}</p>
     </div>
 
     <!-- Loading -->
@@ -3222,7 +3230,7 @@ onMounted(async () => {
                 Historial
               </button>
               <button
-                v-if="puedeGestionar"
+                v-if="puedeAbrirGestionar"
                 @click="openGestionar(item)"
                 class="text-blue-600 text-xs font-medium flex items-center gap-1"
               >
@@ -3596,8 +3604,8 @@ onMounted(async () => {
 
             <!-- ── Tiendas ── -->
 
-            <!-- Supervisor: selector de tiendas -->
-            <div v-if="auth.isSupervisor">
+            <!-- Supervisor, o quien no tiene tienda: selector de tiendas -->
+            <div v-if="escogeTiendas">
               <label class="block text-sm font-medium text-gray-700 mb-2">Disponible en tiendas <span class="text-red-500">*</span></label>
 
               <!-- Todas -->
@@ -3691,7 +3699,7 @@ onMounted(async () => {
                  2026-11-14). El servidor también lo frena. -->
             <!-- Desde la fase 6 es el permiso "editar catálogo" (los supervisores lo traen). -->
             <p v-if="!auth.puedeEditarCatalogo" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-              El precio, el nombre y las fotos los cambia quien tenga el permiso de editar el catálogo.
+              El precio, el nombre y las fotos los cambia quien tenga el permiso de editar productos.
             </p>
             <template v-if="auth.puedeEditarCatalogo">
             <!-- Cambiar precio -->
@@ -3946,6 +3954,8 @@ onMounted(async () => {
             </div>
             </template>
 
+            <!-- Lo que sigue (juego, variantes, stock) es de quien maneja esta tienda. -->
+            <template v-if="puedeGestionar">
             <!-- Venta en juego (unas mesas de a 2). Cambia cómo se cuenta el
                  stock en todas las tiendas: solo el supervisor lo toca. -->
             <div class="space-y-2">
@@ -4451,9 +4461,11 @@ onMounted(async () => {
               </div>
             </template>
 
-            <!-- Eliminar producto -->
-            <div class="border-t border-gray-100" />
-            <div>
+            </template>
+
+            <!-- Eliminar producto: solo supervisor (el servidor también lo frena) -->
+            <div v-if="auth.isSupervisor" class="border-t border-gray-100" />
+            <div v-if="auth.isSupervisor">
               <template v-if="!eliminarConfirm">
                 <button
                   @click="eliminarConfirm = true"

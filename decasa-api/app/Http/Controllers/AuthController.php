@@ -197,6 +197,10 @@ class AuthController extends Controller
             // Permisos especiales (fase 6).
             'asigna_fechas'      => $usuario->tienePermiso('asigna_fechas'),
             'edita_catalogo'     => $usuario->tienePermiso('edita_catalogo'),
+            'edita_prefabricados' => $usuario->tienePermiso('edita_prefabricados'),
+            'acceso_inventario'   => $usuario->tienePermiso('acceso_inventario'),
+            'crea_productos'      => $usuario->tienePermiso('crea_productos'),
+            'edita_reserva'       => $usuario->tienePermiso('edita_reserva'),
             // Vender como módulos (ModulosDeVenta).
             ...collect(array_keys(\App\Support\ModulosDeVenta::MODULOS))
                 ->mapWithKeys(fn ($c) => [$c => $usuario->tienePermiso($c)])->all(),

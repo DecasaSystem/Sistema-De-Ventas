@@ -820,7 +820,7 @@ descontar).
   atajo por si no se mandó a producción: `POST /prefabricados/productos/{id}/terminar` saca de la medida y
   suma al stock del producto en la fábrica con su movimiento de inventario; la tela/medida se reparte en la
   Reserva; solo supervisor o `acceso_reserva`).
-  **"Nuevo" crea el producto** (2026-12-21): pide los datos de "Nuevo producto" de Inventario sin precio ni tiendas (categoría, medidas, material, foto con cámara o galería, descripción, personalizable, tapizado) más medida, paso y cuántos hay; `POST /prefabricados/producto-nuevo` lo crea apagado y por completar, solo en la fábrica, con su fila de stock prefabricado. El aviso para completarlo sale al pasar a Terminados o al entrar del taller. **Editar** en la tarjeta (`PATCH /prefabricados/productos/{id}/datos`) cambia nombre, categoría, foto y lo demás (uno ya a la venta: supervisor o `edita_catalogo`); ahí mismo **Eliminar** (`DELETE /prefabricados/productos/{id}`, solo por completar) lo borra si nunca se usó o lo archiva si ya se usó. Lo de abajo es como era antes y sigue valiendo para los sueltos viejos.
+  **"Nuevo" crea el producto** (2026-12-21): pide los datos de "Nuevo producto" de Inventario sin precio ni tiendas (categoría, medidas, material, foto con cámara o galería, descripción, personalizable, tapizado) más medida, paso y cuántos hay; `POST /prefabricados/producto-nuevo` lo crea apagado y por completar, solo en la fábrica, con su fila de stock prefabricado. El aviso para completarlo sale al pasar a Terminados o al entrar del taller. **Editar** en la tarjeta (`PATCH /prefabricados/productos/{id}/datos`) cambia nombre, categoría, foto y lo demás (uno por completar: `edita_prefabricados`, también para "Nuevo" y Eliminar; uno ya a la venta: supervisor, `edita_catalogo` o `edita_reserva`); ahí mismo **Eliminar** (`DELETE /prefabricados/productos/{id}`, solo por completar) lo borra si nunca se usó o lo archiva si ya se usó. Lo de abajo es como era antes y sigue valiendo para los sueltos viejos.
   **Lo que no está en el inventario** (2026-12-12): "Nuevo" crea un prefabricado suelto (`POST /prefabricados` sin
   `producto_ids`), que sale arriba (`sueltos` en `GET /prefabricados/productos`) con Agregar/Quitar/Contar,
   Historial, "Mandar a producción" (`POST /prefabricados/{id}/producto`) y "Pasar a terminados"
@@ -2465,6 +2465,16 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   `components/usuarios/ListaDeModulos.vue` (qué hay: `GRUPOS_DE_MODULOS` en `utils/modulosDeVenta.js`),
   completa para todos los roles. Cada módulo se da solo; su configuración sale al prenderlo. Quien
   no usa el programa no lleva módulos ni ajustes.
+- **Los permisos van dentro de cada módulo** (2026-12-24). Salen al prender el módulo y, sin él, no valen
+  (`ModulosDeVenta::DENTRO_DE`, aplicado en `quedan()`):
+  - **Inventario** (`acceso_inventario`; antes lo veía todo el mundo): `edita_catalogo` (precio, nombre, fotos y datos;
+    Gestionar sale en cualquier tienda, pero el stock, las variantes y el juego siguen con la regla de la tienda) y
+    `crea_productos` (`POST /productos`, también desde Nueva orden; quien no tiene tienda escoge en cuáles queda).
+  - **Reserva**: `edita_reserva` (botón Editar en cada tarjeta, `CompletarProductoHoja` con `editar`; mismo
+    `PATCH /productos/{id}`, son los mismos productos) y `edita_prefabricados` (crear, cambiar, archivar y eliminar lo
+    que todavía no se vende; ver y mover cantidades no lo pide). Este último se pregunta debajo de Producción si la
+    persona no tiene Reserva (`vaEn` en `GRUPOS_DE_MODULOS`), porque Producción también ve Prefabricados.
+  - Eliminar un producto a la venta sigue siendo solo de supervisor.
 - **Un rol guarda cualquier módulo con su configuración** (2026-12-18, Gestión → Roles, la misma lista de la
   ficha con `para-rol`): `ModulosDeVenta::TODOS` = venta + día a día + delicados + configuración, en
   `roles.modulos_venta`. Fuera de los roles solo quedan `acceso_reglas_comision` (la da quien la tiene) y la

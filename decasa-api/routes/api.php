@@ -513,14 +513,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/productos/categorias/renombrar', [ProductoController::class, 'renombrarCategoria'])->middleware('role:supervisor');
     Route::get('/productos/sugerencias', [ProductoController::class, 'sugerencias']);
     Route::get('/productos/unicos',      [ProductoController::class, 'unicosVendidos']);
-    Route::post('/productos',            [ProductoController::class, 'store']);
+    Route::post('/productos',            [ProductoController::class, 'store'])->middleware('permiso:crea_productos');
     Route::get('/productos/{id}',        [ProductoController::class, 'show']);
     // Precio, nombre, fotos y descripción: solo supervisor (dueño, 2026-11-14:
     // "lo pueden cambiar los supervisores"). Antes cualquier sesión, y el
     // precio es lo que cobra Nueva orden y lo que Elena le dice al cliente.
     // Precio, nombre y fotos: el permiso "editar catálogo" (fase 6). Los
     // supervisores lo traen; borrar productos sigue siendo solo de supervisor.
-    Route::patch('/productos/{id}',      [ProductoController::class, 'update'])->middleware('permiso:edita_catalogo');
+    Route::patch('/productos/{id}',      [ProductoController::class, 'update'])->middleware('permiso:edita_catalogo|edita_reserva');
     Route::delete('/productos/{id}',     [ProductoController::class, 'destroy'])->middleware('role:supervisor');
     // Cambia cómo se cuenta el stock en todas las tiendas: solo supervisor.
     Route::post('/productos/{id}/venta-por-juego', [ProductoController::class, 'ventaPorJuego'])->middleware('role:supervisor');
@@ -712,7 +712,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/upload/firma-video', [UploadController::class, 'firmaVideo']);
 
     // Inventario
-    Route::get('/inventario',                              [InventarioController::class, 'index']);
+    Route::get('/inventario',                              [InventarioController::class, 'index'])->middleware('permiso:acceso_inventario');
     Route::get('/inventario/desglose-variantes',           [InventarioController::class, 'desgloseVariantes']);
     Route::get('/inventario/resumen-categoria',            [InventarioController::class, 'resumenCategoria']);
     Route::get('/inventario/{productoId}/movimientos',     [InventarioController::class, 'movimientos'])->whereNumber('productoId');

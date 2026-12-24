@@ -484,9 +484,10 @@ function abrirNuevo() {
   nuevoError.value = ''
   nuevoAbierto.value = true
 }
-// Uno que ya está a la venta cambia lo que Elena le dice al cliente: solo
-// supervisor o quien edita el catálogo (el servidor lo vuelve a revisar).
-const puedeEditar = (p) => p.por_completar || puedeCompletar.value
+// Lo que no se vende todavía: "Editar productos de Prefabricados". Uno que ya
+// está a la venta cambia lo que Elena le dice al cliente: solo supervisor o
+// quien edita los de Inventario (el servidor lo vuelve a revisar).
+const puedeEditar = (p) => p.por_completar ? auth.puedeEditarPrefabricados : puedeCompletar.value
 async function abrirEditar(p) {
   nuevoEditando.value = p
   nuevo.value = {
@@ -630,7 +631,7 @@ async function guardarNuevo() {
 }
 
 // ── Completar producto (lo creó el sistema y le falta precio) ───────────
-const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo)
+const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo || (auth.puedeReserva && auth.puedeEditarReserva))
 const completarAbierto = ref(false)
 const completarProd    = ref(null)
 function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = true }
@@ -652,12 +653,12 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
         <p v-if="apartado !== ''" class="text-xs text-gray-500 mt-1 line-clamp-2">prefabricado{{ unidadesMiradas === 1 ? '' : 's' }} {{ nombreMirado }}</p>
         <p v-else class="text-xs text-gray-500 mt-1">prefabricados en {{ resumen.productos }} producto{{ resumen.productos === 1 ? '' : 's' }}</p>
       </div>
-      <button type="button" @click="abrirNuevo"
+      <button v-if="auth.puedeEditarPrefabricados" type="button" @click="abrirNuevo"
         class="flex-shrink-0 flex items-center gap-1 bg-purple-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-purple-700">
         <PlusIcon class="w-4 h-4" /> Nuevo
       </button>
     </div>
-    <p class="text-xs text-gray-400 -mt-1 px-1">"Nuevo" es para lo que no está en el inventario (un modelo viejo que no está en el catálogo). Lo que sí está se carga en su tarjeta.</p>
+    <p v-if="auth.puedeEditarPrefabricados" class="text-xs text-gray-400 -mt-1 px-1">"Nuevo" es para lo que no está en el inventario (un modelo viejo que no está en el catálogo). Lo que sí está se carga en su tarjeta.</p>
 
     <!-- Buscador -->
     <Buscador
@@ -707,7 +708,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             <p class="text-xs text-gray-400">Sin producto en el inventario</p>
           </div>
           <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
-            <button type="button" @click="abrirEditarSuelto(e.suelto)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
+            <button v-if="auth.puedeEditarPrefabricados" type="button" @click="abrirEditarSuelto(e.suelto)" class="text-purple-600 text-xs font-semibold flex items-center gap-1">
               <PencilSquareIcon class="w-4 h-4" /> Editar
             </button>
             <button type="button" @click="abrirHistorial(e.suelto, true)" class="text-gray-500 text-xs font-medium flex items-center gap-1">

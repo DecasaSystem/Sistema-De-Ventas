@@ -99,7 +99,7 @@ const CATALOGO = () => [
   // Las entregas de la ruta son de quien maneja (la ruta se le asigna a un conductor).
   { modulo: 'mis-entregas', label: 'Mis entregas', icon: TruckIcon,                 to: { name: 'mis-entregas' }, ve: () => auth.usuario?.rol === 'conductor', badge: despacho.misEntregasPendientes },
   // Ver el inventario es de todos (usuario, 2026-11-19).
-  { modulo: 'inventario',   label: 'Inventario',   icon: ArchiveBoxIcon,            to: { name: 'inventario' },   ve: () => true, badge: surtidos.pendientesCount },
+  { modulo: 'inventario',   label: 'Inventario',   icon: ArchiveBoxIcon,            to: { name: 'inventario' },   ve: () => auth.puedeInventario, badge: surtidos.pendientesCount },
   { modulo: 'telas',        label: 'Telas',        icon: SwatchIcon,                to: { name: 'telas' },        ve: () => auth.puedeRecargarTelas || auth.puedeUsarTelas },
   ...accesosCopiasDeTelas.value.map(a => ({ ...a, ve: () => auth.puedeRecargarTelas || auth.puedeUsarTelas })),
   { modulo: 'reserva',      label: 'Reserva',      icon: CubeIcon,                  to: { name: 'reserva' },      ve: () => !sup() && auth.puedeReserva },

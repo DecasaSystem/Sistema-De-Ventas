@@ -8,6 +8,9 @@
  *
  * Hasta completarlo queda apagado: Elena y el catálogo no lo ven (no se
  * ofrece a $0). Al guardar se prende y queda en las tiendas escogidas.
+ *
+ * Con `editar` cambia uno que ya está a la venta (botón Editar de la Reserva):
+ * los mismos datos, sin escoger tiendas.
  */
 import { ref, computed, watch } from 'vue'
 import { XMarkIcon, PhotoIcon, CameraIcon } from '@heroicons/vue/24/outline'
@@ -24,6 +27,7 @@ const props = defineProps({
   show: { type: Boolean, default: false },
   // { id, nombre, categoria?, foto_url?, medidas? }
   producto: { type: Object, default: null },
+  editar: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'completado'])
 const toast = useToast()
@@ -37,12 +41,15 @@ const fotoFile = ref(null)
 const fotoVista = ref('')
 const guardando = ref(false)
 const error = ref('')
+// Al editar no se guarda hasta tener los datos de hoy: si no, se borrarían.
+const datosListos = ref(true)
 
 const TAPIZADAS = /sofa|sofá|silla|modular|butaco|poltrona/i
 
 watch(() => props.show, async (v) => {
   if (!v || !props.producto) return
   const p = props.producto
+  datosListos.value = !props.editar
   form.value = {
     nombre: p.nombre ?? '', categoria: p.categoria ?? '', precio_base: '',
     medidas: p.medidas ?? '', material: '', descripcion: p.descripcion ?? '',
@@ -67,9 +74,11 @@ watch(() => props.show, async (v) => {
       personalizable: !!data.personalizable,
       es_tapizado: !!data.es_tapizado || form.value.es_tapizado,
     }
+    if (props.editar) form.value.es_tapizado = !!data.es_tapizado
+    datosListos.value = true
     if (!fotoFile.value && data.foto_url) fotoVista.value = data.foto_url
     if (form.value.categoria && categorias.value.length && !categorias.value.includes(form.value.categoria)) categoriaNueva.value = true
-  }).catch(() => {})
+  }).catch(() => { if (props.editar) error.value = 'No se pudieron cargar los datos del producto. Cierra y vuelve a abrir.' })
   try {
     const [c, t] = await Promise.all([api.get('/productos/categorias', { silencioso: true }), getTiendas()])
     categorias.value = (c.data ?? []).filter(Boolean)
@@ -107,7 +116,7 @@ async function guardar() {
   error.value = ''
   if (!form.value.nombre.trim()) { error.value = 'Escribe el nombre.'; return }
   if (!Number(form.value.precio_base) || Number(form.value.precio_base) < 1) { error.value = 'Escribe el precio de venta.'; return }
-  if (!tiendasSel.value.length) { error.value = 'Escoge al menos una tienda.'; return }
+  if (!props.editar && !tiendasSel.value.length) { error.value = 'Escoge al menos una tienda.'; return }
   guardando.value = true
   try {
     let foto_url
@@ -117,15 +126,17 @@ async function guardar() {
       const { data } = await api.post('/upload/foto', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       foto_url = data.url
     }
-    const { data } = await completarProductoPrefabricado(props.producto.id, {
+    const datos = {
       ...form.value,
       nombre: form.value.nombre.trim(),
       categoria: form.value.categoria.trim() || null,
       precio_base: Number(form.value.precio_base),
-      tiendas: tiendasSel.value,
       ...(foto_url ? { foto_url } : {}),
-    })
-    toast.success(`"${data.nombre}" ya está en el inventario y se puede vender.`)
+    }
+    const { data } = props.editar
+      ? await api.patch(`/productos/${props.producto.id}`, datos)
+      : await completarProductoPrefabricado(props.producto.id, { ...datos, tiendas: tiendasSel.value })
+    toast.success(props.editar ? `"${data.nombre}" quedó actualizado.` : `"${data.nombre}" ya está en el inventario y se puede vender.`)
     emit('completado', data)
     emit('close')
   } catch (e) {
@@ -144,8 +155,8 @@ async function guardar() {
         <div class="relative bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto p-5 space-y-4">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <h3 class="text-base font-bold text-gray-800">Completar producto</h3>
-              <p class="text-xs text-gray-500 mt-0.5">Salió de Prefabricados y no estaba en el inventario. Con esto queda a la venta.</p>
+              <h3 class="text-base font-bold text-gray-800">{{ editar ? 'Editar producto' : 'Completar producto' }}</h3>
+              <p class="text-xs text-gray-500 mt-0.5">{{ editar ? 'Es el mismo producto de Inventario: el cambio se ve en todas las tiendas.' : 'Salió de Prefabricados y no estaba en el inventario. Con esto queda a la venta.' }}</p>
             </div>
             <button type="button" @click="emit('close')" class="text-gray-400" aria-label="Cerrar"><XMarkIcon class="w-6 h-6" /></button>
           </div>
@@ -223,7 +234,7 @@ async function guardar() {
             <span class="text-sm text-gray-700">Personalizable</span>
           </label>
 
-          <fieldset class="min-w-0">
+          <fieldset v-if="!editar" class="min-w-0">
             <div class="flex items-center justify-between mb-1">
               <legend class="text-sm font-medium text-gray-700">Tiendas donde se vende</legend>
               <button type="button" @click="alternarTodas" class="text-xs font-semibold text-blue-600">{{ todasTiendas ? 'Ninguna' : 'Todas' }}</button>
@@ -241,10 +252,10 @@ async function guardar() {
           <p v-if="error" class="text-xs text-red-600">{{ error }}</p>
           <div class="flex gap-3">
             <button type="button" @click="emit('close')" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
-            <button type="button" @click="guardar" :disabled="guardando"
+            <button type="button" @click="guardar" :disabled="guardando || !datosListos"
               class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">
               <IconoS v-if="guardando" class="w-4 h-4" />
-              {{ guardando ? 'Guardando…' : 'Guardar y poner a la venta' }}
+              {{ guardando ? 'Guardando…' : editar ? 'Guardar' : 'Guardar y poner a la venta' }}
             </button>
           </div>
         </div>
