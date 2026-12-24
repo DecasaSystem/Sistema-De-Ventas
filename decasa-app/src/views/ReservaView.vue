@@ -2,7 +2,7 @@
 import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import {
   MagnifyingGlassIcon, PlusIcon, ArchiveBoxIcon,
   PhotoIcon, XMarkIcon, ArrowsUpDownIcon, ChevronDownIcon, CheckIcon,
@@ -25,6 +25,11 @@ import { pesos } from '@/utils/pesos'
 import InputPesos from '@/components/common/InputPesos.vue'
 import PrefabricadosPanel from '@/components/reserva/PrefabricadosPanel.vue'
 import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
+import ApartadosBarra from '@/components/reserva/ApartadosBarra.vue'
+import EtiquetasApartado from '@/components/reserva/EtiquetasApartado.vue'
+import UbicarHoja from '@/components/reserva/UbicarHoja.vue'
+import SelectorApartado from '@/components/reserva/SelectorApartado.vue'
+import { useSeccionesReserva } from '@/composables/useSeccionesReserva'
 import { useRoute, useRouter } from 'vue-router'
 
 const toast      = useToast()
@@ -81,7 +86,31 @@ function elegirExistencia(valor) {
   cargarInventario(true)
 }
 
+// ── Apartados (usuario, 2026-12-24): ver todo o solo una sala, y ubicar ──────
+const { secciones, filtro: apartado, cargar: cargarSecciones } = useSeccionesReserva()
+watch(apartado, () => { if (vista.value === 'terminados') cargarInventario(true) })
+
+const ubicarAbierto = ref(false)
+const ubicarItem    = ref(null)
+const ubicarGrupos  = computed(() => ubicarItem.value
+  ? [{ id: ubicarItem.value.producto_id, total: ubicarItem.value.cantidad_disponible, secciones: ubicarItem.value.secciones ?? [] }]
+  : [])
+function abrirUbicar(item) { ubicarItem.value = item; ubicarAbierto.value = true }
+function ubicado(resultado) {
+  // Mirando un apartado, el producto puede haber salido de él: se recarga.
+  // En "Todos" se cambia solo su etiqueta y no se pierde el sitio en la lista.
+  if (apartado.value !== '') return cargarInventario(true)
+  ubicarItem.value.secciones = resultado[ubicarItem.value.producto_id] ?? []
+  cargarSecciones()
+}
+
+/** En qué apartado arranca escogido: el que se está mirando. */
+const apartadoMirado = () => (typeof apartado.value === 'number' ? apartado.value : 0)
+const seccionEntrada = ref(0)
+const seccionSalida  = ref(null)
+
 function limpiarFiltros() {
+  apartado.value      = ''
   ordenRes.value      = 'stock_desc'
   existenciaRes.value = ''
   categoriaFiltro.value = ''
@@ -90,7 +119,7 @@ function limpiarFiltros() {
 }
 
 const hayFiltros = computed(() =>
-  ordenRes.value !== 'stock_desc' || existenciaRes.value || categoriaFiltro.value || busqueda.value.trim())
+  ordenRes.value !== 'stock_desc' || existenciaRes.value || categoriaFiltro.value || busqueda.value.trim() || apartado.value !== '')
 
 const currentPage    = ref(1)
 const tieneMas       = ref(false)
@@ -526,12 +555,12 @@ function pesosCortos(v) {
 
 async function cargarInventario(reset = false) {
   const mio = ++pedidoLista
-  if (reset) cargarResumen()
+  if (reset) { cargarResumen(); cargarSecciones() }
   if (reset) { loading.value = true; loadingMore.value = false }
   try {
     const page = reset ? 1 : currentPage.value + 1
     const { data } = await getReservaInventario(busqueda.value.trim(), page, categoriaFiltro.value,
-      { orden: ordenRes.value, existencia: existenciaRes.value })
+      { orden: ordenRes.value, existencia: existenciaRes.value, seccion: apartado.value })
     if (mio !== pedidoLista) return // respuesta vieja: se bota
     if (reset) {
       inventario.value = data.data
@@ -706,6 +735,7 @@ function openEntrada(item) {
   itemEntrada.value = item
   cantEntrada.value = 1
   motivoEntrada.value = ''
+  seccionEntrada.value = apartadoMirado()
   errEntrada.value = ''
   mostrarEntrada.value = true
 }
@@ -719,6 +749,7 @@ async function guardarEntrada() {
       producto_id: itemEntrada.value.producto_id,
       cantidad: cantEntrada.value,
       motivo: motivoEntrada.value || undefined,
+      seccion_id: seccionEntrada.value || undefined,
     })
     toast.success('Stock agregado a fábrica.')
     mostrarEntrada.value = false
@@ -734,6 +765,12 @@ function openSalida(item) {
   itemSalida.value = item
   cantSalida.value = 1
   motivoSalida.value = ''
+  // Con todo en un solo sitio (o mirando uno) ya queda escogido.
+  const donde = item.secciones ?? []
+  const sueltas = item.cantidad_disponible - donde.reduce((s, d) => s + d.cantidad, 0)
+  const sitios = [...donde.map(d => d.seccion_id), ...(sueltas > 0 ? [0] : [])]
+  const mirado = apartado.value === 'sin' ? 0 : apartado.value
+  seccionSalida.value = sitios.includes(mirado) ? mirado : (sitios.length === 1 ? sitios[0] : null)
   errSalida.value = ''
   mostrarSalida.value = true
 }
@@ -741,12 +778,15 @@ function openSalida(item) {
 async function guardarSalida() {
   errSalida.value = ''
   if (!cantSalida.value || cantSalida.value < 1) { errSalida.value = 'Cantidad inválida.'; return }
+  const conApartados = (itemSalida.value.secciones ?? []).length > 0
+  if (conApartados && seccionSalida.value === null) { errSalida.value = 'Escoge de dónde salen.'; return }
   loadSalida.value = true
   try {
     await removeReservaStock({
       producto_id: itemSalida.value.producto_id,
       cantidad: cantSalida.value,
       motivo: motivoSalida.value || undefined,
+      seccion_id: conApartados ? seccionSalida.value : undefined,
     })
     toast.success('Stock removido de fábrica.')
     mostrarSalida.value = false
@@ -836,6 +876,8 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     </div>
 
     <template v-if="vista === 'terminados'">
+    <ApartadosBarra tipo="terminados" />
+
     <div class="flex items-center gap-2 bg-purple-50 rounded-lg px-3 py-2">
       <ArchiveBoxIcon class="w-4 h-4 text-purple-500 flex-shrink-0" />
       <p class="text-xs text-purple-700 font-medium">Productos terminados en fábrica — disponibles para venta directa al cliente</p>
@@ -845,7 +887,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <Buscador
       v-model="busqueda"
       placeholder="Buscar por nombre o categoría..."
-      fuente="reserva" :sin-resultados="!loading && !inventario.length" @buscar="categoriaFiltro = ''; cargarInventario(true)"
+      fuente="reserva" :sin-resultados="!loading && !inventario.length" @buscar="categoriaFiltro = ''; if (busqueda.trim()) apartado = ''; cargarInventario(true)"
     />
 
     <!-- Filtro por categoría -->
@@ -926,7 +968,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <!-- Total de la fábrica (o de la categoría): no sale de sumar lo cargado,
          que llega paginado; ver cargarResumen. Mientras se busca se quita: lo
          encontrado tiene que quedar arriba. -->
-    <div v-if="!busqueda.trim()" class="bg-white border border-gray-200 rounded-xl p-3">
+    <div v-if="!busqueda.trim() && apartado === ''" class="bg-white border border-gray-200 rounded-xl p-3">
       <div v-if="cargandoResumen" class="flex items-center gap-2 text-xs text-gray-400 py-1">
         <IconoS class="w-3.5 h-3.5 text-purple-500" />
         Calculando el total...
@@ -960,7 +1002,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           </div>
           <div class="bg-gray-50 rounded-lg p-1.5">
             <p class="text-lg font-bold text-gray-500">{{ resumenReserva.cantidad_reservada }}</p>
-            <p class="text-xs text-gray-400">Apartado</p>
+            <p class="text-xs text-gray-400">Reservado</p>
           </div>
           <div class="bg-gray-50 rounded-lg p-1.5">
             <p class="text-lg font-bold text-green-600">{{ resumenReserva.stock_libre }}</p>
@@ -975,7 +1017,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           <p class="text-xl font-bold text-emerald-700 leading-tight">{{ pesos(resumenReserva.valor_libre) }}</p>
           <div class="mt-1 space-y-0.5 text-xs text-gray-500">
             <p class="flex justify-between gap-2">
-              <span>Apartado (comprado, sin entregar)</span>
+              <span>Reservado (comprado, sin entregar)</span>
               <span class="font-semibold text-gray-700 whitespace-nowrap">{{ pesos(resumenReserva.valor_apartado) }}</span>
             </p>
             <p class="flex justify-between gap-2">
@@ -1004,10 +1046,10 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
                 <span class="flex-1 min-w-0 truncate text-sm text-gray-700">{{ c.categoria }}</span>
                 <span class="text-xs text-gray-500 whitespace-nowrap">
                   {{ c.unidades }} u.
-                  <span v-if="c.apartadas > 0" class="text-gray-400">({{ c.apartadas }} apart.)</span>
+                  <span v-if="c.apartadas > 0" class="text-gray-400">({{ c.apartadas }} reserv.)</span>
                 </span>
                 <span v-if="verPlata && c.valor != null" class="w-24 text-right text-sm font-semibold text-emerald-700 whitespace-nowrap"
-                  :title="`${pesos(c.valor_libre)} disponible` + (c.valor_apartado > 0 ? ` · ${pesos(c.valor_apartado)} apartado` : '')">
+                  :title="`${pesos(c.valor_libre)} disponible` + (c.valor_apartado > 0 ? ` · ${pesos(c.valor_apartado)} reservado` : '')">
                   {{ pesosCortos(c.valor_libre) }}
                 </span>
               </button>
@@ -1020,11 +1062,14 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     <AppSpinner v-if="loading" />
 
     <div v-else-if="inventario.length === 0 && hayFiltros" class="text-center py-10 space-y-2">
-      <p class="text-sm text-gray-500">Ningún producto coincide con estos filtros.</p>
+      <p class="text-sm text-gray-500">{{ apartado !== '' && !busqueda.trim() && !categoriaFiltro && !existenciaRes
+        ? (apartado === 'sin' ? 'Todo está ubicado en algún apartado.' : 'Aquí todavía no hay nada. En "Sin apartado", toca "Ubicar" en cada producto.')
+        : 'Ningún producto coincide con estos filtros.' }}</p>
       <button @click="limpiarFiltros" class="text-xs font-semibold text-purple-600 hover:text-purple-800">Quitar filtros</button>
     </div>
 
     <EmptyState v-else-if="inventario.length === 0" message="No hay productos en reserva de fábrica." />
+
 
     <template v-else>
       <ul class="rejilla">
@@ -1069,7 +1114,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               type="button"
               @click="abrirApartado(item)"
               class="bg-gray-50 rounded-lg p-1.5 hover:bg-gray-100 transition-colors"
-              title="Ver qué órdenes y surtidos lo tienen apartado"
+              title="Ver qué órdenes y surtidos lo tienen reservado"
             >
               <p class="text-lg font-bold text-amber-600">{{ item.cantidad_reservada }}</p>
               <p class="text-xs text-gray-400 underline">Reservado</p>
@@ -1079,6 +1124,12 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
               <p class="text-xs text-gray-400">Libre</p>
             </div>
           </div>
+
+          <!-- En qué apartado está -->
+          <EtiquetasApartado
+            :grupos="[{ total: item.cantidad_disponible, secciones: item.secciones }]"
+            @ubicar="abrirUbicar(item)"
+          />
 
           <!-- Acciones (solo supervisor) -->
           <div v-if="!soloLectura" class="flex gap-2">
@@ -1200,6 +1251,8 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     </template>
 
     <PrefabricadosPanel v-else />
+    <UbicarHoja :show="ubicarAbierto" tipo="producto" :nombre="ubicarItem?.producto?.nombre" :grupos="ubicarGrupos"
+      @close="ubicarAbierto = false" @guardado="ubicado" />
     <CompletarProductoHoja :show="completarAbierto" :producto="completarProd" @close="completarAbierto = false" @completado="cargarInventario(true)" />
 
 
@@ -1223,6 +1276,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
             <label class="block text-sm font-medium text-gray-700 mb-1">Motivo (opcional)</label>
             <input v-model="motivoEntrada" type="text" placeholder="Ej: Producción completada..." class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
           </div>
+          <SelectorApartado v-if="secciones.length" v-model="seccionEntrada" titulo="¿En qué apartado quedan?" />
           <p v-if="errEntrada" class="text-xs text-red-600">{{ errEntrada }}</p>
           <div class="flex gap-3">
             <button @click="mostrarEntrada = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
@@ -1254,6 +1308,8 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
             <label class="block text-sm font-medium text-gray-700 mb-1">Motivo (opcional)</label>
             <input v-model="motivoSalida" type="text" placeholder="Ej: Pérdida, ajuste..." class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" />
           </div>
+          <SelectorApartado v-if="itemSalida?.secciones?.length" v-model="seccionSalida" titulo="¿De dónde salen?"
+            :donde="itemSalida.secciones" :total="itemSalida.cantidad_disponible" />
           <p v-if="errSalida" class="text-xs text-red-600">{{ errSalida }}</p>
           <div class="flex gap-3">
             <button @click="mostrarSalida = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
@@ -1597,14 +1653,14 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           <div class="overflow-y-auto flex-1 px-5 py-4 space-y-2">
             <div v-if="apartadoCargando" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
             <div v-else-if="apartadoError" class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-3">
-              No se pudo cargar quién lo tiene apartado.
+              No se pudo cargar quién lo tiene reservado.
               <button type="button" @click="abrirApartado({ producto_id: apartadoDe.producto_id, producto: { nombre: apartadoDe.nombre }, cantidad_reservada: apartadoDe.en_pantalla })"
                       class="font-medium underline">Intentar otra vez</button>
             </div>
             <template v-else>
               <div v-if="!apartadoOrdenes.length && !apartadoSurtidos.length && apartadoActual === 0"
                    class="text-sm text-gray-400 text-center py-8">
-                No hay nada apartado<span v-if="apartadoDe?.en_pantalla > 0"> (la tarjeta decía {{ apartadoDe.en_pantalla }}: ya se soltó)</span>
+                No hay nada reservado<span v-if="apartadoDe?.en_pantalla > 0"> (la tarjeta decía {{ apartadoDe.en_pantalla }}: ya se soltó)</span>
               </div>
               <!-- El contador dice más de lo que sostienen las órdenes y los surtidos. -->
               <div v-if="apartadoSinDueno > 0"

@@ -770,6 +770,20 @@ descontar).
   Inventario (`App\Support\OrdenExistencias`: de más a menos stock por defecto,
   menú de orden, Con stock / Agotados; sin "bajo mínimo"), y las variantes de la
   tarjeta van por stock, colapsadas a 6 con "+N más" y agrupadas por tela al abrir.
+- **Apartados de la Reserva** (2026-12-24): las salas o bodegas donde está lo de la Reserva, con el
+  nombre que les ponga la fábrica (`reserva_secciones`; en el código son "secciones" porque
+  "apartado" ya se usa para lo comprado sin entregar, que en la Reserva ahora dice "Reservado").
+  Son una sola lista para Terminados y Prefabricados. **No tienen stock propio**: reparten el que ya
+  hay (`reserva_seccion_existencias`, por producto en Terminados y por fila de medida en
+  Prefabricados), así que totales, ventas, surtidos, valor y Elena no cambian. Lo que no se ubica
+  sale como "Sin apartado". Regla (`Services/SeccionesReserva`): lo ubicado nunca pasa del total;
+  lo que sale por cualquier camino se descuenta primero de "Sin apartado" y después del apartado
+  que más tenga (el kardex avisa cada baja de stock de la fábrica, `RegistroKardex::mover`; los
+  prefabricados, `MovimientoPrefabricado`). En "Agregar" se escoge dónde queda y en "Quitar" de
+  dónde sale (422 si allí no hay tantas). La barra de arriba filtra por apartado y cada tarjeta
+  lleva sus etiquetas y **Ubicar** (repartir o pasar de una sala a otra). Los crea, renombra y
+  borra quien ve Prefabricados (`vePrefabricados`); ubica terminados quien maneja la Reserva.
+  Borrar uno deja sus cosas "Sin apartado".
 - **Prefabricados** (2026-12-11, pestaña de Reserva: Terminados · Prefabricados): el
   inventario interno de la fábrica, piezas a medio hacer (esqueleto de una silla,
   asiento sin tapizar). **No se venden ni se ven como plata**: viven en sus propias

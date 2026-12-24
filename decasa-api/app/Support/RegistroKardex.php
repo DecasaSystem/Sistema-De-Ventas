@@ -118,6 +118,13 @@ class RegistroKardex
         $campo = $def['campos'][$columna] ?? null;
         if ($campo === null) return;
 
+        // Salió stock de un producto: si era de la fábrica, lo ubicado en los
+        // apartados de la Reserva no puede quedar por encima del total. Se
+        // engancha aquí porque por aquí pasa todo cambio de stock.
+        if ($campo === 'disponible' && $cantidad < 0 && $def['nivel'] === 'producto') {
+            \App\Services\SeccionesReserva::salio((int) ($llave['producto_id'] ?? 0), (int) ($llave['tienda_id'] ?? 0));
+        }
+
         $tipo = $campo === 'disponible'
             ? ($cantidad > 0 ? 'entrada' : 'salida')
             : ($cantidad > 0 ? 'apartado' : 'soltado');

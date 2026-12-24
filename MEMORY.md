@@ -2143,6 +2143,15 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   de compra ("2 cajas") y los buscadores. "Otros acordados" de la liquidación admite negativo. El anticipo de un mes en
   Bonificaciones pasó de `prompt()` a hoja propia. No probado en un celular real.
 
+- **Apartados de la Reserva** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, trae
+  **migración** `2026_12_29_000001_crear_secciones_de_la_reserva`, solo crea 2 tablas). Pidió nombrar las salas y el almacén
+  donde hay reserva ("es para saber dónde están"), verlo por apartado y todo junto, con etiqueta, también en Prefabricados.
+  Son solo ubicación: no tienen stock propio. Detalle en `docs/PROYECTO.md` §6.6. Por defecto mío (**falta confirmar**): se
+  ubica por producto, no por tela ni medida (en Prefabricados sí por medida); lo que sale solo (surtido, traslado, entrega)
+  baja primero de "Sin apartado" y después del apartado que más tenga; una sola lista para Terminados y Prefabricados; los
+  crea y borra quien ve Prefabricados; en la Reserva "Apartado" (comprado sin entregar) pasó a decir "Reservado". Visto con
+  datos de prueba en 390 px, claro y oscuro.
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

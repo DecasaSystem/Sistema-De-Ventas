@@ -485,6 +485,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/reserva/resumen',                       [ReservaController::class, 'resumen']);
     // Lectura de inventario: cualquier usuario autenticado (vendedor consulta, supervisor gestiona)
     Route::get('/reserva/inventario',                    [ReservaController::class, 'inventario']);
+    // Apartados de la Reserva (salas, bodegas…): dónde está cada cosa. Quién
+    // puede qué lo revisa el controlador. 2026-12-24.
+    Route::get('/reserva/secciones',                     [\App\Http\Controllers\ReservaSeccionController::class, 'index']);
+    Route::post('/reserva/secciones',                    [\App\Http\Controllers\ReservaSeccionController::class, 'store']);
+    Route::patch('/reserva/secciones/{id}',              [\App\Http\Controllers\ReservaSeccionController::class, 'update'])->whereNumber('id');
+    Route::delete('/reserva/secciones/{id}',             [\App\Http\Controllers\ReservaSeccionController::class, 'destroy'])->whereNumber('id');
+    Route::put('/reserva/secciones/producto/{productoId}',  [\App\Http\Controllers\ReservaSeccionController::class, 'repartirProducto'])->whereNumber('productoId');
+    Route::put('/reserva/secciones/prefabricado/{id}',      [\App\Http\Controllers\ReservaSeccionController::class, 'repartirPrefabricado'])->whereNumber('id');
+
     Route::middleware('permiso:acceso_reserva')->group(function () {
         Route::post('/reserva/entrada',                  [ReservaController::class, 'entrada']);
         Route::post('/reserva/variante-entrada',         [ReservaController::class, 'entradaVariante']);

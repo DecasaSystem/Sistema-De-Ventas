@@ -27,6 +27,11 @@ import { confirmar } from '@/composables/useConfirmar'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
+import ApartadosBarra from '@/components/reserva/ApartadosBarra.vue'
+import EtiquetasApartado from '@/components/reserva/EtiquetasApartado.vue'
+import UbicarHoja from '@/components/reserva/UbicarHoja.vue'
+import SelectorApartado from '@/components/reserva/SelectorApartado.vue'
+import { useSeccionesReserva } from '@/composables/useSeccionesReserva'
 import api from '@/api'
 import {
   getPrefabricadosPorProducto, moverStockPrefabricado, getMovimientosPrefabricadoProducto, pasarATerminados, minimoPrefabricado,
@@ -44,6 +49,34 @@ const toast = useToast()
 const auth  = useAuthStore()
 const primerError = (e) => e.response?.data?.message || Object.values(e.response?.data?.errors || {})[0]?.[0]
 
+// ── Apartados (usuario, 2026-12-24) ─────────────────────────────────────
+const { secciones, sin, filtro: apartado, cargar: cargarSecciones, unidadesAqui } = useSeccionesReserva()
+/** Cuántas hay en lo que se está mirando (todo o un apartado). */
+const aqui = (filas) => filas.reduce((s, f) => s + unidadesAqui(f.cantidad, f.secciones), 0)
+const apartadoMirado = () => (typeof apartado.value === 'number' ? apartado.value : 0)
+const unidadesMiradas = computed(() => apartado.value === '' ? resumen.value.unidades
+  : apartado.value === 'sin' ? sin.value.prefabricados
+  : secciones.value.find(s => s.id === apartado.value)?.prefabricados ?? 0)
+const nombreMirado = computed(() => apartado.value === 'sin' ? 'sin apartado'
+  : 'en ' + (secciones.value.find(s => s.id === apartado.value)?.nombre ?? ''))
+
+const ubicarAbierto = ref(false)
+const ubicarDe      = ref({ nombre: '', grupos: [] })
+const gruposDe = (filas) => filas.filter(f => f.cantidad > 0)
+  .map(f => ({ id: f.id, etiqueta: f.medida, total: f.cantidad, secciones: f.secciones ?? [] }))
+function abrirUbicar(nombre, filas) {
+  ubicarDe.value = { nombre, grupos: gruposDe(filas) }
+  ubicarAbierto.value = true
+}
+function ubicado(resultado) {
+  if (apartado.value !== '') return cargar()
+  // En "Todos" solo cambian las etiquetas: no se pierde el sitio en la lista.
+  for (const f of [...lista.value.flatMap(p => p.filas), ...sueltos.value]) {
+    if (resultado[f.id]) f.secciones = resultado[f.id]
+  }
+  cargarSecciones()
+}
+
 // ── Lista ───────────────────────────────────────────────────────────────
 const lista      = ref([])
 const sueltos    = ref([])        // los que no están en el inventario
@@ -58,9 +91,11 @@ const sueltos    = ref([])        // los que no están en el inventario
 // faltan páginas, espera a que lleguen (si no, quedaría fuera de su sitio).
 const elementos = computed(() => {
   const out = []
-  const pend = [...sueltos.value].sort((a, b) => b.cantidad - a.cantidad)
+  // Mirando un apartado se ordena por lo que hay allí, como lo manda el servidor.
+  const enSitio = (x) => unidadesAqui(x.cantidad, x.secciones)
+  const pend = [...sueltos.value].sort((a, b) => enSitio(b) - enSitio(a))
   for (const p of lista.value) {
-    while (pend.length && pend[0].cantidad > p.prefabricados) {
+    while (pend.length && enSitio(pend[0]) > aqui(p.filas)) {
       const x = pend.shift(); out.push({ clave: 's' + x.id, suelto: x })
     }
     out.push({ clave: 'p' + p.id, producto: p })
@@ -93,10 +128,11 @@ let pedido = 0
 async function cargar(mas = false) {
   const mio = ++pedido
   if (mas) cargandoMas.value = true
-  else { cargando.value = true; pagina.value = 1 }
+  else { cargando.value = true; pagina.value = 1; cargarSecciones() }
   try {
     const { data } = await getPrefabricadosPorProducto({
       search: busqueda.value.trim(), categoria: categoria.value, existencia: existencia.value, page: pagina.value,
+      seccion: apartado.value,
     })
     if (mio !== pedido) return // respuesta vieja: se bota
     lista.value   = mas ? [...lista.value, ...data.lista.data] : data.lista.data
@@ -130,7 +166,7 @@ useCargarAlFinal(finalLista, {
   cargarMas: verMas,
 })
 
-watch([categoria, existencia], () => cargar())
+watch([categoria, existencia, apartado], () => cargar())
 onMounted(() => {
   cargar()
   api.get('/productos/categorias', { silencioso: true }).then(({ data }) => { categorias.value = data.filter(Boolean) }).catch(() => {})
@@ -148,6 +184,7 @@ const movMedida    = ref('')        // '' = sin medida
 const movEtapa     = ref('')
 const movCant      = ref(1)
 const movMotivo    = ref('')
+const movSeccion   = ref(null)      // entrada: dónde quedan; salida: de dónde salen
 const movMedidas   = ref([])        // las del producto en el inventario + las que ya tiene
 const movGuardando = ref(false)
 const movError     = ref('')
@@ -210,6 +247,18 @@ function escogerMedida(m) {
   if (movTipo.value === 'ajuste') movCant.value = hayAhora.value
   if (movTipo.value === 'minimo') movCant.value = filaActual.value?.stock_minimo ?? 0
 }
+// Al agregar arranca en el apartado que se está mirando; al quitar, en el que
+// se mira si tiene, o en el único sitio que haya.
+const filaUbicada = computed(() => (filaActual.value?.secciones?.length ?? 0) > 0)
+watch([movAbierto, movTipo, filaActual], () => {
+  if (!movAbierto.value) return
+  if (movTipo.value === 'entrada') { movSeccion.value = apartadoMirado(); return }
+  const donde = filaActual.value?.secciones ?? []
+  const sueltas = hayAhora.value - donde.reduce((s, d) => s + d.cantidad, 0)
+  const sitios = [...donde.map(d => d.seccion_id), ...(sueltas > 0 ? [0] : [])]
+  const mirado = apartado.value === 'sin' ? 0 : apartado.value
+  movSeccion.value = sitios.includes(mirado) ? mirado : (sitios.length === 1 ? sitios[0] : null)
+})
 function cambiarTipo(t) {
   movTipo.value = t
   movCant.value = t === 'ajuste' ? hayAhora.value : t === 'minimo' ? (filaActual.value?.stock_minimo ?? 0) : 1
@@ -221,15 +270,18 @@ async function guardarMov() {
   if (movTipo.value === 'minimo') return guardarMinimo(c)
   if (movTipo.value !== 'entrada' && !movMotivo.value.trim()) { movError.value = 'Escribe el motivo.'; return }
   if (quedan.value < 0) { movError.value = `Solo hay ${hayAhora.value}.`; return }
+  if (movTipo.value === 'salida' && filaUbicada.value && movSeccion.value === null) { movError.value = 'Escoge de dónde salen.'; return }
+  const seccion_id = movTipo.value === 'entrada' ? (movSeccion.value || null)
+    : movTipo.value === 'salida' && filaUbicada.value ? movSeccion.value : null
   movGuardando.value = true
   movError.value = ''
   try {
     if (movSuelto.value) {
-      await moverPrefabricado(movSuelto.value.id, { tipo: movTipo.value, cantidad: c, motivo: movMotivo.value.trim() || null })
+      await moverPrefabricado(movSuelto.value.id, { tipo: movTipo.value, cantidad: c, motivo: movMotivo.value.trim() || null, seccion_id })
     } else {
       await moverStockPrefabricado(movProd.value.id, {
         tipo: movTipo.value, cantidad: c, medida: movMedida.value || null,
-        etapa: movEtapa.value || null, motivo: movMotivo.value.trim() || null,
+        etapa: movEtapa.value || null, motivo: movMotivo.value.trim() || null, seccion_id,
       })
     }
     toast.success('Listo.')
@@ -423,6 +475,7 @@ function abrirNuevo() {
     nombre, categoria: categoria.value || '', medidas: '', material: '', descripcion: '',
     personalizable: false, es_tapizado: TAPIZADAS.test(nombre) || TAPIZADAS.test(categoria.value || ''),
     medida: '', etapa: '', cantidad: 1,
+    seccion: apartadoMirado(),   // si se está mirando un apartado, quedan ahí
   }
   nuevoCatNueva.value = false
   nuevoFoto.value = null
@@ -558,6 +611,7 @@ async function guardarNuevo() {
         medida: String(n.medida ?? '').trim() || null,
         etapa: n.etapa || null,
         cantidad_inicial: c,
+        seccion_id: n.seccion || null,
       })
       toast.success(`"${data.nombre}" creado. Cuando esté listo para vender se le pone el precio.`)
     }
@@ -588,11 +642,14 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       <p>Piezas a medio hacer de los productos del inventario (esqueletos, asientos sin tapizar…). No se venden: se cuentan y se mandan a producción.</p>
     </div>
 
+    <ApartadosBarra tipo="prefabricados" />
+
     <!-- Resumen -->
     <div class="bg-white rounded-xl shadow-sm p-3 flex items-center gap-3">
       <div class="flex-1 min-w-0">
-        <p class="text-2xl font-bold text-gray-800 leading-none">{{ resumen.unidades }}</p>
-        <p class="text-xs text-gray-500 mt-1">prefabricados en {{ resumen.productos }} producto{{ resumen.productos === 1 ? '' : 's' }}</p>
+        <p class="text-2xl font-bold text-gray-800 leading-none">{{ unidadesMiradas }}</p>
+        <p v-if="apartado !== ''" class="text-xs text-gray-500 mt-1 line-clamp-2">prefabricado{{ unidadesMiradas === 1 ? '' : 's' }} {{ nombreMirado }}</p>
+        <p v-else class="text-xs text-gray-500 mt-1">prefabricados en {{ resumen.productos }} producto{{ resumen.productos === 1 ? '' : 's' }}</p>
       </div>
       <button type="button" @click="abrirNuevo"
         class="flex-shrink-0 flex items-center gap-1 bg-purple-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-purple-700">
@@ -605,7 +662,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
     <Buscador
       v-model="busqueda"
       placeholder="Buscar por nombre o categoría..."
-      fuente="prefabricados" :sin-resultados="!cargando && !elementos.length" @buscar="cargar()"
+      fuente="prefabricados" :sin-resultados="!cargando && !elementos.length" @buscar="if (busqueda.trim()) apartado = ''; cargar()"
     />
 
     <!-- Categorías -->
@@ -635,7 +692,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
     <!-- Lista -->
     <div v-if="cargando && !elementos.length" class="flex justify-center py-12"><IconoS class="w-8 h-8 text-purple-500" /></div>
     <EmptyState v-else-if="!elementos.length"
-      :message="(busqueda || categoria || existencia) ? 'Ningún producto coincide con el filtro.' : 'No hay productos en el inventario.'" />
+      :message="(busqueda || categoria || existencia) ? 'Ningún producto coincide con el filtro.' : apartado === 'sin' ? 'Todo está ubicado en algún apartado.' : apartado !== '' ? 'Aquí todavía no hay prefabricados. En &quot;Sin apartado&quot;, toca &quot;Ubicar&quot; en cada uno.' : 'No hay productos en el inventario.'" />
     <ul v-else class="rejilla" :class="{ 'opacity-60': cargando }">
       <template v-for="e in elementos" :key="e.clave">
       <li v-if="e.suelto" :key="'s' + e.suelto.id" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border-l-4 border-purple-300">
@@ -667,6 +724,8 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             <span v-if="e.suelto.etapa" class="rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-600 px-2 py-0.5">hasta {{ nombreEtapa(e.suelto.etapa) }}</span>
           </div>
         </div>
+        <EtiquetasApartado :grupos="[{ total: e.suelto.cantidad, secciones: e.suelto.secciones }]"
+          @ubicar="abrirUbicar(e.suelto.nombre, [e.suelto])" />
         <div class="flex gap-2">
           <button type="button" @click="abrirMovSuelto(e.suelto, 'entrada')"
             class="flex-1 flex items-center justify-center gap-1.5 bg-green-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-green-700">
@@ -729,6 +788,8 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
           </div>
         </div>
 
+        <EtiquetasApartado :grupos="gruposDe(p.filas)" @ubicar="abrirUbicar(p.nombre, p.filas)" />
+
         <!-- Bajo el mínimo: reponer lo que falta -->
         <template v-if="puedeMandar">
           <button
@@ -780,6 +841,9 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       <div v-if="cargandoMas" class="flex items-center justify-center gap-2 text-sm text-gray-400"><IconoS class="w-4 h-4" />Cargando más...</div>
       <div v-else-if="!hayMas" class="text-xs text-gray-300">{{ elementos.length }} productos</div>
     </div>
+
+    <UbicarHoja :show="ubicarAbierto" tipo="prefabricado" :nombre="ubicarDe.nombre" :grupos="ubicarDe.grupos"
+      @close="ubicarAbierto = false" @guardado="ubicado" />
 
     <!-- Hoja: agregar / quitar / contar -->
     <Teleport to="body">
@@ -841,6 +905,9 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
               <p v-if="movTipo === 'minimo'" class="text-xs mt-1 text-gray-500">Hay {{ hayAhora }}</p>
               <p v-else class="text-xs mt-1" :class="quedan < 0 ? 'text-red-600' : 'text-gray-500'">Hay {{ hayAhora }} · quedan {{ quedan }}</p>
             </div>
+            <SelectorApartado v-if="secciones.length && movTipo === 'entrada'" v-model="movSeccion" titulo="¿En qué apartado quedan?" />
+            <SelectorApartado v-else-if="movTipo === 'salida' && filaUbicada" v-model="movSeccion" titulo="¿De dónde salen?"
+              :donde="filaActual.secciones" :total="hayAhora" />
             <div v-if="movTipo !== 'minimo'">
               <label class="block text-sm font-medium text-gray-700 mb-1" for="pref-motivo">Motivo{{ movTipo === 'entrada' ? ' (opcional)' : '' }}</label>
               <input id="pref-motivo" v-model="movMotivo" type="text" maxlength="200"
@@ -1057,6 +1124,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
               </div>
             </div>
+            <SelectorApartado v-if="secciones.length" v-model="nuevo.seccion" titulo="¿En qué apartado quedan?" />
             <div v-if="etapas.length">
               <p class="text-sm font-medium text-gray-700 mb-1">Hasta qué paso del taller llega <span class="font-normal text-gray-400">(opcional)</span></p>
               <div class="flex flex-wrap gap-1.5">

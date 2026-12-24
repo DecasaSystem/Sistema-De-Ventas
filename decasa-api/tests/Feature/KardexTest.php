@@ -72,6 +72,7 @@ class KardexTest extends TestCase
     public function test_sumar_por_consulta_con_la_llave_no_lee_nada_de_mas(): void
     {
         RegistroKardex::activo(); // ya sabe que la tabla existe (en producción lo recuerda la caché)
+        \App\Services\SeccionesReserva::hay(); // igual: se pregunta una vez por petición
         DB::enableQueryLog();
         Inventario::where('producto_id', 1)->where('tienda_id', 1)->decrement('cantidad_disponible', 2);
         $consultas = collect(DB::getQueryLog())->pluck('query');
