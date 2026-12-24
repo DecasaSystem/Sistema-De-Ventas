@@ -821,6 +821,12 @@ descontar).
   suma al stock del producto en la fábrica con su movimiento de inventario; la tela/medida se reparte en la
   Reserva; solo supervisor o `acceso_reserva`).
   **"Nuevo" crea el producto** (2026-12-21): pide los datos de "Nuevo producto" de Inventario sin precio ni tiendas (categoría, medidas, material, foto con cámara o galería, descripción, personalizable, tapizado) más medida, paso y cuántos hay; `POST /prefabricados/producto-nuevo` lo crea apagado y por completar, solo en la fábrica, con su fila de stock prefabricado. El aviso para completarlo sale al pasar a Terminados o al entrar del taller. **Editar** en la tarjeta (`PATCH /prefabricados/productos/{id}/datos`) cambia nombre, categoría, foto y lo demás (uno por completar: `edita_prefabricados`, también para "Nuevo" y Eliminar; uno ya a la venta: supervisor, `edita_catalogo` o `edita_reserva`); ahí mismo **Eliminar** (`DELETE /prefabricados/productos/{id}`, solo por completar) lo borra si nunca se usó o lo archiva si ya se usó. Lo de abajo es como era antes y sigue valiendo para los sueltos viejos.
+  **"¿Ya existe? Pasarlo a otro producto"** (2026-12-24, `PasarAProductoHoja.vue`): para uno creado aquí que en realidad ya
+  estaba en el inventario. `POST /prefabricados/productos/{id}/pasar` (o `/prefabricados/{id}/pasar` en un suelto) con
+  `destino_id`, `que_pasa` (`eliminar` | `dejar`) y `medidas` por fila: todo su stock pasa al producto escogido, en la misma
+  medida o la que se escriba, con su apartado y dos renglones `pasado` en el historial. El paso y el mínimo del destino mandan;
+  si no tenía, toma los del otro. No se deja eliminar con piezas en el taller o unidades en Terminados. Pide
+  `edita_prefabricados`; no sale en los que ya están a la venta.
   **Lo que no está en el inventario** (2026-12-12): "Nuevo" crea un prefabricado suelto (`POST /prefabricados` sin
   `producto_ids`), que sale arriba (`sueltos` en `GET /prefabricados/productos`) con Agregar/Quitar/Contar,
   Historial, "Mandar a producción" (`POST /prefabricados/{id}/producto`) y "Pasar a terminados"

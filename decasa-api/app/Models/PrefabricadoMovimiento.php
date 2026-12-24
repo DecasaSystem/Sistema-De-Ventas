@@ -15,8 +15,9 @@ class PrefabricadoMovimiento extends Model
      * entrada = a mano · taller = salió de una fabricación · salida · ajuste = conteo
      * produccion = se usó al arrancar una pieza · devuelto = esa pieza se canceló
      * terminado = se pasó directo a Terminados de la Reserva (atajo)
+     * pasado = era otro producto: su stock pasó al correcto (sale de uno y entra al otro)
      */
-    public const TIPOS = ['entrada', 'taller', 'salida', 'ajuste', 'produccion', 'devuelto', 'terminado'];
+    public const TIPOS = ['entrada', 'taller', 'salida', 'ajuste', 'produccion', 'devuelto', 'terminado', 'pasado'];
 
     protected $fillable = [
         'prefabricado_id',

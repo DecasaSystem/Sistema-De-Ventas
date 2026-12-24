@@ -29,6 +29,7 @@ import ProducirModal from '@/components/produccion/ProducirModal.vue'
 import CompletarProductoHoja from '@/components/reserva/CompletarProductoHoja.vue'
 import ApartadosBarra from '@/components/reserva/ApartadosBarra.vue'
 import EtiquetasApartado from '@/components/reserva/EtiquetasApartado.vue'
+import PasarAProductoHoja from '@/components/reserva/PasarAProductoHoja.vue'
 import UbicarHoja from '@/components/reserva/UbicarHoja.vue'
 import SelectorApartado from '@/components/reserva/SelectorApartado.vue'
 import { useSeccionesReserva } from '@/composables/useSeccionesReserva'
@@ -344,6 +345,7 @@ const ETIQUETA_MOV = {
   produccion: { label: 'A producción', cls: 'bg-purple-100 text-purple-700' },
   devuelto:   { label: 'Volvió',       cls: 'bg-blue-100 text-blue-700' },
   terminado:  { label: 'A Terminados', cls: 'bg-green-100 text-green-700' },
+  pasado:     { label: 'Otro producto', cls: 'bg-purple-100 text-purple-700' },
 }
 const fechaCorta = (iso) => iso
   ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })
@@ -630,6 +632,13 @@ async function guardarNuevo() {
   }
 }
 
+// ── Era otro producto ───────────────────────────────────────────────────
+// Solo en los creados aquí (por completar o sueltos): uno a la venta es de verdad.
+const pasarAbierto = ref(false)
+const pasarOrigen  = ref(null)
+function abrirPasar(p) { pasarOrigen.value = p; pasarAbierto.value = true }
+const abrirPasarSuelto = (x) => abrirPasar({ ...x, suelto: true, filas: [x] })
+
 // ── Completar producto (lo creó el sistema y le falta precio) ───────────
 const puedeCompletar   = computed(() => auth.isSupervisor || auth.puedeEditarCatalogo || (auth.puedeReserva && auth.puedeEditarReserva))
 const completarAbierto = ref(false)
@@ -752,6 +761,10 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             Pasar a terminados
           </button>
         </div>
+        <button v-if="auth.puedeEditarPrefabricados" type="button" @click="abrirPasarSuelto(e.suelto)"
+          class="w-full rounded-lg border border-purple-200 bg-purple-50 text-purple-700 py-2 text-sm font-semibold hover:bg-purple-100">
+          ¿Ya existe? Pasarlo a otro producto
+        </button>
         <p v-if="e.suelto.cantidad > 0" class="text-xs text-gray-400">Al pasar a terminados o a producción se crea su producto con este nombre; después se completa con precio y datos.</p>
       </li>
       <template v-else>
@@ -819,6 +832,10 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
             Contar
           </button>
         </div>
+        <button v-if="p.por_completar && auth.puedeEditarPrefabricados" type="button" @click="abrirPasar(p)"
+          class="w-full rounded-lg border border-purple-200 bg-purple-50 text-purple-700 py-2 text-sm font-semibold hover:bg-purple-100">
+          ¿Ya existe? Pasarlo a otro producto
+        </button>
         <button v-if="p.por_completar && puedeCompletar" type="button" @click="abrirCompletar(p)"
           class="w-full bg-amber-500 text-white rounded-lg py-2 text-sm font-semibold hover:bg-amber-600">
           Completar producto (precio y datos)
@@ -1162,6 +1179,8 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
       </Transition>
     </Teleport>
 
+    <PasarAProductoHoja :show="pasarAbierto" :origen="pasarOrigen" :nombre-etapa="nombreEtapa"
+      @close="pasarAbierto = false" @pasado="cargar()" />
     <CompletarProductoHoja :show="completarAbierto" :producto="completarProd" @close="completarAbierto = false" @completado="cargar()" />
 
     <!-- Mandar a producción: "Producir" con el producto y el prefabricado ya puestos -->

@@ -346,6 +346,28 @@ class PrefabricadoController extends Controller
             abort(422, 'Este producto ya está a la venta: se elimina desde Inventario.');
         }
 
+        $usado = $this->borrarOArchivarProducto($prod);
+
+        return response()->json([
+            'borrado' => ! $usado,
+            'message' => $usado
+                ? "\"{$prod->nombre}\" ya se había usado: quedó archivado y ya no sale."
+                : "\"{$prod->nombre}\" eliminado.",
+        ]);
+    }
+
+    /** Las filas de prefabricados de este producto que no comparte con otro. */
+    private function filasPropias(int $productoId): \Illuminate\Support\Collection
+    {
+        return DB::table('prefabricado_producto')->where('producto_id', $productoId)->pluck('prefabricado_id')
+            ->filter(fn ($id) => DB::table('prefabricado_producto')
+                ->where('prefabricado_id', $id)->where('producto_id', '!=', $productoId)->doesntExist())
+            ->values();
+    }
+
+    /** Borra un producto por completar, o lo archiva si ya se usó. Devuelve si se había usado. */
+    private function borrarOArchivarProducto(\App\Models\Producto $prod): bool
+    {
         $usado = false;
         foreach (['orden_items', 'produccion', 'inventario_movimientos', 'surtido_items', 'traslado_items'] as $tabla) {
             if (\App\Support\Esquema::tabla($tabla)
@@ -360,10 +382,7 @@ class PrefabricadoController extends Controller
                 ->exists();
         }
 
-        // Las filas de prefabricados de este producto (las que no comparte con otro).
-        $filas = DB::table('prefabricado_producto')->where('producto_id', $prod->id)->pluck('prefabricado_id');
-        $propias = $filas->filter(fn ($id) => DB::table('prefabricado_producto')
-            ->where('prefabricado_id', $id)->where('producto_id', '!=', $prod->id)->doesntExist())->values();
+        $propias = $this->filasPropias($prod->id);
 
         DB::transaction(function () use ($prod, $usado, $propias) {
             if ($usado) {
@@ -383,12 +402,127 @@ class PrefabricadoController extends Controller
             $prod->delete();
         });
 
-        return response()->json([
-            'borrado' => ! $usado,
-            'message' => $usado
-                ? "\"{$prod->nombre}\" ya se había usado: quedó archivado y ya no sale."
-                : "\"{$prod->nombre}\" eliminado.",
-        ]);
+        return $usado;
+    }
+
+    /**
+     * POST /prefabricados/productos/{productoId}/pasar (uno creado con "Nuevo")
+     * POST /prefabricados/{id}/pasar                   (un suelto de antes)
+     * { destino_id, que_pasa: dejar|eliminar, medidas?: { filaId: medida } }
+     *
+     * "Es otro producto" (usuario, 2026-12-24): a medio hacer un mueble no se
+     * parece al terminado, y se crea como nuevo uno que ya estaba en el
+     * inventario. Pasa su stock prefabricado al producto correcto, en la misma
+     * medida (o la que se escriba), con su apartado; y el que se creó por error
+     * se deja en 0 o se elimina (si ya se usó, se archiva).
+     *
+     * Solo desde lo que todavía no se vende: uno a la venta es un producto de verdad.
+     */
+    public function pasarProducto(Request $request, int $productoId)
+    {
+        $this->autorizarEditar($request);
+        $prod = \App\Models\Producto::findOrFail($productoId);
+        if (! ($prod->por_completar ?? false)) {
+            abort(422, 'Este producto ya está a la venta: solo se pasa uno creado en Prefabricados.');
+        }
+
+        return $this->pasar($request, $prod->nombre, $prod, null);
+    }
+
+    public function pasarSuelto(Request $request, int $id)
+    {
+        $this->autorizarEditar($request);
+        $pre = Prefabricado::where('activo', true)->findOrFail($id);
+        if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: pásalo desde su tarjeta.');
+
+        return $this->pasar($request, $pre->nombre, null, $pre);
+    }
+
+    private function pasar(Request $request, string $nombre, ?\App\Models\Producto $prod, ?Prefabricado $suelto)
+    {
+        $d = $request->validate([
+            'destino_id' => 'required|integer',
+            'que_pasa'   => 'required|in:dejar,eliminar',
+            'medidas'    => 'nullable|array',
+            'medidas.*'  => 'nullable|string|max:50',
+        ], ['que_pasa.required' => 'Escoge qué hacer con el que creaste.']);
+
+        $destino = \App\Models\Producto::find($d['destino_id']);
+        if (! $destino || (! $destino->activo && ! ($destino->por_completar ?? false))) {
+            abort(422, 'Ese producto ya no existe o está apagado. Escoge otro.');
+        }
+        if ($prod && $destino->id === $prod->id) abort(422, 'Escoge un producto distinto.');
+
+        $eliminar = $d['que_pasa'] === 'eliminar';
+        if ($eliminar && $prod) $this->frenarSiTieneAlgoVivo($prod);
+        $uid = $request->user()->id;
+
+        [$total, $usado] = DB::transaction(function () use ($d, $prod, $suelto, $nombre, $destino, $eliminar, $uid) {
+            // Con candado: un doble toque no pasa dos veces lo mismo.
+            $filas = Prefabricado::whereIn('id', $prod ? $this->filasPropias($prod->id) : [$suelto->id])
+                ->where('activo', true)->orderBy('id')->lockForUpdate()->get();
+            if (! $eliminar && (int) $filas->sum('cantidad') === 0) {
+                abort(422, "\"{$nombre}\" no tiene unidades para pasar.");
+            }
+
+            $total = 0;
+            foreach ($filas as $fila) {
+                $n = (int) $fila->cantidad;
+                // El mínimo era del que se creó por error: que no avise "bajo el mínimo" al vaciarlo.
+                $minimo = (int) $fila->stock_minimo;
+                if ($minimo) $fila->update(['stock_minimo' => 0]);
+                if ($n === 0) continue;
+
+                $medida = array_key_exists($fila->id, $d['medidas'] ?? []) ? $d['medidas'][$fila->id] : $fila->medida;
+                $va     = Prefabricado::filaParaProducto($destino->id, $medida, $uid);
+                $datos  = [];
+                // Vacía, toma hasta qué paso llegan; con unidades se respeta lo que ya decía.
+                if ((int) $va->cantidad === 0 && $fila->etapa) $datos['etapa'] = $fila->etapa;
+                if (! $va->stock_minimo && $minimo) $datos['stock_minimo'] = $minimo;
+
+                $donde = SeccionesReserva::de(SeccionesReserva::PREFABRICADO, [$fila->id])[$fila->id] ?? [];
+                MovimientoPrefabricado::mover($fila->id, 'pasado', -$n, "Pasó a \"{$destino->nombre}\"", $uid);
+                MovimientoPrefabricado::mover($va->id, 'pasado', $n, "Venía de \"{$nombre}\"", $uid);
+                foreach ($donde as $s) {
+                    SeccionesReserva::sumar(SeccionesReserva::PREFABRICADO, $va->id, $s['seccion_id'], $s['cantidad']);
+                }
+                if ($datos) $va->update($datos);
+                $total += $n;
+            }
+
+            $usado = false;
+            if ($eliminar) $usado = $prod ? $this->borrarOArchivarProducto($prod) : $this->borrarOArchivarSuelto($suelto);
+
+            return [$total, $usado];
+        });
+
+        $msg = $total ? "{$total} pasaron a \"{$destino->nombre}\"." : '';
+        if ($eliminar) $msg .= $usado ? " \"{$nombre}\" ya se había usado: quedó archivado." : " \"{$nombre}\" se eliminó.";
+
+        return response()->json(['pasados' => $total, 'borrado' => $eliminar && ! $usado, 'message' => trim($msg)]);
+    }
+
+    /**
+     * Eliminarlo con piezas en el taller o ya terminadas las dejaría en un
+     * producto que ya no sale en ninguna pantalla.
+     */
+    private function frenarSiTieneAlgoVivo(\App\Models\Producto $prod): void
+    {
+        if (\App\Support\Esquema::tabla('produccion')) {
+            $taller = (int) DB::table('produccion')->where('producto_id', $prod->id)
+                ->whereNotIn('estado', ['en_reserva', 'entregado', 'cancelado'])->count();
+            if ($taller) {
+                abort(422, "\"{$prod->nombre}\" tiene {$taller} " . ($taller === 1 ? 'fabricación' : 'fabricaciones')
+                    . ' en el taller. Escoge "Dejarlo" y elimínalo cuando terminen.');
+            }
+        }
+        if (\App\Support\Esquema::tabla('inventario')) {
+            $hay = (int) DB::table('inventario')->where('producto_id', $prod->id)
+                ->sum(DB::raw('cantidad_disponible + cantidad_reservada'));
+            if ($hay > 0) {
+                abort(422, "\"{$prod->nombre}\" tiene {$hay} en Terminados de la Reserva. Escoge \"Dejarlo\", o sácalos de allá primero.");
+            }
+        }
     }
 
     /**
@@ -975,6 +1109,16 @@ class PrefabricadoController extends Controller
         $pre = Prefabricado::findOrFail($id);
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: elimínalo desde su tarjeta.');
 
+        $usado = $this->borrarOArchivarSuelto($pre);
+
+        return response()->json([
+            'borrado' => ! $usado,
+            'message' => $usado ? "\"{$pre->nombre}\" ya se usó en el taller: quedó archivado." : "\"{$pre->nombre}\" eliminado.",
+        ]);
+    }
+
+    private function borrarOArchivarSuelto(Prefabricado $pre): bool
+    {
         $usado = false;
         if (\App\Support\Esquema::tabla('produccion')) {
             foreach (['prefabricado_id', 'para_prefabricado_id'] as $col) {
@@ -994,10 +1138,7 @@ class PrefabricadoController extends Controller
             $pre->delete();
         });
 
-        return response()->json([
-            'borrado' => ! $usado,
-            'message' => $usado ? "\"{$pre->nombre}\" ya se usó en el taller: quedó archivado." : "\"{$pre->nombre}\" eliminado.",
-        ]);
+        return $usado;
     }
 
     /** POST /prefabricados/{id}/terminar { cantidad, motivo? } — un suelto pasa a Terminados. */

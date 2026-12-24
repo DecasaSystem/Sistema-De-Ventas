@@ -596,6 +596,50 @@ class PrefabricadosTest extends TestCase
         $this->actingAs($reserva)->patchJson("/api/prefabricados/productos/{$id}/datos", ['nombre' => ''])->assertStatus(422);
     }
 
+    public function test_uno_creado_por_error_pasa_su_stock_al_producto_correcto(): void
+    {
+        $this->esquemaProductoCompleto();
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('edita_prefabricados')->default(false));
+        $u    = $this->usuario(['acceso_reserva' => true, 'edita_prefabricados' => true])->fresh();
+        $mira = $this->usuario(['acceso_reserva' => true])->fresh();
+        $this->actingAs($u)->postJson('/api/prefabricados/productos/1/stock', ['tipo' => 'entrada', 'cantidad' => 2, 'medida' => '1,40', 'etapa' => 'ebanisteria'])->assertOk();
+        $nuevo = fn ($mas = []) => $this->actingAs($u)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo($mas))->assertCreated()->json('id');
+
+        // Eliminar: se suma a la misma medida y el creado desaparece.
+        $id = $nuevo();
+        Prefabricado::filaDe($id, '1.40')->update(['stock_minimo' => 3]);
+        $this->actingAs($mira)->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 1, 'que_pasa' => 'eliminar'])->assertStatus(403);
+        $this->actingAs($u)->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 1])->assertStatus(422);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => $id, 'que_pasa' => 'eliminar'])->assertStatus(422);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 1, 'que_pasa' => 'eliminar'])
+            ->assertOk()->assertJsonPath('pasados', 6)->assertJsonPath('borrado', true);
+        $va = Prefabricado::filaDe(1, '1.40');
+        $this->assertSame([8, 'ebanisteria', 3], [$va->cantidad, $va->etapa, $va->stock_minimo]);
+        $this->assertDatabaseMissing('productos', ['id' => $id]);
+        $this->assertDatabaseHas('prefabricado_movimientos', ['prefabricado_id' => $va->id, 'tipo' => 'pasado', 'cantidad' => 6, 'saldo' => 8]);
+        $this->assertDatabaseCount('notificaciones', 0);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 1, 'que_pasa' => 'eliminar'])->assertStatus(404);
+
+        // Dejar: queda en 0, y se puede cambiar la medida al pasar.
+        $id   = $nuevo(['medida' => null]);
+        $fila = Prefabricado::filaDe($id, null);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 2, 'que_pasa' => 'dejar', 'medidas' => [$fila->id => '1.60']])->assertOk();
+        $this->assertSame(0, $fila->fresh()->cantidad);
+        $this->assertSame([6, 'esqueleteria'], [Prefabricado::filaDe(2, '1.60')->cantidad, Prefabricado::filaDe(2, '1.60')->etapa]);
+        $this->assertDatabaseHas('productos', ['id' => $id, 'por_completar' => true]);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 2, 'que_pasa' => 'dejar'])->assertStatus(422);
+
+        // Con terminados en la Reserva no se elimina: se perderían de vista.
+        DB::table('inventario')->where('producto_id', $id)->update(['cantidad_disponible' => 1]);
+        $this->postJson("/api/prefabricados/productos/{$id}/pasar", ['destino_id' => 2, 'que_pasa' => 'eliminar'])->assertStatus(422);
+
+        // Un suelto de antes también; uno a la venta no se pasa.
+        $s = $this->crear($u, ['producto_ids' => [], 'cantidad_inicial' => 4])->json('id');
+        $this->postJson("/api/prefabricados/{$s}/pasar", ['destino_id' => 2, 'que_pasa' => 'eliminar'])->assertOk()->assertJsonPath('pasados', 4);
+        $this->assertDatabaseMissing('prefabricados', ['id' => $s]);
+        $this->postJson('/api/prefabricados/productos/1/pasar', ['destino_id' => 2, 'que_pasa' => 'dejar'])->assertStatus(422);
+    }
+
     public function test_desde_la_reserva_se_edita_uno_a_la_venta_con_su_permiso(): void
     {
         $this->esquemaProductoCompleto();
