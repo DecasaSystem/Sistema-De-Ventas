@@ -1,5 +1,8 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -14,7 +17,6 @@ import {
   PencilSquareIcon,
   TrashIcon,
   XMarkIcon,
-  MagnifyingGlassIcon,
   UserIcon,
   EnvelopeIcon,
   AtSymbolIcon,
@@ -50,13 +52,9 @@ async function cargar() {
 }
 onMounted(cargar)
 
-const filtrados = computed(() => {
-  const q = busqueda.value.trim().toLowerCase()
-  if (!q) return proveedores.value
-  return proveedores.value.filter(p =>
-    [p.nombre, p.contacto, p.telefono, p.usuario_whatsapp, p.correo, p.productos, p.direccion]
-      .filter(Boolean).some(campo => campo.toLowerCase().includes(q)))
-})
+const filtrados = computed(() => proveedores.value.filter(p =>
+  coincide(busqueda.value, p.nombre, p.contacto, p.telefono, p.usuario_whatsapp, p.correo, p.productos, p.direccion)))
+const nombres = computed(() => proveedores.value.flatMap(p => [p.nombre, [p.contacto, p.nombre]]))
 
 function abrirNuevo() {
   editando.value = null
@@ -150,10 +148,13 @@ async function copiarUsuario(usuario) {
 <template>
   <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center justify-between mb-4">
-      <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
-        <BuildingStorefrontIcon class="w-6 h-6 text-blue-600" />
-        Proveedores
-      </h1>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+          <BuildingStorefrontIcon class="w-6 h-6 text-blue-600" />
+          Proveedores
+        </h1>
+      </div>
       <button
         v-if="auth.puedeProveedores"
         @click="abrirNuevo"
@@ -167,14 +168,11 @@ async function copiarUsuario(usuario) {
       Quiénes son, cómo contactarlos y qué proveen.
     </p>
 
-    <div class="relative mb-4">
-      <MagnifyingGlassIcon class="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" />
-      <input
-        v-model="busqueda"
-        placeholder="Buscar por nombre, producto, teléfono..."
-        class="w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda" class="mb-4"
+      placeholder="Buscar por nombre, producto, teléfono..."
+      :nombres="nombres" :sin-resultados="!filtrados.length"
+    />
 
     <div v-if="cargando" class="flex justify-center py-12">
       <IconoS class="w-8 h-8 text-blue-500" />

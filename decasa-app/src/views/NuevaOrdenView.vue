@@ -1,5 +1,8 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { hoyBogota } from '@/utils/fechas'
 import { divisor } from '@/utils/reglasComision'
@@ -298,14 +301,17 @@ async function completarYConvertirCliente() {
 }
 
 let _clienteDebounce = null
+let pedidoCliente = 0
 async function buscarCliente() {
   if (!clienteQuery.value.trim()) { clienteResultados.value = []; return }
+  const mio = ++pedidoCliente
   buscandoCliente.value = true
   try {
     const { data } = await api.get('/clientes', { params: { search: clienteQuery.value } })
+    if (mio !== pedidoCliente || clienteSeleccionado.value) return
     clienteResultados.value = data.data ?? []
   } finally {
-    buscandoCliente.value = false
+    if (mio === pedidoCliente) buscandoCliente.value = false
   }
 }
 
@@ -483,12 +489,6 @@ const tipoOrden = computed(() =>
 // ── Paso 2: Productos / Carrito ───────────────────────────────────────────────
 const productoQuery = ref('')
 const productoResultados = ref([])
-const sugerencias        = ref([])   // "¿quizás quisiste decir?" cuando no hay resultados
-
-function usarSugerencia(s) {
-  productoQuery.value = s.nombre
-  buscarProducto()
-}
 const buscandoProducto = ref(false)
 const items = ref([])
 // El carrito se muestra con el último agregado arriba: los de antes casi
@@ -896,15 +896,18 @@ onMounted(async () => {
  * por toda la lista hasta dar con esos botones.
  */
 function limpiarBusqueda() {
+  pedidoProducto++   // lo que venga en camino ya no se pone
+  buscandoProducto.value   = false
   productoQuery.value      = ''
   productoResultados.value = []
-  sugerencias.value        = []
   busquedaHecha.value      = false
   fabricaStock.value       = {}
 }
 
+let pedidoProducto = 0   // busca mientras se escribe: la respuesta vieja se bota
 async function buscarProducto() {
   if (!productoQuery.value.trim()) return
+  const mio = ++pedidoProducto
   buscandoProducto.value = true
   busquedaHecha.value = false
   mostrarCrearProducto.value = false
@@ -912,26 +915,21 @@ async function buscarProducto() {
     const { data } = await api.get('/productos', {
       params: { search: productoQuery.value, tienda_id: tiendaBusqueda.value || tiendaId.value },
     })
+    if (mio !== pedidoProducto) return
     productoResultados.value = data
     recordarProductos(data)
     busquedaHecha.value = true
-    sugerencias.value = []
-    if (!data.length) {
-      try {
-        const { data: sug } = await api.get('/productos/sugerencias', { params: { q: productoQuery.value } })
-        sugerencias.value = sug ?? []
-      } catch { sugerencias.value = [] }
-    }
     // Cargar badge de fábrica solo cuando NO se está buscando ya en fábrica
     if (fabricaId.value && data.length && tiendaBusqueda.value != fabricaId.value) {
       const ids = data.map(p => p.id)
       const { data: stocks } = await getReservaStockLote(ids)
+      if (mio !== pedidoProducto) return
       fabricaStock.value = stocks
     } else {
       fabricaStock.value = {}
     }
   } finally {
-    buscandoProducto.value = false
+    if (mio === pedidoProducto) buscandoProducto.value = false
   }
 }
 
@@ -4234,11 +4232,7 @@ onBeforeUnmount(() => {
 
     <!-- Cabecera + progreso -->
     <div class="flex items-center gap-3">
-      <button
-        v-if="step > 1"
-        @click="step--"
-        class="text-blue-600 text-sm font-medium"
-      >← Atrás</button>
+      <BotonAtras :accion="step > 1 ? () => { step-- } : null" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         {{ modoCotizacion ? 'Nueva cotización' : cotizacionOrigenId ? 'Pasar cotización a orden' : borradorId ? 'Seguir borrador' : 'Nueva Orden' }}
       </h2>
@@ -4528,6 +4522,7 @@ onBeforeUnmount(() => {
         >
           No encontrado.
           <button @click="abrirNuevoCliente" class="text-blue-600 font-medium ml-1">Crear nuevo</button>
+          <QuisisteDecir class="mt-2" :texto="clienteQuery" fuente="clientes" @usar="clienteQuery = $event; buscarCliente()" />
         </div>
 
         <!-- Cliente seleccionado -->
@@ -4750,26 +4745,13 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Buscador de productos -->
-      <div class="flex gap-2">
-        <div class="relative flex-1">
-          <input
-            v-model="productoQuery"
-            @keyup.enter="buscarProducto"
-            @keyup.esc="limpiarBusqueda"
-            placeholder="Buscar producto..."
-            class="input w-full pr-9"
-          />
-          <button
-            v-if="productoQuery"
-            type="button"
-            @click="limpiarBusqueda"
-            aria-label="Limpiar búsqueda"
-            class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-300 hover:text-gray-500 transition-colors"
-          >
-            <XMarkIcon class="w-4 h-4" />
-          </button>
-        </div>
-        <button @click="buscarProducto" :disabled="buscandoProducto" class="btn-primary px-3">
+      <div class="flex items-start gap-2">
+        <Buscador
+          v-model="productoQuery" class="flex-1 min-w-0" placeholder="Buscar producto..." fuente="productos"
+          :sin-resultados="busquedaHecha && !productoResultados.length && !buscandoProducto"
+          @buscar="productoQuery.trim() ? buscarProducto() : limpiarBusqueda()"
+        />
+        <button @click="buscarProducto" :disabled="buscandoProducto" class="btn-primary px-3 py-2.5">
           Buscar
         </button>
       </div>
@@ -4891,20 +4873,6 @@ onBeforeUnmount(() => {
         class="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-4 text-center space-y-2.5"
       >
         <p class="text-sm text-gray-500">No se encontró <strong class="text-gray-700">"{{ productoQuery }}"</strong> en el catálogo.</p>
-
-        <!-- ¿Quizás quisiste decir? -->
-        <div v-if="sugerencias.length" class="space-y-1.5 text-left pt-1">
-          <p class="text-xs font-medium text-gray-500">¿Quizás quisiste decir?</p>
-          <button
-            v-for="s in sugerencias" :key="s.id"
-            type="button"
-            @click="usarSugerencia(s)"
-            class="w-full text-left bg-white border border-gray-200 rounded-lg px-3 py-1.5 hover:border-blue-400 hover:bg-blue-50/50 transition-colors"
-          >
-            <span class="text-sm font-medium text-gray-800">{{ s.nombre }}</span>
-            <span v-if="s.categoria" class="text-xs text-gray-400"> · {{ s.categoria }}</span>
-          </button>
-        </div>
 
         <button
           @click="abrirCrearProducto"

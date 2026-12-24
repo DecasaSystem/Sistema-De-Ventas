@@ -11,6 +11,7 @@
  * una pieza puntual de una tienda con cupo, existencia y para fabricar, o solo
  * para fabricar. Ver la migración promociones_a_que_aplican.
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch } from 'vue'
 import { sinNombreEmpresa } from '@/utils/textosNegocio'
 import api from '@/api'
@@ -580,6 +581,7 @@ async function guardar() {
                 </div>
                 <p v-else-if="resultados.length" class="text-xs text-gray-400 mt-2">Lo que coincide con “{{ busqueda.trim() }}” ya está en esta promoción.</p>
                 <p v-else-if="busqueda.trim().length >= 2" class="text-xs text-gray-400 mt-2">No se encontró nada con “{{ busqueda.trim() }}”.</p>
+                <QuisisteDecir v-if="!buscando && !resultados.length" class="mt-2" :texto="busqueda" fuente="productos" @usar="busqueda = $event" />
                 <button
                   v-if="formulario.entradas.length" type="button"
                   @click="formulario.buscandoOtro = false; busqueda = ''"

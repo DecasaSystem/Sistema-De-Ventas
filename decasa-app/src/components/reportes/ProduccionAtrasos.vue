@@ -1,4 +1,5 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 /**
  * Reportes → Producción: las órdenes atrasadas hoy, con gráficas.
@@ -20,7 +21,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import GraficaFinanzas from '@/components/finanzas/GraficaFinanzas.vue'
 import FiltroTipoOrden from '@/components/reportes/FiltroTipoOrden.vue'
 import { TIPOS_ORDEN, TIPO_ORDEN } from '@/utils/tiposOrden'
-import { ArrowDownTrayIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
+import { ArrowDownTrayIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
   atrasos:  { type: Array, default: () => [] },
@@ -207,6 +208,7 @@ const mostrar = ref(POR_PAGINA)
 watch([tipoFiltro, busqueda, ordenLista, () => props.atrasos], () => { mostrar.value = POR_PAGINA })
 
 const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const nombres = computed(() => (props.atrasos ?? []).flatMap(o => [o.cliente, [o.vendedor, 'Vendedor']]))
 const lista = computed(() => {
   const q = normalizar(busqueda.value.trim())
   const base = q
@@ -377,15 +379,11 @@ async function descargarExcel() {
 
         <!-- Lista -->
         <div class="flex gap-2">
-          <div class="relative flex-1 min-w-0">
-            <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              v-model="busqueda"
-              type="search"
-              placeholder="Buscar cliente, orden, vendedor…"
-              class="w-full rounded-lg border border-gray-200 bg-white pl-8 pr-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+          <Buscador
+            v-model="busqueda" class="flex-1 min-w-0"
+            placeholder="Buscar cliente, orden, vendedor…"
+            :nombres="nombres" :sin-resultados="!lista.length"
+          />
           <select v-model="ordenLista"
             class="rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs text-gray-700 shrink-0">
             <option value="dias">Más atraso</option>

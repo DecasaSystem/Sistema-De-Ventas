@@ -1,5 +1,7 @@
 ﻿<script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { getPromocionesVigentes } from '@/api/promociones'
 import { promosDelProducto, textoRebaja } from '@/utils/promociones'
@@ -1198,8 +1200,10 @@ function pesosCortos(v) {
   return pesos(n)
 }
 
+let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
 async function cargarInventario(reset = false) {
   if (!tiendaId.value) return
+  const mio = reset ? ++pedidoLista : pedidoLista
   if (reset) {
     loading.value = true
     variantesData.value = {}
@@ -1209,6 +1213,7 @@ async function cargarInventario(reset = false) {
   try {
     const page = reset ? 1 : currentPage.value + 1
     const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, categoriaFiltro.value, null, filtrosInv())
+    if (mio !== pedidoLista) return
     nuevosItems = data.data
     if (reset) {
       inventario.value = nuevosItems
@@ -1219,31 +1224,17 @@ async function cargarInventario(reset = false) {
     lastPage.value = data.last_page
     tieneMas.value = data.current_page < data.last_page
   } catch {
-    if (reset) inventario.value = []
+    if (reset && mio === pedidoLista) inventario.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
   if (tieneMas.value) nextTick(setupObserver)
   nextTick(() => {
     cargarDetalleTarjetas(nuevosItems)
   })
-  // "¿Quizás quisiste decir?" cuando la búsqueda no encontró nada
-  if (reset) {
-    sugerenciasInv.value = []
-    if (inventario.value.length === 0 && busqueda.value.trim()) {
-      try {
-        const { data } = await api.get('/productos/sugerencias', { params: { q: busqueda.value.trim() } })
-        sugerenciasInv.value = data ?? []
-      } catch { sugerenciasInv.value = [] }
-    }
-  }
-}
-
-const sugerenciasInv = ref([])
-function usarSugerenciaInv(s) {
-  busqueda.value = s.nombre
-  cargarInventario(true)
 }
 
 function loadMore() {
@@ -2621,7 +2612,10 @@ onMounted(async () => {
     <div class="flex flex-wrap items-center gap-2">
       <!-- En móvil ocupa la línea entera y empuja los botones abajo; desde sm
            comparte línea con ellos como antes -->
-      <h2 class="text-lg font-bold text-gray-800 w-full sm:w-auto sm:flex-1">Inventario</h2>
+      <div class="flex items-center gap-2 w-full sm:w-auto sm:flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Inventario</h2>
+      </div>
       <button
         v-if="tiendaId && inventario.length"
         @click="exportarExcelInventario"
@@ -2692,35 +2686,11 @@ onMounted(async () => {
     </div>
 
     <!-- Buscador -->
-    <div v-if="tiendaId" class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="cargarInventario(true)"
-        placeholder="Buscar por nombre o categoría..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
-    </div>
-
-    <!-- ¿Quizás quisiste decir? — pegado al buscador.
-         Estaba al final del estado vacío, debajo de la ilustración, y en un
-         celular quedaba fuera de pantalla: nadie lo veía. -->
-    <div v-if="tiendaId && sugerenciasInv.length" class="space-y-1.5">
-      <p class="text-xs font-medium text-gray-500">
-        No se encontró “{{ busqueda.trim() }}”. ¿Quizás quisiste decir?
-      </p>
-      <div class="flex flex-col gap-1.5">
-        <button
-          v-for="s in sugerenciasInv" :key="s.id"
-          type="button"
-          @click="usarSugerenciaInv(s)"
-          class="w-full text-left bg-white border border-gray-200 rounded-lg px-3 py-2 hover:border-blue-400 hover:bg-blue-50/50 transition-colors"
-        >
-          <span class="text-sm font-medium text-gray-800">{{ s.nombre }}</span>
-          <span v-if="s.categoria" class="text-xs text-gray-400"> · {{ s.categoria }}</span>
-        </button>
-      </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por nombre o categoría..."
+      v-if="tiendaId" fuente="productos" :sin-resultados="!loading && !inventario.length" @buscar="cargarInventario(true)"
+    />
     </div>
 
     <!-- Filtro por categoría -->
@@ -2800,8 +2770,9 @@ onMounted(async () => {
 
     <!-- Total de la categoría: la lista de abajo llega paginada, así que este
          número no sale de sumar lo que ya cargó en pantalla -- es una consulta
-         aparte contra toda la categoría (ver cargarResumenCategoria). -->
-    <div v-if="tiendaId" class="bg-white border border-gray-200 rounded-xl p-3">
+         aparte contra toda la categoría (ver cargarResumenCategoria).
+         Mientras se busca se quita: lo encontrado tiene que quedar arriba. -->
+    <div v-if="tiendaId && !busqueda.trim()" class="bg-white border border-gray-200 rounded-xl p-3">
       <div v-if="cargandoResumenCategoria" class="flex items-center gap-2 text-xs text-gray-400 py-1">
         <IconoS class="w-3.5 h-3.5 text-blue-500" />
         Calculando el total...
@@ -2957,10 +2928,10 @@ onMounted(async () => {
     <!-- Surtidos que a uno le toca validar. Se muestra a cualquiera: el panel
          solo aparece si de verdad hay pendientes suyos, y el supervisor también
          puede quedar como validador — antes no tenía dónde aceptarlos. -->
-    <SurtidosPendientesPanel @aceptado="cargarInventario(true)" />
+    <div v-show="!busqueda.trim()" class="empty:hidden"><SurtidosPendientesPanel @aceptado="cargarInventario(true)" /></div>
 
     <!-- Panel de traslados pendientes de validación (solo vendedor validador) -->
-    <div v-if="trasladosPend.length > 0" class="space-y-3">
+    <div v-if="trasladosPend.length > 0" v-show="!busqueda.trim()" class="space-y-3">
       <div class="flex items-center gap-2">
         <ArrowRightIcon class="w-5 h-5 text-blue-500" />
         <h3 class="text-sm font-bold text-gray-800">Traslados pendientes ({{ trasladosPend.length }})</h3>
@@ -3189,7 +3160,7 @@ onMounted(async () => {
     <!-- Loading -->
     <AppSpinner v-if="tiendaId && loading" />
 
-    <!-- Empty — las sugerencias van arriba, pegadas al buscador -->
+    <!-- Empty -->
     <div v-else-if="tiendaId && inventario.length === 0">
       <EmptyState
         :message="busqueda.trim() ? `No se encontró “${busqueda.trim()}”.` : existenciaInv ? 'Ningún producto cumple el filtro elegido.' : (esVistaGlobal ? 'No hay productos en ninguna tienda.' : 'No hay productos en esta tienda.')"

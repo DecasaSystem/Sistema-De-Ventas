@@ -1,5 +1,7 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import { diaSinHora } from '@/utils/fechas'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { nombreEmpresa } from '@/utils/textosNegocio'
 import { listasEmbudo, MOTIVOS_FABRICA } from '@/utils/listasEmbudo'
 import { ref, onMounted, computed } from 'vue'
@@ -158,7 +160,7 @@ const mensajeWhatsapp = computed(() => {
   ]
 
   if (c.cotizacion_valida_hasta) {
-    const f = new Date(c.cotizacion_valida_hasta).toLocaleDateString('es-CO')
+    const f = diaSinHora(c.cotizacion_valida_hasta).toLocaleDateString('es-CO')
     partes.push(`Válida hasta el ${f}.`)
   }
   partes.push('', 'Cualquier duda me escribes.')
@@ -270,7 +272,7 @@ onMounted(cargar)
 
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="text-violet-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         {{ cotizacion?.cotizacion_ref ?? 'Cotización' }}
       </h2>
@@ -279,6 +281,27 @@ onMounted(cargar)
     <AppSpinner v-if="loading" />
 
     <template v-else-if="cotizacion">
+
+      <!-- Lo que se viene a mirar: de quién es, cuánto vale y si aceptó (2026-12-24). -->
+      <div class="bg-white rounded-xl shadow-sm p-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+        <div class="min-w-0">
+          <p class="text-base font-bold text-gray-800">{{ cotizacion.contacto_display }}</p>
+          <p class="text-sm text-gray-600">{{ [cotizacion.tienda?.nombre, cotizacion.vendedor?.nombre].filter(Boolean).join(' · ') }}</p>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500">Precio total</p>
+          <p class="text-xl font-bold text-gray-800 tabular-nums">{{ formatMoney(cotizacion.valor_total) }}</p>
+          <p v-if="itemsSinPrecio.length" class="text-xs text-amber-700">Falta el precio de {{ itemsSinPrecio.length }}</p>
+        </div>
+        <button
+          v-if="esActiva"
+          @click="abrirConvertir"
+          class="w-full sm:w-auto sm:px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <CheckCircleIcon class="w-4 h-4" />
+          El cliente aceptó — convertir en orden
+        </button>
+      </div>
 
       <div class="dos-columnas">
       <div class="columna">
@@ -318,7 +341,7 @@ onMounted(cargar)
         <div>
           <p class="text-sm font-semibold text-red-800">Vencida</p>
           <p class="text-xs text-red-600">
-            Venció el {{ formatFecha(cotizacion.cotizacion_valida_hasta) }}.
+            Venció el {{ formatFecha(diaSinHora(cotizacion.cotizacion_valida_hasta)) }}.
             Puedes convertirla igual, pero revisa que los precios sigan vigentes.
           </p>
         </div>
@@ -329,33 +352,8 @@ onMounted(cargar)
           {{ cotizacion.cotizacion_estado === 'enviada' ? 'Enviada al cliente' : 'Abierta' }}
         </p>
         <p class="text-xs text-violet-600 mt-0.5">
-          Válida hasta el {{ formatFecha(cotizacion.cotizacion_valida_hasta) }}. No reserva inventario.
+          Válida hasta el {{ formatFecha(diaSinHora(cotizacion.cotizacion_valida_hasta)) }}. No reserva inventario.
         </p>
-      </div>
-
-      <!-- Datos -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-1.5">
-        <p class="text-xs font-semibold text-gray-500 uppercase mb-1">Datos</p>
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-500">Cliente</span>
-          <span class="font-medium text-gray-800">{{ cotizacion.contacto_display }}</span>
-        </div>
-        <div v-if="cotizacion.contacto_telefono || cotizacion.cliente?.telefono" class="flex justify-between text-sm">
-          <span class="text-gray-500">Teléfono</span>
-          <span class="text-gray-800">{{ cotizacion.cliente?.telefono ?? cotizacion.contacto_telefono }}</span>
-        </div>
-        <div v-if="cotizacion.contacto_email || cotizacion.cliente?.email" class="flex justify-between text-sm">
-          <span class="text-gray-500">Correo</span>
-          <span class="text-gray-800 truncate ml-2">{{ cotizacion.cliente?.email ?? cotizacion.contacto_email }}</span>
-        </div>
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-500">Tienda</span>
-          <span class="text-gray-800">{{ cotizacion.tienda?.nombre }}</span>
-        </div>
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-500">Asesor</span>
-          <span class="text-gray-800">{{ cotizacion.vendedor?.nombre }}</span>
-        </div>
       </div>
 
       <!-- Ítems -->
@@ -411,7 +409,32 @@ onMounted(cargar)
         </div>
       </div>
 
+      <!-- Datos -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-1.5">
+        <p class="text-xs font-semibold text-gray-500 uppercase mb-1">Datos</p>
+        <div class="flex justify-between text-sm">
+          <span class="text-gray-500">Cliente</span>
+          <span class="font-medium text-gray-800">{{ cotizacion.contacto_display }}</span>
+        </div>
+        <div v-if="cotizacion.contacto_telefono || cotizacion.cliente?.telefono" class="flex justify-between text-sm">
+          <span class="text-gray-500">Teléfono</span>
+          <span class="text-gray-800">{{ cotizacion.cliente?.telefono ?? cotizacion.contacto_telefono }}</span>
+        </div>
+        <div v-if="cotizacion.contacto_email || cotizacion.cliente?.email" class="flex justify-between text-sm">
+          <span class="text-gray-500">Correo</span>
+          <span class="text-gray-800 truncate ml-2">{{ cotizacion.cliente?.email ?? cotizacion.contacto_email }}</span>
+        </div>
+        <div class="flex justify-between text-sm">
+          <span class="text-gray-500">Tienda</span>
+          <span class="text-gray-800">{{ cotizacion.tienda?.nombre }}</span>
+        </div>
+        <div class="flex justify-between text-sm">
+          <span class="text-gray-500">Asesor</span>
+          <span class="text-gray-800">{{ cotizacion.vendedor?.nombre }}</span>
+        </div>
       </div>
+      </div>
+
       <div class="columna">
       <!-- Consulta de costo: lo que va sin precio -->
       <div
@@ -546,14 +569,6 @@ onMounted(cargar)
           >
             <PaperAirplaneIcon class="w-4 h-4" />
             Marcar como enviada
-          </button>
-
-          <button
-            @click="abrirConvertir"
-            class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <CheckCircleIcon class="w-4 h-4" />
-            El cliente aceptó — convertir en orden
           </button>
 
           <button

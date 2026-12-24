@@ -1,8 +1,10 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
-import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
@@ -18,11 +20,10 @@ import EvaluacionProveedores from '@/components/compras/EvaluacionProveedores.vu
 import { ESTADOS_OC, fechaCorta } from '@/components/compras/comprasUtil'
 import {
   ShoppingCartIcon, PlusIcon, XMarkIcon, TrashIcon, CheckCircleIcon,
-  CameraIcon, UserIcon, CalendarIcon, MagnifyingGlassIcon, ClipboardDocumentListIcon,
+  CameraIcon, UserIcon, CalendarIcon, ClipboardDocumentListIcon,
   ChartBarIcon, Cog6ToothIcon, ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 
-const router = useRouter()
 const route  = useRoute()
 const auth   = useAuthStore()
 const toast  = useToast()
@@ -34,9 +35,7 @@ const tab = ref('pendientes')
 // ("para la lijadora", "el de la esquina") que no cabe en el nombre corto.
 const busqueda = ref('')
 function coincideBusqueda(c) {
-  const q = busqueda.value.trim().toLowerCase()
-  if (!q) return true
-  return (c.item ?? '').toLowerCase().includes(q) || (c.notas ?? '').toLowerCase().includes(q)
+  return coincide(busqueda.value, c.item, c.notas)
 }
 
 function formatoPesos(n) {
@@ -240,6 +239,7 @@ watch(tab, (t) => {
   }
 }, { immediate: true })
 
+const nombres = computed(() => [...pendientes.value, ...historial.value].map(c => c.item))
 const pendientesFiltrados = computed(() => pendientes.value.filter(coincideBusqueda))
 const historialFiltrado   = computed(() => historial.value.filter(c => coincideBusqueda(c) && coincideFecha(c)))
 
@@ -400,7 +400,7 @@ async function guardarComprado() {
 <template>
   <div :class="['pantalla px-4 py-4', seleccion.size ? 'pb-40' : 'pb-24']">
     <div class="flex items-center gap-3 mb-4">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
         <ShoppingCartIcon class="w-5 h-5 text-blue-600" />
         Compras
@@ -431,13 +431,11 @@ async function guardarComprado() {
       </button>
     </div>
 
-    <div v-if="tab !== 'ordenes'" class="relative mb-3">
-      <MagnifyingGlassIcon class="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" />
-      <input
-        v-model="busqueda" placeholder="Buscar por lo que hay que comprar o por notas..."
-        class="w-full rounded-xl border border-gray-200 pl-9 pr-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda" class="mb-3"
+      placeholder="Buscar por lo que hay que comprar o por notas..."
+      v-if="tab !== 'ordenes'" :nombres="nombres" :sin-resultados="tab === 'historial' ? !cargandoHistorial && !historialFiltrado.length : !cargandoPend && !pendientesFiltrados.length"
+    />
 
     <!-- ═══════════ PENDIENTES ═══════════ -->
     <template v-if="tab === 'pendientes'">

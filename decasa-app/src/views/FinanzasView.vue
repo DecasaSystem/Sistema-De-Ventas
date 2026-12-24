@@ -1,6 +1,7 @@
 <script setup>
 // Finanzas: lo que entra y lo que sale de la empresa (docs/PROYECTO.md §6.18b).
 // Cada pestaña carga lo suyo al entrar; el mes de arriba manda en todas.
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeftIcon, ChevronRightIcon, Cog6ToothIcon, PlusIcon } from '@heroicons/vue/24/outline'
@@ -60,7 +61,10 @@ function guardado() {
     <!-- "+ Gasto" va arriba y no flotando: abajo a la derecha ya está el
          asistente de IA, y un botón flotante tapaba las cifras de las tarjetas. -->
     <div class="flex items-center justify-between gap-2">
-      <h2 class="text-lg font-bold text-gray-800">Finanzas</h2>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Finanzas</h2>
+      </div>
       <div class="flex items-center gap-1">
         <button @click="nuevoGasto()" class="flex items-center gap-1 bg-blue-600 text-white text-xs font-semibold rounded-lg px-3 py-2 hover:bg-blue-700">
           <PlusIcon class="w-4 h-4" /> Gasto

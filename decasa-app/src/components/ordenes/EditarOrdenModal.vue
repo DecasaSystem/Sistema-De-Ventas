@@ -1,4 +1,5 @@
 <script setup>
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { editarOrden, editarPago, registrarAnticipo, buscarProductos, getTiendas, revisarCambiosDePlata } from '@/api/ordenes'
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
@@ -1628,6 +1629,7 @@ function solicitudEnviada() {
                     </button>
                   </div>
                   <p v-if="buscando[item.id]" class="text-xs text-gray-400 mt-1">Buscando...</p>
+                  <QuisisteDecir v-else-if="!resultados[item.id]?.length" class="mt-2" :texto="query[item.id] ?? ''" fuente="productos" @usar="onBuscarProducto(item.id, $event)" />
                 </div>
 
                 <!-- Cambiarle la tela en la fábrica. El sofá sigue apartado en

@@ -274,13 +274,6 @@ class ClienteRedController extends Controller
 
     private function visibles(Request $request)
     {
-        $usuario = $request->user();
-        $q = ClienteRed::query();
-        if ($usuario?->rol === 'vendedor' && ($suTienda = $usuario->tiendaDeTrabajo())) {
-            $q->where(function ($w) use ($suTienda) {
-                $w->where('tienda_id', $suTienda)->orWhereNull('tienda_id');
-            });
-        }
-        return $q;
+        return ClienteRed::visiblesPara($request->user());
     }
 }

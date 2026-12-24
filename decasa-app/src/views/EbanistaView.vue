@@ -1,5 +1,6 @@
 <script setup>
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, onMounted } from 'vue'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useRouter } from 'vue-router'
@@ -260,6 +261,7 @@ onMounted(async () => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-2">
+      <BotonAtras />
       <WrenchScrewdriverIcon class="w-6 h-6 text-orange-600" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Mis pasos

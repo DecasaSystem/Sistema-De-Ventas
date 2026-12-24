@@ -61,4 +61,13 @@ class ClienteRed extends Model
         return ConversacionWa::where('telefono', $this->identificador)
             ->where('fuente', $this->canal);
     }
+
+    /** Al vendedor, los de su tienda y los que no son de ninguna; a los demás, todos. */
+    public function scopeVisiblesPara($query, ?Usuario $usuario)
+    {
+        if ($usuario?->rol === 'vendedor' && ($suTienda = $usuario->tiendaDeTrabajo())) {
+            $query->where(fn ($w) => $w->where('tienda_id', $suTienda)->orWhereNull('tienda_id'));
+        }
+        return $query;
+    }
 }

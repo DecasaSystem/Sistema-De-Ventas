@@ -1,4 +1,5 @@
 <script setup>
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { XMarkIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { producir } from '@/api/produccion'
@@ -670,11 +671,14 @@ watch(() => props.show, (v) => {
 
         <!-- Catálogo -->
         <div v-if="modo === 'catalogo'" class="space-y-2">
-          <div v-if="!productoSel" class="relative">
+          <div v-if="!productoSel">
+            <div class="relative">
             <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input v-model="busqueda" placeholder="Buscar producto por nombre o categoría..."
               class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
             <div v-if="buscando" class="text-xs text-gray-400 mt-1">Buscando...</div>
+            <QuisisteDecir v-else-if="!resultados.length" class="mt-2" :texto="busqueda" fuente="reserva" @usar="busqueda = $event" />
             <ul v-if="resultados.length" class="mt-1 border border-gray-200 rounded-lg divide-y max-h-56 overflow-y-auto">
               <li v-for="r in resultados" :key="r.producto_id">
                 <button @click="elegirProducto(r)" class="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm">

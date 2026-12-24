@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -304,10 +305,13 @@ onUnmounted(() => {
 <template>
   <div class="pantalla px-4 py-4">
     <div class="flex items-center justify-between mb-4">
-      <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
-        <ChatBubbleLeftRightIcon class="w-6 h-6 text-blue-600" />
-        Redes
-      </h1>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+          <ChatBubbleLeftRightIcon class="w-6 h-6 text-blue-600" />
+          Redes
+        </h1>
+      </div>
       <button
         @click="mostrarHerramientas = true"
         class="flex items-center gap-1.5 text-xs font-semibold text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 rounded-lg px-3 py-1.5 transition-colors"

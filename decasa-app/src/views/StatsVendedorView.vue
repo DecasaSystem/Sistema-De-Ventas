@@ -1,5 +1,6 @@
 ﻿<script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { fechaBogota } from '@/utils/fechas'
 import { partePagada, laParte } from '@/utils/reglasComision'
@@ -305,11 +306,14 @@ onBeforeUnmount(() => {
 
     <!-- Header -->
     <div class="flex items-center justify-between">
-      <div>
-        <h2 class="text-lg font-bold text-gray-800">Mis Estadísticas</h2>
-        <p v-if="stats?.vendedor" class="text-xs text-gray-400 mt-0.5">
-          {{ stats.vendedor.nombre }}<span v-if="stats.vendedor.tienda"> · {{ stats.vendedor.tienda }}</span>
-        </p>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <div class="min-w-0">
+          <h2 class="text-lg font-bold text-gray-800">Mis Estadísticas</h2>
+          <p v-if="stats?.vendedor" class="text-xs text-gray-400 mt-0.5">
+            {{ stats.vendedor.nombre }}<span v-if="stats.vendedor.tienda"> · {{ stats.vendedor.tienda }}</span>
+          </p>
+        </div>
       </div>
       <button
         @click="exportar"

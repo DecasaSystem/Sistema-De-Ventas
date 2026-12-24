@@ -1,5 +1,6 @@
 ﻿<script setup>
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { Chart } from 'chart.js/auto'
 import api from '@/api'
@@ -120,11 +121,14 @@ onBeforeUnmount(() => { barChart?.destroy() })
   <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
-    <div>
-      <h2 class="text-lg font-bold text-gray-800">Mis Estadísticas</h2>
-      <p v-if="stats?.conductor" class="text-xs text-gray-400 mt-0.5">
-        {{ stats.conductor.nombre }}
-      </p>
+    <div class="flex items-center gap-2">
+      <BotonAtras />
+      <div class="min-w-0">
+        <h2 class="text-lg font-bold text-gray-800">Mis Estadísticas</h2>
+        <p v-if="stats?.conductor" class="text-xs text-gray-400 mt-0.5">
+          {{ stats.conductor.nombre }}
+        </p>
+      </div>
     </div>
 
     <!-- Selector período -->

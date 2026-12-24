@@ -9,6 +9,7 @@
  * fabricar. Cambiar por otro producto mueve el valor de la orden: solo un
  * supervisor, y el precio lo pone él (por defecto el de lista).
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import { fechaBogota } from '@/utils/fechas'
 import { esVideo, miniatura } from '@/utils/video'
@@ -113,14 +114,18 @@ watch(decision, (d) => {
 const busqueda   = ref('')
 const resultados = ref([])
 const productoNuevo = ref(null)
+const sinNada     = ref(false)   // ya se buscó y no salió nada
 let tBusqueda = null
 watch(busqueda, (q) => {
   clearTimeout(tBusqueda)
+  sinNada.value = false
   if (q.trim().length < 2) { resultados.value = []; return }
   tBusqueda = setTimeout(async () => {
     try {
       const { data } = await api.get('/productos', { params: { search: q.trim(), limit: 12 }, silencioso: true })
+      if (busqueda.value !== q) return
       resultados.value = data
+      sinNada.value = !data.length
     } catch { resultados.value = [] }
   }, 300)
 })
@@ -291,9 +296,12 @@ async function guardar() {
 
           <!-- Otro producto: buscarlo -->
           <div v-if="decision === 'cambio_otro'" class="space-y-2">
-            <div v-if="!productoNuevo" class="relative">
+            <div v-if="!productoNuevo">
+              <div class="relative">
               <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input v-model="busqueda" placeholder="Buscar el producto nuevo…" class="w-full rounded-xl border border-gray-200 pl-9 pr-3 py-2 text-sm" />
+              </div>
+              <QuisisteDecir v-if="sinNada" class="mt-2" :texto="busqueda" fuente="productos" @usar="busqueda = $event" />
               <div v-if="resultados.length" class="mt-1 w-full bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto divide-y divide-gray-100">
                 <button v-for="p in resultados" :key="p.id" type="button" @click="escogerProducto(p)"
                   class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex justify-between gap-2">

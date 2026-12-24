@@ -11,6 +11,7 @@ use App\Models\TiendaReemplazo;
 use App\Models\Usuario;
 use App\Services\AnticiposComision;
 use App\Services\ComisionIndependientes;
+use App\Services\ComprobanteBonificacion;
 use App\Services\NotificacionService;
 use App\Support\ReglasComision;
 use Carbon\Carbon;
@@ -3563,6 +3564,71 @@ class ComisionController extends Controller
             'tiendas'          => array_values($tiendas),
             'tiendas_sin_pago' => $sinPago,
         ] : []);
+    }
+
+    /**
+     * GET /api/comisiones/comprobante?vendedor_id=[&meses=2026-09,2026-10][&fecha=YYYY-MM-DD][&ordenes=1][&pdf=1]
+     *
+     * El comprobante de pago para imprimir y firmar (ver ComprobanteBonificacion).
+     * Con `fecha`, lo que ya se le pagó ese día; sin ella, lo que se le va a
+     * pagar de los meses escogidos. Solo mira: no marca nada como pagado.
+     *
+     * Devuelve el HTML para la vista previa (y para imprimir), o el PDF.
+     *
+     * Lo que se va a pagar sale de la cuenta entera de Listas, que es lenta:
+     * la primera respuesta trae `foto` y con ella se cambian los meses o se
+     * baja el PDF sin calcular otra vez, y con las mismas cifras que se vieron.
+     */
+    public function comprobante(Request $request)
+    {
+        $usuario = $request->user();
+        if (! $usuario->acceso_comisiones) {
+            return response()->json(['error' => 'Sin acceso'], 403);
+        }
+
+        $data = $request->validate([
+            'vendedor_id' => 'required|integer|exists:usuarios,id',
+            'meses'       => ['nullable', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])(,\d{4}-(0[1-9]|1[0-2]))*$/'],
+            'fecha'       => 'nullable|date_format:Y-m-d',
+            'foto'        => 'nullable|string|alpha_num|size:32',
+        ]);
+        $vendedorId = (int) $data['vendedor_id'];
+        $meses      = ! empty($data['meses']) ? explode(',', $data['meses']) : [];
+        $extra      = [];
+
+        if (! empty($data['fecha'])) {
+            $datos = ComprobanteBonificacion::pagado($vendedorId, $data['fecha'], $meses);
+            if (! $datos) return response()->json(['error' => 'Ese día no se le pagó nada a esta persona.'], 404);
+        } else {
+            $foto    = $data['foto'] ?? null;
+            $llave   = fn (string $f) => "comprobante_bonificacion:{$usuario->id}:{$vendedorId}:{$f}";
+            $persona = $foto ? \Illuminate\Support\Facades\Cache::get($llave($foto)) : null;
+            if (! $persona) {
+                $persona = collect($this->loQueHayPorPagar(null, true)['personas'])->firstWhere('vendedor_id', $vendedorId);
+                if (! $persona) return response()->json(['error' => 'Esta persona no tiene nada listo para pagar.'], 404);
+                $foto = \Illuminate\Support\Str::random(32);
+                \Illuminate\Support\Facades\Cache::put($llave($foto), $persona, now()->addMinutes(15));
+            }
+            $datos = ComprobanteBonificacion::porPagar($persona, $meses, $usuario);
+            if (! $datos) return response()->json(['error' => 'No tiene nada listo para pagar de esos meses.'], 404);
+
+            // Lo que la pantalla necesita para escoger meses y pagarlos.
+            $extra = ['foto' => $foto, 'persona' => collect($persona)->only(['vendedor_id', 'vendedor_nombre', 'lista', 'se_descuenta', 'entregar', 'sigue_debiendo'])->all()
+                + ['bloques' => array_map(fn ($b) => collect($b)->only(['mes', 'tienda_id', 'tienda_nombre', 'se_cobra_el',
+                    'atrasada', 'lista', 'se_descuenta', 'entregar', 'abonos', 'de_antes'])->all(), $persona['bloques'])]];
+        }
+
+        $vista = ['d' => $datos, 'conOrdenes' => $request->boolean('ordenes')];
+        if ($request->boolean('pdf')) {
+            return \App\Support\TextoPdf::vista('pdf.comprobante_bonificacion', $vista + ['enPdf' => true])->setPaper('letter')
+                ->download('comprobante_bonificacion_' . \Illuminate\Support\Str::slug((string) $datos['recibe']['nombre'], '_') . '.pdf');
+        }
+
+        return response()->json([
+            'html'  => view('pdf.comprobante_bonificacion', $vista)->render(),
+            'neto'  => $datos['neto'],
+            'meses' => array_values(array_unique(array_column($datos['renglones'], 'mes'))),
+        ] + $extra);
     }
 
     /**

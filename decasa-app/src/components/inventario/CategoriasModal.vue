@@ -12,6 +12,7 @@
  * Los links ya mandados a clientes y Elena siguen encontrando la categoría con
  * el nombre viejo (lo anota el backend, CategoriasProducto).
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { getGestionCategorias, renombrarCategoria } from '@/api/inventario'
 import { useToast } from '@/composables/useToast'
@@ -146,6 +147,7 @@ const productosDe = (nombre) => categorias.value.find(c => c.nombre === nombre)?
           <p v-else-if="!visibles.length" class="text-sm text-gray-400 text-center py-8">
             {{ filtro ? 'Ninguna categoría con ese nombre.' : 'Todavía no hay categorías.' }}
           </p>
+          <QuisisteDecir v-if="!visibles.length" :texto="filtro" :nombres="categorias" @usar="filtro = $event" />
 
           <div
             v-for="cat in visibles" :key="cat.nombre"

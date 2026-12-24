@@ -12,6 +12,7 @@ function nombresDeEntrega(item) {
     ? `${lista} (${cargados.length} de ${items.filter(i => !i.devuelto_en).length})`
     : lista
 }
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { hoyBogota } from '@/utils/fechas'
 import { useDespachoSocket } from '@/composables/useDespachoSocket'
@@ -26,7 +27,7 @@ import NotaConductor from '@/components/despacho/NotaConductor.vue'
 import { useDespachoStore } from '@/stores/despacho'
 import { textoPagada } from '@/utils/formasDePago'
 import { getMiEfectivoDeEntregas } from '@/api/caja'
-import { TruckIcon, BanknotesIcon, CheckCircleIcon, ClockIcon, MapPinIcon, ChevronRightIcon, ArrowLeftIcon, PlayIcon } from '@heroicons/vue/24/outline'
+import { TruckIcon, BanknotesIcon, CheckCircleIcon, ClockIcon, MapPinIcon, ChevronRightIcon, PlayIcon } from '@heroicons/vue/24/outline'
 
 const socket = useDespachoSocket()
 const toast  = useToast()
@@ -252,15 +253,9 @@ function pendientesRuta(items) {
 
     <!-- Header -->
     <div class="flex items-center gap-2">
-      <!-- Botón atrás cuando estamos dentro de una ruta (y hay más de 1) -->
-      <button
-        v-if="rutaSeleccionada && rutasAgrupadas.length > 1"
-        @click="volverARutas"
-        class="p-1.5 -ml-1 text-blue-600"
-      >
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
-      <TruckIcon v-else class="w-6 h-6 text-blue-600" />
+      <!-- Dentro de una ruta (y hay más de 1) vuelve a la lista de rutas -->
+      <BotonAtras :accion="rutaSeleccionada && rutasAgrupadas.length > 1 ? volverARutas : null" />
+      <TruckIcon v-if="!rutaSeleccionada" class="w-6 h-6 text-blue-600" />
       <h1 class="text-xl font-bold text-gray-900 flex-1">
         {{ rutaSeleccionada ? (infoRutaActiva?.despacho?.nombre_ruta || 'Mis Entregas') : 'Mis Entregas' }}
       </h1>

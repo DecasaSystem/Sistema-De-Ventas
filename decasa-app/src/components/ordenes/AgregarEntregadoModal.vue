@@ -8,6 +8,7 @@
  * agrega ya entregado: la orden sube y sigue entregada. Si salió de una tienda
  * baja ese inventario; si no, no toca stock. Ver App\Services\AgregarProductoEntregado.
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch } from 'vue'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
@@ -44,14 +45,18 @@ const comboId       = ref(null)
 const tiendaId      = ref(null)
 const saleDe        = ref('tienda')   // 'tienda' | 'ninguna'
 
+const sinNada     = ref(false)   // ya se buscó y no salió nada
 let tBusqueda = null
 watch(busqueda, (q) => {
   clearTimeout(tBusqueda)
+  sinNada.value = false
   if (q.trim().length < 2) { resultados.value = []; return }
   tBusqueda = setTimeout(async () => {
     try {
       const { data } = await api.get('/productos', { params: { search: q.trim(), limit: 12 }, silencioso: true })
+      if (busqueda.value !== q) return
       resultados.value = data
+      sinNada.value = !data.length
     } catch { resultados.value = [] }
   }, 300)
 })
@@ -197,6 +202,7 @@ const inputCls = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm foc
                 <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input v-model="busqueda" placeholder="Buscar el producto…" class="w-full rounded-xl border border-gray-200 pl-9 pr-3 py-2 text-sm" />
               </div>
+              <QuisisteDecir v-if="sinNada" class="mt-2" :texto="busqueda" fuente="productos" @usar="busqueda = $event" />
               <div v-if="resultados.length" class="mt-1 bg-white border border-gray-200 rounded-xl max-h-56 overflow-y-auto">
                 <button v-for="p in resultados" :key="p.id" type="button" @click="escogerProducto(p)"
                   class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 flex justify-between gap-2">

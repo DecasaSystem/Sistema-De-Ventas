@@ -1,5 +1,8 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { fechaHoraBogota } from '@/utils/fechas'
 import { ref, computed, watch, onMounted, markRaw } from 'vue'
 import { useRoute } from 'vue-router'
@@ -826,11 +829,10 @@ const tCargandoHist   = ref(false)
 const tDetalleAbierto = ref({})
 
 const tStockFiltrado = computed(() => {
-  const term = tBusqueda.value.trim().toLowerCase()
   const yaAgregados = new Set(tItems.value.map(i => i.producto.producto_id))
   return tStockOrigen.value
     .filter(p => !yaAgregados.has(p.producto_id) &&
-      (!term || p.nombre.toLowerCase().includes(term) || (p.categoria ?? '').toLowerCase().includes(term)))
+      coincide(tBusqueda.value, p.nombre, p.categoria))
     .slice(0, 30)
 })
 
@@ -992,6 +994,7 @@ onMounted(async () => {
 
     <!-- Header -->
     <div class="flex items-center gap-2">
+      <BotonAtras />
       <ArchiveBoxArrowDownIcon class="w-6 h-6 text-blue-600" />
       <h2 class="text-lg font-bold text-gray-800 flex-1">{{ auth.puedeSurtir ? 'Surtir tiendas' : 'Traslados' }}</h2>
     </div>
@@ -1215,21 +1218,21 @@ onMounted(async () => {
 
         <!-- Buscador -->
         <div class="col-span-full relative">
-          <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <MagnifyingGlassIcon class="absolute left-3 top-3 w-4 h-4 text-gray-400" />
           <input
             v-model="busquedaProd"
             placeholder="Buscar producto por nombre o categoría..."
             class="w-full rounded-lg border border-gray-300 pl-9 pr-10 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <!-- Spinner búsqueda -->
-          <div v-if="buscandoProd" class="absolute right-3 top-1/2 -translate-y-1/2">
+          <div v-if="buscandoProd" class="absolute right-3 top-3">
             <IconoS class="w-4 h-4 text-blue-400" />
           </div>
           <!-- X para limpiar -->
           <button
             v-else-if="busquedaProd"
             @click="busquedaProd = ''; resultados = []"
-            class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            class="absolute right-3 top-3 text-gray-400 hover:text-gray-600"
           >
             <XMarkIcon class="w-4 h-4" />
           </button>
@@ -1268,8 +1271,9 @@ onMounted(async () => {
           </div>
           <!-- Sin resultados -->
           <div v-else-if="busquedaProd.length >= 2 && !buscandoProd && resultados.length === 0"
-            class="absolute inset-x-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-gray-200 z-20 px-4 py-3 text-xs text-gray-400 text-center">
-            Sin resultados para "{{ busquedaProd }}"
+            class="mt-1 bg-white rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-500 space-y-2">
+            <p>Sin resultados para "{{ busquedaProd }}"{{ desdeFabrica ? ' con unidades en la fábrica' : '' }}</p>
+            <QuisisteDecir :texto="busquedaProd" fuente="productos" @usar="busquedaProd = $event" />
           </div>
         </div>
 
@@ -1701,6 +1705,7 @@ onMounted(async () => {
                 <p v-if="tBusqueda && !tStockFiltrado.length" class="px-4 py-3 text-xs text-gray-400 text-center">
                   Sin resultados para "{{ tBusqueda }}"
                 </p>
+                <QuisisteDecir v-if="!tStockFiltrado.length" class="px-4 pb-3" :texto="tBusqueda" :nombres="tStockOrigen" @usar="tBusqueda = $event" />
               </div>
             </template>
           </template>

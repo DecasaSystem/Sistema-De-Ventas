@@ -1,8 +1,9 @@
 <script setup>
 /** Catálogo de materiales: lo que se compra para fabricar, a qué precio y en cuántas fichas se usa. */
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted } from 'vue'
 import { descargarLibro } from '@/utils/exportarExcel'
-import { MagnifyingGlassIcon, PlusIcon, ArrowDownTrayIcon, TrashIcon, ChevronRightIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline'
+import { PlusIcon, ArrowDownTrayIcon, TrashIcon, ChevronRightIcon, ArrowsRightLeftIcon } from '@heroicons/vue/24/outline'
 import { getMateriales } from '@/api/materiales'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -29,23 +30,23 @@ const busqueda   = ref('')
 const filtro     = ref('todos')   // 'todos' | 'sin_uso'
 // Catálogo (precios para las recetas) o Existencias (cuánto hay en bodega; auditoría ERP, Fase 2)
 const vista      = ref('catalogo')
-let debounce = null
+// Todo el catálogo (la lista sin buscar): es lo que sugiere el buscador.
+const nombres    = ref([])
+let pedido = 0   // al escribir rápido, la respuesta vieja se bota
 
 async function cargar() {
+  const mio = ++pedido
   cargando.value = true
   try {
     const { data } = await getMateriales(busqueda.value)
+    if (mio !== pedido) return
     materiales.value = data
+    if (!busqueda.value) nombres.value = data.map(m => m.nombre)
   } catch {
     toast.error('No se pudieron cargar los materiales.')
   } finally {
-    cargando.value = false
+    if (mio === pedido) cargando.value = false
   }
-}
-
-function onBuscar() {
-  clearTimeout(debounce)
-  debounce = setTimeout(cargar, 350)
 }
 
 const sinUso = computed(() => materiales.value.filter(m => !Number(m.usos)).length)
@@ -121,11 +122,11 @@ onMounted(() => { cargar(); cargarLeyenda() })
 
   <div v-else class="space-y-3">
     <div class="flex gap-2">
-      <div class="relative flex-1">
-        <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input v-model="busqueda" @input="onBuscar" type="search" placeholder="Buscar material…"
-          class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
+      <Buscador
+        v-model="busqueda" class="flex-1 min-w-0"
+        placeholder="Buscar material…"
+        :nombres="nombres" :sin-resultados="!cargando && !materiales.length" @buscar="cargar"
+      />
       <button @click="exportarExcel" :disabled="!lista.length" title="Descargar Excel" aria-label="Descargar Excel"
         class="flex items-center gap-1 px-3 rounded-xl bg-green-600 text-white text-xs font-semibold hover:bg-green-700 disabled:opacity-40">
         <ArrowDownTrayIcon class="w-4 h-4" /><span class="hidden sm:inline">Excel</span>

@@ -629,6 +629,20 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   app); los colores de Materiales en Costos siguen iguales porque ahí el color es el dato. Visto con datos de prueba a 1600 px y 390 px, claro y oscuro;
   no todas las pantallas en las cuatro combinaciones. Trampa: Tailwind 4 deja un tono distinto por uso (`--background-color-green-600`
   gana a `--color-green-600`).
+- **Buscadores que recomiendan y lo importante arriba** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración): "que a medida que
+  vayas escribiendo te vaya recomendando" y "el precio y lo que falta por pagar está casi en lo último". Detalle en
+  `docs/PROYECTO.md` §5b. Los nombres se piden una sola vez al tocar el buscador (10 min de memoria) y se filtran en el
+  aparato: nunca una petición por letra. Orden: el resumen (precio, falta por pagar, entrega, Registrar pago) va arriba; igual
+  en cotización, cliente, trabajador (Editar primero, Desactivar de último) y consulta. No cambió ninguna cifra ni permiso. Por
+  defecto mío (**falta confirmar**): en la tarjeta de Órdenes "Resta" pasó a "Falta"; en Inventario, Reserva y Producción lo de
+  arriba (total, surtidos, traslados, garantías) se esconde mientras se busca y vuelve al borrar; en Producción el buscador va
+  antes de garantías y devoluciones. Sin recomendaciones: variantes, íconos, módulos, conciliación y los de Alegra. De paso: la
+  vigencia de una cotización salía un día antes (pantalla y WhatsApp); un día sin hora se lee con `diaSinHora` (`utils/fechas.js`).
+- **Botón Atrás en todas las pantallas** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front): "hay muchos módulos que no
+  tienen el botón de ir hacia atrás". Faltaba en 23 pantallas (Órdenes, Inventario, Clientes, Caja, Reportes…) y donde estaba era de
+  cuatro formas distintas. Ahora es uno solo (`BotonAtras`): vuelve a donde estaba la persona; abierta desde un aviso o recargada, a la
+  lista de esa pantalla o al Inicio. Por defecto mío (**falta confirmar**): también en las que están en la barra de abajo; en la factura vuelve a
+  donde estaba (antes siempre a la lista de facturación).
 - **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
   y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
   → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
@@ -964,6 +978,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   (**falta que el dueño confirme**): mismo 50 % y día de pago; quien cubre no entra ese día al
   reparto de restauraciones ni del almacén. Detalle en `docs/PROYECTO.md` (Comisiones) y §11 del
   plan de comisiones personalizables. Con la regla apagada no cambia ni un peso (suite completa).
+- **Comprobante de pago de bonificaciones para firmar** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración). Pidió "una factura
+  de pago" con las dos firmas, los meses y el total, con vista previa e impresión. En el papel dice **Comprobante de pago**
+  (una factura es un documento de la DIAN). Detalle en `docs/PROYECTO.md` §6.10. No cambió ninguna regla ni cifra. Por
+  defecto mío (**falta confirmar**): el comprobante de un mes del medio se puede imprimir (con las cifras de Listas y lo más
+  viejo como pendiente), pero el pago no se deja registrar saltándose un mes; se firma a mano, no con la firma guardada; no
+  lleva consecutivo sino una referencia (fecha + persona) y no queda guardado: se vuelve a sacar de lo pagado ese día.
 - **Excel de Listas** (2026-10-28, **subido a `main`** ese día, commits db021a5 + 8bef5f1,
   sin migración, rama `claude/mystifying-wozniak-21d359`). Revisado con una copia de
   producción hecha en modo solo lectura: cuadró con Listas (13 personas, $13.918.917).

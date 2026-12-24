@@ -8,6 +8,7 @@
  * components/costos/. Lo compartido (tarifas, factor, formatos) está en
  * components/costos/useCostos.js.
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PlusIcon } from '@heroicons/vue/24/outline'
@@ -111,8 +112,11 @@ watch(pestana, () => { fichaAbierta.value = null; productoAbierto.value = null }
 
 <template>
   <div class="p-4 pantalla space-y-4 pb-8">
-    <div class="flex items-center justify-between gap-3">
-      <h2 class="text-lg font-bold text-gray-800">Costos de producción</h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Costos de producción</h2>
+      </div>
       <!-- Los productos se crean en Inventario; esto es para una ficha que no es de ningún
            producto (un mueble de referencia para el cotizador) -->
       <button v-if="pestana === 'productos'" @click="nuevaSuelta" title="Ficha que no es de un producto de Inventario"

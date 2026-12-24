@@ -1,5 +1,6 @@
 <script setup>
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
 import { hoyBogota } from '@/utils/fechas'
 import { miniatura } from '@/utils/video'
@@ -718,6 +719,9 @@ const fotosComprobante = computed(() => {
   return lista
 })
 
+// Lo que falta por pagar (negativo: el cliente tiene plata a favor).
+const saldoOrden = computed(() => Math.round(Number(
+  orden.value?.saldo_pendiente ?? (orden.value?.valor_total ?? 0) - (orden.value?.total_pagado ?? 0)) || 0))
 const porcentajePagado = computed(() => {
   if (!orden.value || !orden.value.valor_total) return 0
   return Math.min(100, Math.round((orden.value.total_pagado / orden.value.valor_total) * 100))
@@ -2400,8 +2404,8 @@ onMounted(() => { cargarTipos(); cargarOrden() })
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
-      <h2 class="text-lg font-bold text-gray-800 flex-1">
+      <BotonAtras />
+      <h2 class="text-lg font-bold text-gray-800 flex-1 whitespace-nowrap">
         Orden {{ orden?.referencia ?? '...' }}
       </h2>
       <!-- Pasados los días de la garantía el vendedor ya no la modifica: solo
@@ -2488,16 +2492,87 @@ onMounted(() => { cargarTipos(); cargarOrden() })
     </div>
 
     <template v-else-if="orden">
-      <div class="dos-columnas">
-      <div class="columna">
       <!-- Cambios de dinero pedidos: el pendiente arriba de todo, que es lo
            que viene a ver el supervisor al tocar la notificación. -->
       <SolicitudesCambioPanel ref="panelSolicitudes" :orden-id="orden.id" @aplicada="cargarOrden" />
 
-      <!-- Info general -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-2 text-sm">
-        <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información general</p>
+      <!-- Lo que se viene a mirar (usuario, 2026-12-24): de quién es, cuánto vale,
+           cuánto falta por pagar y para cuándo. Lo demás va debajo. -->
+      <div class="bg-white rounded-xl shadow-sm p-4 grid gap-4 lg:grid-cols-2 lg:gap-8">
+      <div class="space-y-3 min-w-0">
+        <div>
+          <p class="text-base font-bold text-gray-800">{{ orden.cliente?.nombre || orden.contacto_nombre || 'Sin cliente' }}</p>
+          <p class="text-sm text-gray-600">{{ [orden.tienda?.nombre, orden.vendedor?.nombre].filter(Boolean).join(' · ') }}</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="min-w-0">
+            <p class="text-xs text-gray-500">Precio total</p>
+            <p class="text-xl font-bold text-gray-800 tabular-nums"><MoneyDisplay :amount="orden.valor_total" bold /></p>
+          </div>
+          <!-- Tras devolver algo para cambiarlo, el cliente puede quedar con
+               plata a favor. "Saldo: -$800.000" se lee como una deuda al revés;
+               lo que pasa es que ya tiene pagado de más.
+               En una cancelada no hay saldo que cobrar: "Saldo $2.000.000" se
+               leía como una deuda del cliente (#4441). Lo que hay es lo pagado,
+               que se le devuelve (cuadro de abajo). -->
+          <div v-if="orden.estado !== 'cancelado'" class="min-w-0">
+            <p class="text-xs text-gray-500">{{ saldoOrden < 0 ? 'A favor del cliente' : 'Falta por pagar' }}</p>
+            <p :class="['text-xl font-bold tabular-nums', saldoOrden > 0 ? 'text-red-600' : 'text-blue-700']">
+              <template v-if="saldoOrden === 0 && Number(orden.valor_total) > 0">Nada, está pagada</template>
+              <MoneyDisplay v-else :amount="Math.abs(saldoOrden)" bold />
+            </p>
+          </div>
+          <div v-else class="min-w-0">
+            <p class="text-xs text-gray-500">Pagado</p>
+            <p class="text-xl font-bold text-blue-700 tabular-nums"><MoneyDisplay :amount="orden.total_pagado" bold /></p>
+          </div>
+        </div>
+        <!-- Barra progreso (en una cancelada no hay nada que completar) -->
+        <div v-if="orden.estado !== 'cancelado'">
+          <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+            <div
+              class="h-full rounded-full transition-all duration-500"
+              :class="porcentajePagado >= 100 ? 'bg-green-500' : 'bg-blue-500'"
+              :style="{ width: porcentajePagado + '%' }"
+            />
+          </div>
+          <p class="text-sm text-gray-600 mt-1 flex justify-between gap-3">
+            <span>Pagado <span class="font-semibold text-gray-800"><MoneyDisplay :amount="orden.total_pagado" /></span></span>
+            <span>{{ porcentajePagado }}%</span>
+          </p>
+        </div>
+        <!-- Registrar pago -->
+        <button
+          v-if="puedeRegistrarPago"
+          @click="showPagoModal = true"
+          class="w-full bg-blue-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-blue-700 transition-colors"
+        >
+          Registrar pago
+        </button>
+        <p v-if="Number(orden.saldo_pendiente) < 0 && orden.estado !== 'cancelado'" class="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1.5">
+          Ya pagó de más por lo que devolvió. Ese valor se le descuenta de lo que agregue, o se le devuelve.
+        </p>
+        <!-- La plata que tiene a favor (en una cancelada, todo lo pagado):
+             devolvérsela queda como pago negativo y cuadra la caja. -->
+        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex flex-wrap items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
+          <span class="text-xs text-gray-600">
+            {{ orden.estado === 'cancelado' ? 'Orden cancelada: el cliente tiene' : 'Tiene a favor' }}
+            <strong class="text-blue-700"><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong>
+          </span>
+          <div v-if="auth.isSupervisor" class="flex gap-1.5 ml-auto">
+            <button @click="abrirPasarSaldo"
+              class="bg-white border border-blue-200 text-blue-700 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-50">
+              Pasar a otra orden
+            </button>
+            <button @click="abrirDevolverPlata"
+              class="bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
+              Devolver plata
+            </button>
+          </div>
+        </div>
+      </div>
 
+      <div class="space-y-3 min-w-0">
         <!-- Fecha de entrega arriba de todo: es lo que más se consulta, y
              antes tocaba bajar hasta los ítems para deducirla. -->
         <div class="rounded-lg px-3 py-2.5 mb-1" :class="todasFechasAsignadas ? 'bg-blue-50 border border-blue-100' : 'bg-amber-50 border border-amber-100'">
@@ -2524,6 +2599,316 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             Se prometió antes de lo que alcanzaba el taller ({{ formatFecha(orden.fecha_taller_sugerida) }}).
           </p>
         </div>
+        <div v-if="orden.cliente?.telefono || orden.contacto_telefono" class="flex justify-between gap-3 text-sm">
+          <span class="text-gray-500">Teléfono</span>
+          <a :href="`tel:${orden.cliente?.telefono || orden.contacto_telefono}`" class="font-medium text-blue-600">{{ orden.cliente?.telefono || orden.contacto_telefono }}</a>
+        </div>
+        <div v-if="orden.direccion_envio || orden.ciudad_envio" class="flex justify-between gap-3 text-sm">
+          <span class="text-gray-500 shrink-0">Se entrega en</span>
+          <span class="font-medium text-gray-800 text-right">{{ [orden.direccion_envio, orden.ciudad_envio].filter(Boolean).join(', ') }}</span>
+        </div>
+        <!-- De qué está hecho el precio -->
+        <!-- Lo que se rebajó producto por producto (ya está en el precio de
+             cada uno; aquí se suma para verlo junto a los demás descuentos). -->
+        <div v-if="descuentoEnProductos > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Descuento en productos</span>
+          <span class="font-medium text-green-600">− <MoneyDisplay :amount="descuentoEnProductos" /></span>
+        </div>
+        <div v-if="Number(orden.descuento_total) > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">
+            Descuento al total
+            <span class="text-gray-400">({{ formatPct(pctDeMonto(orden.descuento_total, subtotalBruto)) }}%)</span>
+          </span>
+          <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_total" /></span>
+        </div>
+        <div
+          v-if="Number(orden.descuento_condicionado) > 0 && !orden.descuento_condicionado_revertido_at"
+          class="flex justify-between text-sm"
+        >
+          <span class="text-gray-500">
+            Descuento por efectivo/transferencia
+            <span class="text-gray-400">({{ formatPct(pctDeMonto(orden.descuento_condicionado, subtotalBruto)) }}%)</span>
+          </span>
+          <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_condicionado" /></span>
+        </div>
+        <!-- El flete (usuario, 2026-12-04): se cobra entero, sin descuentos. -->
+        <div v-if="Number(orden.costo_envio) > 0" class="flex justify-between text-sm">
+          <span class="text-gray-500">Flete (costo de envío)</span>
+          <span class="font-medium text-gray-700">+ <MoneyDisplay :amount="orden.costo_envio" /></span>
+        </div>
+
+        <!-- Descuento que depende del medio de pago -->
+        <div
+          v-if="Number(orden.descuento_condicionado) > 0 && !orden.descuento_condicionado_revertido_at"
+          class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+        >
+          <p class="text-xs font-semibold text-amber-900">
+            Incluye {{ formatPct(orden.descuento_condicionado_pct) }}% de descuento por pago en efectivo o transferencia
+          </p>
+          <p class="text-xs text-amber-700 mt-0.5">
+            Si el cliente paga cualquier parte con tarjeta se pierden
+            <strong><MoneyDisplay :amount="orden.descuento_condicionado" /></strong>
+            y el total sube. El sistema avisa al momento de cobrar.
+          </p>
+        </div>
+
+        <div
+          v-else-if="orden.descuento_condicionado_revertido_at"
+          class="bg-gray-100 border border-gray-200 rounded-lg px-3 py-2"
+        >
+          <p class="text-xs text-gray-600">
+            El descuento por pago en efectivo se perdió al cobrar con otro medio de pago.
+            El total ya está actualizado.
+          </p>
+        </div>
+      </div>
+      </div>
+
+      <!-- Banner y acciones: orden en borrador -->
+      <template v-if="esBorrador">
+        <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-start gap-3">
+          <ClockIcon class="w-5 h-5 mt-0.5 text-amber-600 flex-shrink-0" />
+          <div>
+            <p class="text-sm font-semibold text-amber-800">Orden en borrador</p>
+            <p class="text-xs text-amber-700 mt-0.5">Todavía no aparta productos ni tiene número. Cuando el cliente regrese, síguela donde quedó: se abre como una orden nueva con todo lo que se guardó.</p>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <!-- Se sigue en la misma pantalla de "Nueva orden", con todo lo que
+               se guardó: cambiar productos, descuentos, pago, firma… lo que
+               haga falta, y se confirma por la misma puerta que una orden
+               nueva. -->
+          <button
+            v-if="auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id) || Number(orden.covendedor_id) === Number(auth.usuario?.id)"
+            @click="router.push({ name: 'nueva-orden', query: { borrador: orden.id } })"
+            class="w-full bg-green-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
+          >
+            <CheckCircleIcon class="w-4 h-4" />
+            Seguir y completar orden
+          </button>
+          <button
+            v-if="auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id)"
+            @click="showDescartarBorrador = true"
+            :disabled="descartandoBorrador"
+            class="w-full border border-red-300 text-red-600 rounded-xl py-2.5 text-sm font-medium hover:bg-red-50 disabled:opacity-50 transition-colors"
+          >
+            Descartar borrador
+          </button>
+        </div>
+      </template>
+
+      <!-- Borrador que quedó cancelado: tampoco fue una venta, se puede descartar -->
+      <div
+        v-if="esBorradorCancelado && (auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id))"
+        class="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 space-y-2"
+      >
+        <p class="text-xs text-gray-600">
+          Este borrador se canceló sin llegar a ser una venta: no tiene número de orden ni pagos.
+        </p>
+        <button
+          @click="showDescartarBorrador = true"
+          :disabled="descartandoBorrador"
+          class="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50 transition-colors"
+        >
+          Descartar de la lista
+        </button>
+      </div>
+
+      <div class="dos-columnas">
+      <div class="columna">
+      <!-- Ítems -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Ítems ({{ itemsCambiables.length }})</p>
+        <div
+          v-for="(item, idx) in orden.items"
+          :key="idx"
+          :class="['border-b border-gray-100 last:border-0 pb-3 last:pb-0',
+                   item.devuelto_en ? 'opacity-60' : '']"
+        >
+          <!-- Devuelto para cambio: se queda a la vista porque es parte de lo
+               que paso con esta orden, pero ya no se cobra ni se entrega. -->
+          <div v-if="item.devuelto_en" class="mb-1.5 flex items-start gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+            <span class="text-xs">{{ item.cantidad_cancelada > 0 ? '✕' : '🔁' }}</span>
+            <p class="text-[11px] text-amber-900 leading-snug">
+              <!-- Cancelado en Producción porque el cliente ya no lo quiere
+                   (2026-11-17): se descancela desde Producción. -->
+              <span class="font-semibold">{{ item.cantidad_cancelada > 0 ? 'Cancelado' : 'Devuelto' }} el {{ formatFecha(item.devuelto_en) }}</span>
+              — ya no se cobra.
+              <span v-if="item.cantidad_cancelada > 0" class="block text-amber-700">El cliente ya no lo quiere. Si cambia de opinión, se descancela en Producción.</span>
+              <span v-else-if="item.motivo_devolucion" class="block text-amber-700">{{ item.motivo_devolucion }}</span>
+            </p>
+          </div>
+          <div class="flex justify-between items-start gap-3">
+            <!-- Foto del producto -->
+            <img
+              v-if="item.producto?.foto_url"
+              :src="cloudinaryOpt(item.producto.foto_url, 200)"
+              :alt="item.producto?.nombre ?? 'Producto'"
+              class="w-16 h-16 rounded-lg object-cover flex-shrink-0 border border-gray-100 cursor-pointer"
+              @click="abrirFoto([item.producto.foto_url, item.producto.foto_url_2], { nombre: item.producto.nombre })"
+            />
+            <div class="flex-1 min-w-0">
+              <p class="font-medium text-sm text-gray-800">{{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}</p>
+              <!-- La variante, pegada al nombre y en rojo: del mismo mueble hay
+                   varias telas y el nombre solo no alcanza para saber cuál sacar. -->
+              <p v-if="item.variante_texto" class="text-sm font-bold text-red-600 leading-tight">
+                {{ textoVariante(item) }}
+              </p>
+              <!-- Se vendió la medida sin tela: no se despacha hasta escogerla
+                   (si "tela por definir" está prendido en Gestión → Ajustes). -->
+              <div v-if="item.tela_por_definir && pideTela" class="flex flex-wrap items-center gap-1.5 mt-1">
+                <span class="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">
+                  Tela por definir · no se despacha sin ella
+                </span>
+                <button
+                  v-if="puedeEditar"
+                  type="button"
+                  @click="abrirDefinirTela(item)"
+                  class="inline-flex items-center gap-1 bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg hover:bg-blue-700"
+                >
+                  <SwatchIcon class="w-3.5 h-3.5" />
+                  Definir tela
+                </button>
+              </div>
+              <p class="text-xs text-gray-400">{{ item.producto?.categoria ?? item.categoria_custom ?? 'personalizado' }}</p>
+              <p class="text-xs text-gray-500 mt-0.5">Cantidad: {{ item.cantidad }}</p>
+              <!-- Se vendió con una promoción de la tienda: el precio ya la trae. -->
+              <span
+                v-if="item.promocion"
+                class="inline-block mt-1 mr-1 bg-rose-100 text-rose-700 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+              >🏷️ {{ item.promocion.nombre || 'Promoción' }} {{ textoRebaja(item.promocion) }}</span>
+              <span
+                v-if="entregaDeItem(item)"
+                :class="['inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', entregaDeItem(item).cls]"
+              >{{ entregaDeItem(item).texto }}</span>
+              <!-- Es una acción (reportar), no un estado: si dijera "dañado" a
+                   secas parecería que el mueble ya está roto. -->
+              <!-- Atajo: cambiar o quitar este producto sin abrir toda la
+                   edición. Al vendedor se le pide aprobación. -->
+              <div v-if="puedeCambiarItem(item)" class="flex flex-wrap gap-1.5 mt-1.5">
+                <button
+                  type="button"
+                  @click="atajoProducto = { itemId: item.id, accion: 'cambiar' }"
+                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5 hover:bg-blue-100 transition-colors"
+                >
+                  <ArrowsRightLeftIcon class="w-3 h-3" />
+                  Cambiar
+                </button>
+                <button
+                  v-if="puedeQuitarItem(item)"
+                  type="button"
+                  @click="atajoProducto = { itemId: item.id, accion: 'quitar' }"
+                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5 hover:bg-red-100 transition-colors"
+                >
+                  <TrashIconOutline class="w-3 h-3" />
+                  Quitar
+                </button>
+              </div>
+              <button
+                v-if="puedeDanarse(item)"
+                @click="abrirDano(item)"
+                type="button"
+                class="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-orange-700 hover:border-orange-400 hover:bg-orange-50 transition-colors"
+              >
+                <ExclamationTriangleIcon class="w-3 h-3" />
+                ¿Se dañó? Reportarlo
+              </button>
+              <span
+                v-if="garantiaDeItem(item)"
+                :class="['inline-block mt-1 ml-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', garantiaDeItem(item).cls]"
+              >{{ garantiaDeItem(item).texto }}</span>
+              <!-- Ya lo tiene el cliente y se dañó después: eso es garantía,
+                   no un daño antes de entregar. -->
+              <button
+                v-if="puedeGarantia(item)"
+                @click="garantiaItem = item"
+                type="button"
+                class="inline-flex items-center gap-1 mt-1.5 ml-1 text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-blue-700 hover:border-blue-400 transition-colors"
+              >
+                <ShieldCheckIcon class="w-3 h-3" />
+                Garantía
+              </button>
+              <p v-if="origenInventario(item)" class="text-xs text-emerald-600 mt-1 flex items-center gap-1">
+                <BuildingOffice2Icon class="w-3.5 h-3.5" /> Inventario {{ origenInventario(item) }}
+              </p>
+              <p v-if="item.tipo_item === 'personalizado'" class="text-xs text-purple-600 mt-1 flex items-center gap-1">
+                <SparklesIcon class="w-3.5 h-3.5" /> Personalizado
+              </p>
+              <p v-else-if="item.tipo_item === 'producto_unico'" class="text-xs text-emerald-600 mt-1 flex items-center gap-1">
+                <!-- Que no vaya al taller es lo que hay que ver de un vistazo:
+                     si no, se pregunta por él en producción y no está. -->
+                <SparklesIcon class="w-3.5 h-3.5" /> Mueble único — ya hecho, no pasa por el taller
+              </p>
+              <p v-else-if="item.tipo_item === 'diseno_especial'" class="text-xs text-indigo-600 mt-1 flex items-center gap-1">
+                <SwatchIcon class="w-3.5 h-3.5" /> Diseño especial
+              </p>
+              <p v-else-if="item.tipo_item === 'fabricar'" class="text-xs text-amber-600 mt-1 flex items-center gap-1">
+                <WrenchScrewdriverIcon class="w-3.5 h-3.5" /> Para fabricar
+              </p>
+              <!-- Es de inventario Y está en el taller: las dos cosas hay que
+                   verlas, o alguien lo busca en la tienda y no está. -->
+              <p v-else-if="item.tipo_item === 'retapizar'" class="text-xs text-orange-600 mt-1 flex items-center gap-1">
+                <WrenchScrewdriverIcon class="w-3.5 h-3.5" /> {{ item.trabajo_fabrica_label || 'Cambio de tela' }} — mueble de la tienda, en la fábrica
+              </p>
+              <div
+                v-if="specsResumen(item).length"
+                :class="['mt-1 rounded-lg px-2 py-1.5 text-xs text-gray-600 space-y-0.5', item.es_personalizado ? 'bg-purple-50' : 'bg-gray-50']"
+              >
+                <p v-for="(s, si) in specsResumen(item)" :key="si" class="whitespace-pre-wrap">
+                  <span class="text-gray-400">{{ s.label }}:</span> {{ s.value }}
+                </p>
+              </div>
+              <div v-if="item.boceto_url || item.boceto_fotos?.length" class="mt-2 space-y-1.5">
+                <p class="text-xs text-gray-400">Boceto / Fotos</p>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <div
+                    v-for="(url, fi) in (item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url])"
+                    :key="fi"
+                    class="relative aspect-square"
+                  >
+                    <img
+                      :src="miniatura(url)"
+                      :alt="`Boceto ${fi + 1}`"
+                      class="w-full h-full rounded-lg border border-purple-200 object-cover bg-white cursor-pointer"
+                      @click="abrirFoto(item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url], { indice: fi, nombre: 'Boceto' })"
+                    />
+                    <button
+                      @click.stop="descargarBoceto(url)"
+                      class="absolute bottom-1 right-1 bg-white rounded-md p-0.5 shadow text-blue-500 hover:text-blue-700"
+                      title="Descargar"
+                    ><ArrowDownTrayIcon class="w-3.5 h-3.5" /></button>
+                  </div>
+                </div>
+              </div>
+              <p v-if="item.fecha_entrega_prom" class="text-xs text-gray-500 mt-0.5">
+                Entrega estimada: {{ formatFecha(item.fecha_entrega_prom) }}
+                <span
+                  v-if="orden.fecha_sugerida_vendedor && String(item.fecha_entrega_prom).substring(0,10) !== String(orden.fecha_sugerida_vendedor).substring(0,10)"
+                  class="text-amber-600"
+                >· se le prometió el {{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>
+              </p>
+            </div>
+            <div class="text-right ml-3">
+              <!-- Con descuento propio: el precio de antes tachado y cuánto se
+                   le rebajó (antes solo se veía el descuento al total). -->
+              <p v-if="descuentoDelItem(item)" class="text-xs text-gray-400 line-through">
+                <MoneyDisplay :amount="descuentoDelItem(item).antes" />
+              </p>
+              <p class="text-xs text-gray-500"><MoneyDisplay :amount="item.precio_unitario" /></p>
+              <p class="text-sm font-semibold text-gray-700"><MoneyDisplay :amount="item.cantidad * item.precio_unitario" /></p>
+              <p v-if="descuentoDelItem(item)" class="text-xs text-green-600 mt-0.5">
+                Desc. − <MoneyDisplay :amount="descuentoDelItem(item).total" />
+                <span class="text-gray-400">({{ formatPct(descuentoDelItem(item).pct) }}%)</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Info general -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-2 text-sm">
+        <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información general</p>
 
         <div class="flex justify-between items-center">
           <span class="text-gray-500">Número</span>
@@ -2808,418 +3193,6 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
       </div>
 
-      <!-- Fotos del comprobante: una o varias -->
-      <div v-if="fotosComprobante.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
-        <div class="flex items-center justify-between mb-2">
-          <p class="text-xs font-semibold text-gray-500 uppercase">
-            Comprobante{{ fotosComprobante.length > 1 ? `s (${fotosComprobante.length})` : '' }}
-          </p>
-          <a
-            v-if="fotosComprobante.length === 1"
-            :href="fotosComprobante[0]"
-            target="_blank"
-            rel="noopener"
-            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-          >
-            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
-            Abrir
-          </a>
-        </div>
-        <!-- Un comprobante en PDF no se pinta: tarjeta que lo abre en otra pestaña. -->
-        <template v-if="fotosComprobante.length === 1">
-          <TarjetaPdf v-if="esUrlDePdf(fotosComprobante[0])" :href="fotosComprobante[0]" nombre="Comprobante" />
-          <img
-            v-else
-            :src="cloudinaryOpt(fotosComprobante[0], 800)"
-            alt="Comprobante"
-            class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
-            @click="abrirFoto(fotosComprobante[0])"
-          />
-        </template>
-        <div v-else class="grid grid-cols-2 gap-2">
-          <template v-for="(url, i) in fotosComprobante" :key="url">
-            <TarjetaPdf v-if="esUrlDePdf(url)" :href="url" :nombre="`Comprobante ${i + 1}`" compacta class="!h-40" />
-            <img
-              v-else
-              :src="cloudinaryOpt(url, 600)"
-              :alt="`Comprobante ${i + 1}`"
-              class="w-full h-40 rounded-lg border border-gray-200 object-cover cursor-pointer"
-              @click="abrirFoto(url)"
-            />
-          </template>
-        </div>
-      </div>
-
-      <!-- Anexo de garantías firmado en el sistema -->
-      <div v-if="orden.anexo_garantia" class="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <p class="text-xs font-semibold text-gray-500 uppercase">Anexo de garantías</p>
-            <span class="text-xs bg-green-100 text-green-700 font-semibold px-2 py-0.5 rounded-full">✓ Firmado</span>
-          </div>
-          <p class="text-xs text-gray-500 mt-0.5 truncate">
-            {{ orden.anexo_garantia.nombre_firmante }}
-            · {{ orden.anexo_garantia.modo === 'remoto' ? 'desde su teléfono' : 'en la tienda' }}
-            · {{ formatDateTime(orden.anexo_garantia.firmado_at) }}
-          </p>
-        </div>
-        <div class="flex-shrink-0 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            @click="verAnexoGarantia"
-            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-          >
-            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
-            Ver PDF
-          </button>
-          <!-- Como imagen, para mandarla por WhatsApp o guardarla en el celular. -->
-          <button
-            type="button"
-            @click="anexoComoImagen"
-            :disabled="anexoImagenCargando"
-            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium disabled:opacity-50"
-          >
-            <PhotoIcon class="w-3.5 h-3.5" />
-            {{ anexoImagenCargando ? 'Preparando…' : 'Imagen' }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Declaración de diseños especiales: la ficha de cada mueble fuera
-           del catálogo y si el cliente ya la aprobó y firmó. -->
-      <DeclaracionOrden :orden="orden" :puede-editar="puedeEditar" @cambio="cargarOrden" />
-
-      <!-- Foto del anexo firmado -->
-      <div v-if="orden.anexo_foto_url" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
-        <div class="flex items-center justify-between mb-2">
-          <div class="flex items-center gap-1.5">
-            <p class="text-xs font-semibold text-gray-500 uppercase">Anexo firmado</p>
-            <span class="text-xs bg-green-100 text-green-700 font-semibold px-2 py-0.5 rounded-full">✓ Firmado</span>
-          </div>
-          <a
-            :href="orden.anexo_foto_url"
-            target="_blank"
-            rel="noopener"
-            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-          >
-            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
-            Abrir
-          </a>
-        </div>
-        <TarjetaPdf v-if="esUrlDePdf(orden.anexo_foto_url)" :href="orden.anexo_foto_url" nombre="Anexo firmado" />
-        <img
-          v-else
-          :src="cloudinaryOpt(orden.anexo_foto_url, 800)"
-          alt="Anexo firmado"
-          class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
-          @click="abrirFoto(orden.anexo_foto_url)"
-        />
-      </div>
-
-      <!-- Progreso de pago -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Pago</p>
-        <!-- Lo que se rebajó producto por producto (ya está en el precio de
-             cada uno; aquí se suma para verlo junto a los demás descuentos). -->
-        <div v-if="descuentoEnProductos > 0" class="flex justify-between text-sm">
-          <span class="text-gray-500">Descuento en productos</span>
-          <span class="font-medium text-green-600">− <MoneyDisplay :amount="descuentoEnProductos" /></span>
-        </div>
-        <div v-if="Number(orden.descuento_total) > 0" class="flex justify-between text-sm">
-          <span class="text-gray-500">
-            Descuento al total
-            <span class="text-gray-400">({{ formatPct(pctDeMonto(orden.descuento_total, subtotalBruto)) }}%)</span>
-          </span>
-          <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_total" /></span>
-        </div>
-        <div
-          v-if="Number(orden.descuento_condicionado) > 0 && !orden.descuento_condicionado_revertido_at"
-          class="flex justify-between text-sm"
-        >
-          <span class="text-gray-500">
-            Descuento por efectivo/transferencia
-            <span class="text-gray-400">({{ formatPct(pctDeMonto(orden.descuento_condicionado, subtotalBruto)) }}%)</span>
-          </span>
-          <span class="font-medium text-green-600">− <MoneyDisplay :amount="orden.descuento_condicionado" /></span>
-        </div>
-        <!-- El flete (usuario, 2026-12-04): se cobra entero, sin descuentos. -->
-        <div v-if="Number(orden.costo_envio) > 0" class="flex justify-between text-sm">
-          <span class="text-gray-500">Flete (costo de envío)</span>
-          <span class="font-medium text-gray-700">+ <MoneyDisplay :amount="orden.costo_envio" /></span>
-        </div>
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-500">Total</span>
-          <MoneyDisplay :amount="orden.valor_total" bold />
-        </div>
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-500">Pagado</span>
-          <span class="font-medium text-green-600"><MoneyDisplay :amount="orden.total_pagado" /></span>
-        </div>
-        <!-- Tras devolver algo para cambiarlo, el cliente puede quedar con
-             plata a favor. "Saldo: -$800.000" se lee como una deuda al revés;
-             lo que pasa es que ya tiene pagado de más.
-             En una cancelada no hay saldo que cobrar: "Saldo $2.000.000" se
-             leía como una deuda del cliente (#4441). Lo que hay es lo pagado,
-             que se le devuelve (cuadro de abajo). -->
-        <div v-if="orden.estado !== 'cancelado'" class="flex justify-between text-sm">
-          <span class="text-gray-500">{{ Number(orden.saldo_pendiente) < 0 ? 'A favor del cliente' : 'Saldo' }}</span>
-          <span
-            class="font-bold"
-            :class="Number(orden.saldo_pendiente) < 0 ? 'text-blue-600' : 'text-red-600'"
-          >
-            <MoneyDisplay :amount="Math.abs(Number(orden.saldo_pendiente) || 0)" />
-          </span>
-        </div>
-        <p v-if="Number(orden.saldo_pendiente) < 0 && orden.estado !== 'cancelado'" class="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1.5">
-          Ya pagó de más por lo que devolvió. Ese valor se le descuenta de lo que agregue, o se le devuelve.
-        </p>
-        <!-- La plata que tiene a favor (en una cancelada, todo lo pagado):
-             devolvérsela queda como pago negativo y cuadra la caja. -->
-        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex flex-wrap items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
-          <span class="text-xs text-gray-600">
-            {{ orden.estado === 'cancelado' ? 'Orden cancelada: el cliente tiene' : 'Tiene a favor' }}
-            <strong class="text-blue-700"><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong>
-          </span>
-          <div v-if="auth.isSupervisor" class="flex gap-1.5 ml-auto">
-            <button @click="abrirPasarSaldo"
-              class="bg-white border border-blue-200 text-blue-700 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-50">
-              Pasar a otra orden
-            </button>
-            <button @click="abrirDevolverPlata"
-              class="bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
-              Devolver plata
-            </button>
-          </div>
-        </div>
-        <!-- Barra progreso (en una cancelada no hay nada que completar) -->
-        <template v-if="orden.estado !== 'cancelado'">
-          <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
-            <div
-              class="h-full rounded-full transition-all duration-500"
-              :class="porcentajePagado >= 100 ? 'bg-green-500' : 'bg-blue-500'"
-              :style="{ width: porcentajePagado + '%' }"
-            />
-          </div>
-          <p class="text-xs text-gray-400 text-right">{{ porcentajePagado }}% pagado</p>
-        </template>
-
-        <!-- Descuento que depende del medio de pago -->
-        <div
-          v-if="Number(orden.descuento_condicionado) > 0 && !orden.descuento_condicionado_revertido_at"
-          class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
-        >
-          <p class="text-xs font-semibold text-amber-900">
-            Incluye {{ formatPct(orden.descuento_condicionado_pct) }}% de descuento por pago en efectivo o transferencia
-          </p>
-          <p class="text-xs text-amber-700 mt-0.5">
-            Si el cliente paga cualquier parte con tarjeta se pierden
-            <strong><MoneyDisplay :amount="orden.descuento_condicionado" /></strong>
-            y el total sube. El sistema avisa al momento de cobrar.
-          </p>
-        </div>
-
-        <div
-          v-else-if="orden.descuento_condicionado_revertido_at"
-          class="bg-gray-100 border border-gray-200 rounded-lg px-3 py-2"
-        >
-          <p class="text-xs text-gray-600">
-            El descuento por pago en efectivo se perdió al cobrar con otro medio de pago.
-            El total ya está actualizado.
-          </p>
-        </div>
-      </div>
-
-      <!-- Ítems -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Ítems ({{ itemsCambiables.length }})</p>
-        <div
-          v-for="(item, idx) in orden.items"
-          :key="idx"
-          :class="['border-b border-gray-100 last:border-0 pb-3 last:pb-0',
-                   item.devuelto_en ? 'opacity-60' : '']"
-        >
-          <!-- Devuelto para cambio: se queda a la vista porque es parte de lo
-               que paso con esta orden, pero ya no se cobra ni se entrega. -->
-          <div v-if="item.devuelto_en" class="mb-1.5 flex items-start gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-            <span class="text-xs">{{ item.cantidad_cancelada > 0 ? '✕' : '🔁' }}</span>
-            <p class="text-[11px] text-amber-900 leading-snug">
-              <!-- Cancelado en Producción porque el cliente ya no lo quiere
-                   (2026-11-17): se descancela desde Producción. -->
-              <span class="font-semibold">{{ item.cantidad_cancelada > 0 ? 'Cancelado' : 'Devuelto' }} el {{ formatFecha(item.devuelto_en) }}</span>
-              — ya no se cobra.
-              <span v-if="item.cantidad_cancelada > 0" class="block text-amber-700">El cliente ya no lo quiere. Si cambia de opinión, se descancela en Producción.</span>
-              <span v-else-if="item.motivo_devolucion" class="block text-amber-700">{{ item.motivo_devolucion }}</span>
-            </p>
-          </div>
-          <div class="flex justify-between items-start gap-3">
-            <!-- Foto del producto -->
-            <img
-              v-if="item.producto?.foto_url"
-              :src="cloudinaryOpt(item.producto.foto_url, 200)"
-              :alt="item.producto?.nombre ?? 'Producto'"
-              class="w-16 h-16 rounded-lg object-cover flex-shrink-0 border border-gray-100 cursor-pointer"
-              @click="abrirFoto([item.producto.foto_url, item.producto.foto_url_2], { nombre: item.producto.nombre })"
-            />
-            <div class="flex-1 min-w-0">
-              <p class="font-medium text-sm text-gray-800">{{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}</p>
-              <!-- La variante, pegada al nombre y en rojo: del mismo mueble hay
-                   varias telas y el nombre solo no alcanza para saber cuál sacar. -->
-              <p v-if="item.variante_texto" class="text-sm font-bold text-red-600 leading-tight">
-                {{ textoVariante(item) }}
-              </p>
-              <!-- Se vendió la medida sin tela: no se despacha hasta escogerla
-                   (si "tela por definir" está prendido en Gestión → Ajustes). -->
-              <div v-if="item.tela_por_definir && pideTela" class="flex flex-wrap items-center gap-1.5 mt-1">
-                <span class="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">
-                  Tela por definir · no se despacha sin ella
-                </span>
-                <button
-                  v-if="puedeEditar"
-                  type="button"
-                  @click="abrirDefinirTela(item)"
-                  class="inline-flex items-center gap-1 bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg hover:bg-blue-700"
-                >
-                  <SwatchIcon class="w-3.5 h-3.5" />
-                  Definir tela
-                </button>
-              </div>
-              <p class="text-xs text-gray-400">{{ item.producto?.categoria ?? item.categoria_custom ?? 'personalizado' }}</p>
-              <p class="text-xs text-gray-500 mt-0.5">Cantidad: {{ item.cantidad }}</p>
-              <!-- Se vendió con una promoción de la tienda: el precio ya la trae. -->
-              <span
-                v-if="item.promocion"
-                class="inline-block mt-1 mr-1 bg-rose-100 text-rose-700 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-              >🏷️ {{ item.promocion.nombre || 'Promoción' }} {{ textoRebaja(item.promocion) }}</span>
-              <span
-                v-if="entregaDeItem(item)"
-                :class="['inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', entregaDeItem(item).cls]"
-              >{{ entregaDeItem(item).texto }}</span>
-              <!-- Es una acción (reportar), no un estado: si dijera "dañado" a
-                   secas parecería que el mueble ya está roto. -->
-              <!-- Atajo: cambiar o quitar este producto sin abrir toda la
-                   edición. Al vendedor se le pide aprobación. -->
-              <div v-if="puedeCambiarItem(item)" class="flex flex-wrap gap-1.5 mt-1.5">
-                <button
-                  type="button"
-                  @click="atajoProducto = { itemId: item.id, accion: 'cambiar' }"
-                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5 hover:bg-blue-100 transition-colors"
-                >
-                  <ArrowsRightLeftIcon class="w-3 h-3" />
-                  Cambiar
-                </button>
-                <button
-                  v-if="puedeQuitarItem(item)"
-                  type="button"
-                  @click="atajoProducto = { itemId: item.id, accion: 'quitar' }"
-                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5 hover:bg-red-100 transition-colors"
-                >
-                  <TrashIconOutline class="w-3 h-3" />
-                  Quitar
-                </button>
-              </div>
-              <button
-                v-if="puedeDanarse(item)"
-                @click="abrirDano(item)"
-                type="button"
-                class="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-orange-700 hover:border-orange-400 hover:bg-orange-50 transition-colors"
-              >
-                <ExclamationTriangleIcon class="w-3 h-3" />
-                ¿Se dañó? Reportarlo
-              </button>
-              <span
-                v-if="garantiaDeItem(item)"
-                :class="['inline-block mt-1 ml-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border', garantiaDeItem(item).cls]"
-              >{{ garantiaDeItem(item).texto }}</span>
-              <!-- Ya lo tiene el cliente y se dañó después: eso es garantía,
-                   no un daño antes de entregar. -->
-              <button
-                v-if="puedeGarantia(item)"
-                @click="garantiaItem = item"
-                type="button"
-                class="inline-flex items-center gap-1 mt-1.5 ml-1 text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-blue-700 hover:border-blue-400 transition-colors"
-              >
-                <ShieldCheckIcon class="w-3 h-3" />
-                Garantía
-              </button>
-              <p v-if="origenInventario(item)" class="text-xs text-emerald-600 mt-1 flex items-center gap-1">
-                <BuildingOffice2Icon class="w-3.5 h-3.5" /> Inventario {{ origenInventario(item) }}
-              </p>
-              <p v-if="item.tipo_item === 'personalizado'" class="text-xs text-purple-600 mt-1 flex items-center gap-1">
-                <SparklesIcon class="w-3.5 h-3.5" /> Personalizado
-              </p>
-              <p v-else-if="item.tipo_item === 'producto_unico'" class="text-xs text-emerald-600 mt-1 flex items-center gap-1">
-                <!-- Que no vaya al taller es lo que hay que ver de un vistazo:
-                     si no, se pregunta por él en producción y no está. -->
-                <SparklesIcon class="w-3.5 h-3.5" /> Mueble único — ya hecho, no pasa por el taller
-              </p>
-              <p v-else-if="item.tipo_item === 'diseno_especial'" class="text-xs text-indigo-600 mt-1 flex items-center gap-1">
-                <SwatchIcon class="w-3.5 h-3.5" /> Diseño especial
-              </p>
-              <p v-else-if="item.tipo_item === 'fabricar'" class="text-xs text-amber-600 mt-1 flex items-center gap-1">
-                <WrenchScrewdriverIcon class="w-3.5 h-3.5" /> Para fabricar
-              </p>
-              <!-- Es de inventario Y está en el taller: las dos cosas hay que
-                   verlas, o alguien lo busca en la tienda y no está. -->
-              <p v-else-if="item.tipo_item === 'retapizar'" class="text-xs text-orange-600 mt-1 flex items-center gap-1">
-                <WrenchScrewdriverIcon class="w-3.5 h-3.5" /> {{ item.trabajo_fabrica_label || 'Cambio de tela' }} — mueble de la tienda, en la fábrica
-              </p>
-              <div
-                v-if="specsResumen(item).length"
-                :class="['mt-1 rounded-lg px-2 py-1.5 text-xs text-gray-600 space-y-0.5', item.es_personalizado ? 'bg-purple-50' : 'bg-gray-50']"
-              >
-                <p v-for="(s, si) in specsResumen(item)" :key="si" class="whitespace-pre-wrap">
-                  <span class="text-gray-400">{{ s.label }}:</span> {{ s.value }}
-                </p>
-              </div>
-              <div v-if="item.boceto_url || item.boceto_fotos?.length" class="mt-2 space-y-1.5">
-                <p class="text-xs text-gray-400">Boceto / Fotos</p>
-                <div class="grid grid-cols-3 gap-1.5">
-                  <div
-                    v-for="(url, fi) in (item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url])"
-                    :key="fi"
-                    class="relative aspect-square"
-                  >
-                    <img
-                      :src="miniatura(url)"
-                      :alt="`Boceto ${fi + 1}`"
-                      class="w-full h-full rounded-lg border border-purple-200 object-cover bg-white cursor-pointer"
-                      @click="abrirFoto(item.boceto_fotos?.length ? item.boceto_fotos : [item.boceto_url], { indice: fi, nombre: 'Boceto' })"
-                    />
-                    <button
-                      @click.stop="descargarBoceto(url)"
-                      class="absolute bottom-1 right-1 bg-white rounded-md p-0.5 shadow text-blue-500 hover:text-blue-700"
-                      title="Descargar"
-                    ><ArrowDownTrayIcon class="w-3.5 h-3.5" /></button>
-                  </div>
-                </div>
-              </div>
-              <p v-if="item.fecha_entrega_prom" class="text-xs text-gray-500 mt-0.5">
-                Entrega estimada: {{ formatFecha(item.fecha_entrega_prom) }}
-                <span
-                  v-if="orden.fecha_sugerida_vendedor && String(item.fecha_entrega_prom).substring(0,10) !== String(orden.fecha_sugerida_vendedor).substring(0,10)"
-                  class="text-amber-600"
-                >· se le prometió el {{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>
-              </p>
-            </div>
-            <div class="text-right ml-3">
-              <!-- Con descuento propio: el precio de antes tachado y cuánto se
-                   le rebajó (antes solo se veía el descuento al total). -->
-              <p v-if="descuentoDelItem(item)" class="text-xs text-gray-400 line-through">
-                <MoneyDisplay :amount="descuentoDelItem(item).antes" />
-              </p>
-              <p class="text-xs text-gray-500"><MoneyDisplay :amount="item.precio_unitario" /></p>
-              <p class="text-sm font-semibold text-gray-700"><MoneyDisplay :amount="item.cantidad * item.precio_unitario" /></p>
-              <p v-if="descuentoDelItem(item)" class="text-xs text-green-600 mt-0.5">
-                Desc. − <MoneyDisplay :amount="descuentoDelItem(item).total" />
-                <span class="text-gray-400">({{ formatPct(descuentoDelItem(item).pct) }}%)</span>
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      </div>
-      <div class="columna">
       <!-- Trazabilidad de producción (solo supervisor) -->
       <div v-if="auth.isSupervisor && itemsConProduccion.length > 0" class="bg-white rounded-xl shadow-sm p-4 space-y-4">
         <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
@@ -3324,6 +3297,604 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </span>
           </div>
         </div>
+      </div>
+
+      <!-- Compartir cotización -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Compartir cotización</p>
+
+        <!-- Aviso informativo: fechas pendientes (ya no bloquea el envío) -->
+        <div
+          v-if="!todasFechasAsignadas && orden.estado !== 'pendiente_cotizacion'"
+          class="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5"
+        >
+          <CalendarIcon class="w-4 h-4 mt-0.5 text-amber-500 flex-shrink-0" />
+          <p class="text-xs text-amber-700 leading-snug">
+            {{ orden.es_separado ? 'Esta orden es un separado: todavía no tiene fecha de entrega.' : 'Esta orden quedó sin fecha de entrega — se creó sin fecha prometida al cliente.' }}
+            Puedes enviar la cotización igual; el PDF mostrará las fechas pendientes.
+          </p>
+        </div>
+
+        <template v-if="!['pendiente_cotizacion', 'borrador'].includes(orden.estado)">
+          <!-- Con el anexo firmado en el sistema: qué se manda (correo y WhatsApp). -->
+          <div v-if="puedeMandarAnexo" class="space-y-1.5">
+            <p class="text-xs text-gray-500">Qué mandarle al cliente</p>
+            <div class="flex bg-gray-100 rounded-xl p-1" role="tablist">
+              <button
+                v-for="op in OPCIONES_CORREO"
+                :key="op.valor"
+                type="button"
+                role="tab"
+                :aria-selected="documentosCorreo === op.valor"
+                @click="documentosCorreo = op.valor"
+                :class="[
+                  'flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors',
+                  documentosCorreo === op.valor ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700',
+                ]"
+              >
+                {{ op.texto }}
+              </button>
+            </div>
+            <p class="text-xs text-gray-400">
+              {{ documentosCorreo === 'orden'
+                ? 'Solo el PDF de la orden.'
+                : documentosCorreo === 'anexo'
+                  ? 'Solo el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' y la declaración de diseños especiales.' : '.')
+                  : 'La orden y el anexo firmado juntos' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
+              <template v-if="documentosCorreo !== 'orden'">Por WhatsApp el anexo va como enlace para descargarlo.</template>
+            </p>
+          </div>
+
+          <div class="flex gap-2">
+            <!-- WhatsApp -->
+            <button
+              v-if="orden.cliente?.telefono"
+              @click="abrirWhatsApp"
+              class="flex-1 flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors"
+            >
+              <ChatBubbleLeftEllipsisIcon class="w-4 h-4" />
+              WhatsApp
+            </button>
+
+            <!-- Email -->
+            <button
+              v-if="orden.cliente?.email"
+              @click="enviarEmail()"
+              :disabled="enviandoEmail"
+              class="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors"
+            >
+              <EnvelopeIcon class="w-4 h-4" />
+              {{ enviandoEmail ? 'Enviando...' : 'Enviar email' }}
+            </button>
+
+            <!-- Si no hay email registrado: opción de ingresar uno -->
+            <button
+              v-else
+              @click="mostrarEmailManual = !mostrarEmailManual"
+              class="flex-1 flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg py-2.5 text-sm font-semibold transition-colors"
+            >
+              <EnvelopeIcon class="w-4 h-4" />
+              Email manual
+            </button>
+          </div>
+
+          <!-- Email manual (si el cliente no tiene email guardado) -->
+          <div v-if="mostrarEmailManual" class="flex gap-2">
+            <input
+              v-model="emailManual"
+              type="email"
+              placeholder="correo@ejemplo.com"
+              class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              @click="enviarEmail(emailManual)"
+              :disabled="enviandoEmail || !emailManual"
+              class="bg-blue-600 text-white px-4 rounded-lg text-sm font-semibold disabled:opacity-50 hover:bg-blue-700 transition-colors"
+            >
+              {{ enviandoEmail ? '...' : 'Enviar' }}
+            </button>
+          </div>
+
+          <!-- Sin teléfono ni email -->
+          <p
+            v-if="!orden.cliente?.telefono && !orden.cliente?.email"
+            class="text-xs text-gray-400 text-center py-1"
+          >
+            El cliente no tiene teléfono ni email registrado.
+          </p>
+        </template>
+      </div>
+      </div>
+
+      <div class="columna">
+      <!-- "Lo recoge en la tienda": el camión no la lleva; se entrega desde aquí. -->
+      <div v-if="orden.recoge_en_tienda && ESTADOS_ENTREGABLES.includes(orden.estado)"
+        class="bg-white border border-blue-200 rounded-xl px-4 py-3 space-y-2">
+        <div class="flex items-start gap-3">
+          <span class="text-lg leading-none mt-0.5">🏬</span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-blue-800">El cliente lo recoge en la tienda</p>
+            <p class="text-xs text-gray-500 mt-0.5">
+              No va en el camión. Cuando llegue, entrégalo con "Entregar ahora": foto, acta y, en la última entrega, el saldo.
+            </p>
+          </div>
+        </div>
+        <button
+          v-if="orden.puede_editar"
+          @click="cambiarRecogeEnTienda(false)"
+          :disabled="cambiandoRecoge"
+          class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50 disabled:opacity-50"
+        >{{ cambiandoRecoge ? '…' : 'Ya no: que lo lleve el camión' }}</button>
+      </div>
+
+      <div v-else-if="puedeOfrecerRecoger"
+        class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-gray-800">¿El cliente lo recoge en la tienda?</p>
+          <p class="text-[11px] text-gray-500">Sale de la cola del camión y lo entregas aquí cuando llegue.</p>
+        </div>
+        <button
+          @click="cambiarRecogeEnTienda(true)"
+          :disabled="cambiandoRecoge"
+          class="shrink-0 text-xs font-semibold text-blue-700 bg-white border border-blue-300 rounded-lg px-3 py-2 hover:bg-blue-50 disabled:opacity-50"
+        >{{ cambiandoRecoge ? '…' : 'Lo recoge' }}</button>
+      </div>
+
+      <!-- Entrega: directa (vendedor/supervisor) o en cola para el conductor -->
+      <div v-if="orden.estado === 'listo_entrega' || miEntregaDirectaPendiente || puedeEntregarDirecto || puedeMarcarLista || despachoActivo" class="space-y-2">
+        <!-- La hoja de entrega para imprimir: la que se lleva el conductor o el
+             asesor, con lo que va y lo que se cobra. -->
+        <button
+          v-if="orden.estado === 'listo_entrega' || puedeEntregarDirecto || miEntregaDirectaPendiente || despachoActivo"
+          @click="descargarHojaEntrega"
+          :disabled="descargandoHojaEntrega"
+          class="w-full flex items-center justify-center gap-2 border border-gray-300 bg-white text-gray-700 rounded-xl py-2.5 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
+        >
+          <IconoS v-if="descargandoHojaEntrega" class="w-4 h-4" />
+          <DocumentIcon v-else class="w-4 h-4" />
+          {{ descargandoHojaEntrega ? 'Generando...' : 'Imprimir orden de entrega' }}
+        </button>
+        <!-- Entrega directa: continuar la que ya empecé -->
+        <div v-if="miEntregaDirectaPendiente" class="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 space-y-2">
+          <div class="flex items-start gap-3">
+            <TruckIcon class="w-5 h-5 mt-0.5 text-blue-600 flex-shrink-0" />
+            <div>
+              <p class="text-sm font-semibold text-blue-800">Entrega en curso</p>
+              <p class="text-xs text-blue-600 mt-0.5">Empezaste una entrega directa de esta orden. Continúa para registrar el pago, las fotos y el acta.</p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button
+              @click="continuarEntregaDirecta"
+              class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-blue-700 transition-colors"
+            >Continuar entrega</button>
+            <button
+              @click="cancelarMiEntregaDirecta"
+              class="rounded-lg border border-gray-300 text-gray-600 px-3 py-2 text-sm font-medium hover:bg-gray-50 transition-colors"
+            >Cancelar</button>
+          </div>
+        </div>
+
+        <!-- Ya llegó todo del almacén: darla por lista para que se pueda
+             entregar completa (lo fabricado sin marcar en el taller incluido). -->
+        <div v-if="puedeMarcarLista && orden.estado !== 'listo_entrega'" class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-gray-800">¿Ya llegó todo a la tienda?</p>
+            <p class="text-[11px] text-gray-500">Márcala lista para entregar y podrás entregarla completa.</p>
+          </div>
+          <button
+            @click="marcarListaParaEntrega"
+            :disabled="marcandoLista"
+            class="shrink-0 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 hover:bg-emerald-100 disabled:opacity-50"
+          >{{ marcandoLista ? '…' : 'Lista para entregar' }}</button>
+        </div>
+
+        <!-- Entrega directa: empezarla -->
+        <div v-if="!miEntregaDirectaPendiente && puedeEntregarDirecto" class="bg-green-50 border border-green-200 rounded-xl px-4 py-3 space-y-2">
+          <div class="flex items-start gap-3">
+            <TruckIcon class="w-5 h-5 mt-0.5 text-green-600 flex-shrink-0" />
+            <div>
+              <p class="text-sm font-semibold text-green-800">
+                {{ orden.entrega?.parcial ? 'Falta por entregar' : (orden.estado === 'listo_entrega' ? 'Lista para entregar' : 'Hay productos para entregar') }}
+              </p>
+              <p class="text-xs text-green-700 mt-0.5">
+                <template v-if="orden.estado !== 'listo_entrega'">
+                  Lo de catálogo ya se puede entregar aunque el resto siga en el taller.
+                </template>
+                Puedes entregarla tú mismo: eliges qué va hoy, se pide la foto del producto, el acta de quien recibe y — solo en la última entrega — el saldo.
+              </p>
+            </div>
+          </div>
+          <button
+            @click="abrirEntregaDirecta"
+            :disabled="abriendoEntrega"
+            class="w-full bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition-colors"
+          >{{ abriendoEntrega ? 'Abriendo...' : 'Entregar ahora' }}</button>
+        </div>
+
+        <!-- Sin entrega directa: espera al conductor -->
+        <div v-if="!miEntregaDirectaPendiente && !puedeEntregarDirecto && orden.estado === 'listo_entrega' && (!orden.recoge_en_tienda || avisoDespacho)" class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3">
+          <TruckIcon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold text-purple-800">
+              {{ avisoDespacho ? avisoDespacho.titulo : 'Orden en cola de despacho' }}
+            </p>
+            <p class="text-xs text-purple-600 mt-0.5">
+              {{ avisoDespacho
+                ? avisoDespacho.texto
+                : 'Esta orden está lista para entregar. El supervisor debe asignarla a un conductor desde el módulo de Despacho.' }}
+            </p>
+            <button
+              v-if="avisoDespacho?.puedeCancelar"
+              @click="cancelarMiEntregaDirecta"
+              class="mt-2 text-xs font-semibold text-purple-700 bg-white border border-purple-300 rounded-lg px-3 py-1.5 hover:bg-purple-100"
+            >Cancelar esa entrega</button>
+          </div>
+        </div>
+
+        <!-- Desmarcarla: el cliente cambió de opinión con el mueble ya
+             apartado y listo, y la orden hay que poder editarla otra vez.
+             Solo mientras nadie la esté despachando. -->
+        <div
+          v-if="orden.estado === 'listo_entrega' && auth.isSupervisor && !despachoActivo && !miEntregaDirectaPendiente"
+          class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-gray-800">¿Ya no va a salir así?</p>
+            <p class="text-[11px] text-gray-500">Devuélvela a espera para poder cambiarle productos. Lo apartado se suelta al quitarlo de la orden.</p>
+          </div>
+          <button
+            @click="devolverAEspera"
+            :disabled="devolviendoAEspera"
+            class="shrink-0 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 hover:bg-amber-100 disabled:opacity-50"
+          >{{ devolviendoAEspera ? '…' : 'Devolver a espera' }}</button>
+        </div>
+      </div>
+
+      <div
+        v-if="orden.estado === 'en_camino'"
+        class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3"
+      >
+        <TruckIcon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
+        <div>
+          <p class="text-sm font-semibold text-purple-800">Orden en ruta de despacho</p>
+          <p class="text-xs text-purple-600 mt-0.5">Esta orden fue asignada a un conductor para entrega. El estado se actualizará cuando el conductor la marque como entregada.</p>
+        </div>
+      </div>
+
+      <!-- Acciones -->
+      <div v-if="puedeCambiarEstado || puedePedirCancelar || (tienePersonalizados && !['entregado','cancelado'].includes(orden.estado))" class="space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Acciones</p>
+
+
+        <!-- Aviso: estado controlado por Producción -->
+        <div
+          v-if="tienePersonalizados && !['entregado','cancelado'].includes(orden.estado)"
+          class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3"
+        >
+          <BuildingOffice2Icon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
+          <div>
+            <p class="text-sm font-semibold text-purple-800">Avance gestionado desde Producción</p>
+            <p class="text-xs text-purple-600 mt-0.5">Esta orden tiene ítems personalizados: el estado se actualiza solo con el avance del taller. Desde aquí solo se puede <strong>cancelar</strong> la orden (se cancela también lo que tenga en producción).</p>
+          </div>
+        </div>
+
+
+        <!-- Cambiar estado -->
+        <div v-if="puedeCambiarEstado" class="space-y-2">
+          <div class="flex gap-2">
+            <select
+              v-model="nuevoEstado"
+              class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Cambiar estado...</option>
+              <option v-for="opt in opcionesNuevoEstado" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+            <button
+              @click="cambiarEstado"
+              :disabled="!nuevoEstado || changingEstado"
+              class="bg-gray-800 text-white rounded-lg px-4 py-2 text-sm font-semibold hover:bg-gray-900 disabled:opacity-50 transition-colors"
+            >Aplicar</button>
+          </div>
+        </div>
+
+        <!-- El vendedor que la subió: pide que se cancele -->
+        <div
+          v-if="puedePedirCancelar"
+          class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-gray-800">¿El cliente ya no la quiere?</p>
+            <p class="text-[11px] text-gray-500">Pide que se cancele. Un supervisor lo aprueba y te avisamos.</p>
+          </div>
+          <button
+            @click="pedirCancelar"
+            class="shrink-0 text-xs font-semibold text-red-700 bg-white border border-red-300 rounded-lg px-3 py-2 hover:bg-red-50"
+          >Pedir cancelar</button>
+        </div>
+      </div>
+
+      <!-- La orden quedó sin firma del cliente (venta virtual, o creada
+           esperando precio): se le manda para que la revise y la firme. -->
+      <!-- También si ya tiene firma pero le falta la declaración de diseños
+           especiales (se firmó antes de llenar la ficha, o la ficha cambió). -->
+      <FirmaRemotaOrden
+        v-if="!['cancelado', 'borrador', 'cotizacion'].includes(orden.estado)
+          && (!orden.firma_url || (orden.declaracion?.falta && !orden.declaracion_foto_url && orden.estado !== 'entregado'))"
+        :orden="orden"
+        :puede-editar="puedeEditar"
+        @firmada="cargarOrden"
+      />
+
+      <!-- ── Lo que se devolvió ─────────────────────────────────────────────
+           Queda acá, en la orden, y no en el PDF: esa hoja se la lleva el
+           cliente y es el comprobante de lo que compró, no el expediente de lo
+           que salió mal. -->
+      <div v-if="devoluciones.length" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border border-orange-200">
+        <p class="text-xs font-semibold text-orange-700 uppercase flex items-center gap-1.5">
+          <ArrowUturnLeftIcon class="w-4 h-4" />
+          Devoluciones ({{ devoluciones.length }})
+        </p>
+        <div v-for="d in devoluciones" :key="d.id" class="border-t border-gray-50 pt-3 first:border-0 first:pt-0">
+          <div class="flex items-start gap-3">
+            <a v-if="d.foto_url" :href="d.foto_url" target="_blank" rel="noopener" class="shrink-0">
+              <img :src="d.foto_url" class="w-14 h-14 rounded-lg object-cover border border-gray-100" />
+            </a>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-semibold text-gray-800">
+                <span v-if="d.cantidad > 1" class="text-orange-700">{{ d.cantidad }}× </span>{{ d.producto }}
+              </p>
+              <p class="text-xs text-gray-600 mt-0.5">{{ d.motivo }}</p>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                Devuelto el {{ fmtFechaCorta(d.fecha) }}<span v-if="d.reportado_por"> · lo trajo {{ d.reportado_por }}</span>
+                <span v-if="d.preferencia_cliente"> · el cliente prefiere {{ ({ arreglar: 'que lo arreglen', cambiar_mismo: 'otro igual', cambiar_otro: 'otro producto' })[d.preferencia_cliente] }}</span>
+              </p>
+              <p
+                class="text-[11px] font-medium mt-1"
+                :class="{
+                  'text-orange-700': d.estado === 'pendiente',
+                  'text-blue-700':   d.estado === 'a_produccion',
+                  'text-teal-700':   d.estado === 'cambio_mismo' || d.estado === 'cambio',
+                  'text-red-700':    d.estado === 'reembolsada',
+                }"
+              >
+                <template v-if="d.estado === 'pendiente'">
+                  Esperando que producción decida. Mientras tanto la orden no se puede cerrar ni cambiar.
+                  <!-- Antes no llevaba a ningún lado y la orden parecía sin salida (#1231). -->
+                  <button v-if="auth.gestionaProduccion" type="button" @click="router.push({ name: 'produccion' })"
+                    class="block mt-1 text-blue-600 font-semibold">Resolver en Producción →</button>
+                  <span v-else class="block mt-0.5 text-gray-500 font-normal">La resuelve quien gestiona Producción.</span>
+                </template>
+                <template v-else-if="d.estado === 'reentrega'">
+                  Se le vuelve a llevar<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else-if="d.estado === 'quitada'">
+                  Se quitó de la orden: el cliente se queda sin eso<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else-if="d.estado === 'a_produccion'">
+                  Volvió al taller para arreglo<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else-if="d.estado === 'cambio_mismo'">
+                  Se cambió por otra unidad igual<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else-if="d.estado === 'cambio'">
+                  Se cambia por otro producto<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+                <template v-else>
+                  Se canceló y se devolvieron ${{ Math.round(d.monto_devuelto ?? 0).toLocaleString('es-CO') }}<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
+                </template>
+              </p>
+              <p v-if="d.notas_decision" class="text-[11px] text-gray-500 italic mt-0.5">{{ d.notas_decision }}</p>
+              <!-- Cambio de producto: el mueble que falta traer de la casa, o
+                   a dónde llegó. La orden ya cambió; esto es solo el mueble. -->
+              <div v-if="d.por_recoger" class="mt-2">
+                <RecogidaAcciones v-if="puedeRecoger" :devolucion="d" @cambio="cargarOrden" />
+                <p v-else class="text-[11px] font-semibold text-amber-700">
+                  Falta recogerlo{{ d.recoger_el ? ` el ${fmtFechaCorta(d.recoger_el)}` : ' con la entrega del nuevo' }}
+                  · {{ d.destino === 'merma' ? 'sale como merma' : `va a ${d.tienda_destino}` }}
+                </p>
+              </div>
+              <p v-else-if="d.destino && d.recibido_at" class="text-[11px] text-gray-500 mt-0.5">
+                {{ d.destino === 'merma' ? 'Salió como merma' : `Llegó a ${d.tienda_destino}` }}
+                el {{ new Date(d.recibido_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) }}<span v-if="d.recibido_por"> — lo recibió {{ d.recibido_por }}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Garantías ───────────────────────────────────────────────────────
+           Lo que se dañó después de entregado, con su historia: qué se
+           reportó, qué se decidió y cómo terminó. -->
+      <div v-if="garantias.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
+        <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
+          <ShieldCheckIcon class="w-4 h-4" />
+          Garantías ({{ garantias.length }})
+        </p>
+        <GarantiaTarjeta v-for="g in garantias" :key="g.id" :garantia="g" @cambio="cargarOrden" />
+      </div>
+
+      <!-- Historial de pagos -->
+      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Historial de pagos ({{ orden.pagos?.length ?? 0 }})</p>
+        <div v-if="orden.pagos?.length === 0" class="text-sm text-gray-400 text-center py-4">
+          No hay pagos registrados.
+        </div>
+        <div
+          v-for="pago in orden.pagos"
+          :key="pago.id"
+          class="border-b border-gray-100 last:border-0 pb-3 last:pb-0"
+        >
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-sm font-medium text-gray-800">
+                {{ etiquetaPago(pago) }}
+              </p>
+              <p class="text-xs text-gray-400 capitalize">
+                {{ pago.metodo }}
+                <span v-if="pago.referencia">{{ pago.metodo ? '· ' : '' }}{{ pago.referencia }}</span>
+                <!-- El reembolso de una garantía no se corrige como un abono -->
+                <button
+                  v-if="puedeCorregirMedio && !['reembolso', 'traslado_saldo'].includes(pago.tipo)"
+                  @click="abrirCorregirMedio(pago)"
+                  class="ml-1.5 text-blue-600 normal-case hover:underline"
+                >corregir</button>
+              </p>
+
+              <!-- Sello del cambio: va pegado al pago, no escondido al final -->
+              <p
+                v-for="c in correccionesDe(pago)"
+                :key="c.que"
+                class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 block w-fit"
+              >
+                {{ c.que === 'monto' ? 'Monto corregido' : 'Corregido' }} de <strong>{{ valorCorregido(c, c.antes) }}</strong> a
+                <strong>{{ valorCorregido(c, c.despues) }}</strong>
+                por {{ c.usuario }} · {{ formatDateTime(c.fecha) }}
+              </p>
+              <p v-if="pago.notas" class="text-xs text-gray-400">{{ pago.notas }}</p>
+              <!-- Miniatura de cada comprobante (pedido del usuario, 2026-11-13:
+                   "solo aparece Ver comprobante y no la fotico"). Toca y abre el
+                   visor con todos; un PDF abre en otra pestaña. -->
+              <div v-if="fotosDePago(pago).length" class="flex flex-wrap gap-1.5 mt-1.5">
+                <template v-for="(url, i) in fotosDePago(pago)" :key="url">
+                  <a
+                    v-if="esUrlDePdf(url)"
+                    :href="url" target="_blank" rel="noopener" data-sin-visor
+                    class="w-14 h-14 rounded-lg border border-gray-200 bg-white flex flex-col items-center justify-center gap-0.5 hover:border-gray-300"
+                    :title="`Comprobante ${i + 1} (PDF)`"
+                  >
+                    <DocumentTextIcon class="w-5 h-5 text-red-600" />
+                    <span class="text-[10px] font-semibold text-red-600">PDF</span>
+                  </a>
+                  <button
+                    v-else type="button"
+                    @click="verComprobantesPago(pago, url)"
+                    class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 border border-gray-200 hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    :aria-label="fotosDePago(pago).length > 1 ? `Ver comprobante ${i + 1}` : 'Ver comprobante'"
+                  >
+                    <img :src="cloudinaryOpt(url, 160)" class="w-full h-full object-cover" alt="" loading="lazy" />
+                  </button>
+                </template>
+              </div>
+            </div>
+            <div class="text-right">
+              <!-- Lo que sale (reembolso, saldo pasado a otra orden) no va en verde. -->
+              <p :class="['text-sm font-semibold', Number(pago.monto) < 0 ? 'text-red-600' : 'text-green-600']"><MoneyDisplay :amount="pago.monto" /></p>
+              <p class="text-xs text-gray-400">{{ formatDateTime(pago.created_at) }}</p>
+            </div>
+          </div>
+
+          <!-- Indicador de facturación: visible para todos -->
+          <div v-if="pago.facturacion_hecha_at" class="mt-2 flex items-center gap-1.5 text-xs text-green-700 bg-green-50 rounded-lg px-2.5 py-1.5 w-fit">
+            <CheckBadgeIcon class="w-3.5 h-3.5" />
+            Facturado · {{ formatDateTime(pago.facturacion_hecha_at) }}
+          </div>
+
+          <!-- Acciones de facturación: solo para el facturador -->
+          <div v-else-if="auth.isFacturador" class="mt-2">
+            <!-- Tomado por mí → marcar hecha -->
+            <button
+              v-if="pago.facturacion_tomada_por?.id === auth.usuario?.id"
+              @click="doMarcarFacturada(pago.id)"
+              :disabled="facturacionLoading[pago.id]"
+              class="flex items-center gap-1.5 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50 rounded-lg px-3 py-1.5 transition-colors"
+            >
+              <CheckBadgeIcon class="w-3.5 h-3.5" />
+              {{ facturacionLoading[pago.id] ? 'Guardando...' : 'Marcar factura hecha' }}
+            </button>
+            <!-- Tomado por otro -->
+            <div v-else-if="pago.facturacion_tomada_por" class="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5 w-fit">
+              <LockClosedIcon class="w-3.5 h-3.5" />
+              Tomado por {{ pago.facturacion_tomada_por.nombre }}
+            </div>
+            <!-- Sin tomar → tomar -->
+            <button
+              v-else
+              @click="doTomarFacturacion(pago.id)"
+              :disabled="facturacionLoading[pago.id]"
+              class="flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg px-3 py-1.5 transition-colors"
+            >
+              {{ facturacionLoading[pago.id] ? 'Procesando...' : 'Tomar facturación' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Fechas de entrega. Entran solas con lo que el vendedor le prometió al
+           cliente; esto es para corregir la que quede mal, no para ponerlas una
+           por una. -->
+      <div v-if="auth.puedeAsignarFechas && orden.estado !== 'pendiente_cotizacion'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">
+          {{ todasFechasAsignadas ? 'Fechas de entrega' : (orden.es_separado ? 'Separado: sin fecha todavía' : 'Falta la fecha de entrega') }}
+        </p>
+
+        <!-- De dónde salió la fecha que está puesta -->
+        <div v-if="orden.fecha_sugerida_vendedor" class="bg-blue-50 border border-blue-200 rounded-lg p-3 space-y-2">
+          <p class="text-xs text-blue-900">
+            <span class="font-semibold">{{ orden.vendedor?.nombre ?? 'El vendedor' }}</span>
+            le prometió al cliente el
+            <span class="font-semibold">{{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>,
+            y esa quedó como fecha de entrega. Cámbiala solo si no se puede cumplir.
+          </p>
+          <button
+            v-if="!fechasIgualesALaPrometida"
+            type="button"
+            @click="usarFechaSugerida"
+            class="w-full text-xs font-semibold py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+          >
+            Volver a la fecha prometida
+          </button>
+        </div>
+
+        <!-- Separado (usuario, 2026-12-11): pagó pero todavía no dice para
+             cuándo. No sale atrasada; cuando el cliente avise, se le pone la
+             fecha aquí y deja de ser separado. -->
+        <div v-else-if="orden.es_separado" class="bg-violet-50 border border-violet-200 rounded-lg p-3">
+          <p class="text-xs text-violet-900">
+            <span class="font-semibold">Es un separado:</span> el cliente pagó pero todavía no dice para cuándo lo quiere.
+            No sale atrasada. Cuando avise, ponle la fecha aquí abajo y deja de ser separado.
+          </p>
+        </div>
+
+        <!-- Sin fecha del vendedor no hay de dónde sacarla: hay que ponerla. -->
+        <div v-else-if="!todasFechasAsignadas" class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+          <p class="text-xs text-amber-900">
+            Esta orden se creó sin fecha prometida al cliente, así que hay que ponerle una.
+          </p>
+        </div>
+
+        <div
+          v-for="item in itemsCambiables"
+          :key="item.id"
+          class="space-y-1"
+        >
+          <label class="text-xs font-medium text-gray-600">{{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}</label>
+          <input
+            v-model="fechasEdicion[item.id]"
+            type="date"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <AvisoDiaCerrado :fecha="fechasEdicion[item.id]" que="La entrega" @usar="f => fechasEdicion[item.id] = f" />
+        </div>
+        <button
+          @click="guardarFechas"
+          :disabled="guardandoFechas"
+          class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+        >
+          {{ guardandoFechas ? 'Guardando...' : (todasFechasAsignadas ? 'Guardar cambios' : 'Guardar fechas') }}
+        </button>
+        <!-- El cliente todavía no sabe para cuándo: quitarle la fecha sin que salga atrasada. -->
+        <button
+          v-if="!orden.es_separado && !['entregado', 'cancelado', 'borrador', 'cotizacion'].includes(orden.estado)"
+          type="button"
+          @click="marcarSeparado"
+          :disabled="guardandoFechas"
+          class="w-full text-xs font-semibold py-2 rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 disabled:opacity-50 transition-colors"
+        >
+          Es un separado: dejarla sin fecha todavía
+        </button>
       </div>
 
       <!-- Entregas realizadas: una por viaje. Se entregan productos, no
@@ -3497,342 +4068,6 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </template>
       </div>
 
-      <!-- ── Lo que se devolvió ─────────────────────────────────────────────
-           Queda acá, en la orden, y no en el PDF: esa hoja se la lleva el
-           cliente y es el comprobante de lo que compró, no el expediente de lo
-           que salió mal. -->
-      <div v-if="devoluciones.length" class="bg-white rounded-xl shadow-sm p-4 space-y-3 border border-orange-200">
-        <p class="text-xs font-semibold text-orange-700 uppercase flex items-center gap-1.5">
-          <ArrowUturnLeftIcon class="w-4 h-4" />
-          Devoluciones ({{ devoluciones.length }})
-        </p>
-        <div v-for="d in devoluciones" :key="d.id" class="border-t border-gray-50 pt-3 first:border-0 first:pt-0">
-          <div class="flex items-start gap-3">
-            <a v-if="d.foto_url" :href="d.foto_url" target="_blank" rel="noopener" class="shrink-0">
-              <img :src="d.foto_url" class="w-14 h-14 rounded-lg object-cover border border-gray-100" />
-            </a>
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-gray-800">
-                <span v-if="d.cantidad > 1" class="text-orange-700">{{ d.cantidad }}× </span>{{ d.producto }}
-              </p>
-              <p class="text-xs text-gray-600 mt-0.5">{{ d.motivo }}</p>
-              <p class="text-[11px] text-gray-400 mt-0.5">
-                Devuelto el {{ fmtFechaCorta(d.fecha) }}<span v-if="d.reportado_por"> · lo trajo {{ d.reportado_por }}</span>
-                <span v-if="d.preferencia_cliente"> · el cliente prefiere {{ ({ arreglar: 'que lo arreglen', cambiar_mismo: 'otro igual', cambiar_otro: 'otro producto' })[d.preferencia_cliente] }}</span>
-              </p>
-              <p
-                class="text-[11px] font-medium mt-1"
-                :class="{
-                  'text-orange-700': d.estado === 'pendiente',
-                  'text-blue-700':   d.estado === 'a_produccion',
-                  'text-teal-700':   d.estado === 'cambio_mismo' || d.estado === 'cambio',
-                  'text-red-700':    d.estado === 'reembolsada',
-                }"
-              >
-                <template v-if="d.estado === 'pendiente'">
-                  Esperando que producción decida. Mientras tanto la orden no se puede cerrar ni cambiar.
-                  <!-- Antes no llevaba a ningún lado y la orden parecía sin salida (#1231). -->
-                  <button v-if="auth.gestionaProduccion" type="button" @click="router.push({ name: 'produccion' })"
-                    class="block mt-1 text-blue-600 font-semibold">Resolver en Producción →</button>
-                  <span v-else class="block mt-0.5 text-gray-500 font-normal">La resuelve quien gestiona Producción.</span>
-                </template>
-                <template v-else-if="d.estado === 'reentrega'">
-                  Se le vuelve a llevar<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-                <template v-else-if="d.estado === 'quitada'">
-                  Se quitó de la orden: el cliente se queda sin eso<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-                <template v-else-if="d.estado === 'a_produccion'">
-                  Volvió al taller para arreglo<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-                <template v-else-if="d.estado === 'cambio_mismo'">
-                  Se cambió por otra unidad igual<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-                <template v-else-if="d.estado === 'cambio'">
-                  Se cambia por otro producto<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-                <template v-else>
-                  Se canceló y se devolvieron ${{ Math.round(d.monto_devuelto ?? 0).toLocaleString('es-CO') }}<span v-if="d.decidido_por"> — {{ d.decidido_por }}</span>
-                </template>
-              </p>
-              <p v-if="d.notas_decision" class="text-[11px] text-gray-500 italic mt-0.5">{{ d.notas_decision }}</p>
-              <!-- Cambio de producto: el mueble que falta traer de la casa, o
-                   a dónde llegó. La orden ya cambió; esto es solo el mueble. -->
-              <div v-if="d.por_recoger" class="mt-2">
-                <RecogidaAcciones v-if="puedeRecoger" :devolucion="d" @cambio="cargarOrden" />
-                <p v-else class="text-[11px] font-semibold text-amber-700">
-                  Falta recogerlo{{ d.recoger_el ? ` el ${fmtFechaCorta(d.recoger_el)}` : ' con la entrega del nuevo' }}
-                  · {{ d.destino === 'merma' ? 'sale como merma' : `va a ${d.tienda_destino}` }}
-                </p>
-              </div>
-              <p v-else-if="d.destino && d.recibido_at" class="text-[11px] text-gray-500 mt-0.5">
-                {{ d.destino === 'merma' ? 'Salió como merma' : `Llegó a ${d.tienda_destino}` }}
-                el {{ new Date(d.recibido_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) }}<span v-if="d.recibido_por"> — lo recibió {{ d.recibido_por }}</span>
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- La orden quedó sin firma del cliente (venta virtual, o creada
-           esperando precio): se le manda para que la revise y la firme. -->
-      <!-- También si ya tiene firma pero le falta la declaración de diseños
-           especiales (se firmó antes de llenar la ficha, o la ficha cambió). -->
-      <FirmaRemotaOrden
-        v-if="!['cancelado', 'borrador', 'cotizacion'].includes(orden.estado)
-          && (!orden.firma_url || (orden.declaracion?.falta && !orden.declaracion_foto_url && orden.estado !== 'entregado'))"
-        :orden="orden"
-        :puede-editar="puedeEditar"
-        @firmada="cargarOrden"
-      />
-
-      <!-- ── Garantías ───────────────────────────────────────────────────────
-           Lo que se dañó después de entregado, con su historia: qué se
-           reportó, qué se decidió y cómo terminó. -->
-      <div v-if="garantias.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
-        <p class="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1.5">
-          <ShieldCheckIcon class="w-4 h-4" />
-          Garantías ({{ garantias.length }})
-        </p>
-        <GarantiaTarjeta v-for="g in garantias" :key="g.id" :garantia="g" @cambio="cargarOrden" />
-      </div>
-
-      <!-- Historial de pagos -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Historial de pagos ({{ orden.pagos?.length ?? 0 }})</p>
-        <div v-if="orden.pagos?.length === 0" class="text-sm text-gray-400 text-center py-4">
-          No hay pagos registrados.
-        </div>
-        <div
-          v-for="pago in orden.pagos"
-          :key="pago.id"
-          class="border-b border-gray-100 last:border-0 pb-3 last:pb-0"
-        >
-          <div class="flex justify-between items-start">
-            <div>
-              <p class="text-sm font-medium text-gray-800">
-                {{ etiquetaPago(pago) }}
-              </p>
-              <p class="text-xs text-gray-400 capitalize">
-                {{ pago.metodo }}
-                <span v-if="pago.referencia">{{ pago.metodo ? '· ' : '' }}{{ pago.referencia }}</span>
-                <!-- El reembolso de una garantía no se corrige como un abono -->
-                <button
-                  v-if="puedeCorregirMedio && !['reembolso', 'traslado_saldo'].includes(pago.tipo)"
-                  @click="abrirCorregirMedio(pago)"
-                  class="ml-1.5 text-blue-600 normal-case hover:underline"
-                >corregir</button>
-              </p>
-
-              <!-- Sello del cambio: va pegado al pago, no escondido al final -->
-              <p
-                v-for="c in correccionesDe(pago)"
-                :key="c.que"
-                class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 block w-fit"
-              >
-                {{ c.que === 'monto' ? 'Monto corregido' : 'Corregido' }} de <strong>{{ valorCorregido(c, c.antes) }}</strong> a
-                <strong>{{ valorCorregido(c, c.despues) }}</strong>
-                por {{ c.usuario }} · {{ formatDateTime(c.fecha) }}
-              </p>
-              <p v-if="pago.notas" class="text-xs text-gray-400">{{ pago.notas }}</p>
-              <!-- Miniatura de cada comprobante (pedido del usuario, 2026-11-13:
-                   "solo aparece Ver comprobante y no la fotico"). Toca y abre el
-                   visor con todos; un PDF abre en otra pestaña. -->
-              <div v-if="fotosDePago(pago).length" class="flex flex-wrap gap-1.5 mt-1.5">
-                <template v-for="(url, i) in fotosDePago(pago)" :key="url">
-                  <a
-                    v-if="esUrlDePdf(url)"
-                    :href="url" target="_blank" rel="noopener" data-sin-visor
-                    class="w-14 h-14 rounded-lg border border-gray-200 bg-white flex flex-col items-center justify-center gap-0.5 hover:border-gray-300"
-                    :title="`Comprobante ${i + 1} (PDF)`"
-                  >
-                    <DocumentTextIcon class="w-5 h-5 text-red-600" />
-                    <span class="text-[10px] font-semibold text-red-600">PDF</span>
-                  </a>
-                  <button
-                    v-else type="button"
-                    @click="verComprobantesPago(pago, url)"
-                    class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 border border-gray-200 hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    :aria-label="fotosDePago(pago).length > 1 ? `Ver comprobante ${i + 1}` : 'Ver comprobante'"
-                  >
-                    <img :src="cloudinaryOpt(url, 160)" class="w-full h-full object-cover" alt="" loading="lazy" />
-                  </button>
-                </template>
-              </div>
-            </div>
-            <div class="text-right">
-              <!-- Lo que sale (reembolso, saldo pasado a otra orden) no va en verde. -->
-              <p :class="['text-sm font-semibold', Number(pago.monto) < 0 ? 'text-red-600' : 'text-green-600']"><MoneyDisplay :amount="pago.monto" /></p>
-              <p class="text-xs text-gray-400">{{ formatDateTime(pago.created_at) }}</p>
-            </div>
-          </div>
-
-          <!-- Indicador de facturación: visible para todos -->
-          <div v-if="pago.facturacion_hecha_at" class="mt-2 flex items-center gap-1.5 text-xs text-green-700 bg-green-50 rounded-lg px-2.5 py-1.5 w-fit">
-            <CheckBadgeIcon class="w-3.5 h-3.5" />
-            Facturado · {{ formatDateTime(pago.facturacion_hecha_at) }}
-          </div>
-
-          <!-- Acciones de facturación: solo para el facturador -->
-          <div v-else-if="auth.isFacturador" class="mt-2">
-            <!-- Tomado por mí → marcar hecha -->
-            <button
-              v-if="pago.facturacion_tomada_por?.id === auth.usuario?.id"
-              @click="doMarcarFacturada(pago.id)"
-              :disabled="facturacionLoading[pago.id]"
-              class="flex items-center gap-1.5 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50 rounded-lg px-3 py-1.5 transition-colors"
-            >
-              <CheckBadgeIcon class="w-3.5 h-3.5" />
-              {{ facturacionLoading[pago.id] ? 'Guardando...' : 'Marcar factura hecha' }}
-            </button>
-            <!-- Tomado por otro -->
-            <div v-else-if="pago.facturacion_tomada_por" class="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5 w-fit">
-              <LockClosedIcon class="w-3.5 h-3.5" />
-              Tomado por {{ pago.facturacion_tomada_por.nombre }}
-            </div>
-            <!-- Sin tomar → tomar -->
-            <button
-              v-else
-              @click="doTomarFacturacion(pago.id)"
-              :disabled="facturacionLoading[pago.id]"
-              class="flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg px-3 py-1.5 transition-colors"
-            >
-              {{ facturacionLoading[pago.id] ? 'Procesando...' : 'Tomar facturación' }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Bonificación: dejar la orden por fuera del pool de la tienda (con motivo). -->
-      <div v-if="puedeMarcarPool" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Bonificación</p>
-
-        <template v-if="orden.fuera_del_pool">
-          <div class="border border-amber-200 rounded-lg p-3 space-y-1">
-            <p class="text-xs font-semibold text-amber-700">No suma a la bonificación de la tienda</p>
-            <p class="text-xs text-gray-700">
-              No cuenta para la meta ni para la bonificación de la tienda y no paga bonificación. Sigue siendo una venta para todo lo demás.
-            </p>
-            <p v-if="orden.fuera_del_pool_motivo" class="text-xs text-gray-600">
-              Motivo: <span class="font-medium">{{ orden.fuera_del_pool_motivo }}</span>
-              <template v-if="orden.fuera_del_pool_at"> · {{ formatFecha(orden.fuera_del_pool_at) }}</template>
-            </p>
-          </div>
-          <button
-            type="button"
-            @click="cambiarFueraDelPool(false)"
-            :disabled="guardandoPool"
-            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >{{ guardandoPool ? 'Guardando…' : 'Volver a sumarla a la bonificación de la tienda' }}</button>
-        </template>
-
-        <template v-else>
-          <p class="text-xs text-gray-500">
-            Suma a la meta y a la bonificación de la tienda como cualquier venta. Si no debe contar (por ejemplo, la vendió alguien de
-            fuera del equipo y ya se le pagó aparte), sácala del pool.
-          </p>
-          <div v-if="formPool" class="space-y-2">
-            <textarea
-              v-model="motivoPool"
-              rows="2"
-              maxlength="200"
-              placeholder="Motivo (obligatorio). Ej: venta de Jessica, ya se le pagó la bonificación aparte"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <div class="flex gap-2">
-              <button type="button" @click="formPool = false; motivoPool = ''" class="flex-1 text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-600">Cancelar</button>
-              <button
-                type="button"
-                @click="cambiarFueraDelPool(true)"
-                :disabled="guardandoPool || !motivoPool.trim()"
-                class="flex-1 text-xs font-semibold py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              >{{ guardandoPool ? 'Guardando…' : 'No sumar a la bonificación de la tienda' }}</button>
-            </div>
-          </div>
-          <button
-            v-else
-            type="button"
-            @click="formPool = true"
-            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-          >No sumar a la bonificación de la tienda…</button>
-        </template>
-      </div>
-
-      <!-- Fechas de entrega. Entran solas con lo que el vendedor le prometió al
-           cliente; esto es para corregir la que quede mal, no para ponerlas una
-           por una. -->
-      <div v-if="auth.puedeAsignarFechas && orden.estado !== 'pendiente_cotizacion'" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">
-          {{ todasFechasAsignadas ? 'Fechas de entrega' : (orden.es_separado ? 'Separado: sin fecha todavía' : 'Falta la fecha de entrega') }}
-        </p>
-
-        <!-- De dónde salió la fecha que está puesta -->
-        <div v-if="orden.fecha_sugerida_vendedor" class="bg-blue-50 border border-blue-200 rounded-lg p-3 space-y-2">
-          <p class="text-xs text-blue-900">
-            <span class="font-semibold">{{ orden.vendedor?.nombre ?? 'El vendedor' }}</span>
-            le prometió al cliente el
-            <span class="font-semibold">{{ formatFecha(orden.fecha_sugerida_vendedor) }}</span>,
-            y esa quedó como fecha de entrega. Cámbiala solo si no se puede cumplir.
-          </p>
-          <button
-            v-if="!fechasIgualesALaPrometida"
-            type="button"
-            @click="usarFechaSugerida"
-            class="w-full text-xs font-semibold py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-          >
-            Volver a la fecha prometida
-          </button>
-        </div>
-
-        <!-- Separado (usuario, 2026-12-11): pagó pero todavía no dice para
-             cuándo. No sale atrasada; cuando el cliente avise, se le pone la
-             fecha aquí y deja de ser separado. -->
-        <div v-else-if="orden.es_separado" class="bg-violet-50 border border-violet-200 rounded-lg p-3">
-          <p class="text-xs text-violet-900">
-            <span class="font-semibold">Es un separado:</span> el cliente pagó pero todavía no dice para cuándo lo quiere.
-            No sale atrasada. Cuando avise, ponle la fecha aquí abajo y deja de ser separado.
-          </p>
-        </div>
-
-        <!-- Sin fecha del vendedor no hay de dónde sacarla: hay que ponerla. -->
-        <div v-else-if="!todasFechasAsignadas" class="bg-amber-50 border border-amber-200 rounded-lg p-3">
-          <p class="text-xs text-amber-900">
-            Esta orden se creó sin fecha prometida al cliente, así que hay que ponerle una.
-          </p>
-        </div>
-
-        <div
-          v-for="item in itemsCambiables"
-          :key="item.id"
-          class="space-y-1"
-        >
-          <label class="text-xs font-medium text-gray-600">{{ item.producto?.nombre ?? item.nombre_custom ?? 'Producto personalizado' }}</label>
-          <input
-            v-model="fechasEdicion[item.id]"
-            type="date"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <AvisoDiaCerrado :fecha="fechasEdicion[item.id]" que="La entrega" @usar="f => fechasEdicion[item.id] = f" />
-        </div>
-        <button
-          @click="guardarFechas"
-          :disabled="guardandoFechas"
-          class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
-        >
-          {{ guardandoFechas ? 'Guardando...' : (todasFechasAsignadas ? 'Guardar cambios' : 'Guardar fechas') }}
-        </button>
-        <!-- El cliente todavía no sabe para cuándo: quitarle la fecha sin que salga atrasada. -->
-        <button
-          v-if="!orden.es_separado && !['entregado', 'cancelado', 'borrador', 'cotizacion'].includes(orden.estado)"
-          type="button"
-          @click="marcarSeparado"
-          :disabled="guardandoFechas"
-          class="w-full text-xs font-semibold py-2 rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 disabled:opacity-50 transition-colors"
-        >
-          Es un separado: dejarla sin fecha todavía
-        </button>
-      </div>
-
       <!-- Acciones sobre una orden ya entregada (o entregada en parte).
            Van en su propio bloque a proposito: el de "Acciones" de arriba se
            oculta cuando la orden esta entregada y pagada —no hay estado que
@@ -3920,19 +4155,167 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         :estado="orden.estado"
       />
 
-      <!-- Eliminar la orden (solo supervisor). Abajo de todo y discreto: es
-           para la venta repetida o de prueba, no para el día a día. -->
-      <div v-if="puedeEliminarOrden" class="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between gap-3 border border-red-100">
+      <!-- Anexo de garantías firmado en el sistema -->
+      <div v-if="orden.anexo_garantia" class="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <p class="text-xs font-semibold text-red-700 uppercase">Eliminar orden</p>
-          <p class="text-[11px] text-gray-500 leading-snug">
-            Si se subió dos veces o era de prueba. Se borra con sus pagos y bonificaciones, y queda constancia.
+          <div class="flex items-center gap-1.5">
+            <p class="text-xs font-semibold text-gray-500 uppercase">Anexo de garantías</p>
+            <span class="text-xs bg-green-100 text-green-700 font-semibold px-2 py-0.5 rounded-full">✓ Firmado</span>
+          </div>
+          <p class="text-xs text-gray-500 mt-0.5 truncate">
+            {{ orden.anexo_garantia.nombre_firmante }}
+            · {{ orden.anexo_garantia.modo === 'remoto' ? 'desde su teléfono' : 'en la tienda' }}
+            · {{ formatDateTime(orden.anexo_garantia.firmado_at) }}
           </p>
         </div>
-        <button
-          @click="abrirEliminar"
-          class="shrink-0 text-sm font-semibold text-red-600 border border-red-200 rounded-lg px-3 py-1.5 hover:bg-red-50"
-        >Eliminar</button>
+        <div class="flex-shrink-0 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            @click="verAnexoGarantia"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
+            Ver PDF
+          </button>
+          <!-- Como imagen, para mandarla por WhatsApp o guardarla en el celular. -->
+          <button
+            type="button"
+            @click="anexoComoImagen"
+            :disabled="anexoImagenCargando"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium disabled:opacity-50"
+          >
+            <PhotoIcon class="w-3.5 h-3.5" />
+            {{ anexoImagenCargando ? 'Preparando…' : 'Imagen' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Declaración de diseños especiales: la ficha de cada mueble fuera
+           del catálogo y si el cliente ya la aprobó y firmó. -->
+      <DeclaracionOrden :orden="orden" :puede-editar="puedeEditar" @cambio="cargarOrden" />
+
+      <!-- Foto del anexo firmado -->
+      <div v-if="orden.anexo_foto_url" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-1.5">
+            <p class="text-xs font-semibold text-gray-500 uppercase">Anexo firmado</p>
+            <span class="text-xs bg-green-100 text-green-700 font-semibold px-2 py-0.5 rounded-full">✓ Firmado</span>
+          </div>
+          <a
+            :href="orden.anexo_foto_url"
+            target="_blank"
+            rel="noopener"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
+            Abrir
+          </a>
+        </div>
+        <TarjetaPdf v-if="esUrlDePdf(orden.anexo_foto_url)" :href="orden.anexo_foto_url" nombre="Anexo firmado" />
+        <img
+          v-else
+          :src="cloudinaryOpt(orden.anexo_foto_url, 800)"
+          alt="Anexo firmado"
+          class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
+          @click="abrirFoto(orden.anexo_foto_url)"
+        />
+      </div>
+
+      <!-- Fotos del comprobante: una o varias -->
+      <div v-if="fotosComprobante.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs font-semibold text-gray-500 uppercase">
+            Comprobante{{ fotosComprobante.length > 1 ? `s (${fotosComprobante.length})` : '' }}
+          </p>
+          <a
+            v-if="fotosComprobante.length === 1"
+            :href="fotosComprobante[0]"
+            target="_blank"
+            rel="noopener"
+            class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <ArrowDownTrayIcon class="w-3.5 h-3.5" />
+            Abrir
+          </a>
+        </div>
+        <!-- Un comprobante en PDF no se pinta: tarjeta que lo abre en otra pestaña. -->
+        <template v-if="fotosComprobante.length === 1">
+          <TarjetaPdf v-if="esUrlDePdf(fotosComprobante[0])" :href="fotosComprobante[0]" nombre="Comprobante" />
+          <img
+            v-else
+            :src="cloudinaryOpt(fotosComprobante[0], 800)"
+            alt="Comprobante"
+            class="w-full rounded-lg border border-gray-200 object-contain max-h-72 cursor-pointer"
+            @click="abrirFoto(fotosComprobante[0])"
+          />
+        </template>
+        <div v-else class="grid grid-cols-2 gap-2">
+          <template v-for="(url, i) in fotosComprobante" :key="url">
+            <TarjetaPdf v-if="esUrlDePdf(url)" :href="url" :nombre="`Comprobante ${i + 1}`" compacta class="!h-40" />
+            <img
+              v-else
+              :src="cloudinaryOpt(url, 600)"
+              :alt="`Comprobante ${i + 1}`"
+              class="w-full h-40 rounded-lg border border-gray-200 object-cover cursor-pointer"
+              @click="abrirFoto(url)"
+            />
+          </template>
+        </div>
+      </div>
+
+      <!-- Bonificación: dejar la orden por fuera del pool de la tienda (con motivo). -->
+      <div v-if="puedeMarcarPool" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase">Bonificación</p>
+
+        <template v-if="orden.fuera_del_pool">
+          <div class="border border-amber-200 rounded-lg p-3 space-y-1">
+            <p class="text-xs font-semibold text-amber-700">No suma a la bonificación de la tienda</p>
+            <p class="text-xs text-gray-700">
+              No cuenta para la meta ni para la bonificación de la tienda y no paga bonificación. Sigue siendo una venta para todo lo demás.
+            </p>
+            <p v-if="orden.fuera_del_pool_motivo" class="text-xs text-gray-600">
+              Motivo: <span class="font-medium">{{ orden.fuera_del_pool_motivo }}</span>
+              <template v-if="orden.fuera_del_pool_at"> · {{ formatFecha(orden.fuera_del_pool_at) }}</template>
+            </p>
+          </div>
+          <button
+            type="button"
+            @click="cambiarFueraDelPool(false)"
+            :disabled="guardandoPool"
+            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >{{ guardandoPool ? 'Guardando…' : 'Volver a sumarla a la bonificación de la tienda' }}</button>
+        </template>
+
+        <template v-else>
+          <p class="text-xs text-gray-500">
+            Suma a la meta y a la bonificación de la tienda como cualquier venta. Si no debe contar (por ejemplo, la vendió alguien de
+            fuera del equipo y ya se le pagó aparte), sácala del pool.
+          </p>
+          <div v-if="formPool" class="space-y-2">
+            <textarea
+              v-model="motivoPool"
+              rows="2"
+              maxlength="200"
+              placeholder="Motivo (obligatorio). Ej: venta de Jessica, ya se le pagó la bonificación aparte"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <div class="flex gap-2">
+              <button type="button" @click="formPool = false; motivoPool = ''" class="flex-1 text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-600">Cancelar</button>
+              <button
+                type="button"
+                @click="cambiarFueraDelPool(true)"
+                :disabled="guardandoPool || !motivoPool.trim()"
+                class="flex-1 text-xs font-semibold py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+              >{{ guardandoPool ? 'Guardando…' : 'No sumar a la bonificación de la tienda' }}</button>
+            </div>
+          </div>
+          <button
+            v-else
+            type="button"
+            @click="formPool = true"
+            class="w-full text-xs font-semibold py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          >No sumar a la bonificación de la tienda…</button>
+        </template>
       </div>
 
       <!-- Historial de ediciones -->
@@ -4021,377 +4404,19 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         </div>
       </div>
 
-      <!-- Compartir cotización -->
-      <div class="bg-white rounded-xl shadow-sm p-4 space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Compartir cotización</p>
-
-        <!-- Aviso informativo: fechas pendientes (ya no bloquea el envío) -->
-        <div
-          v-if="!todasFechasAsignadas && orden.estado !== 'pendiente_cotizacion'"
-          class="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5"
-        >
-          <CalendarIcon class="w-4 h-4 mt-0.5 text-amber-500 flex-shrink-0" />
-          <p class="text-xs text-amber-700 leading-snug">
-            {{ orden.es_separado ? 'Esta orden es un separado: todavía no tiene fecha de entrega.' : 'Esta orden quedó sin fecha de entrega — se creó sin fecha prometida al cliente.' }}
-            Puedes enviar la cotización igual; el PDF mostrará las fechas pendientes.
-          </p>
-        </div>
-
-        <template v-if="!['pendiente_cotizacion', 'borrador'].includes(orden.estado)">
-          <!-- Con el anexo firmado en el sistema: qué se manda (correo y WhatsApp). -->
-          <div v-if="puedeMandarAnexo" class="space-y-1.5">
-            <p class="text-xs text-gray-500">Qué mandarle al cliente</p>
-            <div class="flex bg-gray-100 rounded-xl p-1" role="tablist">
-              <button
-                v-for="op in OPCIONES_CORREO"
-                :key="op.valor"
-                type="button"
-                role="tab"
-                :aria-selected="documentosCorreo === op.valor"
-                @click="documentosCorreo = op.valor"
-                :class="[
-                  'flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors',
-                  documentosCorreo === op.valor ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700',
-                ]"
-              >
-                {{ op.texto }}
-              </button>
-            </div>
-            <p class="text-xs text-gray-400">
-              {{ documentosCorreo === 'orden'
-                ? 'Solo el PDF de la orden.'
-                : documentosCorreo === 'anexo'
-                  ? 'Solo el anexo firmado' + (orden.anexo_garantia.especiales?.length ? ' y la declaración de diseños especiales.' : '.')
-                  : 'La orden y el anexo firmado juntos' + (orden.anexo_garantia.especiales?.length ? ' (y la declaración).' : '.') }}
-              <template v-if="documentosCorreo !== 'orden'">Por WhatsApp el anexo va como enlace para descargarlo.</template>
-            </p>
-          </div>
-
-          <div class="flex gap-2">
-            <!-- WhatsApp -->
-            <button
-              v-if="orden.cliente?.telefono"
-              @click="abrirWhatsApp"
-              class="flex-1 flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors"
-            >
-              <ChatBubbleLeftEllipsisIcon class="w-4 h-4" />
-              WhatsApp
-            </button>
-
-            <!-- Email -->
-            <button
-              v-if="orden.cliente?.email"
-              @click="enviarEmail()"
-              :disabled="enviandoEmail"
-              class="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors"
-            >
-              <EnvelopeIcon class="w-4 h-4" />
-              {{ enviandoEmail ? 'Enviando...' : 'Enviar email' }}
-            </button>
-
-            <!-- Si no hay email registrado: opción de ingresar uno -->
-            <button
-              v-else
-              @click="mostrarEmailManual = !mostrarEmailManual"
-              class="flex-1 flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg py-2.5 text-sm font-semibold transition-colors"
-            >
-              <EnvelopeIcon class="w-4 h-4" />
-              Email manual
-            </button>
-          </div>
-
-          <!-- Email manual (si el cliente no tiene email guardado) -->
-          <div v-if="mostrarEmailManual" class="flex gap-2">
-            <input
-              v-model="emailManual"
-              type="email"
-              placeholder="correo@ejemplo.com"
-              class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              @click="enviarEmail(emailManual)"
-              :disabled="enviandoEmail || !emailManual"
-              class="bg-blue-600 text-white px-4 rounded-lg text-sm font-semibold disabled:opacity-50 hover:bg-blue-700 transition-colors"
-            >
-              {{ enviandoEmail ? '...' : 'Enviar' }}
-            </button>
-          </div>
-
-          <!-- Sin teléfono ni email -->
-          <p
-            v-if="!orden.cliente?.telefono && !orden.cliente?.email"
-            class="text-xs text-gray-400 text-center py-1"
-          >
-            El cliente no tiene teléfono ni email registrado.
-          </p>
-        </template>
-      </div>
-
-      <!-- Banner y acciones: orden en borrador -->
-      <template v-if="esBorrador">
-        <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-start gap-3">
-          <ClockIcon class="w-5 h-5 mt-0.5 text-amber-600 flex-shrink-0" />
-          <div>
-            <p class="text-sm font-semibold text-amber-800">Orden en borrador</p>
-            <p class="text-xs text-amber-700 mt-0.5">Todavía no aparta productos ni tiene número. Cuando el cliente regrese, síguela donde quedó: se abre como una orden nueva con todo lo que se guardó.</p>
-          </div>
-        </div>
-
-        <div class="space-y-2">
-          <!-- Se sigue en la misma pantalla de "Nueva orden", con todo lo que
-               se guardó: cambiar productos, descuentos, pago, firma… lo que
-               haga falta, y se confirma por la misma puerta que una orden
-               nueva. -->
-          <button
-            v-if="auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id) || Number(orden.covendedor_id) === Number(auth.usuario?.id)"
-            @click="router.push({ name: 'nueva-orden', query: { borrador: orden.id } })"
-            class="w-full bg-green-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
-          >
-            <CheckCircleIcon class="w-4 h-4" />
-            Seguir y completar orden
-          </button>
-          <button
-            v-if="auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id)"
-            @click="showDescartarBorrador = true"
-            :disabled="descartandoBorrador"
-            class="w-full border border-red-300 text-red-600 rounded-xl py-2.5 text-sm font-medium hover:bg-red-50 disabled:opacity-50 transition-colors"
-          >
-            Descartar borrador
-          </button>
-        </div>
-      </template>
-
-      <!-- Borrador que quedó cancelado: tampoco fue una venta, se puede descartar -->
-      <div
-        v-if="esBorradorCancelado && (auth.isSupervisor || Number(orden.vendedor_id) === Number(auth.usuario?.id))"
-        class="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 space-y-2"
-      >
-        <p class="text-xs text-gray-600">
-          Este borrador se canceló sin llegar a ser una venta: no tiene número de orden ni pagos.
-        </p>
-        <button
-          @click="showDescartarBorrador = true"
-          :disabled="descartandoBorrador"
-          class="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50 transition-colors"
-        >
-          Descartar de la lista
-        </button>
-      </div>
-
-      <!-- "Lo recoge en la tienda": el camión no la lleva; se entrega desde aquí. -->
-      <div v-if="orden.recoge_en_tienda && ESTADOS_ENTREGABLES.includes(orden.estado)"
-        class="bg-white border border-blue-200 rounded-xl px-4 py-3 space-y-2">
-        <div class="flex items-start gap-3">
-          <span class="text-lg leading-none mt-0.5">🏬</span>
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-blue-800">El cliente lo recoge en la tienda</p>
-            <p class="text-xs text-gray-500 mt-0.5">
-              No va en el camión. Cuando llegue, entrégalo con "Entregar ahora": foto, acta y, en la última entrega, el saldo.
-            </p>
-          </div>
-        </div>
-        <button
-          v-if="orden.puede_editar"
-          @click="cambiarRecogeEnTienda(false)"
-          :disabled="cambiandoRecoge"
-          class="text-xs font-semibold text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50 disabled:opacity-50"
-        >{{ cambiandoRecoge ? '…' : 'Ya no: que lo lleve el camión' }}</button>
-      </div>
-      <div v-else-if="puedeOfrecerRecoger"
-        class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+      <!-- Eliminar la orden (solo supervisor). Abajo de todo y discreto: es
+           para la venta repetida o de prueba, no para el día a día. -->
+      <div v-if="puedeEliminarOrden" class="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between gap-3 border border-red-100">
         <div class="min-w-0">
-          <p class="text-sm font-semibold text-gray-800">¿El cliente lo recoge en la tienda?</p>
-          <p class="text-[11px] text-gray-500">Sale de la cola del camión y lo entregas aquí cuando llegue.</p>
+          <p class="text-xs font-semibold text-red-700 uppercase">Eliminar orden</p>
+          <p class="text-[11px] text-gray-500 leading-snug">
+            Si se subió dos veces o era de prueba. Se borra con sus pagos y bonificaciones, y queda constancia.
+          </p>
         </div>
         <button
-          @click="cambiarRecogeEnTienda(true)"
-          :disabled="cambiandoRecoge"
-          class="shrink-0 text-xs font-semibold text-blue-700 bg-white border border-blue-300 rounded-lg px-3 py-2 hover:bg-blue-50 disabled:opacity-50"
-        >{{ cambiandoRecoge ? '…' : 'Lo recoge' }}</button>
-      </div>
-
-      <!-- Entrega: directa (vendedor/supervisor) o en cola para el conductor -->
-      <div v-if="orden.estado === 'listo_entrega' || miEntregaDirectaPendiente || puedeEntregarDirecto || puedeMarcarLista || despachoActivo" class="space-y-2">
-        <!-- La hoja de entrega para imprimir: la que se lleva el conductor o el
-             asesor, con lo que va y lo que se cobra. -->
-        <button
-          v-if="orden.estado === 'listo_entrega' || puedeEntregarDirecto || miEntregaDirectaPendiente || despachoActivo"
-          @click="descargarHojaEntrega"
-          :disabled="descargandoHojaEntrega"
-          class="w-full flex items-center justify-center gap-2 border border-gray-300 bg-white text-gray-700 rounded-xl py-2.5 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors"
-        >
-          <IconoS v-if="descargandoHojaEntrega" class="w-4 h-4" />
-          <DocumentIcon v-else class="w-4 h-4" />
-          {{ descargandoHojaEntrega ? 'Generando...' : 'Imprimir orden de entrega' }}
-        </button>
-        <!-- Entrega directa: continuar la que ya empecé -->
-        <div v-if="miEntregaDirectaPendiente" class="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 space-y-2">
-          <div class="flex items-start gap-3">
-            <TruckIcon class="w-5 h-5 mt-0.5 text-blue-600 flex-shrink-0" />
-            <div>
-              <p class="text-sm font-semibold text-blue-800">Entrega en curso</p>
-              <p class="text-xs text-blue-600 mt-0.5">Empezaste una entrega directa de esta orden. Continúa para registrar el pago, las fotos y el acta.</p>
-            </div>
-          </div>
-          <div class="flex gap-2">
-            <button
-              @click="continuarEntregaDirecta"
-              class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-blue-700 transition-colors"
-            >Continuar entrega</button>
-            <button
-              @click="cancelarMiEntregaDirecta"
-              class="rounded-lg border border-gray-300 text-gray-600 px-3 py-2 text-sm font-medium hover:bg-gray-50 transition-colors"
-            >Cancelar</button>
-          </div>
-        </div>
-
-        <!-- Ya llegó todo del almacén: darla por lista para que se pueda
-             entregar completa (lo fabricado sin marcar en el taller incluido). -->
-        <div v-if="puedeMarcarLista && orden.estado !== 'listo_entrega'" class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-gray-800">¿Ya llegó todo a la tienda?</p>
-            <p class="text-[11px] text-gray-500">Márcala lista para entregar y podrás entregarla completa.</p>
-          </div>
-          <button
-            @click="marcarListaParaEntrega"
-            :disabled="marcandoLista"
-            class="shrink-0 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 hover:bg-emerald-100 disabled:opacity-50"
-          >{{ marcandoLista ? '…' : 'Lista para entregar' }}</button>
-        </div>
-
-        <!-- Entrega directa: empezarla -->
-        <div v-if="!miEntregaDirectaPendiente && puedeEntregarDirecto" class="bg-green-50 border border-green-200 rounded-xl px-4 py-3 space-y-2">
-          <div class="flex items-start gap-3">
-            <TruckIcon class="w-5 h-5 mt-0.5 text-green-600 flex-shrink-0" />
-            <div>
-              <p class="text-sm font-semibold text-green-800">
-                {{ orden.entrega?.parcial ? 'Falta por entregar' : (orden.estado === 'listo_entrega' ? 'Lista para entregar' : 'Hay productos para entregar') }}
-              </p>
-              <p class="text-xs text-green-700 mt-0.5">
-                <template v-if="orden.estado !== 'listo_entrega'">
-                  Lo de catálogo ya se puede entregar aunque el resto siga en el taller.
-                </template>
-                Puedes entregarla tú mismo: eliges qué va hoy, se pide la foto del producto, el acta de quien recibe y — solo en la última entrega — el saldo.
-              </p>
-            </div>
-          </div>
-          <button
-            @click="abrirEntregaDirecta"
-            :disabled="abriendoEntrega"
-            class="w-full bg-green-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition-colors"
-          >{{ abriendoEntrega ? 'Abriendo...' : 'Entregar ahora' }}</button>
-        </div>
-
-        <!-- Sin entrega directa: espera al conductor -->
-        <div v-if="!miEntregaDirectaPendiente && !puedeEntregarDirecto && orden.estado === 'listo_entrega' && (!orden.recoge_en_tienda || avisoDespacho)" class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3">
-          <TruckIcon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-semibold text-purple-800">
-              {{ avisoDespacho ? avisoDespacho.titulo : 'Orden en cola de despacho' }}
-            </p>
-            <p class="text-xs text-purple-600 mt-0.5">
-              {{ avisoDespacho
-                ? avisoDespacho.texto
-                : 'Esta orden está lista para entregar. El supervisor debe asignarla a un conductor desde el módulo de Despacho.' }}
-            </p>
-            <button
-              v-if="avisoDespacho?.puedeCancelar"
-              @click="cancelarMiEntregaDirecta"
-              class="mt-2 text-xs font-semibold text-purple-700 bg-white border border-purple-300 rounded-lg px-3 py-1.5 hover:bg-purple-100"
-            >Cancelar esa entrega</button>
-          </div>
-        </div>
-
-        <!-- Desmarcarla: el cliente cambió de opinión con el mueble ya
-             apartado y listo, y la orden hay que poder editarla otra vez.
-             Solo mientras nadie la esté despachando. -->
-        <div
-          v-if="orden.estado === 'listo_entrega' && auth.isSupervisor && !despachoActivo && !miEntregaDirectaPendiente"
-          class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-gray-800">¿Ya no va a salir así?</p>
-            <p class="text-[11px] text-gray-500">Devuélvela a espera para poder cambiarle productos. Lo apartado se suelta al quitarlo de la orden.</p>
-          </div>
-          <button
-            @click="devolverAEspera"
-            :disabled="devolviendoAEspera"
-            class="shrink-0 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 hover:bg-amber-100 disabled:opacity-50"
-          >{{ devolviendoAEspera ? '…' : 'Devolver a espera' }}</button>
-        </div>
-      </div>
-
-      <div
-        v-if="orden.estado === 'en_camino'"
-        class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3"
-      >
-        <TruckIcon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
-        <div>
-          <p class="text-sm font-semibold text-purple-800">Orden en ruta de despacho</p>
-          <p class="text-xs text-purple-600 mt-0.5">Esta orden fue asignada a un conductor para entrega. El estado se actualizará cuando el conductor la marque como entregada.</p>
-        </div>
-      </div>
-
-      <!-- Acciones -->
-      <div v-if="puedeCambiarEstado || puedeRegistrarPago || (tienePersonalizados && !['entregado','cancelado'].includes(orden.estado))" class="space-y-3">
-        <p class="text-xs font-semibold text-gray-500 uppercase">Acciones</p>
-
-        <!-- Registrar pago -->
-        <button
-          v-if="puedeRegistrarPago"
-          @click="showPagoModal = true"
-          class="w-full bg-blue-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-blue-700 transition-colors"
-        >
-          Registrar pago
-        </button>
-
-        <!-- Aviso: estado controlado por Producción -->
-        <div
-          v-if="tienePersonalizados && !['entregado','cancelado'].includes(orden.estado)"
-          class="bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-start gap-3"
-        >
-          <BuildingOffice2Icon class="w-5 h-5 mt-0.5 text-purple-600 flex-shrink-0" />
-          <div>
-            <p class="text-sm font-semibold text-purple-800">Avance gestionado desde Producción</p>
-            <p class="text-xs text-purple-600 mt-0.5">Esta orden tiene ítems personalizados: el estado se actualiza solo con el avance del taller. Desde aquí solo se puede <strong>cancelar</strong> la orden (se cancela también lo que tenga en producción).</p>
-          </div>
-        </div>
-
-
-        <!-- Cambiar estado -->
-        <div v-if="puedeCambiarEstado" class="space-y-2">
-          <div class="flex gap-2">
-            <select
-              v-model="nuevoEstado"
-              class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Cambiar estado...</option>
-              <option v-for="opt in opcionesNuevoEstado" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
-            <button
-              @click="cambiarEstado"
-              :disabled="!nuevoEstado || changingEstado"
-              class="bg-gray-800 text-white rounded-lg px-4 py-2 text-sm font-semibold hover:bg-gray-900 disabled:opacity-50 transition-colors"
-            >Aplicar</button>
-          </div>
-        </div>
-
-        <!-- El vendedor que la subió: pide que se cancele -->
-        <div
-          v-if="puedePedirCancelar"
-          class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-semibold text-gray-800">¿El cliente ya no la quiere?</p>
-            <p class="text-[11px] text-gray-500">Pide que se cancele. Un supervisor lo aprueba y te avisamos.</p>
-          </div>
-          <button
-            @click="pedirCancelar"
-            class="shrink-0 text-xs font-semibold text-red-700 bg-white border border-red-300 rounded-lg px-3 py-2 hover:bg-red-50"
-          >Pedir cancelar</button>
-        </div>
+          @click="abrirEliminar"
+          class="shrink-0 text-sm font-semibold text-red-600 border border-red-200 rounded-lg px-3 py-1.5 hover:bg-red-50"
+        >Eliminar</button>
       </div>
       </div>
       </div>

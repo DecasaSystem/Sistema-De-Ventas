@@ -8,10 +8,10 @@
 // una persona (gana la más específica); hacia un mes pasado solo si no tiene
 // pagos y confirmando. Antes de guardar se puede simular cuánto le cambia a
 // cada uno. El backend vuelve a validar todo (ReglaComisionController).
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import {
-  ArrowLeftIcon, AdjustmentsHorizontalIcon, PencilIcon, XMarkIcon, TrashIcon,
+  AdjustmentsHorizontalIcon, PencilIcon, XMarkIcon, TrashIcon,
   BeakerIcon, ExclamationTriangleIcon, LockClosedIcon,
 } from '@heroicons/vue/24/outline'
 import api from '@/api'
@@ -23,7 +23,6 @@ import { pesos } from '@/utils/pesos'
 import { olvidarReglasVigentes } from '@/utils/reglasComision'
 import { confirmar as pedirConfirmar } from '@/composables/useConfirmar'
 
-const router = useRouter()
 const toast  = useToast()
 
 const cargando = ref(true)
@@ -253,9 +252,7 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
 <template>
   <div class="p-4 pantalla space-y-4 pb-24">
     <div class="flex items-center gap-2">
-      <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
         <AdjustmentsHorizontalIcon class="w-6 h-6 text-green-600" />
         Reglas de bonificación

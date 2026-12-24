@@ -12,20 +12,19 @@
 // las reglas que rigen hoy (Comisiones → Reglas, Fase 3 de
 // docs/PROYECTO.md §6.10): con una regla cambiada la ayuda
 // habría explicado una cuenta que ya no es. Sin conexión, las de siempre.
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
   DEFECTO, cargarReglasVigentes, num, divisor, cuentaVenta, cuandoSePaga, laParte, partePagada, mediosConFranquicia,
   poolDeSiempre, cuentaPool, bonoTexto,
 } from '@/utils/reglasComision'
-import { useRouter } from 'vue-router'
 import {
-  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon, ArrowLeftIcon,
+  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon,
   BuildingStorefrontIcon, UserIcon, UsersIcon, WrenchScrewdriverIcon, CreditCardIcon,
   CalendarDaysIcon, BanknotesIcon, ArrowsRightLeftIcon, ClockIcon, LightBulbIcon,
   ReceiptPercentIcon, ChartBarIcon, DocumentTextIcon, ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 
-const router = useRouter()
 
 // ── Las reglas de hoy ─────────────────────────────────────────────────────────
 const vigentes = ref(null)
@@ -169,9 +168,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
 <template>
   <div class="ayuda-comisiones p-4 pantalla-media space-y-4 pb-24">
     <div class="flex items-center gap-2">
-      <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
         <QuestionMarkCircleIcon class="w-6 h-6 text-green-600" />
         Cómo funcionan las bonificaciones
@@ -550,6 +547,8 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <li>El <b>{{ dia }}</b> llega un aviso a los supervisores con acceso a bonificaciones: cuántas personas, el total, lo que se descuenta de anticipos y lo que hay que entregar.</li>
             <li>En <b>Bonificaciones → Listas</b> sale una tarjeta por persona con todo lo que tiene listo. Se paga <b>todo junto por persona</b>, no orden por orden.</li>
             <li>Al pagar, el sistema le descuenta los anticipos que deba y muestra un <b>recibo</b>: bonificación, anticipo y lo que se entrega.</li>
+            <li>El botón <b>Comprobante para firmar</b> (en la tarjeta de la persona) muestra la hoja como sale en papel: se marcan los meses que se van a pagar, se <b>imprime</b> o se guarda en PDF, y la firman quien paga y quien recibe. Dice cada mes, lo que se descuenta, el total y lo que queda pendiente. Verlo o imprimirlo no marca nada como pagado.</li>
+            <li>El de algo <b>ya pagado</b> sale en el recibo y, después, en <b>Pagadas → Comprobante</b>: trae todo lo que se le pagó ese día.</li>
             <li>Un pago marcado por error se puede <b>deshacer</b> desde la bonificación pagada (pide motivo). Lo descontado de anticipos vuelve a deberse.</li>
             <li>Todo queda en el <b>historial</b>: quién pagó, quién deshizo, quién cambió metas, equipos o reemplazos.</li>
           </ul>

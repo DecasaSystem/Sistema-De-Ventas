@@ -1,10 +1,11 @@
 ﻿<script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import {
-  MagnifyingGlassIcon,
   PlusIcon,
   ChevronRightIcon,
   MapPinIcon,
@@ -46,10 +47,12 @@ async function cargarTiendas() {
   ])
 }
 
+let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
 async function cargarUsuarios(reset = true) {
+  const mio = reset ? ++pedidoLista : pedidoLista
   if (reset) {
-    loading.value = true
-    usuarios.value = []
+    // Con lista a la vista se recarga por debajo: escribiendo parpadearía.
+    loading.value = !usuarios.value.length
     paginaActual.value = 1
   }
   try {
@@ -61,6 +64,7 @@ async function cargarUsuarios(reset = true) {
     if (filtros.value.estado) params.estado = filtros.value.estado
 
     const { data } = await getUsuarios(params)
+    if (mio !== pedidoLista) return
     if (reset) {
       usuarios.value = data.data
     } else {
@@ -69,10 +73,12 @@ async function cargarUsuarios(reset = true) {
     paginaActual.value = data.current_page
     tieneMas.value = data.current_page < data.last_page
   } catch {
-    if (reset) usuarios.value = []
+    if (reset && mio === pedidoLista) usuarios.value = []
   } finally {
-    loading.value = false
-    cargandoMas.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      cargandoMas.value = false
+    }
     if (tieneMas.value) nextTick(setupObserver)
   }
 }
@@ -151,7 +157,10 @@ onBeforeUnmount(() => {
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-lg font-bold text-gray-800 flex-1">Trabajadores</h2>
+      <div class="flex items-center gap-2 flex-1">
+        <BotonAtras />
+        <h2 class="text-lg font-bold text-gray-800">Trabajadores</h2>
+      </div>
       <button
         @click="showFilters = !showFilters"
         class="text-sm text-blue-600 font-medium px-3 py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-colors"
@@ -167,15 +176,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="cargarUsuarios"
-        placeholder="Buscar por nombre o email..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por nombre o email..."
+      fuente="usuarios" :sin-resultados="!loading && !usuarios.length" @buscar="cargarUsuarios()"
+    />
 
     <!-- Filtros -->
     <div v-if="showFilters" class="bg-white rounded-xl shadow-sm p-4 space-y-3">

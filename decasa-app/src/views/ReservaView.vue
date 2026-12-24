@@ -1,5 +1,7 @@
 ﻿<script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import {
   MagnifyingGlassIcon, PlusIcon, ArchiveBoxIcon,
@@ -783,13 +785,6 @@ const vista = ref(!veTerminados.value || route.query.vista === 'prefabricados' ?
 let terminadosCargados = false
 let infoFabrica = null
 
-// Se llega desde Producción ("Prefabricados"), el Inicio o el menú. Cambiar de
-// pestaña no deja historial (replace), así que Atrás vuelve a donde estaba; si
-// se abrió directo (enlace o recarga sin página antes), va al Inicio.
-function volver() {
-  if (window.history.state?.back) router.back()
-  else router.push('/')
-}
 
 function cambiarVista(v) {
   vista.value = v
@@ -825,7 +820,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
   <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button type="button" @click="volver" class="text-blue-600 text-sm font-medium flex-shrink-0">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1">
         Reserva de Fábrica<span v-if="soloLectura && vista === 'terminados'" class="ml-2 text-xs font-normal text-gray-400">(solo lectura)</span>
       </h2>
@@ -847,15 +842,11 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     </div>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="categoriaFiltro = ''; cargarInventario(true)"
-        placeholder="Buscar por nombre o categoría..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por nombre o categoría..."
+      fuente="reserva" :sin-resultados="!loading && !inventario.length" @buscar="categoriaFiltro = ''; cargarInventario(true)"
+    />
 
     <!-- Filtro por categoría -->
     <div v-if="categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
@@ -933,8 +924,9 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     </div>
 
     <!-- Total de la fábrica (o de la categoría): no sale de sumar lo cargado,
-         que llega paginado; ver cargarResumen. -->
-    <div class="bg-white border border-gray-200 rounded-xl p-3">
+         que llega paginado; ver cargarResumen. Mientras se busca se quita: lo
+         encontrado tiene que quedar arriba. -->
+    <div v-if="!busqueda.trim()" class="bg-white border border-gray-200 rounded-xl p-3">
       <div v-if="cargandoResumen" class="flex items-center gap-2 text-xs text-gray-400 py-1">
         <IconoS class="w-3.5 h-3.5 text-purple-500" />
         Calculando el total...

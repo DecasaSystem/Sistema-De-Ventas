@@ -15,6 +15,7 @@
  *
  * Nada de lo que hace cada sección cambió; solo cómo se ordena.
  */
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
@@ -30,7 +31,7 @@ import { confirmar } from '@/composables/useConfirmar'
 import {
   SunIcon, MoonIcon, UserCircleIcon, TrashIcon, PlusCircleIcon,
   LockClosedIcon, BellIcon, SwatchIcon, PencilSquareIcon, UsersIcon,
-  ChevronRightIcon, ChevronLeftIcon, DevicePhoneMobileIcon,
+  ChevronRightIcon, DevicePhoneMobileIcon,
 } from '@heroicons/vue/24/outline'
 
 const auth       = useAuthStore()
@@ -279,14 +280,7 @@ function rolLabel(usuario) {
 
     <!-- Encabezado: en el celular, dentro de una sección se vuelve a la lista -->
     <div class="flex items-center gap-2">
-      <button
-        v-if="!esAncha && abierta"
-        type="button" @click="volver"
-        class="-ml-2 p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
-        aria-label="Volver a Configuración"
-      >
-        <ChevronLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras :accion="!esAncha && abierta ? volver : null" />
       <h2 class="text-lg font-bold text-gray-800">
         {{ !esAncha && abierta ? abierta.nombre : 'Configuración' }}
       </h2>

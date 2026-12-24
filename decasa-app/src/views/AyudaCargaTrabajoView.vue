@@ -9,15 +9,15 @@
 // ritmo, los 90 de la duración, las 8 semanas del flujo) y del umbral de "el
 // más cargado" en CargaTrabajoView (7 días, sin despacho). Si cambia una regla
 // allá, hay que cambiarla aquí.
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, nextTick, onMounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import {
-  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon, ArrowLeftIcon,
+  QuestionMarkCircleIcon, ChevronDownIcon, ChevronUpIcon,
   LightBulbIcon, Squares2X2Icon, ClipboardDocumentListIcon, WrenchScrewdriverIcon,
   QueueListIcon, CalendarDaysIcon, NoSymbolIcon, HandRaisedIcon, ChatBubbleLeftRightIcon,
 } from '@heroicons/vue/24/outline'
 
-const router = useRouter()
 const route  = useRoute()
 
 const SECCIONES = [
@@ -64,9 +64,7 @@ onMounted(() => {
 <template>
   <div class="ayuda-carga p-4 pantalla-media space-y-4 pb-24">
     <div class="flex items-center gap-2">
-      <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
         <QuestionMarkCircleIcon class="w-6 h-6 text-blue-600" />
         Cómo funciona Carga de trabajo

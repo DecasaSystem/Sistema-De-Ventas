@@ -1,5 +1,6 @@
 ﻿<script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   EnvelopeIcon,
@@ -261,7 +262,7 @@ onMounted(async () => {
   <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
-      <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
+      <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex-1 truncate">
         {{ usuario?.nombre ?? 'Cargando...' }}
       </h2>
@@ -509,24 +510,32 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-
       </div>
+
       <div class="columna">
-      <!-- Va a cubrir o a apoyar en otra tienda unos días (no supervisores ni
-           independientes: el servidor tampoco los deja). -->
-      <ReemplazosTrabajador
-        v-if="usuario.activo && !usuario.independiente && usuario.arquetipo !== 'supervisor' && usuario.tienda_default_id"
-        :usuario="usuario"
-      />
-
-      <!-- Qué avisos le llegan (un trabajador sin programa no recibe ninguno) -->
-      <NotificacionesTrabajador v-if="!usuario.no_usa_programa" :usuario-id="usuario.id" />
-
       <!-- Acciones -->
       <div class="space-y-3">
         <p class="text-xs font-semibold text-gray-500 uppercase">Acciones</p>
 
-        <!-- Toggle activo -->
+        <!-- Editar -->
+        <button
+          @click="openEditModal"
+          class="w-full bg-blue-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
+        >
+          <PencilIcon class="w-5 h-5" />
+          Editar usuario
+        </button>
+
+        <!-- Reset password -->
+        <button
+          @click="openResetModal"
+          class="w-full bg-amber-50 text-amber-700 rounded-xl py-3 text-sm font-semibold hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+        >
+          <KeyIcon class="w-5 h-5" />
+          Resetear contraseña
+        </button>
+
+        <!-- Desactivar: de último, que no se toque por error -->
         <button
           @click="toggleEstado"
           :disabled="actionLoading"
@@ -539,24 +548,6 @@ onMounted(async () => {
         >
           <component :is="usuario.activo ? XCircleIcon : CheckCircleIcon" class="w-5 h-5" />
           {{ actionLoading ? 'Procesando...' : (usuario.activo ? 'Desactivar usuario' : 'Activar usuario') }}
-        </button>
-
-        <!-- Reset password -->
-        <button
-          @click="openResetModal"
-          class="w-full bg-amber-50 text-amber-700 rounded-xl py-3 text-sm font-semibold hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
-        >
-          <KeyIcon class="w-5 h-5" />
-          Resetear contraseña
-        </button>
-
-        <!-- Editar -->
-        <button
-          @click="openEditModal"
-          class="w-full bg-gray-100 text-gray-700 rounded-xl py-3 text-sm font-semibold hover:bg-gray-200 transition-colors flex items-center justify-center gap-2"
-        >
-          <PencilIcon class="w-5 h-5" />
-          Editar usuario
         </button>
 
         <!-- Action error -->
@@ -588,6 +579,16 @@ onMounted(async () => {
           Este vendedor aún no tiene órdenes.
         </p>
       </div>
+
+      <!-- Va a cubrir o a apoyar en otra tienda unos días (no supervisores ni
+           independientes: el servidor tampoco los deja). -->
+      <ReemplazosTrabajador
+        v-if="usuario.activo && !usuario.independiente && usuario.arquetipo !== 'supervisor' && usuario.tienda_default_id"
+        :usuario="usuario"
+      />
+
+      <!-- Qué avisos le llegan (un trabajador sin programa no recibe ninguno) -->
+      <NotificacionesTrabajador v-if="!usuario.no_usa_programa" :usuario-id="usuario.id" />
       </div>
       </div>
     </template>

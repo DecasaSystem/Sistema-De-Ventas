@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import { Chart } from 'chart.js/auto'
 import { getMetricasRedes } from '@/api/stats'
 
@@ -84,9 +85,12 @@ onBeforeUnmount(() => { if (chart) chart.destroy() })
   <div class="p-4 pantalla space-y-4 pb-10">
 
     <!-- Header -->
-    <div>
-      <h2 class="text-lg font-bold text-gray-800">Métricas de Redes</h2>
-      <p v-if="data" class="text-xs text-gray-400 mt-0.5">{{ data.desde }} → {{ data.hasta }}</p>
+    <div class="flex items-center gap-2">
+      <BotonAtras />
+      <div class="min-w-0">
+        <h2 class="text-lg font-bold text-gray-800">Métricas de Redes</h2>
+        <p v-if="data" class="text-xs text-gray-400 mt-0.5">{{ data.desde }} → {{ data.hasta }}</p>
+      </div>
     </div>
 
     <!-- Selector período -->

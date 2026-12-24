@@ -1,5 +1,7 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
+import BotonAtras from '@/components/common/BotonAtras.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
 import { hoyBogota } from '@/utils/fechas'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -266,6 +268,7 @@ async function guardarCamion() {
 
 // conductores disponibles para asignar al camión
 const conductoresDisponibles = ref([])
+const nombresConductores = computed(() => camionesList.value.map(c => c.conductor?.nombre))
 async function cargarConductores() {
   try {
     const { conductores } = await import('@/api/despacho')
@@ -764,7 +767,10 @@ onBeforeUnmount(() => {
   <div class="p-4 pantalla space-y-4">
     <!-- Header -->
     <div class="flex items-center justify-between">
-      <h1 class="text-xl font-bold text-gray-900">Despacho</h1>
+      <div class="flex items-center gap-2">
+        <BotonAtras />
+        <h1 class="text-xl font-bold text-gray-900">Despacho</h1>
+      </div>
       <span v-if="despacho.ordenesPendientes > 0" class="text-sm text-gray-500">
         {{ despacho.ordenesPendientes }} pendiente(s)
       </span>
@@ -1545,11 +1551,9 @@ onBeforeUnmount(() => {
           <option value="">Todos los camiones</option>
           <option v-for="c in camionesList" :key="c.id" :value="c.id">{{ c.nombre ?? `Camión ${c.id}` }}</option>
         </select>
-        <input
-          v-model="filtrosHistorial.conductor"
-          type="text"
-          placeholder="Buscar por nombre de conductor..."
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        <Buscador
+          v-model="filtrosHistorial.conductor" placeholder="Buscar por nombre de conductor..."
+          :nombres="nombresConductores"
         />
         <div class="flex gap-2">
           <input
