@@ -978,6 +978,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   (**falta que el dueño confirme**): mismo 50 % y día de pago; quien cubre no entra ese día al
   reparto de restauraciones ni del almacén. Detalle en `docs/PROYECTO.md` (Comisiones) y §11 del
   plan de comisiones personalizables. Con la regla apagada no cambia ni un peso (suite completa).
+- **Comprobante de pago de bonificaciones para firmar** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración). Pidió "una factura
+  de pago" con las dos firmas, los meses y el total, con vista previa e impresión. En el papel dice **Comprobante de pago**
+  (una factura es un documento de la DIAN). Detalle en `docs/PROYECTO.md` §6.10. No cambió ninguna regla ni cifra. Por
+  defecto mío (**falta confirmar**): el comprobante de un mes del medio se puede imprimir (con las cifras de Listas y lo más
+  viejo como pendiente), pero el pago no se deja registrar saltándose un mes; se firma a mano, no con la firma guardada; no
+  lleva consecutivo sino una referencia (fecha + persona) y no queda guardado: se vuelve a sacar de lo pagado ese día.
 - **Excel de Listas** (2026-10-28, **subido a `main`** ese día, commits db021a5 + 8bef5f1,
   sin migración, rama `claude/mystifying-wozniak-21d359`). Revisado con una copia de
   producción hecha en modo solo lectura: cuadró con Listas (13 personas, $13.918.917).

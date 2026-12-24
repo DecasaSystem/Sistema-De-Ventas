@@ -688,4 +688,77 @@ class ComisionesAtrasadasTest extends TestCase
         $this->jefe()->getJson('/api/comisiones/libro-tienda?mes=2026-9')->assertStatus(422);
         $this->jefe()->getJson('/api/comisiones/libro-tienda?mes=2026-09&tienda_id=999')->assertNotFound();
     }
+
+    // ── Comprobante para imprimir y firmar (usuario, 2026-12-24) ─────────────
+
+    private function comprobante(array $q = [])
+    {
+        return $this->jefe()->getJson('/api/comisiones/comprobante?' . http_build_query(['vendedor_id' => self::JUAN] + $q));
+    }
+
+    public function test_el_comprobante_dice_lo_mismo_que_listas_y_no_paga_nada(): void
+    {
+        $p = $this->jefe()->getJson('/api/comisiones/por-pagar')->json('personas.0');
+        $r = $this->comprobante(['ordenes' => 1])->assertOk()->json();
+
+        $this->assertEquals($p['entregar'], $r['neto']);
+        $this->assertSame(['2026-09', '2026-10'], $r['meses']);
+        foreach (['Septiembre de 2026', 'Octubre de 2026', 'Firma de quien paga', 'Firma de quien recibe', 'Juan', 'Jefe',
+                  '$420.168', '$210.084', '$' . number_format($p['entregar'], 0, ',', '.'), 'Total a pagar', 'Anticipo de septiembre de 2026'] as $t) {
+            $this->assertStringContainsString($t, $r['html']);
+        }
+        $this->assertStringNotContainsString('Queda pendiente', $r['html']);
+        $this->assertSame(0, Comision::where('estado', 'pagada')->count());
+    }
+
+    public function test_el_comprobante_de_un_solo_mes_dice_lo_que_queda_pendiente(): void
+    {
+        $bloques = $this->jefe()->getJson('/api/comisiones/por-pagar')->json('personas.0.bloques');
+        $foto = $this->comprobante()->json('foto');
+
+        // Septiembre solo, y octubre solo (el mes del medio, o el último): cada
+        // uno con lo que dice Listas, y el otro como pendiente.
+        foreach ([['2026-09', 0, 'octubre'], ['2026-10', 1, 'septiembre']] as [$mes, $i, $otro]) {
+            $r = $this->comprobante(['meses' => $mes, 'foto' => $foto])->assertOk()->json();
+            $this->assertSame($foto, $r['foto']);
+            $this->assertEquals($bloques[$i]['entregar'], $r['neto']);
+            $this->assertStringContainsString("Queda pendiente: {$otro} de 2026", $r['html']);
+            $this->assertStringContainsString('Se le debía en total', $r['html']);
+        }
+
+        $this->comprobante(['meses' => '2026-08'])->assertStatus(404);
+        $this->comprobante(['meses' => 'septiembre'])->assertStatus(422);
+    }
+
+    public function test_el_comprobante_de_lo_pagado_dice_lo_que_se_registro(): void
+    {
+        $antes = $this->comprobante()->json('neto');
+        $pago  = $this->jefe()->postJson('/api/comisiones/pagar-meses', ['vendedor_id' => self::JUAN,
+            'bloques' => [['mes' => '2026-09', 'tienda_id' => self::EDEN], ['mes' => '2026-10', 'tienda_id' => self::EDEN]]])->assertOk()->json();
+
+        // Pagado de noche en Bogotá sigue siendo ese día, no el siguiente en UTC.
+        Comision::where('estado', 'pagada')->update(['fecha_pago' => '2026-11-22 02:30:00']);
+
+        $r = $this->comprobante(['fecha' => '2026-11-21', 'ordenes' => 1])->assertOk()->json();
+        $this->assertEquals($pago['neto'], $r['neto']);
+        $this->assertEquals($antes, $r['neto']);
+        $this->assertStringContainsString('Total pagado', $r['html']);
+        $this->assertStringContainsString('21 de noviembre de 2026', $r['html']);
+        $this->assertStringContainsString('Jefe', $r['html']);
+
+        $solo = $this->comprobante(['fecha' => '2026-11-21', 'meses' => '2026-10'])->assertOk()->json();
+        $this->assertEquals($pago['recibos'][1]['neto'], $solo['neto']);
+
+        $this->comprobante(['fecha' => '2026-11-22'])->assertStatus(404);
+        $this->comprobante()->assertStatus(404); // ya no hay nada por pagar
+    }
+
+    public function test_el_comprobante_en_pdf_y_quien_no_lo_ve(): void
+    {
+        $pdf = $this->jefe()->get('/api/comisiones/comprobante?pdf=1&vendedor_id=' . self::JUAN)->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+
+        $this->actingAs(Usuario::find(self::JUAN))
+            ->getJson('/api/comisiones/comprobante?vendedor_id=' . self::JUAN)->assertStatus(403);
+    }
 }

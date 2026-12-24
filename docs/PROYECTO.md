@@ -1186,6 +1186,16 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Independientes**: 5 % fijo (ver `MEMORY.md`).
 - Pagos por persona (`pagar-listas`), deshacer pago, anticipos mensuales que se
   descuentan, bitácora de cambios, recalcular, y `comisiones:poner-al-dia` diario 06:30.
+- **Comprobante para firmar** (2026-12-24, sin migración): botón en cada tarjeta de Listas, en el recibo al
+  pagar y en cada bonificación de Pagadas (`components/comisiones/ComprobantePago.vue`). Hoja carta con los
+  meses que se pagan (bonificación, anticipos y abonos, a entregar), total en número y letras, lo que se le
+  debía y lo que queda pendiente, casillas de forma de pago y las dos firmas; opcional, las órdenes de cada
+  mes. `GET /comisiones/comprobante` devuelve el HTML (vista previa en un iframe, que es lo que se imprime) o
+  el PDF con `pdf=1`: una sola plantilla, `pdf/comprobante_bonificacion`. `Services/ComprobanteBonificacion`
+  no calcula plata: sin `fecha` sale de `loQueHayPorPagar` (la `foto`, 15 min en caché, evita repetir esa
+  cuenta al cambiar de meses y hace que el papel diga lo que se vio); con `fecha`, de los renglones pagados ese
+  día y sus descuentos, así que sirve también para pagos viejos. Se puede hacer de cualquier mes, pero registrar
+  el pago sigue siendo del más viejo al más nuevo. Tests al final de `ComisionesAtrasadasTest`.
 - **Meses que se juntan por pagar tarde** (2026-10-15): la pestaña Listas trae todo lo
   que hay por pagar (`GET /comisiones/por-pagar`, `loQueHayPorPagar`): una tarjeta por
   persona con un bloque por mes, la fecha en que se debía pagar y la marca "atrasada"

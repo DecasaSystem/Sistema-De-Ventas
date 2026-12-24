@@ -1,7 +1,7 @@
 <script setup>
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
-import { mesBogota, fechaBogota } from '@/utils/fechas'
+import { mesBogota, fechaBogota, hoyBogota } from '@/utils/fechas'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useToast } from '@/composables/useToast'
 import { useRouter } from 'vue-router'
@@ -26,6 +26,7 @@ import {
   EllipsisHorizontalIcon,
   ArrowPathIcon,
   UserGroupIcon,
+  PrinterIcon,
 } from '@heroicons/vue/24/outline'
 import { exportarComisionesExcel } from '@/utils/excelComisiones'
 import { vendedoresDelMes } from '@/utils/vendedoresDelMes'
@@ -36,6 +37,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import DesgloseComision from '@/components/comisiones/DesgloseComision.vue'
 import TotalesTienda from '@/components/comisiones/TotalesTienda.vue'
 import CuentaDeLaTienda from '@/components/comisiones/CuentaDeLaTienda.vue'
+import ComprobantePago from '@/components/comisiones/ComprobantePago.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { formatPct } from '@/utils/descuentos'
 
@@ -685,7 +687,7 @@ function textoPagoPersona(p, bloques = p.bloques) {
     + `\n\nA entregar: ${cop(entregar)}`
     + (!soloUnaParte && p.sigue_debiendo > 0 ? `\n(Sigue debiendo ${cop(p.sigue_debiendo)} de anticipos)` : '')
     + (!soloUnaParte && mesesDe(p).length > 1 ? '\nSe paga primero el mes más viejo. Queda un recibo por mes.' : '')
-    + (soloUnaParte ? `\n\nLo demás (${mesesDe(p).slice(1).map(nombreMes).join(', ')}) sigue en Listas para pagarlo después.` : '')
+    + (soloUnaParte ? `\n\nLo demás (${mesesDe(p).filter(m => !bloques.some(b => b.mes === m)).map(nombreMes).join(', ')}) sigue en Listas para pagarlo después.` : '')
 }
 
 /** Lo que se entrega si se paga solo el mes más viejo. */
@@ -697,20 +699,22 @@ function entregarMesMasViejo(p) {
  * Pagar todo, o solo el mes más viejo (pedido del dueño, 2026-10-23: "un
  * botón para poder pagar un mes y luego el otro"). Siempre del más viejo al
  * más nuevo: el servidor frena si se salta uno, porque los anticipos se
- * descuentan "hasta el mes que se paga".
+ * descuentan "hasta el mes que se paga". Desde el comprobante llegan escogidos
+ * los meses que se van a pagar (`escogidos`). Devuelve true si quedó pagado.
  */
-async function pagarPersona(p, soloElMasViejo = false) {
-  const bloques = soloElMasViejo ? bloquesDelMesMasViejo(p) : p.bloques
+async function pagarPersona(p, soloElMasViejo = false, escogidos = null) {
+  const bloques = escogidos ?? (soloElMasViejo ? bloquesDelMesMasViejo(p) : p.bloques)
+  const unaParte = bloques.length < p.bloques.length
   const meses = mesesDe({ bloques })
   const titulo = meses.length === 1 ? nombreMes(meses[0]) : `${meses.length} meses`
-  const entregar = soloElMasViejo ? bloques.reduce((s, b) => s + (Number(b.entregar) || 0), 0) : p.entregar
+  const entregar = unaParte ? bloques.reduce((s, b) => s + (Number(b.entregar) || 0), 0) : p.entregar
   const ok = await pedirConfirmacion({
     titulo: `Pagar ${titulo}`,
     persona: p.vendedor_nombre,
     monto: entregar,
     texto: textoPagoPersona(p, bloques).replace(/^A entregar: .*$/m, ''),
   })
-  if (!ok) return
+  if (!ok) return false
   pagandoListas.value = clavePersona(p) + (soloElMasViejo ? '_mes' : '')
   try {
     const { data } = await api.post('/comisiones/pagar-meses', {
@@ -718,20 +722,44 @@ async function pagarPersona(p, soloElMasViejo = false) {
       bloques: bloques.map(b => ({ mes: b.mes, tienda_id: b.tienda_id || null })),
     })
     recibo.value = data
+    return true
   } catch (e) {
     toast.error(e.response?.data?.error || 'Error al pagar', 7000)
     // Si se alcanzó a pagar un mes antes del error, que se vea su recibo.
     const parciales = e.response?.data?.recibos
     if (parciales?.length) {
-      recibo.value = { vendedor_nombre: p.vendedor_nombre, recibos: parciales, incompleto: true,
+      recibo.value = { vendedor_id: p.vendedor_id, vendedor_nombre: p.vendedor_nombre, recibos: parciales, incompleto: true,
         monto: parciales.reduce((s, r) => s + r.monto, 0),
         anticipos_descontados: parciales.reduce((s, r) => s + r.anticipos_descontados, 0),
         neto: parciales.reduce((s, r) => s + r.neto, 0) }
     }
+    return false
   } finally {
     pagandoListas.value = null
     await Promise.all([cargarListas(), cargar()])
   }
+}
+
+// ── Comprobante para imprimir y firmar ──────────────────────────────────────
+// Antes de pagar (se escogen los meses) o de lo ya pagado un día (usuario,
+// 2026-12-24). Todo lo arma el servidor; aquí solo se abre.
+const comprobante = ref(null)   // { vendedorId, nombre, meses, fecha }
+
+function comprobanteDePersona(p) {
+  comprobante.value = { vendedorId: p.vendedor_id, nombre: p.vendedor_nombre, meses: mesListas.value ? [mesListas.value] : [], fecha: null }
+}
+
+function comprobanteDelRecibo() {
+  const r = recibo.value
+  comprobante.value = { vendedorId: r.vendedor_id, nombre: r.vendedor_nombre, meses: r.recibos.map(x => x.mes), fecha: r.fecha_pago?.slice(0, 10) ?? hoyBogota() }
+}
+
+function comprobanteDePagada(c) {
+  comprobante.value = { vendedorId: c.vendedor_id, nombre: c.vendedor_nombre, meses: [], fecha: fechaBogota(c.fecha_pago) }
+}
+
+async function pagarDesdeComprobante({ persona, bloques }) {
+  if (await pagarPersona(persona, false, bloques)) comprobante.value = null
 }
 
 // ── Abono: una parte de una comisión lista, antes de pagarla toda ──────────
@@ -2986,6 +3014,12 @@ onMounted(() => {
                 @click="abrirAbono(p)"
                 class="mt-2 w-full text-xs font-semibold text-green-700 hover:text-green-800 border border-green-200 rounded-lg py-2"
               >Registrar abono</button>
+              <button
+                v-if="auth.pagaComisiones"
+                type="button"
+                @click="comprobanteDePersona(p)"
+                class="mt-2 w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-lg py-2"
+              ><PrinterIcon class="w-4 h-4" /> Comprobante para firmar</button>
             </div>
           </div>
         </div>
@@ -3111,6 +3145,12 @@ onMounted(() => {
               <span class="text-xs font-semibold text-gray-600">Entregar en total</span>
               <span class="text-lg font-bold text-gray-800">{{ cop(recibo.neto) }}</span>
             </div>
+            <button
+              v-if="recibo.recibos.some(r => r.pagadas > 0)"
+              type="button"
+              @click="comprobanteDelRecibo"
+              class="w-full flex items-center justify-center gap-1.5 border border-blue-200 text-blue-700 hover:bg-blue-50 rounded-lg py-2.5 text-xs font-semibold"
+            ><PrinterIcon class="w-4 h-4" /> Comprobante para firmar</button>
             <button type="button" @click="recibo = null" class="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg py-2.5 text-xs font-semibold">
               Listo
             </button>
@@ -3190,6 +3230,13 @@ onMounted(() => {
                   Pagada {{ fmtFecha(c.fecha_pago) }}
                   <span v-if="c.pagada_por">por {{ c.pagada_por?.nombre }}</span>
                 </span>
+                <button
+                  v-if="c.estado_calculado === 'pagada' && c.fecha_pago"
+                  type="button"
+                  @click="comprobanteDePagada(c)"
+                  class="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                  title="Todo lo que se le pagó ese día, para imprimir y firmar"
+                >Comprobante</button>
                 <button
                   v-if="c.estado_calculado === 'pagada' && auth.pagaComisiones"
                   @click="deshacerPago(c)"
@@ -3292,6 +3339,15 @@ onMounted(() => {
         </div>
       </div>
     </template>
+
+    <ComprobantePago
+      v-if="comprobante"
+      v-bind="comprobante"
+      :puede-pagar="auth.pagaComisiones"
+      :pagando="!!pagandoListas"
+      @cerrar="comprobante = null"
+      @pagar="pagarDesdeComprobante"
+    />
 
     <!-- Confirmar un pago: a quién, cuánto y de qué -->
     <Teleport to="body">

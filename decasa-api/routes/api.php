@@ -1237,6 +1237,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/pagos-pendientes/quienes',  [ComisionController::class, 'quienesTienenPendientes']);
         Route::get('/pagos-pendientes',          [ComisionController::class, 'pagosPendientes']);
         Route::get('/libro-tienda',              [ComisionController::class, 'libroTienda']);
+        // El comprobante para imprimir y firmar: lo que se va a pagar o lo ya pagado.
+        Route::get('/comprobante',               [ComisionController::class, 'comprobante']);
         Route::post('/pagar-meses',              [ComisionController::class, 'pagarMeses'])->middleware('permiso:paga_comisiones');
         Route::post('/{id}/pagar',               [ComisionController::class, 'marcarPagada'])->middleware('permiso:paga_comisiones')->whereNumber('id');
         // Un pago marcado por error se puede deshacer (queda en la bitácora).

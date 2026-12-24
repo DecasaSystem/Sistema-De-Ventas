@@ -547,6 +547,8 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <li>El <b>{{ dia }}</b> llega un aviso a los supervisores con acceso a bonificaciones: cuántas personas, el total, lo que se descuenta de anticipos y lo que hay que entregar.</li>
             <li>En <b>Bonificaciones → Listas</b> sale una tarjeta por persona con todo lo que tiene listo. Se paga <b>todo junto por persona</b>, no orden por orden.</li>
             <li>Al pagar, el sistema le descuenta los anticipos que deba y muestra un <b>recibo</b>: bonificación, anticipo y lo que se entrega.</li>
+            <li>El botón <b>Comprobante para firmar</b> (en la tarjeta de la persona) muestra la hoja como sale en papel: se marcan los meses que se van a pagar, se <b>imprime</b> o se guarda en PDF, y la firman quien paga y quien recibe. Dice cada mes, lo que se descuenta, el total y lo que queda pendiente. Verlo o imprimirlo no marca nada como pagado.</li>
+            <li>El de algo <b>ya pagado</b> sale en el recibo y, después, en <b>Pagadas → Comprobante</b>: trae todo lo que se le pagó ese día.</li>
             <li>Un pago marcado por error se puede <b>deshacer</b> desde la bonificación pagada (pide motivo). Lo descontado de anticipos vuelve a deberse.</li>
             <li>Todo queda en el <b>historial</b>: quién pagó, quién deshizo, quién cambió metas, equipos o reemplazos.</li>
           </ul>
