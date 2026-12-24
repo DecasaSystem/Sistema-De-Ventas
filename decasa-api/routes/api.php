@@ -469,6 +469,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/prefabricados/productos/{productoId}/minimo', [\App\Http\Controllers\PrefabricadoController::class, 'minimoProducto'])->whereNumber('productoId');
     Route::post('/prefabricados/productos/{productoId}/terminar', [\App\Http\Controllers\PrefabricadoController::class, 'terminarProducto'])->whereNumber('productoId');
     Route::get('/prefabricados/productos/{productoId}/movimientos', [\App\Http\Controllers\PrefabricadoController::class, 'movimientosProducto'])->whereNumber('productoId');
+    Route::post('/prefabricados/productos/{productoId}/pasar', [\App\Http\Controllers\PrefabricadoController::class, 'pasarProducto'])->whereNumber('productoId');
+    Route::post('/prefabricados/{id}/pasar',              [\App\Http\Controllers\PrefabricadoController::class, 'pasarSuelto'])->whereNumber('id');
     Route::post('/prefabricados/productos/{productoId}/completar', [\App\Http\Controllers\PrefabricadoController::class, 'completarProducto'])->whereNumber('productoId');
     Route::post('/prefabricados/{id}/producto',           [\App\Http\Controllers\PrefabricadoController::class, 'asegurarProducto'])->whereNumber('id');
     Route::post('/prefabricados/{id}/terminar',           [\App\Http\Controllers\PrefabricadoController::class, 'terminarSuelto'])->whereNumber('id');

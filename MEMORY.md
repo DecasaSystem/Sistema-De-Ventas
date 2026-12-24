@@ -2171,6 +2171,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   precios por medida siguen siendo de supervisor. De paso: crear un producto sin ser vendedor ni supervisor lo dejaba creado,
   sin tienda y con error; ahora quien no tiene tienda escoge en cuáles queda.
 
+- **Pasar un prefabricado a otro producto** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración): a medio hacer un mueble no se
+  parece al terminado y a veces se crea como nuevo uno que ya estaba. Detalle en `docs/PROYECTO.md` §6.6. Por defecto mío
+  (**falta confirmar**): solo en los creados en Prefabricados (los que no se venden todavía); pasa todo el stock, no una parte;
+  no viene marcado si se elimina o se deja (hay que escogerlo); con piezas en el taller o en Terminados solo se puede "Dejarlo".
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

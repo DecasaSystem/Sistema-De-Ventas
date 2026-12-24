@@ -272,6 +272,13 @@ class SeccionesReservaTest extends TestCase
         $fila = (int) DB::table('prefabricados')->orderByDesc('id')->value('id');
         $this->assertSame([['seccion_id' => $sala, 'cantidad' => 3]],
             SeccionesReserva::de(SeccionesReserva::PREFABRICADO, [$fila])[$fila]);
+
+        // Era otro producto: se pasan y siguen en el mismo apartado.
+        $creado = (int) DB::table('prefabricado_producto')->where('prefabricado_id', $fila)->value('producto_id');
+        $this->actingAs($this->jefa)->postJson("/api/prefabricados/productos/{$creado}/pasar", ['destino_id' => 1, 'que_pasa' => 'eliminar'])->assertOk();
+        $va = \App\Models\Prefabricado::filaDe(1, null)->id;
+        $this->assertSame([['seccion_id' => $sala, 'cantidad' => 3]], SeccionesReserva::de(SeccionesReserva::PREFABRICADO, [$va])[$va]);
+        $this->assertSame([], SeccionesReserva::de(SeccionesReserva::PREFABRICADO, [$fila]));
     }
 
     public function test_prefabricado_suelto_por_apartado(): void
