@@ -3348,7 +3348,15 @@ class ComisionController extends Controller
         }
 
         // ?detalle=1: lo mismo, con lo que necesita el Excel para explicarlo.
-        return response()->json($this->loQueHayPorPagar($mes, $request->boolean('detalle')));
+        $datos = $this->loQueHayPorPagar($mes, $request->boolean('detalle'));
+
+        // Listas deja lista la cuenta para el comprobante: abrirlo la repetía
+        // entera y se demoraba lo mismo que la pantalla (usuario, 2026-12-24).
+        if (! $mes && $request->boolean('detalle')) {
+            $datos['foto'] = ComprobanteBonificacion::guardarFoto($request->user()->id, $datos['personas']);
+        }
+
+        return response()->json($datos);
     }
 
     /**
@@ -3576,8 +3584,8 @@ class ComisionController extends Controller
      * Devuelve el HTML para la vista previa (y para imprimir), o el PDF.
      *
      * Lo que se va a pagar sale de la cuenta entera de Listas, que es lenta:
-     * la primera respuesta trae `foto` y con ella se cambian los meses o se
-     * baja el PDF sin calcular otra vez, y con las mismas cifras que se vieron.
+     * con la `foto` que dejó Listas al cargar no se calcula otra vez, y el papel
+     * dice las mismas cifras que se vieron. Si ya no sirve, se calcula de nuevo.
      */
     public function comprobante(Request $request)
     {
@@ -3601,13 +3609,12 @@ class ComisionController extends Controller
             if (! $datos) return response()->json(['error' => 'Ese día no se le pagó nada a esta persona.'], 404);
         } else {
             $foto    = $data['foto'] ?? null;
-            $llave   = fn (string $f) => "comprobante_bonificacion:{$usuario->id}:{$vendedorId}:{$f}";
-            $persona = $foto ? \Illuminate\Support\Facades\Cache::get($llave($foto)) : null;
+            $persona = $foto ? ComprobanteBonificacion::deLaFoto($usuario->id, $foto, $vendedorId) : null;
             if (! $persona) {
-                $persona = collect($this->loQueHayPorPagar(null, true)['personas'])->firstWhere('vendedor_id', $vendedorId);
+                $personas = $this->loQueHayPorPagar(null, true)['personas'];
+                $persona  = collect($personas)->firstWhere('vendedor_id', $vendedorId);
                 if (! $persona) return response()->json(['error' => 'Esta persona no tiene nada listo para pagar.'], 404);
-                $foto = \Illuminate\Support\Str::random(32);
-                \Illuminate\Support\Facades\Cache::put($llave($foto), $persona, now()->addMinutes(15));
+                $foto = ComprobanteBonificacion::guardarFoto($usuario->id, $personas);
             }
             $datos = ComprobanteBonificacion::porPagar($persona, $meses);
             if (! $datos) return response()->json(['error' => 'No tiene nada listo para pagar de esos meses.'], 404);

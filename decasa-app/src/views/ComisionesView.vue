@@ -441,6 +441,7 @@ async function cargarListas() {
       ...(data.tiendas_sin_pago ?? []).map(t => t.mes)].filter(Boolean))]
     reglasListas.value = Object.fromEntries(await Promise.all(meses.map(async m => [m, await cargarReglasVigentes(m).catch(() => null)])))
     listasData.value = data
+    if (data.foto) fotoListas = data.foto
   } catch {
     toast.error('Error cargando las bonificaciones listas')
   } finally {
@@ -743,10 +744,14 @@ async function pagarPersona(p, soloElMasViejo = false, escogidos = null) {
 // ── Comprobante para imprimir y firmar ──────────────────────────────────────
 // Antes de pagar (se escogen los meses) o de lo ya pagado un día (usuario,
 // 2026-12-24). Todo lo arma el servidor; aquí solo se abre.
-const comprobante = ref(null)   // { vendedorId, nombre, meses, fecha }
+const comprobante = ref(null)   // { vendedorId, nombre, meses, fecha, foto }
+// La cuenta que Listas dejó hecha en el servidor: sin ella, abrir el
+// comprobante la repite entera y se demora lo mismo que la pantalla.
+let fotoListas = null
+const guardarFotoListas = (f) => { fotoListas = f }
 
 function comprobanteDePersona(p) {
-  comprobante.value = { vendedorId: p.vendedor_id, nombre: p.vendedor_nombre, meses: mesListas.value ? [mesListas.value] : [], fecha: null }
+  comprobante.value = { vendedorId: p.vendedor_id, nombre: p.vendedor_nombre, meses: mesListas.value ? [mesListas.value] : [], fecha: null, foto: fotoListas }
 }
 
 function comprobanteDelRecibo() {
@@ -3347,6 +3352,7 @@ onMounted(() => {
       :pagando="!!pagandoListas"
       @cerrar="comprobante = null"
       @pagar="pagarDesdeComprobante"
+      @foto="guardarFotoListas"
     />
 
     <!-- Confirmar un pago: a quién, cuánto y de qué -->

@@ -1192,8 +1192,8 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   debía y lo que queda pendiente, casillas de forma de pago y las dos firmas; opcional, las órdenes de cada
   mes. `GET /comisiones/comprobante` devuelve el HTML (vista previa en un iframe, que es lo que se imprime) o
   el PDF con `pdf=1`: una sola plantilla, `pdf/comprobante_bonificacion`. `Services/ComprobanteBonificacion`
-  no calcula plata: sin `fecha` sale de `loQueHayPorPagar` (la `foto`, 15 min en caché, evita repetir esa
-  cuenta al cambiar de meses y hace que el papel diga lo que se vio); con `fecha`, de los renglones pagados ese
+  no calcula plata: sin `fecha` sale de `loQueHayPorPagar` (la `foto` que deja Listas al
+  cargar, una hora en caché, evita repetir esa cuenta; deja de servir si a la persona se le paga o se le mueve un anticipo); con `fecha`, de los renglones pagados ese
   día y sus descuentos, así que sirve también para pagos viejos. Se puede hacer de cualquier mes, pero registrar
   el pago sigue siendo del más viejo al más nuevo. Tests al final de `ComisionesAtrasadasTest`.
 - **Meses que se juntan por pagar tarde** (2026-10-15): la pestaña Listas trae todo lo
