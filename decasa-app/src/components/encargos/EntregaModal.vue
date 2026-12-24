@@ -150,6 +150,7 @@ async function guardar() {
                     @keydown.enter.prevent="agregar"
                   />
                   <input
+                    v-numero="'entero'"
                     v-model="item.cantidad" type="number" min="1"
                     class="w-14 shrink-0 rounded-lg border border-gray-200 px-1.5 py-2 text-sm text-center text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />

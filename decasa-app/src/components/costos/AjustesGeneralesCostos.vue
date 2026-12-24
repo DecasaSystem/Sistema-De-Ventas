@@ -114,14 +114,14 @@ const fecha = (iso) => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric
       <div>
         <label for="pct-desp" class="block text-xs font-medium text-gray-600 mb-1">Desperdicio</label>
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-          <input id="pct-desp" v-model="desp" type="text" inputmode="decimal" class="w-full min-w-0 px-3 py-2 text-sm text-right rounded-lg focus:outline-none" />
+          <input v-numero="'decimal'" id="pct-desp" v-model="desp" type="text" class="w-full min-w-0 px-3 py-2 text-sm text-right rounded-lg focus:outline-none" />
           <span class="pr-3 text-sm text-gray-400">%</span>
         </div>
       </div>
       <div>
         <label for="pct-ind" class="block text-xs font-medium text-gray-600 mb-1">Indirectos</label>
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-          <input id="pct-ind" v-model="ind" type="text" inputmode="decimal" class="w-full min-w-0 px-3 py-2 text-sm text-right rounded-lg focus:outline-none" />
+          <input v-numero="'decimal'" id="pct-ind" v-model="ind" type="text" class="w-full min-w-0 px-3 py-2 text-sm text-right rounded-lg focus:outline-none" />
           <span class="pr-3 text-sm text-gray-400">%</span>
         </div>
       </div>
@@ -144,7 +144,7 @@ const fecha = (iso) => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric
     <div class="flex items-center gap-3 mt-3">
       <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
         <span class="pl-3 text-sm text-gray-400">×</span>
-        <input v-model="rest" type="text" inputmode="decimal" aria-label="Factor de restauraciones" class="w-16 px-2 py-2 text-sm rounded-lg focus:outline-none" />
+        <input v-numero="'decimal'" v-model="rest" type="text" aria-label="Factor de restauraciones" class="w-16 px-2 py-2 text-sm rounded-lg focus:outline-none" />
       </div>
       <p class="flex-1 text-xs text-gray-500">
         Una restauración que cuesta {{ formatPeso(200000) }} se sugiere a

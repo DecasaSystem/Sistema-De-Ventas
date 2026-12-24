@@ -6,6 +6,7 @@ use App\Models\Prefabricado;
 use App\Models\PrefabricadoMovimiento;
 use App\Models\TipoProceso;
 use App\Services\MovimientoPrefabricado;
+use App\Services\SeccionesReserva;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -30,6 +31,19 @@ class PrefabricadoController extends Controller
     {
         if (! $request->user()?->vePrefabricados()) {
             abort(403, 'No tienes acceso a Prefabricados.');
+        }
+    }
+
+    /**
+     * Crear, cambiar y eliminar productos es un permiso aparte de mirar y mover
+     * cantidades (usuario, 2026-12-24). Uno que ya está a la venta pide además
+     * "catalogo.editar": cambia lo que se vende.
+     */
+    private function autorizarEditar(Request $request): void
+    {
+        $this->autorizar($request);
+        if (! $request->user()->puede('prefabricados.editar')) {
+            abort(403, 'No tienes el permiso de editar los productos de Prefabricados.');
         }
     }
 
@@ -137,7 +151,7 @@ class PrefabricadoController extends Controller
     /** POST /prefabricados — crear la pieza (con cuántas hay hoy, opcional). */
     public function store(Request $request)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $data = $this->validar($request, true);
 
         $pre = DB::transaction(function () use ($data, $request) {
@@ -187,7 +201,7 @@ class PrefabricadoController extends Controller
      */
     public function crearProducto(Request $request)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $u = $request->user();
 
         $d = $request->validate([
@@ -196,6 +210,7 @@ class PrefabricadoController extends Controller
             'medida'           => 'nullable|string|max:50',
             'etapa'            => 'nullable|string|max:40',
             'cantidad_inicial' => 'nullable|integer|min:0|max:100000',
+            'seccion_id'       => 'nullable|integer|min:0',
         ] + self::REGLAS_DATOS_PRODUCTO);
         if (! empty($d['etapa']) && ! TipoProceso::where('clave', $d['etapa'])->exists()) {
             abort(422, 'Ese paso del taller no existe.');
@@ -222,6 +237,9 @@ class PrefabricadoController extends Controller
             $inicial = (int) ($d['cantidad_inicial'] ?? 0);
             if ($inicial > 0) {
                 MovimientoPrefabricado::mover($fila->id, 'entrada', $inicial, 'Conteo inicial', $u->id);
+                if (! empty($d['seccion_id'])) {
+                    SeccionesReserva::sumar(SeccionesReserva::PREFABRICADO, $fila->id, (int) $d['seccion_id'], $inicial);
+                }
             }
 
             return $prod;
@@ -269,8 +287,8 @@ class PrefabricadoController extends Controller
      * como Gestionar de Inventario"). Sin precio: eso va en "Completar
      * producto" o en Inventario.
      *
-     * Un producto por completar (no se vende todavía) lo cambia quien ve
-     * Prefabricados. Uno que ya está a la venta cambia lo que Elena y el
+     * Un producto por completar (no se vende todavía) lo cambia quien tiene
+     * "Editar productos de Prefabricados". Uno que ya está a la venta cambia lo que Elena y el
      * catálogo le dicen al cliente: solo supervisor o quien edita el catálogo,
      * como en Inventario.
      */
@@ -280,8 +298,9 @@ class PrefabricadoController extends Controller
         $u = $request->user();
         $prod = \App\Models\Producto::findOrFail($productoId);
         $porCompletar = (bool) ($prod->por_completar ?? false);
-        if (! $porCompletar && ! $u->puede('catalogo.editar')) {
-            abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien edita el catálogo.');
+        if ($porCompletar) $this->autorizarEditar($request);
+        if (! $porCompletar && ! $u->puede('catalogo.editar') && ! $u->puede('reserva.editar')) {
+            abort(403, 'Este producto ya está a la venta: lo cambia un supervisor o quien puede editar productos.');
         }
 
         $d = $request->validate(self::REGLAS_DATOS_PRODUCTO);
@@ -321,7 +340,7 @@ class PrefabricadoController extends Controller
      */
     public function eliminarProducto(Request $request, int $productoId)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $prod = \App\Models\Producto::findOrFail($productoId);
         if (! ($prod->por_completar ?? false)) {
             abort(422, 'Este producto ya está a la venta: se elimina desde Inventario.');
@@ -412,7 +431,7 @@ class PrefabricadoController extends Controller
     /** PATCH /prefabricados/{id} — nombre, etapa, medida, foto, productos, mínimo. La cantidad no. */
     public function update(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre  = Prefabricado::findOrFail($id);
         $data = $this->validar($request, false);
 
@@ -433,7 +452,7 @@ class PrefabricadoController extends Controller
      */
     public function activo(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre    = Prefabricado::findOrFail($id);
         $activo = $request->validate(['activo' => 'required|boolean'])['activo'];
 
@@ -466,6 +485,7 @@ class PrefabricadoController extends Controller
             'tipo'     => 'required|in:entrada,salida,ajuste',
             'cantidad' => 'required|integer|min:0|max:99999',
             'motivo'   => 'required_unless:tipo,entrada|nullable|string|max:200',
+            'seccion_id' => 'nullable|integer|min:0',
         ], [
             'motivo.required_unless' => 'Escribe el motivo.',
         ]);
@@ -484,7 +504,7 @@ class PrefabricadoController extends Controller
             $motivo = "Conteo: había {$pre->cantidad}, hay {$data['cantidad']}" . ($motivo ? " · {$motivo}" : '');
         }
 
-        $pre = MovimientoPrefabricado::mover($pre->id, $data['tipo'], $delta, $motivo, $request->user()->id);
+        $pre = $this->moverEnSeccion($pre, $data['tipo'], $delta, $motivo, $data['seccion_id'] ?? null, $request->user()->id);
 
         return response()->json($this->fila($pre->fresh()->load('productos:id,nombre,foto_url,categoria')));
     }
@@ -558,6 +578,27 @@ class PrefabricadoController extends Controller
         $ex = $request->query('existencia');
         if ($ex === 'con') $q->whereRaw('COALESCE(t.total, 0) > 0');
         if ($ex === 'sin') $q->whereRaw('COALESCE(t.total, 0) = 0');
+        // Ver solo un apartado (o lo que no tiene: "sin"). `$alli` = cuántos hay
+        // allí de una fila de prefabricados.
+        $seccion = (string) $request->query('seccion', '');
+        $alli    = null;
+        if ($seccion !== '' && SeccionesReserva::hay()) {
+            $enApartados = fn (string $f) => "(SELECT COALESCE(SUM(e.cantidad), 0) FROM reserva_seccion_existencias e WHERE e.prefabricado_id = {$f}.id";
+            $alli = fn (string $f) => $seccion === 'sin'
+                ? "({$f}.cantidad - {$enApartados($f)}))"
+                : $enApartados($f) . ' AND e.seccion_id = ' . (int) $seccion . ')';
+            $q->whereExists(fn ($w) => $w->from('prefabricado_producto as sp')
+                ->join('prefabricados as sf', 'sf.id', '=', 'sp.prefabricado_id')
+                ->whereColumn('sp.producto_id', 'productos.id')
+                ->where('sf.activo', true)
+                ->whereRaw($alli('sf') . ' > 0'));
+            // De más a menos según lo que hay ALLÍ.
+            $deEstos = '(SELECT COALESCE(SUM(oe.cantidad), 0) FROM reserva_seccion_existencias oe'
+                . ' JOIN prefabricado_producto op ON op.prefabricado_id = oe.prefabricado_id WHERE op.producto_id = productos.id';
+            $q->orderByRaw($seccion === 'sin'
+                ? "(COALESCE(t.total, 0) - {$deEstos})) DESC"
+                : $deEstos . ' AND oe.seccion_id = ' . (int) $seccion . ') DESC');
+        }
         // Con alguna medida por debajo de su mínimo (2026-12-14).
         if ($ex === 'bajo') $q->whereExists(fn ($w) => $w->from('prefabricado_producto as bp')
             ->join('prefabricados as bf', 'bf.id', '=', 'bp.prefabricado_id')
@@ -590,14 +631,16 @@ class PrefabricadoController extends Controller
         $ultimoMov = DB::table('prefabricado_movimientos')->whereIn('prefabricado_id', $filas->pluck('id'))
             ->groupBy('prefabricado_id')->selectRaw('prefabricado_id, MAX(created_at) AS ultimo')
             ->pluck('ultimo', 'prefabricado_id');
+        $ubicado = SeccionesReserva::de(SeccionesReserva::PREFABRICADO, $filas->pluck('id')->all());
 
-        $pag->getCollection()->transform(function ($r) use ($filas, $ultimoMov, $corte) {
+        $pag->getCollection()->transform(function ($r) use ($filas, $ultimoMov, $corte, $ubicado) {
             $r->prefabricados = (int) $r->prefabricados;
             $r->por_completar = (bool) $r->por_completar;
             $r->filas = $filas->filter(fn ($f) => $f->productos->contains('id', $r->id))
                 ->map(fn ($f) => ['id' => $f->id, 'medida' => $f->medida, 'etapa' => $f->etapa, 'cantidad' => (int) $f->cantidad,
                     'stock_minimo' => (int) $f->stock_minimo, 'bajo_minimo' => $f->bajoMinimo(),
                     'ultimo_movimiento' => $ultimoMov[$f->id] ?? null,
+                    'secciones' => $ubicado[$f->id] ?? [],
                     'quieta' => $f->cantidad > 0 && (! isset($ultimoMov[$f->id]) || $ultimoMov[$f->id] < $corte->toDateTimeString())])
                 ->values();
             return $r;
@@ -620,10 +663,13 @@ class PrefabricadoController extends Controller
             if ($ex === 'sin') $sq->where('cantidad', '<=', 0);
             if ($ex === 'bajo') $sq->whereRaw('1 = 0');   // un suelto no lleva mínimo
             if ($ex === 'quieto') $sq->where(fn ($w) => $quieta($w, 'prefabricados'));
-            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->orderBy('id')->limit(100)->get()
-                ->map(fn ($p) => [
+            if ($alli) $sq->whereRaw($alli('prefabricados') . ' > 0');
+            $sueltos = $sq->orderByDesc('cantidad')->orderBy('nombre')->orderBy('id')->limit(100)->get();
+            $donde = SeccionesReserva::de(SeccionesReserva::PREFABRICADO, $sueltos->pluck('id')->all());
+            $sueltos = $sueltos->map(fn ($p) => [
                     'id' => $p->id, 'nombre' => $p->nombre, 'foto_url' => $p->foto_url, 'medida' => $p->medida,
                     'etapa' => $p->etapa, 'notas' => $p->notas, 'cantidad' => (int) $p->cantidad,
+                    'secciones' => $donde[$p->id] ?? [],
                 ])->values();
         }
         $resumen['unidades'] = (int) Prefabricado::where('activo', true)->sum('cantidad');
@@ -650,6 +696,8 @@ class PrefabricadoController extends Controller
             'medida'   => 'nullable|string|max:50',
             'etapa'    => 'nullable|string|max:40',
             'motivo'   => 'nullable|string|max:200',
+            // Al agregar: en qué apartado quedan. Al quitar: de cuál salen (0 = sin apartado).
+            'seccion_id' => 'nullable|integer|min:0',
         ]);
         if (! empty($d['etapa']) && ! TipoProceso::where('clave', $d['etapa'])->exists()) {
             abort(422, 'Ese paso del taller no existe.');
@@ -688,9 +736,28 @@ class PrefabricadoController extends Controller
             $delta = $d['tipo'] === 'entrada' ? $cant : -$cant;
         }
 
-        $fila = MovimientoPrefabricado::mover($fila->id, $d['tipo'], $delta, $motivo, $request->user()->id);
+        $fila = $this->moverEnSeccion($fila, $d['tipo'], $delta, $motivo, $d['seccion_id'] ?? null, $request->user()->id);
 
         return response()->json(['id' => $fila->id, 'cantidad' => (int) $fila->cantidad]);
+    }
+
+    /**
+     * Un movimiento a mano, diciendo (opcional) en qué apartado quedan las que
+     * entran o de cuál salen las que se quitan.
+     */
+    private function moverEnSeccion(Prefabricado $fila, string $tipo, int $delta, ?string $motivo, $seccionId, int $usuarioId): Prefabricado
+    {
+        return DB::transaction(function () use ($fila, $tipo, $delta, $motivo, $seccionId, $usuarioId) {
+            if ($tipo === 'salida' && $seccionId !== null) {
+                SeccionesReserva::sacar(SeccionesReserva::PREFABRICADO, $fila->id, (int) $seccionId, -$delta, (int) $fila->cantidad);
+            }
+            $movida = MovimientoPrefabricado::mover($fila->id, $tipo, $delta, $motivo, $usuarioId);
+            if ($tipo === 'entrada' && $seccionId) {
+                SeccionesReserva::sumar(SeccionesReserva::PREFABRICADO, $fila->id, (int) $seccionId, $delta);
+            }
+
+            return $movida;
+        });
     }
 
     /**
@@ -877,7 +944,7 @@ class PrefabricadoController extends Controller
      */
     public function editarSuelto(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre = Prefabricado::where('activo', true)->findOrFail($id);
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: edítalo desde su tarjeta.');
 
@@ -904,7 +971,7 @@ class PrefabricadoController extends Controller
      */
     public function eliminarSuelto(Request $request, int $id)
     {
-        $this->autorizar($request);
+        $this->autorizarEditar($request);
         $pre = Prefabricado::findOrFail($id);
         if ($pre->productos()->exists()) abort(422, 'Este ya tiene producto: elimínalo desde su tarjeta.');
 
@@ -963,8 +1030,8 @@ class PrefabricadoController extends Controller
     public function completarProducto(Request $request, int $productoId)
     {
         $u = $request->user();
-        if (! $u->puede('catalogo.editar')) {
-            abort(403, 'Completar el producto lo hace un supervisor o quien edita el catálogo.');
+        if (! $u->puede('catalogo.editar') && ! $u->puede('reserva.editar')) {
+            abort(403, 'Completar el producto lo hace un supervisor o quien puede editar productos.');
         }
         $prod = \App\Models\Producto::findOrFail($productoId);
         if (! $prod->por_completar) abort(422, 'Este producto ya está completo: cámbialo en Inventario.');

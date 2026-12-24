@@ -15,6 +15,7 @@ import {
 import LiquidacionForm from './LiquidacionForm.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useToast } from '@/composables/useToast'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast = useToast()
 
@@ -191,13 +192,13 @@ watch([sub, ref_], () => {
 
 <template>
   <div class="space-y-3">
-    <div class="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <FilaDesliza class="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button v-for="s in SUB" :key="s.id" @click="sub = s.id"
         :class="['shrink-0 rounded-full text-xs font-semibold px-3 py-1.5 border',
           sub === s.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200']">
         {{ s.label }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <div v-if="cargando && !resumen && !vacaciones.length && !liquidaciones.length" class="flex justify-center py-10">
       <IconoS class="w-8 h-8 text-blue-500" />
@@ -301,20 +302,20 @@ watch([sub, ref_], () => {
       <div v-if="verAjustes && ajustes" class="px-4 pb-4 space-y-2">
         <p class="text-[11px] text-gray-400">Los de ley 2026. Cámbialos si la ley o el contador lo indican.</p>
         <div class="grid grid-cols-2 gap-2 text-xs">
-          <label>Prima 1 (MM-DD)<input v-model="ajustes.prima_limite_1" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Prima 2 (MM-DD)<input v-model="ajustes.prima_limite_2" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Intereses (MM-DD)<input v-model="ajustes.intereses_limite" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Cesantías (MM-DD)<input v-model="ajustes.cesantias_limite" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Vacaciones por año (días)<input v-model.number="ajustes.dias_vacaciones_anio" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Prima 1 (MM-DD)<input v-numero="'mmdd'" v-model="ajustes.prima_limite_1" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Prima 2 (MM-DD)<input v-numero="'mmdd'" v-model="ajustes.prima_limite_2" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Intereses (MM-DD)<input v-numero="'mmdd'" v-model="ajustes.intereses_limite" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Cesantías (MM-DD)<input v-numero="'mmdd'" v-model="ajustes.cesantias_limite" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Vacaciones por año (días)<input v-numero="'entero'" v-model.number="ajustes.dias_vacaciones_anio" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
           <label class="col-span-2 flex items-start gap-2"><input v-model="ajustes.vacaciones_sabado_habil" type="checkbox" class="mt-0.5 rounded" />
             <span>El sábado cuenta como día hábil de vacaciones<span class="block text-[10px] text-gray-400">Si la empresa trabaja los sábados. Cambia la fecha de regreso.</span></span></label>
           <label class="col-span-2 flex items-start gap-2"><input v-model="ajustes.vacaciones_sin_auxilio" type="checkbox" class="mt-0.5 rounded" />
             <span>Sin auxilio de transporte en vacaciones<span class="block text-[10px] text-gray-400">Esos días no hay desplazamiento al trabajo: la quincena no lo paga.</span></span></label>
-          <label>Salario mínimo<input v-model.number="ajustes.smmlv" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Indemn. 1.er año (días)<input v-model.number="ajustes.indemnizacion_primer_anio" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Indemn. año adicional<input v-model.number="ajustes.indemnizacion_anio_adicional" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>Desde (mínimos)<input v-model.number="ajustes.indemnizacion_tope_smmlv" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
-          <label>…1.er año / adicional<div class="flex gap-1 mt-0.5"><input v-model.number="ajustes.indemnizacion_primer_anio_alto" type="number" class="w-1/2 border border-gray-200 rounded-lg px-2 py-1.5" /><input v-model.number="ajustes.indemnizacion_anio_adicional_alto" type="number" class="w-1/2 border border-gray-200 rounded-lg px-2 py-1.5" /></div></label>
+          <label>Salario mínimo<input v-numero="'entero'" v-model.number="ajustes.smmlv" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Indemn. 1.er año (días)<input v-numero="'decimal'" v-model.number="ajustes.indemnizacion_primer_anio" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Indemn. año adicional<input v-numero="'decimal'" v-model.number="ajustes.indemnizacion_anio_adicional" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>Desde (mínimos)<input v-numero="'decimal'" v-model.number="ajustes.indemnizacion_tope_smmlv" type="number" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5" /></label>
+          <label>…1.er año / adicional<div class="flex gap-1 mt-0.5"><input v-numero="'decimal'" v-model.number="ajustes.indemnizacion_primer_anio_alto" type="number" class="w-1/2 border border-gray-200 rounded-lg px-2 py-1.5" /><input v-numero="'decimal'" v-model.number="ajustes.indemnizacion_anio_adicional_alto" type="number" class="w-1/2 border border-gray-200 rounded-lg px-2 py-1.5" /></div></label>
         </div>
         <button @click="guardarAjustes" class="w-full bg-blue-600 text-white text-xs font-semibold rounded-lg py-2">Guardar</button>
       </div>
@@ -338,7 +339,7 @@ watch([sub, ref_], () => {
               <span>En plata, sin descansar<span class="block text-[11px] text-gray-400">La ley deja pagar así hasta la mitad de las vacaciones.</span></span></label>
           </div>
           <div :class="['grid gap-2 text-xs', formVac.forma === 'dinero' ? 'grid-cols-1' : 'grid-cols-2']">
-            <label>Días hábiles<input v-model.number="formVac.dias" type="number" min="1" :max="formVac.v.dias_pendientes" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5 text-sm" /></label>
+            <label>Días hábiles<input v-numero="'entero'" v-model.number="formVac.dias" type="number" min="1" :max="formVac.v.dias_pendientes" class="w-full border border-gray-200 rounded-lg px-2 py-1.5 mt-0.5 text-sm" /></label>
             <label v-if="formVac.forma !== 'dinero'">Sale a vacaciones el<input v-model="formVac.desde" type="date" class="w-full border border-gray-200 rounded-lg px-1 py-1.5 mt-0.5 text-sm" /></label>
           </div>
           <div v-if="vistaVac" class="text-xs rounded-lg border border-gray-200 px-3 py-2 space-y-0.5">

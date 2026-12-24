@@ -131,6 +131,7 @@ const foto = (p) => p.foto_url || p.productos?.find(x => x.foto_url)?.foto_url |
     <div v-if="elegido" class="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2">
       <label class="text-xs text-gray-600" for="usar-prefab-cantidad">Cuántos se usan</label>
       <input
+        v-numero="'entero'"
         id="usar-prefab-cantidad" type="number" min="1" :max="tope" :value="modelValue.cantidad"
         @input="cambiarCantidad($event.target.value)"
         class="w-20 rounded-lg border border-gray-300 px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500"

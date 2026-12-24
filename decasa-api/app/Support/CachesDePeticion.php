@@ -54,6 +54,7 @@ class CachesDePeticion
         \App\Services\Finanzas\Cierres::olvidarCache();
         \App\Services\Finanzas\Periodo::olvidarRecordado();
         \App\Support\Esquema::olvidar();
+        \App\Services\SeccionesReserva::olvidarCache();
         \App\Support\RangoDeUsuarios::olvidar();
         \App\Support\Configuracion::olvidar();
         \App\Models\Modulo::olvidar();

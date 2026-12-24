@@ -226,7 +226,10 @@ class ProductoController extends Controller
             'material'       => 'nullable|string|max:200',
         ];
 
-        if ($user->rol === 'supervisor') {
+        // Quien tiene tienda lo crea en la suya; el supervisor y quien no tiene
+        // tienda (el de la fábrica) escogen en cuáles queda.
+        $suTienda = $user->rol === 'supervisor' ? null : $user->tiendaDeTrabajo();
+        if (! $suTienda) {
             $rules['tiendas']   = 'required|array|min:1';
             $rules['tiendas.*'] = 'integer|exists:tiendas,id';
         }
@@ -246,9 +249,7 @@ class ProductoController extends Controller
             'activo'         => true,
         ]);
 
-        $tiendaIds = $user->rol === 'vendedor'
-            ? [$user->tiendaDeTrabajo()]
-            : $data['tiendas'];
+        $tiendaIds = $suTienda ? [$suTienda] : $data['tiendas'];
 
         foreach ($tiendaIds as $tiendaId) {
             Inventario::firstOrCreate(

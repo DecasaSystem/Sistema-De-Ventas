@@ -118,7 +118,7 @@ const claseInput = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm f
       </div>
       <div class="w-24">
         <label class="block text-xs font-semibold text-gray-600 mb-1">Renglones</label>
-        <input v-model.number="f.renglones_blanco" type="number" min="0" max="15" inputmode="numeric" :class="claseInput" />
+        <input v-numero="'entero'" v-model.number="f.renglones_blanco" type="number" min="0" max="15" :class="claseInput" />
       </div>
     </div>
     <p class="text-[11px] text-gray-400 -mt-2">Renglones: la tabla de productos se completa con renglones en blanco hasta este número, para anotar a mano.</p>

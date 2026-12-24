@@ -243,9 +243,9 @@ class ElRolTraeSusModulosTest extends TestCase
         $conductor = Rol::create(['clave' => 'conductor', 'nombre' => 'Conductor', 'arquetipo' => 'conductor']);
         $gente = [];
         foreach ([
-            [$this->vendedor, ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_caja', 'acceso_traslado', 'acceso_compras']],
+            [$this->vendedor, ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_caja', 'acceso_traslado', 'acceso_compras', 'acceso_inventario', 'crea_productos']],
             [$conductor, ['acceso_compras', 'acceso_reserva']],
-            [$this->supervisor, array_merge(self::VENTA, ['acceso_produccion', 'acceso_surtir'])],
+            [$this->supervisor, array_merge(self::VENTA, ['acceso_produccion', 'acceso_surtir', 'edita_prefabricados', 'acceso_inventario', 'crea_productos'])],
             [$asesor, ['acceso_ordenes', 'acceso_proveedores']],
             [$asesor, []],
         ] as [$rol, $tiene]) {
@@ -268,6 +268,76 @@ class ElRolTraeSusModulosTest extends TestCase
             $this->assertEqualsCanonicalizing($tiene, $this->prendidos($u));
         }
         $this->assertContains('acceso_traslado', $asesor->fresh()->modulos_venta);
+    }
+
+    public function test_inventario_es_un_modulo_y_sus_permisos_van_adentro(): void
+    {
+        $nuevas = ['acceso_inventario', 'crea_productos', 'edita_reserva'];
+        Schema::table('usuarios', fn (Blueprint $t) => $t->dropColumn($nuevas));
+        $conductor = Rol::create(['clave' => 'conductor', 'nombre' => 'Conductor', 'arquetipo' => 'conductor']);
+        $asesor    = Rol::create(['clave' => 'asesor', 'nombre' => 'Asesor', 'arquetipo' => 'vendedor', 'modulos_venta' => ['acceso_ordenes']]);
+        $crear = fn ($rol, $mas = []) => Usuario::create(['nombre' => 'X', 'rol_id' => $rol->id] + $mas);
+        $vende   = $crear($asesor, ['acceso_ordenes' => true]);
+        $fabrica = $crear($this->operario, ['acceso_reserva' => true, 'edita_catalogo' => true, 'modulos_ajustados' => ['acceso_reserva' => true]]);
+        $maneja  = $crear($conductor);
+        $reparte = $crear($conductor, ['acceso_compras' => true]);
+        $fuera   = $crear($this->operario, ['no_usa_programa' => true]);
+        Usuario::whereKey($this->jefe->id)->update(['edita_catalogo' => true, 'acceso_reserva' => true]);
+
+        (require database_path('migrations/2026_12_30_000002_inventario_es_un_modulo_con_sus_permisos.php'))->up();
+        \App\Support\CachesDePeticion::olvidarTodo();
+
+        // Cada uno queda con lo que ya podía.
+        $de = fn ($u) => array_values(array_filter($nuevas, fn ($c) => $u->fresh()->$c));
+        $this->assertSame($nuevas, $de($this->jefe));
+        $this->assertSame(['acceso_inventario', 'crea_productos'], $de($vende));
+        $this->assertSame(['acceso_inventario', 'edita_reserva'], $de($fabrica));
+        $this->assertSame(['acceso_inventario'], $de($reparte));
+        $this->assertSame([], $de($maneja));
+        $this->assertSame([], $de($fuera));
+        $this->assertNull($vende->fresh()->modulos_ajustados);
+        $this->assertEquals(['acceso_reserva' => true, 'edita_reserva' => true], $fabrica->fresh()->modulos_ajustados);
+        $this->assertContains('acceso_inventario', $asesor->fresh()->modulos_venta);
+
+        // Sin el módulo, los permisos de adentro no valen aunque los manden.
+        $this->actingAs($this->jefe->fresh())->putJson("/api/usuarios/{$fabrica->id}", [
+            'acceso_inventario' => false, 'edita_catalogo' => true, 'crea_productos' => true, 'acceso_reserva' => false, 'edita_reserva' => true,
+        ])->assertOk();
+        $f = $fabrica->fresh();
+        $this->assertFalse($f->edita_catalogo || $f->crea_productos || $f->edita_reserva);
+        $this->actingAs($f)->getJson('/api/inventario')->assertStatus(403);
+        $this->actingAs($f)->postJson('/api/productos', [])->assertStatus(403);
+        $this->actingAs($f)->patchJson('/api/productos/1', [])->assertStatus(403);
+    }
+
+    public function test_editar_prefabricados_les_queda_a_quienes_ya_podian_y_se_puede_dar_y_quitar(): void
+    {
+        Schema::table('usuarios', fn (Blueprint $t) => $t->dropColumn('edita_prefabricados'));
+        Schema::create('proceso_trabajadores', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('usuario_id'); });
+        $jefes = Rol::create(['clave' => 'jefes', 'nombre' => 'Jefes', 'arquetipo' => 'supervisor', 'modulos_venta' => ['acceso_reserva']]);
+        $crear = fn ($rol, $mas = []) => Usuario::create(['nombre' => 'X', 'rol_id' => $rol->id] + $mas);
+        $reserva = $crear($this->vendedor, ['acceso_reserva' => true, 'modulos_ajustados' => ['acceso_caja' => true]]);
+        $taller  = $crear($this->operario);
+        DB::table('proceso_trabajadores')->insert(['usuario_id' => $taller->id]);
+        $gerente = $crear($jefes);
+        $nada    = $crear($this->vendedor);
+        $fuera   = $crear($this->operario, ['no_usa_programa' => true, 'acceso_reserva' => true]);
+
+        (require database_path('migrations/2026_12_30_000001_edita_prefabricados_en_usuarios.php'))->up();
+        \App\Support\CachesDePeticion::olvidarTodo();
+
+        foreach ([$reserva, $taller, $gerente, $this->jefe] as $u) $this->assertTrue($u->fresh()->edita_prefabricados);
+        foreach ([$nada, $fuera] as $u) $this->assertFalse($u->fresh()->edita_prefabricados);
+        $this->assertEquals(['acceso_caja' => true, 'edita_prefabricados' => true], $reserva->fresh()->modulos_ajustados);
+        $this->assertNull($gerente->fresh()->modulos_ajustados);
+        $this->assertContains('edita_prefabricados', $jefes->fresh()->modulos_venta);
+
+        // En la ficha se quita y se da, y queda en lo suyo.
+        $this->actingAs($this->jefe->fresh())->putJson("/api/usuarios/{$reserva->id}", ['edita_prefabricados' => false])->assertOk();
+        $this->assertFalse($reserva->fresh()->edita_prefabricados);
+        $this->actingAs($this->jefe->fresh())->putJson("/api/usuarios/{$nada->id}", ['edita_prefabricados' => true, 'acceso_inventario' => true, 'edita_catalogo' => true])->assertOk();
+        $this->assertTrue($nada->fresh()->edita_prefabricados);
+        $this->assertTrue($nada->fresh()->edita_catalogo);
     }
 
     public function test_la_migracion_le_da_lo_suyo_al_operario_sin_quitarle_nada(): void

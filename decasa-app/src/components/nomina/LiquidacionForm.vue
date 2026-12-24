@@ -129,7 +129,7 @@ async function registrar() {
           </div>
           <div v-if="pideIndemnizacionManual">
             <label class="block text-xs font-semibold text-gray-500 mb-1">Indemnización (salarios del tiempo que faltaba)</label>
-            <input v-model.number="form.indemnizacion_manual" @change="calculo = null" type="number" min="0" inputmode="numeric" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+            <input v-numero="'entero'" v-model.number="form.indemnizacion_manual" @change="calculo = null" type="number" min="0" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
           </div>
           <label class="flex items-center gap-2 text-sm text-gray-700">
             <input v-model="form.descontar_prestamos" @change="calculo = null" type="checkbox" class="rounded" /> Descontar lo que debe de préstamos
@@ -142,7 +142,7 @@ async function registrar() {
             </div>
             <div v-for="(o, i) in form.otros" :key="i" class="flex gap-1.5 mt-1.5">
               <input v-model="o.nombre" @change="calculo = null" placeholder="Concepto" class="flex-1 min-w-0 text-sm border border-gray-200 rounded-lg px-2 py-1.5" />
-              <input v-model.number="o.monto" @change="calculo = null" type="number" placeholder="Monto" class="w-28 text-sm border border-gray-200 rounded-lg px-2 py-1.5" />
+              <input v-numero.negativo="'entero'" v-model.number="o.monto" @change="calculo = null" type="number" placeholder="Monto" class="w-28 text-sm border border-gray-200 rounded-lg px-2 py-1.5" />
               <button @click="form.otros.splice(i, 1); calculo = null" class="text-gray-400" aria-label="Quitar"><TrashIcon class="w-4 h-4" /></button>
             </div>
           </div>

@@ -3101,6 +3101,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                     </button>
                     <div class="flex items-center gap-1 bg-white border border-amber-300 rounded-lg px-2 py-1">
                       <input
+                        v-numero="'decimal'"
                         :value="descuentoCustom"
                         @input="onCustomDescuento"
                         type="number" min="0.1" max="99" step="0.5" placeholder="Otro"
@@ -5581,6 +5582,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </p>
             <div class="flex gap-2">
               <input
+                v-numero="'entero'"
                 v-model="numNuevoNumero" type="number" min="1" placeholder="4289"
                 class="flex-1 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />

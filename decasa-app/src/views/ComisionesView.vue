@@ -1122,20 +1122,27 @@ async function guardarAnticipo() {
 }
 
 /** Lo que se llevó en un mes concreto, si no fue lo de siempre (0 = ese mes no tomó). */
-async function corregirAnticipoMes(a, mes, actual) {
-  const m = mes || prompt(`¿De qué mes? (AAAA-MM)`, mesDeHoy())
-  if (!m) return
-  const valor = prompt(`¿Cuánto se llevó ${a.nombre} en ${m}? (0 si no tomó)`, String(Math.round(actual || 0)))
-  if (valor === null) return
-  const monto = parseFloat(String(valor).replace(/[^\d]/g, '')) || 0
-  const nota  = prompt('Motivo (opcional):', '') ?? ''
+// Hoja propia y no prompt(): el del navegador no deja sacar el teclado de números.
+const anticipoMes = ref(null)   // { a, mes, mesFijo, monto, nota }
+function corregirAnticipoMes(a, mes, actual) {
+  anticipoMes.value = { a, mes: mes || mesDeHoy(), mesFijo: !!mes, monto: Math.round(actual || 0), nota: '' }
+}
+async function guardarAnticipoMes() {
+  const f = anticipoMes.value
+  if (!f?.mes || guardandoAnticipo.value) return
+  guardandoAnticipo.value = true
   try {
-    await api.put('/comisiones/anticipos/mes', { vendedor_id: a.vendedor_id, mes: m, monto, nota: nota.trim() || null })
+    await api.put('/comisiones/anticipos/mes', {
+      vendedor_id: f.a.vendedor_id, mes: f.mes, monto: Number(f.monto) || 0, nota: f.nota.trim() || null,
+    })
+    anticipoMes.value = null
     toast.success('Anticipo del mes corregido')
     await cargarAnticipos()
     cargarListas()
   } catch (e) {
     toast.error(e.response?.data?.message || 'No se pudo corregir')
+  } finally {
+    guardandoAnticipo.value = false
   }
 }
 
@@ -4073,6 +4080,30 @@ onMounted(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <!-- Lo que alguien se llevó en un mes (va encima de la hoja de anticipos) -->
+    <Teleport to="body">
+      <div v-if="anticipoMes" class="fixed inset-0 bg-black/40 z-[70] flex items-end sm:items-center justify-center" @click.self="anticipoMes = null">
+        <form @submit.prevent="guardarAnticipoMes" class="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
+          <h3 class="text-base font-bold text-gray-800">Anticipo de {{ anticipoMes.a.nombre }}</h3>
+          <label class="block text-xs font-semibold text-gray-600">Mes
+            <input v-model="anticipoMes.mes" type="month" required placeholder="AAAA-MM" :disabled="anticipoMes.mesFijo"
+              class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white disabled:opacity-60" />
+          </label>
+          <label class="block text-xs font-semibold text-gray-600">Cuánto se llevó (0 si no tomó)
+            <InputPesos v-model="anticipoMes.monto" placeholder="0" class="mt-0.5 w-full text-sm text-right border border-gray-200 rounded-lg px-3 py-2" />
+          </label>
+          <label class="block text-xs font-semibold text-gray-600">Motivo (opcional)
+            <input v-model="anticipoMes.nota" maxlength="200" class="mt-0.5 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+          </label>
+          <div class="flex gap-2 pt-1">
+            <button type="button" @click="anticipoMes = null" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-sm text-gray-600">Cancelar</button>
+            <button type="submit" :disabled="guardandoAnticipo" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-50">Guardar</button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
+
   </div>
 </template>
 

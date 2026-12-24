@@ -11,6 +11,7 @@
  * receta suelta, una copia de esta con un % (materiales sí, mano de obra no, como "Copiar a otra
  * medida") o ninguna todavía (queda en espera). Todo se crea de una vez en el servidor.
  */
+import InputPesos from '@/components/common/InputPesos.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { PhotoIcon, PlusIcon, XMarkIcon, ChatBubbleLeftRightIcon } from '@heroicons/vue/24/outline'
@@ -326,7 +327,7 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
           <div class="w-28">
             <label for="pi-pct" class="text-xs text-gray-500">Ganancia</label>
             <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-              <input id="pi-pct" :value="precioTexto === '' ? pctTexto : fmtPct(pctDe(precio, costo) ?? '')" @input="escribirPct($event.target.value)"
+              <input v-numero.negativo="'decimal'" id="pi-pct" :value="precioTexto === '' ? pctTexto : fmtPct(pctDe(precio, costo) ?? '')" @input="escribirPct($event.target.value)"
                 type="text" inputmode="decimal" class="w-full px-2 py-2 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
               <span class="pr-2 text-sm text-gray-400">%</span>
             </div>
@@ -334,8 +335,8 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
           <span class="pb-2 text-gray-400">=</span>
           <div class="flex-1">
             <label for="pi-precio" class="text-xs text-gray-500">Precio</label>
-            <input id="pi-precio" :value="precioTexto === '' ? miles(precio) : precioTexto" @input="escribirPrecio($event.target.value)"
-              type="text" inputmode="numeric" :class="[inputCls, 'text-right tabular-nums font-semibold']" />
+            <InputPesos id="pi-precio" :model-value="precioTexto === '' ? precio : precioTexto" @update:model-value="escribirPrecio"
+              permite-vacio :class="[inputCls, 'text-right tabular-nums font-semibold']" />
           </div>
         </div>
         <p v-if="margen" class="text-xs text-gray-500 flex items-center gap-1.5">
@@ -399,7 +400,7 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
                   <option v-for="r in RECETAS" :key="r.valor" :value="r.valor" :disabled="r.valor === 'esta' && yaTieneEsta && m.receta !== 'esta'">{{ r.texto }}</option>
                 </select>
                 <div v-if="m.receta === 'copia'" class="flex items-center w-24 rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-                  <input v-model="m.pctTexto" type="text" inputmode="decimal" placeholder="0" :aria-label="`% de ${m.nombre}`"
+                  <input v-numero.negativo="'decimal'" v-model="m.pctTexto" type="text" inputmode="decimal" placeholder="0" :aria-label="`% de ${m.nombre}`"
                     class="w-full px-2 py-2 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
                   <span class="pr-2 text-sm text-gray-400">%</span>
                 </div>
@@ -417,8 +418,8 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
                   <span v-if="margenMedida(m)" :class="['ml-1 text-[11px] font-semibold rounded-full px-1.5', COLOR_MARGEN[margenMedida(m).nivel]]"
                     :title="TEXTO_MARGEN[margenMedida(m).nivel]">{{ formatFactor(margenMedida(m).factor) }}</span>
                 </p>
-                <input :value="m.precioTexto === '' ? (precioMedida(m) ? miles(precioMedida(m)) : '') : m.precioTexto" @input="m.precioTexto = $event.target.value"
-                  type="text" inputmode="numeric" placeholder="Precio" :aria-label="`Precio de venta de ${m.nombre}`"
+                <InputPesos :model-value="m.precioTexto === '' ? (precioMedida(m) || '') : m.precioTexto" @update:model-value="m.precioTexto = $event"
+                  permite-vacio placeholder="Precio" :aria-label="`Precio de venta de ${m.nombre}`"
                   class="w-32 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right tabular-nums font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
             </div>
@@ -427,7 +428,7 @@ const inputCls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm foc
           <div class="flex items-center gap-2">
             <label for="pi-pct-m" class="flex-1 text-xs text-gray-600">Ganancia para los precios que no escribas</label>
             <div class="flex items-center w-24 rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
-              <input id="pi-pct-m" v-model="pctTexto" type="text" inputmode="decimal" class="w-full px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
+              <input v-numero.negativo="'decimal'" id="pi-pct-m" v-model="pctTexto" type="text" inputmode="decimal" class="w-full px-2 py-1.5 text-sm text-right rounded-lg focus:outline-none tabular-nums" />
               <span class="pr-2 text-sm text-gray-400">%</span>
             </div>
           </div>

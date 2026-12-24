@@ -73,8 +73,8 @@ const unidad        = computed(() => {
         {{ formatCantidad(item.cantidad) }} {{ unidad }} × {{ formatPeso(item.precio_unitario) }}
       </div>
       <div v-else class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs text-gray-500">
-        <input :value="item.cantidad" @input="e => emit('cambio', { cantidad: e.target.value })"
-          type="number" step="any" min="0" inputmode="decimal" :aria-label="`Cantidad (${unidad})`"
+        <input v-numero="'decimal'" :value="item.cantidad" @input="e => emit('cambio', { cantidad: e.target.value })"
+          type="number" step="any" min="0" :aria-label="`Cantidad (${unidad})`"
           class="w-20 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
         <span>{{ unidad }} ×</span>
         <InputPesos v-if="!sigueTarifa && !sigueCatalogo" :model-value="item.precio_unitario" @update:modelValue="v => emit('cambio', { precio_unitario: v })"

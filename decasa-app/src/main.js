@@ -9,6 +9,7 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 
 import { instalarRegistroErrores } from '@/utils/registroErrores'
 import { instalarClicSinArrastre } from '@/utils/clicSinArrastre'
+import { vNumero } from '@/utils/soloNumeros'
 
 // Seleccionar texto en un modal y soltar el mouse afuera ya no lo cierra.
 instalarClicSinArrastre()
@@ -20,6 +21,8 @@ app.use(router)
 // Lo que falla en el celular llega al log del servidor ("[front]" en Render).
 instalarRegistroErrores(app, router)
 app.component('AppSpinner', AppSpinner)
+// Teclado numérico y sin letras en los campos de números (utils/soloNumeros.js).
+app.directive('numero', vNumero)
 
 app.mount('#app')
 

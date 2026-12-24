@@ -99,7 +99,7 @@ const campo = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:
             Celular <span v-if="pideCelular" class="text-red-500">*</span>
             <span v-else class="text-gray-400 font-normal">(si lo dejó)</span>
           </label>
-          <input id="cr-tel" v-model="form.telefono" type="tel" inputmode="tel" maxlength="30" :class="campo" placeholder="300 123 4567" />
+          <input v-numero="'tel'" id="cr-tel" v-model="form.telefono" type="tel" maxlength="30" :class="campo" placeholder="300 123 4567" />
           <p v-if="pideCelular" class="text-[11px] text-gray-400 mt-1">Si después escribe por WhatsApp, Elena sigue llenando esta misma ficha.</p>
         </div>
         <div v-if="form.canal === 'instagram'">

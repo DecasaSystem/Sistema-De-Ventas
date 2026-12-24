@@ -838,6 +838,7 @@ async function guardarPagoYEntregar() {
                 </div>
                 <!-- De dos relojes se puede llevar uno -->
                 <input
+                  v-numero="'entero'"
                   v-if="llevar[p.id] && p.pendiente_entregar > 1"
                   v-model.number="llevar[p.id]"
                   @click.stop
@@ -1212,8 +1213,8 @@ async function guardarPagoYEntregar() {
                   <div>
                     <label for="ent-cedula" class="campo-label">Cédula</label>
                     <input
+                      v-numero="'documento'"
                       id="ent-cedula" v-model="recibidoCedula" autocomplete="off"
-                      inputmode="numeric"
                       placeholder="Número de cédula"
                       class="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     />
@@ -1369,6 +1370,7 @@ async function guardarPagoYEntregar() {
                     </span>
                     <!-- De dos mesas puede volver una sola -->
                     <input
+                      v-numero="'entero'"
                       v-if="devueltos[oi.id] && llevar[oi.id] > 1"
                       v-model.number="devueltos[oi.id]"
                       type="number" min="1" :max="llevar[oi.id]"

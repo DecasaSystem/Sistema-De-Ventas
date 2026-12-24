@@ -113,8 +113,9 @@ const claseInput = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm f
       </label>
 
       <input
+        v-numero="'entero'"
         v-if="c.tipo === 'numero'" :id="`campo-${c.campo}`"
-        v-model.number="f[c.campo]" type="number" inputmode="numeric" :min="c.min" :max="c.max"
+        v-model.number="f[c.campo]" type="number" :min="c.min" :max="c.max"
         :class="claseInput + ' max-w-[8rem]'"
       />
       <div v-else-if="c.tipo === 'imagen'" class="flex items-center gap-3">

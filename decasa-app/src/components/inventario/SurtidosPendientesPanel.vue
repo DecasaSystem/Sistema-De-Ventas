@@ -212,6 +212,7 @@ function fmtEspecificaciones(esp) {
               </p>
             </div>
             <input
+              v-numero="'entero'"
               type="number"
               :min="0"
               :max="item.cantidad"

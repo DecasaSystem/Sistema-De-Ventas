@@ -167,7 +167,7 @@ onMounted(cargar)
             <div :class="['grid gap-2', tipo === 'entrada' ? 'grid-cols-2' : 'grid-cols-1']">
               <div>
                 <label for="exi-cant" class="block text-xs font-medium text-gray-600 mb-1">{{ tipo === 'conteo' ? `Hay (${unidad})` : `Cantidad (${unidad})` }}</label>
-                <input id="exi-cant" v-model="cantidad" type="text" inputmode="decimal" placeholder="0"
+                <input v-numero="'decimal'" id="exi-cant" v-model="cantidad" type="text" placeholder="0"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
               <div v-if="tipo === 'entrada'">
@@ -191,7 +191,7 @@ onMounted(cargar)
           <!-- Mínimo -->
           <div>
             <label for="exi-min" class="block text-xs font-medium text-gray-600 mb-1">Avisar si lo libre baja de</label>
-            <input id="exi-min" v-model="minimo" @change="guardarMinimo" type="text" inputmode="decimal" placeholder="Sin mínimo"
+            <input v-numero="'decimal'" id="exi-min" v-model="minimo" @change="guardarMinimo" type="text" placeholder="Sin mínimo"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
 

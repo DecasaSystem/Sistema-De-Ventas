@@ -90,7 +90,7 @@ async function crear() {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1">IVA de las ventas (%)</label>
-              <input v-model.number="cfg.iva_pct" type="number" step="0.1" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+              <input v-numero="'decimal'" v-model.number="cfg.iva_pct" type="number" step="0.1" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1">Se declara</label>
@@ -108,7 +108,7 @@ async function crear() {
 
           <div>
             <label class="block text-xs font-semibold text-gray-500 mb-1">Franquicia de tarjeta y Addi (%)</label>
-            <input v-model.number="cfg.franquicia_pct" type="number" step="0.1" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+            <input v-numero="'decimal'" v-model.number="cfg.franquicia_pct" type="number" step="0.1" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             <p class="text-[11px] text-gray-400 mt-1">Se cuenta sola como gasto financiero sobre lo cobrado así.</p>
           </div>
 
@@ -124,11 +124,11 @@ async function crear() {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1">Alerta si la nómina pasa del (%)</label>
-              <input v-model.number="cfg.umbral_nomina_pct" type="number" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+              <input v-numero="'decimal'" v-model.number="cfg.umbral_nomina_pct" type="number" min="0" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 mb-1">Margen operativo sano desde (%)</label>
-              <input v-model.number="cfg.umbral_margen_pct" type="number" min="-100" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
+              <input v-numero.negativo="'decimal'" v-model.number="cfg.umbral_margen_pct" type="number" min="-100" max="100" class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2" />
             </div>
           </div>
 

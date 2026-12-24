@@ -12,6 +12,7 @@ import GraficaFinanzas from './GraficaFinanzas.vue'
 import FotoAviso from './FotoAviso.vue'
 import { useToast } from '@/composables/useToast'
 import { recordado, recordar } from '@/utils/memoriaFinanzas'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const props = defineProps({ version: Number })
 const toast = useToast()
@@ -215,7 +216,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
     <div class="bg-white rounded-xl shadow-sm p-4">
       <p class="text-sm font-semibold text-gray-800">Lo que entró y salió</p>
       <GraficaFinanzas :armar="armarMensual" :datos="meses" alto="h-56" descripcion="Entradas y salidas de caja por mes" />
-      <div class="overflow-x-auto mt-3">
+      <FilaDesliza tabla class="overflow-x-auto mt-3">
         <table class="text-xs w-full">
           <thead>
             <tr class="text-gray-400">
@@ -238,7 +239,7 @@ const ICONO_TIPO = { nomina: '👥', comisiones: '🎯', gasto: '🧾', impuesto
             </tr>
           </tbody>
         </table>
-      </div>
+      </FilaDesliza>
     </div>
 
     <div v-if="medios.length" class="bg-white rounded-xl shadow-sm p-4">

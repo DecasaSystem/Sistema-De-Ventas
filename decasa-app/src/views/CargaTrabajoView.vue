@@ -28,6 +28,7 @@ import {
   ExclamationTriangleIcon, ClockIcon, UserGroupIcon, ChevronRightIcon,
   InformationCircleIcon, FireIcon, PauseCircleIcon, QuestionMarkCircleIcon,
 } from '@heroicons/vue/24/outline'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const auth   = useAuthStore()
 const router = useRouter()
@@ -547,7 +548,7 @@ onMounted(async () => {
         <!-- Por tienda -->
         <div v-if="o.por_tienda.length > 1" class="bg-white rounded-xl shadow-sm p-4">
           <p class="text-sm font-semibold text-gray-700 mb-2">Por tienda</p>
-          <div class="overflow-x-auto -mx-1">
+          <FilaDesliza tabla class="overflow-x-auto -mx-1">
             <table class="w-full text-xs">
               <thead>
                 <tr class="text-gray-400 text-left">
@@ -568,7 +569,7 @@ onMounted(async () => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </FilaDesliza>
         </div>
       </template>
 

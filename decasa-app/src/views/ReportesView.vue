@@ -29,6 +29,7 @@ import { formatPct } from '@/utils/descuentos'
 import { tono } from '@/utils/tonoGrafica'
 import { useAuthStore } from '@/stores/auth'
 import { StarIcon } from '@heroicons/vue/24/solid'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -722,13 +723,13 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Tabs -->
-    <div class="flex gap-1 overflow-x-auto pb-1">
+    <FilaDesliza class="flex gap-1 overflow-x-auto pb-1">
       <button v-for="tab in tabsVisibles" :key="tab.id"
         @click="switchTab(tab.id)"
         :class="['px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0',
           tabActivo === tab.id ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 shadow-sm hover:bg-gray-50']"
       >{{ tab.label }}</button>
-    </div>
+    </FilaDesliza>
 
     <TableroReportes v-if="tabActivo === 'tablero'" />
 
@@ -883,7 +884,7 @@ onBeforeUnmount(() => {
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm" style="background:#eb6834" /> Restauraciones</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm" style="background:#1baf7a" /> FV2</span>
           </div>
-          <div class="overflow-x-auto">
+          <FilaDesliza tabla class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="bg-gray-50 text-xs text-gray-500">
                 <tr>
@@ -935,7 +936,7 @@ onBeforeUnmount(() => {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </FilaDesliza>
         </div>
       </div>
 
@@ -1114,7 +1115,7 @@ onBeforeUnmount(() => {
       <div v-show="tabActivo === 'productos'" class="space-y-4">
 
         <!-- Por clase: catálogo, personalizado, diseño nuevo, único, restauración -->
-        <div v-if="tiposProductos.length" class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+        <FilaDesliza v-if="tiposProductos.length" class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
           <button
             v-for="c in chipsClase" :key="c.v"
             type="button"
@@ -1125,7 +1126,7 @@ onBeforeUnmount(() => {
             <span class="block text-xs font-semibold whitespace-nowrap">{{ c.label }}</span>
             <span :class="['block text-[11px] whitespace-nowrap', claseFiltro === c.v ? 'text-blue-100' : 'text-gray-400']">{{ copCompact(c.valor) }}</span>
           </button>
-        </div>
+        </FilaDesliza>
         <!-- Escoger una clase cambia la gráfica, las categorías y el top de abajo:
              se dice aquí, junto a lo que se tocó, con un atajo al top
              (usuario, 2026-12-01: no se enteraba de que algo había cambiado). -->

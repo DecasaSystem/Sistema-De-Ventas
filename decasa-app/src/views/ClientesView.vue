@@ -422,11 +422,11 @@ onUnmounted(() => {
           </div>
           <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">Cédula</label>
-            <input v-model="nuevo.cedula" inputmode="numeric" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Número de cédula" />
+            <input v-numero="'documento'" v-model="nuevo.cedula" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Número de cédula" />
           </div>
           <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">Teléfono</label>
-            <input v-model="nuevo.telefono" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Teléfono de contacto" />
+            <input v-numero="'tel'" v-model="nuevo.telefono" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Teléfono de contacto" />
           </div>
           <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">Email</label>

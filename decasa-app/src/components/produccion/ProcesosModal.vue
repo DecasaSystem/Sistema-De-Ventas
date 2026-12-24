@@ -15,6 +15,7 @@ import CategoriasProcesos from '@/components/produccion/CategoriasProcesos.vue'
 import PasosPrefabricados from '@/components/produccion/PasosPrefabricados.vue'
 import { XMarkIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { confirmar } from '@/composables/useConfirmar'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const props = defineProps({ show: Boolean })
 const emit  = defineEmits(['close', 'cambiado'])
@@ -290,13 +291,13 @@ async function quitar(t) {
               </div>
 
               <!-- Ver los pasos por categoría -->
-              <div v-if="grupos.length" class="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+              <FilaDesliza v-if="grupos.length" class="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
                 <button v-for="o in [{ id: '', nombre: 'Todos' }, ...grupos, { id: '__sin__', nombre: `Sin categoría (${sinCategoria})` }]" :key="o.id"
                   type="button" @click="verCategoria = o.id"
                   :class="['shrink-0 px-3 py-1 rounded-full text-xs font-semibold border', verCategoria === o.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300']">
                   {{ o.nombre }}
                 </button>
-              </div>
+              </FilaDesliza>
               <p v-else class="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-2.5 py-1.5">
                 Para ordenar los pasos (Producción, Restauración…), crea las categorías en la pestaña <b>Categorías</b>.
               </p>
@@ -327,7 +328,7 @@ async function quitar(t) {
                   </div>
                   <div>
                     <label class="block text-[11px] text-gray-500 mb-1">Orden en la lista</label>
-                    <input v-model.number="t.orden" type="number" min="0"
+                    <input v-numero="'entero'" v-model.number="t.orden" type="number" min="0"
                       class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                 </div>

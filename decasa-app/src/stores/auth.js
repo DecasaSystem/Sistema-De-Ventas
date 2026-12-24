@@ -250,6 +250,11 @@ export const useAuthStore = defineStore('auth', () => {
   })
   const puedeAsignarFechas    = especial('asigna_fechas')
   const puedeEditarCatalogo   = especial('edita_catalogo')
+  // Una sesión de antes no trae la bandera: vale lo de antes (quien los ve los edita).
+  const puedeEditarPrefabricados = computed(() => usuario.value?.edita_prefabricados ?? true)
+  const puedeInventario       = computed(() => usuario.value?.acceso_inventario ?? true)
+  const puedeCrearProductos   = computed(() => usuario.value?.crea_productos ?? true)
+  const puedeEditarReserva    = especial('edita_reserva')
   // La cara opuesta, que es como se pregunta en las pantallas: un vendedor ve
   // lo suyo salvo que se le haya activado ver todas.
   const soloVeSusOrdenes      = computed(() =>
@@ -606,7 +611,7 @@ export const useAuthStore = defineStore('auth', () => {
     puedeCostos, puedeProveedores, puedeDespacho, puedeEntregar, puedeProduccion, gestionaProduccion, puedeReserva, puedeNomina, puedeFinanzas, puedeCompras,
     puedeEncargos, revisaEncargos, llevaEncargos, veTodasOrdenes, soloVeSusOrdenes, puedeReportes, pagaComisiones,
     puedeNuevaOrden, puedeOrdenes, puedeClientes, puedeCotizaciones, puedeCaja,
-    puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeTrasladar,
+    puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeEditarPrefabricados, puedeInventario, puedeCrearProductos, puedeEditarReserva, puedeTrasladar,
     tienePerfilAlternativo, puedeAgregarPerfil, perfiles, perfilesRecordados, perfilesPorActivar, perfilAlternativo, perfilActivoIdx,
     login, loginConGoogle, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
     loginPerfilAlternativo, cambiarPerfil, eliminarPerfilAlternativo, sincronizarPerfiles,

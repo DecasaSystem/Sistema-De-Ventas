@@ -9,6 +9,7 @@ use App\Models\Producto;
 use App\Models\ProductoVariante;
 use App\Models\Tienda;
 use App\Events\InventarioActualizado;
+use App\Services\SeccionesReserva;
 use App\Support\OrdenExistencias;
 use App\Support\ValorInventario;
 use Illuminate\Http\Request;
@@ -75,6 +76,23 @@ class ReservaController extends Controller
         // con el mismo menú de orden y filtro de existencias. En la fábrica no
         // se usa el mínimo de stock: "bajo_minimo" se ignora.
         $existencia = $request->query('existencia');
+
+        // Ver solo un apartado (o lo que no tiene: "sin"). Ordenado por stock,
+        // manda lo que hay ALLÍ, que es lo que se está mirando.
+        $seccion = (string) $request->query('seccion', '');
+        if ($seccion !== '' && SeccionesReserva::hay()) {
+            $enApartados = '(SELECT COALESCE(SUM(e.cantidad), 0) FROM reserva_seccion_existencias e WHERE e.producto_id = productos.id';
+            $alli = $seccion === 'sin'
+                ? "(COALESCE(inventario.cantidad_disponible, 0) - {$enApartados}))"
+                : $enApartados . ' AND e.seccion_id = ' . (int) $seccion . ')';
+            $query->whereRaw("{$alli} > 0");
+            if (in_array($request->query('orden'), [null, '', 'stock_desc'], true)) {
+                $query->orderByRaw("{$alli} DESC");
+            } elseif ($request->query('orden') === 'stock_asc') {
+                $query->orderByRaw("{$alli} ASC");
+            }
+        }
+
         OrdenExistencias::aplicar(
             $query,
             $request->query('orden'),
@@ -83,7 +101,17 @@ class ReservaController extends Controller
 
         $paginated = $query->paginate(20, ['*'], 'page', $page);
 
-        $paginated->getCollection()->transform(function ($row) {
+        // En qué apartados está cada uno de esta página (una sola consulta).
+        $ubicado = SeccionesReserva::de(SeccionesReserva::PRODUCTO, $paginated->getCollection()->pluck('producto_id')->all());
+
+        $paginated->getCollection()->transform(function ($row) use (&$ubicado) {
+            $donde = $ubicado[$row->producto_id] ?? [];
+            // Por si algo bajó el stock sin pasar por el kardex.
+            if ($donde && array_sum(array_column($donde, 'cantidad')) > (int) $row->cantidad_disponible) {
+                SeccionesReserva::cuadrar(SeccionesReserva::PRODUCTO, (int) $row->producto_id, (int) $row->cantidad_disponible);
+                $donde = SeccionesReserva::de(SeccionesReserva::PRODUCTO, [$row->producto_id])[$row->producto_id] ?? [];
+            }
+            $row->secciones = $donde;
             $row->stock_libre = $row->cantidad_disponible - $row->cantidad_reservada;
             $row->bajo_stock  = $row->cantidad_disponible <= 0;
             $row->producto = (object) [
@@ -210,6 +238,8 @@ class ReservaController extends Controller
             'producto_id' => 'required|exists:productos,id',
             'cantidad'    => 'required|integer|min:1',
             'motivo'      => 'nullable|string|max:200',
+            // En qué apartado quedan (opcional).
+            'seccion_id'  => 'nullable|integer|min:0',
         ]);
 
         $fabrica = $this->fabrica();
@@ -220,6 +250,9 @@ class ReservaController extends Controller
                 ['cantidad_disponible' => 0, 'cantidad_reservada' => 0, 'stock_minimo' => 0]
             );
             $inv->increment('cantidad_disponible', $data['cantidad']);
+            if (! empty($data['seccion_id'])) {
+                SeccionesReserva::sumar(SeccionesReserva::PRODUCTO, (int) $data['producto_id'], (int) $data['seccion_id'], (int) $data['cantidad']);
+            }
 
             InventarioMovimiento::create([
                 'producto_id' => $data['producto_id'],
@@ -250,6 +283,9 @@ class ReservaController extends Controller
             'producto_id' => 'required|exists:productos,id',
             'cantidad'    => 'required|integer|min:1',
             'motivo'      => 'nullable|string|max:200',
+            // De dónde salen (0 = de lo que está sin apartado). Sin decirlo,
+            // primero de lo sin apartado y luego del que más tenga.
+            'seccion_id'  => 'nullable|integer|min:0',
         ]);
 
         $fabrica = $this->fabrica();
@@ -267,7 +303,7 @@ class ReservaController extends Controller
             $libre = $inv->cantidad_disponible - $inv->cantidad_reservada;
             if ($libre < $data['cantidad']) {
                 abort(422, $inv->cantidad_reservada > 0
-                    ? "Solo hay " . max(0, $libre) . " libre(s): {$inv->cantidad_reservada} están apartadas para surtidos u órdenes."
+                    ? "Solo hay " . max(0, $libre) . " libre(s): {$inv->cantidad_reservada} están reservadas para surtidos u órdenes."
                     : 'No hay suficiente stock disponible en fábrica.');
             }
 
@@ -290,6 +326,10 @@ class ReservaController extends Controller
             if ($nuevoDisponible < $maxAsignado) {
                 $puedeQuitar = $inv->cantidad_disponible - $maxAsignado;
                 abort(422, "Hay {$maxAsignado} unidad(es) asignadas a variantes. Solo puedes quitar hasta {$puedeQuitar}.");
+            }
+
+            if (isset($data['seccion_id'])) {
+                SeccionesReserva::sacar(SeccionesReserva::PRODUCTO, (int) $data['producto_id'], (int) $data['seccion_id'], (int) $data['cantidad'], (int) $inv->cantidad_disponible);
             }
 
             $inv->decrement('cantidad_disponible', $data['cantidad']);

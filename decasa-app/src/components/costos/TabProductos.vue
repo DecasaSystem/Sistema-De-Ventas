@@ -21,6 +21,7 @@ import IconoS from '@/components/common/IconoS.vue'
 import { useCostos } from './useCostos'
 import { useAuthStore } from '@/stores/auth'
 import PasarAInventario from './PasarAInventario.vue'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const emit = defineEmits(['abrir', 'producto', 'cargado', 'archivadas'])
 
@@ -215,7 +216,7 @@ function descargarExcel() {
       </button>
     </div>
 
-    <div class="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 [scrollbar-width:none]">
+    <FilaDesliza class="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 [scrollbar-width:none]">
       <button v-if="resumen.sueltas" @click="filtro = filtro === 'sueltas' ? 'todos' : 'sueltas'"
         :class="['flex-shrink-0 flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition-colors',
           filtro === 'sueltas' ? 'bg-blue-600 text-white' : 'bg-blue-100 text-blue-800 hover:bg-blue-200']">
@@ -244,7 +245,7 @@ function descargarExcel() {
           {{ c.toLowerCase() }}
         </button>
       </template>
-    </div>
+    </FilaDesliza>
 
     <AppSpinner v-if="cargando && !datos.productos.length && !datos.sueltas.length" />
 

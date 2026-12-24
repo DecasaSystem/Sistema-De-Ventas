@@ -62,6 +62,10 @@ class UsuarioController extends Controller
             // Permisos especiales (fase 6).
             'asigna_fechas'       => $u->tienePermiso('asigna_fechas'),
             'edita_catalogo'      => $u->tienePermiso('edita_catalogo'),
+            'edita_prefabricados' => $u->tienePermiso('edita_prefabricados'),
+            'acceso_inventario'   => $u->tienePermiso('acceso_inventario'),
+            'crea_productos'      => $u->tienePermiso('crea_productos'),
+            'edita_reserva'       => $u->tienePermiso('edita_reserva'),
             // Lo que trae su rol y lo que se le agregó o quitó encima, para que
             // la ficha diga "del rol / agregado / quitado".
             'modulos_del_rol'     => ModulosDeVenta::delRol($u->relationLoaded('rolAsignado') ? $u->rolAsignado : null, $u->rol),
@@ -367,6 +371,10 @@ class UsuarioController extends Controller
             'acceso_traslado'        => 'nullable|boolean',
             'asigna_fechas'          => 'nullable|boolean',
             'edita_catalogo'         => 'nullable|boolean',
+            'edita_prefabricados'    => 'nullable|boolean',
+            'acceso_inventario'      => 'nullable|boolean',
+            'crea_productos'         => 'nullable|boolean',
+            'edita_reserva'          => 'nullable|boolean',
             've_todas_ordenes'    => 'nullable|boolean',
             'ordenes_solo_suyas'  => 'nullable|boolean',
             'puede_fv2_sin_iva'   => 'nullable|boolean',

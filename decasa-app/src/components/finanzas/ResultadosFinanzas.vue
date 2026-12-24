@@ -10,6 +10,7 @@ import FotoAviso from './FotoAviso.vue'
 import { useToast } from '@/composables/useToast'
 import { confirmar } from '@/composables/useConfirmar'
 import { recordado, recordar } from '@/utils/memoriaFinanzas'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const props = defineProps({ version: Number })
 const toast = useToast()
@@ -239,7 +240,7 @@ async function exportar() {
       <div class="bg-white rounded-xl shadow-sm">
         <p class="text-sm font-semibold text-gray-800 px-4 pt-4">Estado de resultados</p>
         <p class="text-[11px] text-gray-400 px-4 mb-2">Desliza de lado para ver más meses.</p>
-        <div class="overflow-x-auto">
+        <FilaDesliza tabla class="overflow-x-auto">
           <table class="text-xs w-full">
             <thead>
               <tr class="text-gray-400">
@@ -261,7 +262,7 @@ async function exportar() {
               </tr>
             </tbody>
           </table>
-        </div>
+        </FilaDesliza>
         <p class="text-[10px] text-gray-400 px-4 py-3">
           * Mes en curso. Materiales estimados con las fichas técnicas; bonificaciones sin pagar, al día de hoy.
           <template v-if="filas.some(f => f.sin_gastos_registrados)">Los meses sin gastos registrados salen con más utilidad de la real.</template>

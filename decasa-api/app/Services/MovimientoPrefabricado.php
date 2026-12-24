@@ -56,6 +56,11 @@ class MovimientoPrefabricado
                 'usuario_id'      => $usuarioId,
             ]);
 
+            // Salieron piezas: lo ubicado en los apartados no puede pasar del total.
+            if ($delta < 0) {
+                SeccionesReserva::cuadrar(SeccionesReserva::PREFABRICADO, $pre->id, $nueva);
+            }
+
             return $pre;
         });
 

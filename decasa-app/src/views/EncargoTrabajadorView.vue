@@ -552,12 +552,12 @@ async function guardarRitmo() {
                     <div class="grid grid-cols-2 gap-2">
                       <div>
                         <label class="block text-[10px] font-semibold text-amber-700 mb-1">¿Cuántas dañadas?</label>
-                        <input v-model="item.cantidad_danada" type="number" min="0" :max="item.total" @input="recalcularDescuento(item)"
+                        <input v-numero="'entero'" v-model="item.cantidad_danada" type="number" min="0" :max="item.total" @input="recalcularDescuento(item)"
                           class="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500" />
                       </div>
                       <div>
                         <label class="block text-[10px] font-semibold text-red-700 mb-1">¿Cuántas perdidas?</label>
-                        <input v-model="item.cantidad_perdida" type="number" min="0" :max="item.total" @input="recalcularDescuento(item)"
+                        <input v-numero="'entero'" v-model="item.cantidad_perdida" type="number" min="0" :max="item.total" @input="recalcularDescuento(item)"
                           class="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-center focus:outline-none focus:ring-2 focus:ring-red-500" />
                       </div>
                     </div>
@@ -762,7 +762,7 @@ async function guardarRitmo() {
             <div class="p-5 space-y-3">
               <div class="flex items-center gap-2">
                 <span class="text-sm text-gray-600">Cada</span>
-                <input v-model="diasPropios" type="number" min="1" max="730" placeholder="—" class="w-24 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 text-center focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
+                <input v-numero="'entero'" v-model="diasPropios" type="number" min="1" max="730" placeholder="—" class="w-24 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-gray-800 text-center focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent" />
                 <span class="text-sm text-gray-600">días</span>
               </div>
               <p class="text-xs text-gray-500">

@@ -20,7 +20,8 @@ use Tests\TestCase;
 class PermisosTest extends TestCase
 {
     private const FLAGS = [
-        'gestiona_produccion', 'acceso_produccion', 'acceso_despacho', 'acceso_reserva', 'edita_catalogo',
+        'gestiona_produccion', 'acceso_produccion', 'acceso_despacho', 'acceso_reserva', 'edita_catalogo', 'edita_prefabricados',
+        'crea_productos', 'edita_reserva',
         'recarga_telas', 'acceso_telas', 'facturacion', 'acceso_reportes', 'es_super_admin', 'activo',
     ];
 
@@ -69,6 +70,11 @@ class PermisosTest extends TestCase
             'catalogo.editar'             => ! ($u->rol !== 'supervisor' && ! $u->tienePermiso('edita_catalogo')),
             'reserva.manejar'             => ! ($u->rol !== 'supervisor' && ! $u->acceso_reserva),
             'prefabricados.ver'           => $u->vePrefabricados(),
+            // Permiso nuevo (2026-12-24): editar los productos, aparte de verlos y moverlos.
+            'prefabricados.editar'        => $u->vePrefabricados() && (bool) $u->edita_prefabricados,
+            // Permisos dentro de cada módulo (2026-12-24).
+            'catalogo.crear'              => (bool) $u->crea_productos,
+            'reserva.editar'              => $u->rol === 'supervisor' || ($u->acceso_reserva && $u->edita_reserva),
             'telas.recargar'              => $u->recarga_telas || $u->rol === 'supervisor',
             'telas.descontar'             => $u->rol === 'supervisor' || (bool) $u->acceso_telas,
             'facturacion.usar'            => $u->activo !== false && ($u->rol === 'supervisor' || (bool) $u->facturacion),

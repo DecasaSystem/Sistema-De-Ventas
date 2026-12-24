@@ -80,7 +80,7 @@ async function guardar() {
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <input v-model="textos[p.clave]" :disabled="!editar" inputmode="decimal" :placeholder="num(p.real)" :aria-label="`Piezas por semana de ${p.nombre}`"
+          <input v-numero="'decimal'" v-model="textos[p.clave]" :disabled="!editar" :placeholder="num(p.real)" :aria-label="`Piezas por semana de ${p.nombre}`"
             class="w-16 rounded-lg border border-gray-300 px-2 py-1.5 text-right text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50" />
           <span class="text-xs text-gray-500">/sem</span>
         </div>

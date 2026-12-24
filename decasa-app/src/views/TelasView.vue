@@ -865,11 +865,11 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
                       :placeholder="i === 0 ? 'Ej: Gris, Beige, Azul...' : 'Otro color'"
                     />
                     <input
+                      v-numero="'decimal'"
                       :value="fila.cantidad"
                       @input="fila.cantidad = $event.target.value = normalizarCantidad($event.target.value)"
                       :aria-label="`${enMetros ? 'Metros' : 'Cantidad'} del color ${i + 1}`"
                       type="text"
-                      inputmode="decimal"
                       class="w-24 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                       :placeholder="cfg.decimales ? '0.' + '0'.repeat(cfg.decimales) : '0'"
                     />
@@ -1097,10 +1097,10 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
               {{ enMetros ? 'Metros' : `Cantidad (${cfg.unidad})` }} a {{ modalTipo === 'recargar' ? 'agregar' : 'descontar' }}
             </label>
             <input
+              v-numero="'decimal'"
               :value="cantidad"
               @input="cantidad = $event.target.value = normalizarCantidad($event.target.value)"
               type="text"
-              inputmode="decimal"
               :placeholder="cfg.decimales ? '0.' + '0'.repeat(cfg.decimales) : '0'"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />

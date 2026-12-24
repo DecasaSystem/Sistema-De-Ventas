@@ -186,7 +186,7 @@ async function borrarTrabajo(p) {
       <div class="flex items-center gap-3 mt-3">
         <div class="flex items-center rounded-lg border border-gray-300 focus-within:ring-2 focus-within:ring-blue-500">
           <span class="pl-3 text-sm text-gray-400">×</span>
-          <input v-model="factor" type="text" inputmode="decimal" aria-label="Factor de venta"
+          <input v-numero="'decimal'" v-model="factor" type="text" aria-label="Factor de venta"
             class="w-16 px-2 py-2 text-sm rounded-lg focus:outline-none" />
         </div>
         <p class="flex-1 text-xs text-gray-500">
@@ -264,7 +264,7 @@ async function borrarTrabajo(p) {
           </div>
           <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Días al mes</label>
-            <input v-model="s._dias" @input="hayCambios = true" type="number" min="1" max="31" step="1"
+            <input v-numero="'entero'" v-model="s._dias" @input="hayCambios = true" type="number" min="1" max="31" step="1"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
         </div>
@@ -294,7 +294,7 @@ async function borrarTrabajo(p) {
             </button>
           </div>
           <div class="flex items-center gap-1.5 mt-1 text-xs text-gray-500">
-            <input v-model="p._horas" @input="hayCambios = true" type="number" min="0" step="0.5" inputmode="decimal"
+            <input v-numero="'decimal'" v-model="p._horas" @input="hayCambios = true" type="number" min="0" step="0.5"
               :aria-label="`Horas de ${nombreProceso(p)}`"
               class="w-16 rounded-lg border border-gray-300 px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <span>horas por {{ UNIDADES[p.unidad] ?? p.unidad ?? 'unidad' }}</span>
@@ -306,7 +306,7 @@ async function borrarTrabajo(p) {
           <div class="flex gap-2">
             <input v-model="formTrabajo.nombre" type="text" placeholder="Nombre del trabajo" aria-label="Nombre del trabajo"
               class="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            <input v-model="formTrabajo.horas" type="number" min="0" step="0.5" placeholder="h" aria-label="Horas"
+            <input v-numero="'decimal'" v-model="formTrabajo.horas" type="number" min="0" step="0.5" placeholder="h" aria-label="Horas"
               class="w-16 rounded-lg border border-gray-300 px-2 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div class="flex gap-2">

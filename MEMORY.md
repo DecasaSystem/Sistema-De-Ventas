@@ -2135,6 +2135,42 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   están en espera o atrasadas"): el botón "Por entregar" pasó a ser **Fecha de entrega**, en los dos sentidos.
   Consecuencia: ya no salen ahí las de producción o listas que van al día (salen escogiendo el estado).
 
+- **Teclado numérico y sin letras en los campos de números** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo
+  front). Directiva global `v-numero` (`utils/soloNumeros.js`); cómo usarla en `AGENT.md` §5. Por defecto mío (**falta
+  confirmar**): la cédula deja hasta 3 letras al principio (pasaporte AB123456, V-12345678) y sigue con teclado numérico;
+  con tipo de documento PP/PEP/DIE/NIT extranjero, letras libres y teclado normal. Libres a propósito: número de orden
+  (R-1098), referencias de pago, número de factura, placa, serial, direcciones, medidas en texto, cantidad de la solicitud
+  de compra ("2 cajas") y los buscadores. "Otros acordados" de la liquidación admite negativo. El anticipo de un mes en
+  Bonificaciones pasó de `prompt()` a hoja propia. No probado en un celular real.
+
+- **Apartados de la Reserva** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, trae
+  **migración** `2026_12_29_000001_crear_secciones_de_la_reserva`, solo crea 2 tablas). Pidió nombrar las salas y el almacén
+  donde hay reserva ("es para saber dónde están"), verlo por apartado y todo junto, con etiqueta, también en Prefabricados.
+  Son solo ubicación: no tienen stock propio. Detalle en `docs/PROYECTO.md` §6.6. Por defecto mío (**falta confirmar**): se
+  ubica por producto, no por tela ni medida (en Prefabricados sí por medida); lo que sale solo (surtido, traslado, entrega)
+  baja primero de "Sin apartado" y después del apartado que más tenga; una sola lista para Terminados y Prefabricados; los
+  crea y borra quien ve Prefabricados; en la Reserva "Apartado" (comprado sin entregar) pasó a decir "Reservado". Visto con
+  datos de prueba en 390 px, claro y oscuro.
+- **Flechas en las filas que se pasan de lado** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front): "cuando estoy
+  en un computador… con el clic no puedo pasar, necesito flechitas". `FilaDesliza` en las 26 filas y tablas de 21 archivos;
+  cómo usarlo en `AGENT.md` §5. Por defecto mío (**falta confirmar**): en el celular no salen (se desliza con el dedo); las
+  filas de pastillas ya no muestran la barra gris, las tablas sí. `RestauracionView.vue` (sin uso) tiene un error de
+  plantilla de antes. **Trampa:** un comentario que nombre `<script setup>` confunde a un script que inserte imports (pasó en
+  `OrdenesView`: compiló y la fila quedó sin componente).
+
+- **Los permisos van dentro de cada módulo** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, trae **2 migraciones** que solo agregan
+  columnas a `usuarios` y dejan a cada uno con lo que ya podía: `2026_12_30_000001_edita_prefabricados_en_usuarios` y
+  `2026_12_30_000002_inventario_es_un_modulo_con_sus_permisos`). "Si yo le activo el módulo de inventario, que me pregunte ahí
+  mismo si le doy el permiso de editar los productos… lo mismo la reserva y los prefabricados". **Regla: un permiso nuevo de un
+  módulo se pregunta adentro de ese módulo, no suelto ni en Delicados.** Inventario ya no lo ve todo el mundo: se prende
+  (`acceso_inventario`) con editar (`edita_catalogo`) y crear (`crea_productos`) adentro; Reserva lleva `edita_reserva` y
+  `edita_prefabricados`. Detalle en `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): Inventario lo traen de
+  entrada todos los roles menos el conductor; los vendedores siguen pudiendo crear productos; editar en la Reserva es un
+  permiso aparte, pero toca los mismos productos (el cambio se ve en Inventario y en lo que dice Elena); editar Prefabricados
+  incluye crear y eliminar; a nadie se le quitó nada, hay que quitarlo a mano; eliminar uno a la venta, sus variantes y sus
+  precios por medida siguen siendo de supervisor. De paso: crear un producto sin ser vendedor ni supervisor lo dejaba creado,
+  sin tienda y con error; ahora quien no tiene tienda escoge en cuáles queda.
+
 ## 4. Entorno y pruebas
 
 - Windows (LENOVO). PHP 8.4.25 en `C:\php\php.exe` (en Git Bash `/c/php/php.exe`

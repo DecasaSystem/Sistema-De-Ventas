@@ -206,7 +206,7 @@ async function crear() {
                 <p class="text-xs font-semibold text-gray-500 mb-1">Cambiar el porcentaje</p>
                 <div class="flex gap-1.5">
                   <div class="flex items-center gap-1 w-24 shrink-0">
-                    <input v-model.number="formTarifa.porcentaje" type="number" step="0.5" min="0" max="500" inputmode="decimal"
+                    <input v-numero="'decimal'" v-model.number="formTarifa.porcentaje" type="number" step="0.5" min="0" max="500"
                       class="w-full text-right text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
                     <span class="text-xs text-gray-400">%</span>
                   </div>
@@ -279,7 +279,7 @@ async function crear() {
               :class="['flex-1 text-xs font-semibold rounded-lg py-1.5', formNuevo.calculo === 'recargo' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">Recargo (solo %)</button>
           </div>
           <div class="flex items-center gap-1 w-28">
-            <input v-model.number="formNuevo.porcentaje" type="number" step="0.5" min="0" max="500" inputmode="decimal"
+            <input v-numero="'decimal'" v-model.number="formNuevo.porcentaje" type="number" step="0.5" min="0" max="500"
               class="w-full text-right text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <span class="text-xs text-gray-400">%</span>
           </div>

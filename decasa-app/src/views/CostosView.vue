@@ -24,6 +24,7 @@ import FichaDetalle from '@/components/costos/FichaDetalle.vue'
 import FichaNueva from '@/components/costos/FichaNueva.vue'
 import RecetaProducto from '@/components/costos/RecetaProducto.vue'
 import { confirmar } from '@/composables/useConfirmar'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const route  = useRoute()
 const router = useRouter()
@@ -125,14 +126,14 @@ watch(pestana, () => { fichaAbierta.value = null; productoAbierto.value = null }
       </button>
     </div>
 
-    <nav class="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none]" aria-label="Secciones de costos">
+    <FilaDesliza etiqueta="nav" class="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none]" aria-label="Secciones de costos">
       <button v-for="p in PESTANAS" :key="p.id" @click="irA(p.id)"
         :aria-current="pestana === p.id ? 'page' : undefined"
         :class="['flex-1 min-w-max px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors',
           pestana === p.id ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700']">
         {{ p.label }}
       </button>
-    </nav>
+    </FilaDesliza>
 
     <KeepAlive :include="['TabProductos']">
       <TabProductos v-if="pestana === 'productos'" ref="refProductos"

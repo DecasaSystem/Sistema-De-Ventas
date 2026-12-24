@@ -85,7 +85,8 @@ class Usuario extends Authenticatable
         // admin (la cuida RangoDeUsuarios).
         'modulos_ajustados', 'es_super_admin',
         // Permisos especiales (fase 6).
-        'asigna_fechas', 'edita_catalogo',
+        'asigna_fechas', 'edita_catalogo', 'edita_prefabricados',
+        'acceso_inventario', 'crea_productos', 'edita_reserva',
         // Traslados entre tiendas, aparte de Surtir (fase 7).
         'acceso_traslado',
         // Encargos: responder por herramientas es una cosa (`lleva_encargos`,
@@ -183,6 +184,10 @@ class Usuario extends Authenticatable
             'es_super_admin'         => 'boolean',
             'asigna_fechas'          => 'boolean',
             'edita_catalogo'         => 'boolean',
+            'edita_prefabricados'    => 'boolean',
+            'acceso_inventario'      => 'boolean',
+            'crea_productos'         => 'boolean',
+            'edita_reserva'          => 'boolean',
             'acceso_traslado'        => 'boolean',
             'modulos_ajustados'      => 'array',
             'lleva_encargos'      => 'boolean',
@@ -555,6 +560,12 @@ class Usuario extends Authenticatable
         }
         if (in_array($columna, self::PERMISOS_ESPECIALES, true) && ! array_key_exists($columna, $this->getAttributes())) {
             return $this->rol === 'supervisor';
+        }
+        // Sin la columna vale lo de antes: editaba quien veía Prefabricados
+        // (eso lo mira aparte la acción prefabricados.editar), y ver
+        // Inventario o crear un producto no pedía permiso.
+        if (in_array($columna, ['edita_prefabricados', 'acceso_inventario', 'crea_productos'], true) && ! array_key_exists($columna, $this->getAttributes())) {
+            return true;
         }
         // Traslado (fase 7): antes de la columna, crear un traslado no pedía
         // ningún permiso. Sin ella vale lo de antes.

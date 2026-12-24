@@ -59,6 +59,7 @@ import { piezasPorJuego, enJuegos, precioPieza } from '@/utils/juegos'
 import { crearCola, conReintento } from '@/utils/colaPeticiones'
 import { confirmar } from '@/composables/useConfirmar'
 import { sinNombreEmpresa } from '@/utils/textosNegocio'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 // Las telas y medidas de cada tarjeta se piden en fila, de a 4: todas a la vez
 // (hasta 80 por página) hacían que el servidor respondiera 500 a muchas.
@@ -944,6 +945,8 @@ const creandoProducto = ref(false)
 const subiendoFoto = ref(false)
 const errCrearProducto = ref('')
 const tiendasFormSeleccionadas = ref([])
+// Quien tiene tienda lo crea en la suya; el supervisor y el de la fábrica escogen.
+const escogeTiendas = computed(() => auth.isSupervisor || !auth.usuario?.tienda_default_id)
 
 const fotoFile = ref(null)
 const fotoPreviewUrl = ref('')
@@ -993,7 +996,7 @@ function quitarFoto() {
 async function abrirAgregarProducto() {
   formProducto.value = { nombre: '', categoria: '', precio_base: '', personalizable: false, es_tapizado: false, descripcion: '', medidas: '', material: '' }
   categoriaSeleccion.value = ''
-  tiendasFormSeleccionadas.value = auth.isSupervisor ? tiendas.value.map((t) => t.id) : []
+  tiendasFormSeleccionadas.value = escogeTiendas.value ? tiendas.value.map((t) => t.id) : []
   quitarFoto()
   errCrearProducto.value = ''
   mostrarAgregarProducto.value = true
@@ -1035,7 +1038,7 @@ async function crearProducto() {
     errCrearProducto.value = 'El precio base es obligatorio.'
     return
   }
-  if (auth.isSupervisor && tiendasFormSeleccionadas.value.length === 0) {
+  if (escogeTiendas.value && tiendasFormSeleccionadas.value.length === 0) {
     errCrearProducto.value = 'Selecciona al menos una tienda.'
     return
   }
@@ -1061,7 +1064,7 @@ async function crearProducto() {
       precio_base: Number(formProducto.value.precio_base),
       ...(foto_url ? { foto_url } : {}),
     }
-    if (auth.isSupervisor) payload.tiendas = tiendasFormSeleccionadas.value
+    if (escogeTiendas.value) payload.tiendas = tiendasFormSeleccionadas.value
     await api.post('/productos', payload)
     mostrarAgregarProducto.value = false
     if (tiendaId.value) await cargarInventario()
@@ -1085,6 +1088,11 @@ function nombreCorto(nombre) {
 const puedeGestionar  = computed(() =>
   auth.isSupervisor || String(tiendaId.value) === String(auth.usuario?.tienda_default_id)
 )
+
+// Editar el producto (precio, nombre, fotos) no depende de la tienda: quien
+// tiene ese permiso abre Gestionar en cualquiera, también si trabaja en la
+// fábrica y no tiene tienda. El stock y lo demás siguen con su regla.
+const puedeAbrirGestionar = computed(() => puedeGestionar.value || auth.puedeEditarCatalogo)
 
 const sentinel = ref(null)
 let observer = null
@@ -2662,6 +2670,7 @@ onMounted(async () => {
         Descuadres
       </button>
       <button
+        v-if="auth.puedeCrearProductos"
         @click="abrirAgregarProducto"
         class="flex-shrink-0 flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
       >
@@ -2694,7 +2703,7 @@ onMounted(async () => {
     </div>
 
     <!-- Filtro por categoría -->
-    <div v-if="tiendaId && categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <FilaDesliza v-if="tiendaId && categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
       <button
         @click="seleccionarCategoria('')"
         :class="[
@@ -2719,7 +2728,7 @@ onMounted(async () => {
       >
         {{ CATEGORY_LABELS[cat] ?? cat }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Ordenar y existencias: aplican a "Todas" y a cada categoría -->
     <div v-if="tiendaId" class="flex items-center gap-2">
@@ -2756,7 +2765,7 @@ onMounted(async () => {
 
       <div class="w-px h-5 bg-gray-200 flex-shrink-0" />
 
-      <div class="flex gap-1.5 overflow-x-auto scrollbar-hide">
+      <FilaDesliza class="flex gap-1.5 overflow-x-auto scrollbar-hide">
         <button
           v-for="e in EXISTENCIAS_INV"
           :key="e.valor"
@@ -2765,7 +2774,7 @@ onMounted(async () => {
           :class="['shrink-0 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
             existenciaInv === e.valor ? 'border-blue-500 text-blue-600 bg-white' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300']"
         >{{ e.texto }}</button>
-      </div>
+      </FilaDesliza>
     </div>
 
     <!-- Total de la categoría: la lista de abajo llega paginada, así que este
@@ -3076,6 +3085,7 @@ onMounted(async () => {
                 <p class="text-xs text-gray-400">Enviado: {{ item.cantidad }}</p>
               </div>
               <input
+                v-numero="'entero'"
                 type="number"
                 :min="0"
                 :max="item.cantidad"
@@ -3154,7 +3164,7 @@ onMounted(async () => {
     <!-- Indicador solo consulta (tienda ajena) -->
     <div v-else-if="tiendaId && !puedeGestionar" class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
       <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 flex-shrink-0" />
-      <p class="text-xs text-amber-700 font-medium">Solo consulta — puedes ver el stock pero no modificarlo</p>
+      <p class="text-xs text-amber-700 font-medium">Solo consulta — puedes ver el stock pero no modificarlo{{ auth.puedeEditarCatalogo ? '. Los datos del producto sí, en Gestionar' : '' }}</p>
     </div>
 
     <!-- Loading -->
@@ -3220,7 +3230,7 @@ onMounted(async () => {
                 Historial
               </button>
               <button
-                v-if="puedeGestionar"
+                v-if="puedeAbrirGestionar"
                 @click="openGestionar(item)"
                 class="text-blue-600 text-xs font-medium flex items-center gap-1"
               >
@@ -3594,8 +3604,8 @@ onMounted(async () => {
 
             <!-- ── Tiendas ── -->
 
-            <!-- Supervisor: selector de tiendas -->
-            <div v-if="auth.isSupervisor">
+            <!-- Supervisor, o quien no tiene tienda: selector de tiendas -->
+            <div v-if="escogeTiendas">
               <label class="block text-sm font-medium text-gray-700 mb-2">Disponible en tiendas <span class="text-red-500">*</span></label>
 
               <!-- Todas -->
@@ -3689,7 +3699,7 @@ onMounted(async () => {
                  2026-11-14). El servidor también lo frena. -->
             <!-- Desde la fase 6 es el permiso "editar catálogo" (los supervisores lo traen). -->
             <p v-if="!auth.puedeEditarCatalogo" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-              El precio, el nombre y las fotos los cambia quien tenga el permiso de editar el catálogo.
+              El precio, el nombre y las fotos los cambia quien tenga el permiso de editar productos.
             </p>
             <template v-if="auth.puedeEditarCatalogo">
             <!-- Cambiar precio -->
@@ -3944,6 +3954,8 @@ onMounted(async () => {
             </div>
             </template>
 
+            <!-- Lo que sigue (juego, variantes, stock) es de quien maneja esta tienda. -->
+            <template v-if="puedeGestionar">
             <!-- Venta en juego (unas mesas de a 2). Cambia cómo se cuenta el
                  stock en todas las tiendas: solo el supervisor lo toca. -->
             <div class="space-y-2">
@@ -3985,7 +3997,7 @@ onMounted(async () => {
                 <div class="grid grid-cols-2 gap-2">
                   <div>
                     <label class="text-xs text-gray-600">Piezas por juego</label>
-                    <input v-model.number="juegoForm.piezas" type="number" min="2" max="50"
+                    <input v-numero="'entero'" v-model.number="juegoForm.piezas" type="number" min="2" max="50"
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                   <div>
@@ -4006,7 +4018,7 @@ onMounted(async () => {
                   </p>
                   <div v-for="o in juegoOpciones" :key="o.id" class="flex items-center gap-2">
                     <span class="text-xs text-gray-600 flex-1 min-w-0 truncate">{{ o.opcion_nombre }}</span>
-                    <input v-model.number="juegoForm.opciones[o.id]" type="number" min="2" max="50"
+                    <input v-numero="'entero'" v-model.number="juegoForm.opciones[o.id]" type="number" min="2" max="50"
                       :placeholder="String(juegoForm.piezas || '')"
                       class="w-20 text-xs rounded border border-gray-300 px-2 py-1 text-right focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     <span class="text-xs text-gray-400 w-12">piezas</span>
@@ -4374,6 +4386,7 @@ onMounted(async () => {
               </div>
               <div class="flex gap-2">
                 <input
+                  v-numero="'entero'"
                   v-model.number="nuevoStock"
                   type="number"
                   min="1"
@@ -4416,6 +4429,7 @@ onMounted(async () => {
                 </p>
                 <div class="flex gap-2">
                   <input
+                    v-numero="'entero'"
                     v-model.number="quitarStockCant"
                     type="number"
                     min="1"
@@ -4447,9 +4461,11 @@ onMounted(async () => {
               </div>
             </template>
 
-            <!-- Eliminar producto -->
-            <div class="border-t border-gray-100" />
-            <div>
+            </template>
+
+            <!-- Eliminar producto: solo supervisor (el servidor también lo frena) -->
+            <div v-if="auth.isSupervisor" class="border-t border-gray-100" />
+            <div v-if="auth.isSupervisor">
               <template v-if="!eliminarConfirm">
                 <button
                   @click="eliminarConfirm = true"
@@ -4959,7 +4975,7 @@ onMounted(async () => {
                 <span v-if="varianteStockModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ varianteStockSinAsignar }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ varianteStockItem?.variante?.stock_libre ?? 0 }})</span>
               </label>
-              <input v-model.number="varianteStockCantidad" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="varianteStockCantidad" type="number" min="1"
                 :max="varianteStockModo === 'agregar' ? varianteStockSinAsignar : (varianteStockItem?.variante?.stock_libre ?? 0)"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
@@ -5188,7 +5204,7 @@ onMounted(async () => {
                 <span v-if="combModalModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ combModalMaxCant }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ combModalQuitarMax }})</span>
               </label>
-              <input v-model.number="combModalCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="combModalCant" type="number" min="1"
                 :max="combModalModo === 'agregar' ? combModalMaxCant : combModalQuitarMax"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
@@ -5276,7 +5292,7 @@ onMounted(async () => {
                 <span v-if="vcStockModo === 'agregar'" class="text-gray-400 font-normal">(máx {{ vcStockSinAsignar }})</span>
                 <span v-else class="text-gray-400 font-normal">(máx {{ vcStockItem?.config?.stock_disponible ?? 0 }})</span>
               </label>
-              <input v-model.number="vcStockCant" type="number" min="1"
+              <input v-numero="'entero'" v-model.number="vcStockCant" type="number" min="1"
                 :max="vcStockModo === 'agregar' ? vcStockSinAsignar : (vcStockItem?.config?.stock_disponible ?? 0)"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>

@@ -596,6 +596,58 @@ class PrefabricadosTest extends TestCase
         $this->actingAs($reserva)->patchJson("/api/prefabricados/productos/{$id}/datos", ['nombre' => ''])->assertStatus(422);
     }
 
+    public function test_desde_la_reserva_se_edita_uno_a_la_venta_con_su_permiso(): void
+    {
+        $this->esquemaProductoCompleto();
+        Schema::table('usuarios', function (Blueprint $t) {
+            $t->boolean('edita_reserva')->default(false);
+        });
+        $edita = $this->usuario(['acceso_reserva' => true, 'edita_reserva' => true])->fresh();
+        $mira  = $this->usuario(['acceso_reserva' => true])->fresh();
+
+        $this->actingAs($mira)->patchJson('/api/productos/1', ['precio_base' => 5000])->assertStatus(403);
+        $this->actingAs($edita)->patchJson('/api/productos/1', ['precio_base' => 5000])->assertOk();
+        $this->assertEquals(5000, \App\Models\Producto::find(1)->precio_base);
+        $this->actingAs($edita)->patchJson('/api/prefabricados/productos/1/datos', ['categoria' => 'Otra'])->assertOk();
+
+        // Quien no tiene tienda escoge en cuáles queda (antes quedaba creado, sin tienda y con error).
+        $nuevo = ['nombre' => 'Banca nueva', 'precio_base' => 1000];
+        $this->actingAs($edita)->postJson('/api/productos', $nuevo)->assertStatus(422);
+        $this->assertDatabaseMissing('productos', ['nombre' => 'Banca nueva']);
+        $tienda = \App\Models\Tienda::value('id');
+        $id = $this->actingAs($edita)->postJson('/api/productos', $nuevo + ['tiendas' => [$tienda]])->assertCreated()->json('id');
+        $this->assertDatabaseHas('inventario', ['producto_id' => $id, 'tienda_id' => $tienda]);
+    }
+
+    public function test_editar_los_productos_es_un_permiso_aparte_de_verlos_y_moverlos(): void
+    {
+        $this->esquemaProductoCompleto();
+        Schema::table('usuarios', fn (Blueprint $t) => $t->boolean('edita_prefabricados')->default(false));
+        $edita = $this->usuario(['acceso_reserva' => true, 'edita_prefabricados' => true])->fresh();
+        $mira  = $this->usuario(['acceso_reserva' => true])->fresh();
+        $id    = $this->actingAs($edita)->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->assertCreated()->json('id');
+        $suelto = $this->crear($edita, ['producto_ids' => []])->assertCreated()->json('id');
+
+        $this->actingAs($mira);
+        $this->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->assertStatus(403);
+        $this->postJson('/api/prefabricados', ['nombre' => 'Otro'])->assertStatus(403);
+        $this->patchJson("/api/prefabricados/productos/{$id}/datos", ['nombre' => 'Otra'])->assertStatus(403);
+        $this->deleteJson("/api/prefabricados/productos/{$id}")->assertStatus(403);
+        $this->patchJson("/api/prefabricados/{$suelto}", ['nombre' => 'Otro'])->assertStatus(403);
+        $this->patchJson("/api/prefabricados/{$suelto}/activo", ['activo' => false])->assertStatus(403);
+        $this->postJson("/api/prefabricados/{$suelto}/editar", ['nombre' => 'Otro'])->assertStatus(403);
+        $this->deleteJson("/api/prefabricados/{$suelto}")->assertStatus(403);
+        // Ver y mover cantidades sigue igual.
+        $this->getJson('/api/prefabricados/productos')->assertOk();
+        $this->postJson("/api/prefabricados/productos/{$id}/stock", ['tipo' => 'entrada', 'cantidad' => 1, 'medida' => '1.40'])->assertSuccessful();
+
+        // El permiso no alcanza para uno a la venta, ni sirve sin entrar a Prefabricados.
+        $this->actingAs($edita)->patchJson('/api/prefabricados/productos/1/datos', ['categoria' => 'Otra'])->assertStatus(403);
+        $this->actingAs($edita)->deleteJson("/api/prefabricados/productos/{$id}")->assertOk();
+        $this->actingAs($this->usuario(['edita_prefabricados' => true])->fresh())
+            ->postJson('/api/prefabricados/producto-nuevo', $this->datosNuevo())->assertStatus(403);
+    }
+
     public function test_uno_que_ya_esta_a_la_venta_solo_lo_cambia_supervisor_o_quien_edita_el_catalogo(): void
     {
         $this->esquemaProductoCompleto();

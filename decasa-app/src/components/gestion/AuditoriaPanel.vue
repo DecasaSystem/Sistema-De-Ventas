@@ -149,7 +149,7 @@ onMounted(cargar)
           </label>
           <label class="text-xs font-semibold text-gray-600">
             N.º interno
-            <input v-model="filtros.registro_id" inputmode="numeric" placeholder="Ej. 1250" @keyup.enter="cargar"
+            <input v-numero="'entero'" v-model="filtros.registro_id" placeholder="Ej. 1250" @keyup.enter="cargar"
               class="mt-1 w-full border border-gray-200 rounded-lg px-2 py-2 text-sm" />
           </label>
           <label class="text-xs font-semibold text-gray-600">

@@ -38,6 +38,7 @@ final class ModulosDeVenta
         'acceso_produccion'  => 'Producción',
         'recarga_telas'      => 'Telas: recargar',
         'acceso_telas'       => 'Telas: descontar',
+        'acceso_inventario'  => 'Inventario',
         'acceso_reserva'     => 'Reserva',
         'acceso_surtir'      => 'Surtir',
         'acceso_traslado'    => 'Traslado',
@@ -57,7 +58,8 @@ final class ModulosDeVenta
      * ni la marca de super admin.
      */
     public const DELICADOS = [
-        'edita_catalogo'    => 'Editar el catálogo',
+        'edita_catalogo'    => 'Inventario: editar productos',
+        'edita_reserva'     => 'Reserva: editar productos',
         'acceso_despacho'   => 'Despacho',
         'facturacion'       => 'Facturación electrónica',
         'acceso_costos'     => 'Costos',
@@ -73,6 +75,8 @@ final class ModulosDeVenta
         'acceso_entregas'     => 'Entrega directa',
         'acceso_redes'        => 'Redes',
         'asigna_fechas'       => 'Asignar fechas de entrega',
+        'crea_productos'      => 'Inventario: crear productos',
+        'edita_prefabricados' => 'Reserva: editar los Prefabricados',
         'puede_fv2_sin_iva'   => 'FV2 sin restar el IVA',
         've_todas_ordenes'    => 'Ve todas las órdenes',
         'ordenes_solo_suyas'  => 'Órdenes: solo las suyas',
@@ -116,11 +120,25 @@ final class ModulosDeVenta
     public const DEL_ARQUETIPO = [
         'vendedor'   => ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
                          'acceso_consultas_costo', 'acceso_estadisticas',
+                         'acceso_inventario', 'crea_productos',
                          'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores'],
+        'taller'     => ['acceso_inventario'],
         'supervisor' => ['acceso_nueva_orden', 'acceso_ordenes', 'acceso_clientes', 'acceso_cotizaciones',
                          'acceso_caja', 'acceso_consultas_costo', 'acceso_estadisticas',
                          'acceso_surtir', 'acceso_traslado', 'acceso_reserva', 'acceso_compras', 'acceso_proveedores',
-                         'asigna_fechas', 'edita_catalogo'],
+                         'acceso_inventario', 'asigna_fechas', 'edita_catalogo', 'crea_productos',
+                         'edita_reserva', 'edita_prefabricados'],
+    ];
+
+    /**
+     * Permisos que viven dentro de un módulo (usuario, 2026-12-24: "permisos
+     * que vayan dentro de cada módulo"): sin el módulo no valen. Los de
+     * Prefabricados no están: ahí también entra quien solo ve Producción.
+     */
+    public const DENTRO_DE = [
+        'edita_catalogo' => 'acceso_inventario',
+        'crea_productos' => 'acceso_inventario',
+        'edita_reserva'  => 'acceso_reserva',
     ];
 
     /** Las columnas que existen de verdad (las pruebas montan el esquema a mano). */
@@ -148,6 +166,9 @@ final class ModulosDeVenta
         $out = [];
         foreach (self::columnas() as $c) {
             $out[$c] = array_key_exists($c, $ajustes) ? (bool) $ajustes[$c] : in_array($c, $delRol, true);
+        }
+        foreach (self::DENTRO_DE as $permiso => $modulo) {
+            if (isset($out[$permiso], $out[$modulo]) && ! $out[$modulo]) $out[$permiso] = false;
         }
 
         return $out;
