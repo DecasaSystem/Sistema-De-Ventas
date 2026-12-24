@@ -312,7 +312,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
@@ -371,7 +371,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <div v-for="r in rolesActivos" :key="r.id" class="bg-white rounded-xl shadow-sm p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -393,7 +393,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         </div>
 
         <template v-if="rolesInactivos.length">
-          <p class="text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
+          <p class="col-span-full text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
           <div v-for="r in rolesInactivos" :key="r.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-500 truncate">{{ r.nombre }}</p>
             <button v-if="puedeTocarRoles" @click="reactivarRol(r)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>
@@ -483,7 +483,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <div v-for="t in activas" :key="t.id" class="bg-white rounded-xl shadow-sm p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -519,7 +519,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
         </div>
 
         <template v-if="inactivas.length">
-          <p class="text-xs font-semibold text-gray-400 uppercase pt-2">Desactivadas</p>
+          <p class="col-span-full text-xs font-semibold text-gray-400 uppercase pt-2">Desactivadas</p>
           <div v-for="t in inactivas" :key="t.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-500 truncate">{{ t.nombre }}</p>
             <button @click="reactivar(t)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>

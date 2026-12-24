@@ -156,7 +156,7 @@ const accesosAdmin = computed(() => modulos.soloVisibles([
 </script>
 
 <template>
-  <div class="p-4 space-y-4">
+  <div class="p-4 pantalla space-y-4">
     <div
       class="bg-blue-600 text-white rounded-2xl p-5 relative cursor-pointer active:brightness-90 transition-all"
       @click="router.push({ name: 'perfil' })"
@@ -177,15 +177,15 @@ const accesosAdmin = computed(() => modulos.soloVisibles([
          lo de la tienda y lo general en Reportes → Tablero; lo de cada vendedor
          en sus estadísticas. El Inicio es solo de accesos. -->
 
-    <div class="grid grid-cols-2 gap-3">
+    <div class="rejilla accesos">
       <button
         v-for="a in accesos"
         :key="a.label"
         @click="router.push(a.to)"
-        class="bg-white rounded-xl shadow-sm p-4 flex flex-col items-center gap-2 text-sm font-medium text-gray-700 hover:bg-blue-50 transition-colors"
+        class="acceso cursor-pointer bg-white rounded-xl shadow-sm p-4 lg:py-6 flex flex-col items-center gap-2.5 text-sm font-semibold text-center text-gray-800"
       >
-        <div class="relative">
-          <component :is="a.icon" class="w-8 h-8" />
+        <div class="acceso-icono relative">
+          <component :is="a.icon" class="w-7 h-7" />
           <span
             v-if="a.badge > 0"
             class="absolute -top-2 -right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1"
@@ -201,10 +201,10 @@ const accesosAdmin = computed(() => modulos.soloVisibles([
           v-for="a in accesosAdmin"
           :key="a.label"
           @click="router.push(a.to)"
-          class="bg-white rounded-xl shadow-sm p-4 flex flex-col items-center gap-2 text-sm font-medium text-gray-700 hover:bg-blue-50 transition-colors"
+          class="acceso cursor-pointer bg-white rounded-xl shadow-sm p-4 lg:py-6 flex flex-col items-center gap-2.5 text-sm font-semibold text-center text-gray-800"
         >
-          <div class="relative">
-            <component :is="a.icon" class="w-8 h-8" />
+          <div class="acceso-icono relative">
+            <component :is="a.icon" class="w-7 h-7" />
             <span
               v-if="a.badge > 0"
               class="absolute -top-2 -right-2 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1"
@@ -220,9 +220,9 @@ const accesosAdmin = computed(() => modulos.soloVisibles([
       <button
         v-if="modulos.visible('herramientas')"
         @click="mostrarHerramientas = true"
-        class="bg-white rounded-xl shadow-sm p-4 flex flex-col items-center gap-2 text-sm font-medium text-gray-700 hover:bg-blue-50 transition-colors"
+        class="acceso cursor-pointer bg-white rounded-xl shadow-sm p-4 lg:py-6 flex flex-col items-center gap-2.5 text-sm font-semibold text-center text-gray-800"
       >
-        <component :is="modulos.icono('herramientas', WrenchScrewdriverIcon)" class="w-8 h-8" />
+        <div class="acceso-icono relative"><component :is="modulos.icono('herramientas', WrenchScrewdriverIcon)" class="w-7 h-7" /></div>
         {{ modulos.nombre('herramientas', 'Herramientas') }}
       </button>
     </div>

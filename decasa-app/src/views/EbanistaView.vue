@@ -257,7 +257,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-2">
       <WrenchScrewdriverIcon class="w-6 h-6 text-orange-600" />
@@ -305,7 +305,7 @@ onMounted(async () => {
 
     <!-- Lista de pasos -->
     <template v-else>
-      <ul class="space-y-3">
+      <ul class="rejilla">
         <li
           v-for="paso in pasos"
           :key="paso.id"
@@ -361,8 +361,8 @@ onMounted(async () => {
                 :key="p.id"
                 :class="[
                   'inline-block w-6 h-1.5 rounded-full',
-                  p.estado === 'completado' ? 'bg-green-400' :
-                  p.estado === 'en_proceso'  ? 'bg-blue-500' :
+                  p.estado === 'completado' ? 'bg-blue-800' :
+                  p.estado === 'en_proceso'  ? 'bg-blue-400' :
                   'bg-gray-200'
                 ]"
                 :title="PROCESO_LABEL[p.tipo_proceso] ?? p.tipo_proceso"
@@ -499,7 +499,7 @@ onMounted(async () => {
         message="Todavía no has completado ningún paso."
       />
 
-      <ul v-else class="space-y-3">
+      <ul v-else class="rejilla">
         <li
           v-for="paso in historial"
           :key="paso.id"

@@ -631,7 +631,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="raiz" class="p-4 max-w-2xl mx-auto space-y-3 pb-8 [overflow-anchor:none]">
+  <div ref="raiz" class="p-4 pantalla space-y-3 pb-8 [overflow-anchor:none]">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Órdenes</h2>
@@ -852,7 +852,7 @@ onUnmounted(() => {
 
     <!-- Lista de órdenes -->
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="o in ordenes"
           :key="o.id"
@@ -860,7 +860,7 @@ onUnmounted(() => {
           @click="goToDetalle(o.id)"
           :class="['rounded-xl shadow-sm p-4 cursor-pointer transition-colors active:bg-blue-100',
             o.fijada
-              ? 'bg-amber-50 border-l-4 border-amber-400 hover:bg-amber-100/70'
+              ? 'bg-blue-50 border-l-4 border-blue-500 hover:bg-blue-100'
               : 'bg-white hover:bg-blue-50']"
         >
           <div class="flex justify-between items-start gap-2">
@@ -869,7 +869,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   @click.stop="toggleFijada(o)"
-                  :class="['flex-shrink-0 transition-colors', o.fijada ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400']"
+                  :class="['flex-shrink-0 transition-colors', o.fijada ? 'text-blue-600' : 'text-gray-300 hover:text-blue-500']"
                   :title="o.fijada ? 'Quitar de arriba' : 'Fijar arriba'"
                 >
                   <MapPinSolid v-if="o.fijada" class="w-4 h-4" />
@@ -900,7 +900,7 @@ onUnmounted(() => {
                 <span
                   v-if="o.atrasado"
                   class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"
-                >⚠ Atrasado</span>
+                >⚠︎ Atrasado</span>
                 <span
                   v-if="o.es_separado && !['entregado', 'cancelado'].includes(o.estado)"
                   class="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700"

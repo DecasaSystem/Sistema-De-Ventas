@@ -324,7 +324,7 @@ watch(() => consulta.value?.estado, (estado) => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
     <!-- Header -->
     <div class="flex items-center gap-3">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
@@ -347,6 +347,8 @@ watch(() => consulta.value?.estado, (estado) => {
     <div v-else-if="error" class="bg-red-50 rounded-xl px-4 py-3 text-sm text-red-600">{{ error }}</div>
 
     <template v-else-if="consulta">      <!-- Info de la orden -->
+      <div class="dos-columnas">
+      <div class="columna">
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-2 text-sm">
         <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información de la orden</p>
         <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
@@ -739,6 +741,8 @@ watch(() => consulta.value?.estado, (estado) => {
       </div>
       
 
+      </div>
+      <div class="columna">
       <!-- Chat -->
       <div class="bg-white rounded-xl shadow-sm overflow-hidden">
         <div class="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
@@ -792,6 +796,8 @@ watch(() => consulta.value?.estado, (estado) => {
             <PaperAirplaneIcon class="w-4 h-4" />
           </button>
         </div>
+      </div>
+      </div>
       </div>
 
     </template>

@@ -302,7 +302,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4">
+  <div class="pantalla px-4 py-4">
     <div class="flex items-center justify-between mb-4">
       <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
         <ChatBubbleLeftRightIcon class="w-6 h-6 text-blue-600" />
@@ -369,7 +369,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Lista -->
-    <div v-else class="space-y-3">
+    <div v-else class="rejilla">
       <div
         v-for="conv in filtrados"
         :key="conv.id"

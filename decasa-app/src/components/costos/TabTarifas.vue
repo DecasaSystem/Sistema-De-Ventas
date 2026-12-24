@@ -176,9 +176,9 @@ async function borrarTrabajo(p) {
 <template>
   <AppSpinner v-if="cargandoTarifas && !tarifasCargadas" />
 
-  <div v-else class="space-y-4">
+  <div v-else class="rejilla">
     <!-- Factor de venta -->
-    <section class="bg-white rounded-xl shadow-sm p-4">
+    <section class="col-span-full bg-white rounded-xl shadow-sm p-4">
       <h2 class="text-sm font-semibold text-gray-800">Precio de venta sugerido</h2>
       <p class="text-xs text-gray-500 mt-0.5">
         El cotizador sugiere vender a costo × este factor. También marca en ámbar los productos que se venden por debajo de él.
@@ -200,12 +200,12 @@ async function borrarTrabajo(p) {
       </div>
     </section>
 
-    <AjustesGeneralesCostos @fichas-cambiaron="emit('fichas-cambiaron')" />
+    <AjustesGeneralesCostos class="col-span-full" @fichas-cambiaron="emit('fichas-cambiaron')" />
 
     <!-- Mano de obra sin costo fijo: el costo se escribe en cada ficha -->
-    <TiposManoObra />
+    <TiposManoObra class="col-span-full" />
 
-    <div class="flex items-center justify-between px-1">
+    <div class="col-span-full flex items-center justify-between px-1">
       <h2 class="text-sm font-semibold text-gray-500">Oficios y sus trabajos</h2>
       <button v-if="!formCargo" @click="formCargo = { cargo: '', descripcion: '', salario_mensual: null, tarifa_hora: null }"
         class="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800">
@@ -214,7 +214,7 @@ async function borrarTrabajo(p) {
     </div>
 
     <!-- Oficio nuevo -->
-    <section v-if="formCargo" class="bg-white rounded-xl shadow-sm p-4 space-y-3 ring-2 ring-blue-500">
+    <section v-if="formCargo" class="col-span-full bg-white rounded-xl shadow-sm p-4 space-y-3 ring-2 ring-blue-500">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-semibold text-gray-800">Nuevo oficio</h3>
         <button @click="formCargo = null" class="p-1 text-gray-400 hover:text-gray-600" aria-label="Cancelar"><XMarkIcon class="w-4 h-4" /></button>
@@ -329,7 +329,7 @@ async function borrarTrabajo(p) {
     </section>
 
     <!-- Trabajos de un oficio que ya no existe -->
-    <section v-if="huerfanos.length" class="bg-white rounded-xl shadow-sm overflow-hidden">
+    <section v-if="huerfanos.length" class="col-span-full bg-white rounded-xl shadow-sm overflow-hidden">
       <div class="px-4 pt-4 pb-2">
         <h3 class="text-base font-semibold text-gray-800">Sin oficio</h3>
         <p class="text-xs text-gray-400">Su oficio ya no existe, así que no tienen incentivo por hora y cuestan $ 0.</p>
@@ -343,7 +343,7 @@ async function borrarTrabajo(p) {
 
     <!-- Guardar: solo aparece si hay algo que guardar -->
     <!-- mr-16: a la derecha flotan los botones de subir y del asistente -->
-    <div v-if="hayCambios" class="sticky bottom-20 z-10 mr-16 bg-blue-600 text-white rounded-xl shadow-lg px-4 py-3 flex items-center gap-3"
+    <div v-if="hayCambios" class="col-span-full sticky bottom-20 z-10 mr-16 bg-blue-600 text-white rounded-xl shadow-lg px-4 py-3 flex items-center gap-3"
       title="Al guardar se recalculan las fichas que usan estas tarifas">
       <p class="flex-1 text-sm font-medium">Cambios sin guardar</p>
       <button @click="descartar" :disabled="guardando" class="text-xs font-medium text-blue-100 hover:text-white">Descartar</button>

@@ -1367,7 +1367,7 @@ async function quitarAjuste(id) {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
@@ -1482,13 +1482,13 @@ async function quitarAjuste(id) {
               <p class="text-xs font-semibold text-gray-500">{{ formatoPesos(grupo.total) }}</p>
             </div>
 
-            <div class="space-y-2.5">
+            <div class="rejilla">
              <div
                v-for="persona in grupo.personas" :key="persona.usuario_id"
                :class="persona.ciclos.length > 1 ? 'bg-white rounded-xl shadow-sm overflow-hidden' : ''"
              >
               <!-- Varios ciclos acumulados: una tarjeta con todo lo que se le debe -->
-              <div v-if="persona.ciclos.length > 1" class="p-4">
+              <div v-if="persona.ciclos.length > 1" class="col-span-full p-4">
                 <div
                   class="flex items-start justify-between gap-2 cursor-pointer"
                   @click="personaAbierta = personaAbierta === persona.usuario_id ? null : persona.usuario_id"
@@ -1518,7 +1518,7 @@ async function quitarAjuste(id) {
                 </button>
               </div>
 
-              <div
+              <div class="col-span-full"
                 v-if="persona.ciclos.length === 1 || personaAbierta === persona.usuario_id"
                 :class="persona.ciclos.length > 1 ? 'border-t border-gray-100 p-2 space-y-2' : ''"
               >
@@ -1738,12 +1738,12 @@ async function quitarAjuste(id) {
         </template>
       </div>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <!-- Dentro del bloque de la lista, no entre medio: puesto como un
              `v-if` suelto partia la cadena v-if/v-else-if/v-else y el `v-else`
              —que es esta lista— dejaba de renderizarse en cuanto habia gente. -->
         <button @click="abrirAgregar"
-          class="w-full mb-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-dashed border-blue-300 text-blue-600 text-sm font-semibold hover:bg-blue-50 transition-colors">
+          class="col-span-full w-full mb-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-dashed border-blue-300 text-blue-600 text-sm font-semibold hover:bg-blue-50 transition-colors">
           <PlusIcon class="w-4 h-4" /> Agregar gente a nómina
         </button>
 
@@ -1857,7 +1857,7 @@ async function quitarAjuste(id) {
         </div>
 
         <template v-if="empleadosInactivos.length">
-          <p class="text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
+          <p class="col-span-full text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
           <div v-for="e in empleadosInactivos" :key="e.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-500 truncate">{{ e.nombre }}</p>
             <span class="text-[11px] text-gray-400 shrink-0">Se reactiva en Trabajadores</span>
@@ -2124,7 +2124,7 @@ async function quitarAjuste(id) {
         <IconoS class="w-8 h-8 text-blue-500" />
       </div>
 
-      <div v-else class="space-y-2.5">
+      <div v-else class="rejilla">
         <div v-for="s in sueldosActivos" :key="s.id" class="bg-white rounded-xl shadow-sm p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0 flex items-center gap-2.5">
@@ -2155,12 +2155,12 @@ async function quitarAjuste(id) {
           </div>
         </div>
 
-        <p v-if="!sueldosActivos.length" class="text-center py-8 text-gray-400 text-sm">
+        <p v-if="!sueldosActivos.length" class="col-span-full text-center py-8 text-gray-400 text-sm">
           Todavía no hay sueldos creados. Crea uno para poder dar de alta trabajadores.
         </p>
 
         <template v-if="sueldosInactivos.length">
-          <p class="text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
+          <p class="col-span-full text-xs font-semibold text-gray-400 uppercase pt-2">Desactivados</p>
           <div v-for="s in sueldosInactivos" :key="s.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-500 truncate">{{ s.nombre }}</p>
             <button @click="reactivarSueldo(s)" class="text-xs font-semibold text-blue-600 hover:text-blue-700 shrink-0">Reactivar</button>
@@ -2288,8 +2288,8 @@ async function quitarAjuste(id) {
         <IconoS class="w-8 h-8 text-purple-500" />
       </div>
 
-      <div v-else class="space-y-3">
-        <div v-if="!bonosActivos.length" class="text-center py-10 px-6 bg-white rounded-xl shadow-sm">
+      <div v-else class="rejilla">
+        <div v-if="!bonosActivos.length" class="col-span-full text-center py-10 px-6 bg-white rounded-xl shadow-sm">
           <TrophyIcon class="w-10 h-10 text-purple-300 mx-auto mb-2" />
           <p class="text-sm text-gray-600">Todavía no hay bonos.</p>
           <p class="text-sm text-gray-500 mt-1">Crea uno con su cuadro y después asígnaselo en "Trabajadores" a quien aplique.</p>
@@ -2385,7 +2385,7 @@ async function quitarAjuste(id) {
         </div>
 
         <template v-if="bonosInactivos.length">
-          <p class="text-xs font-semibold text-gray-500 uppercase pt-2">Desactivados</p>
+          <p class="col-span-full text-xs font-semibold text-gray-500 uppercase pt-2">Desactivados</p>
           <div v-for="b in bonosInactivos" :key="b.id" class="bg-gray-50 rounded-xl p-4 flex items-center justify-between gap-2">
             <p class="text-sm text-gray-600 truncate">{{ b.nombre }}</p>
             <button @click="reactivarBono(b)" class="text-sm font-semibold text-blue-600 hover:text-blue-700 shrink-0 min-h-10 px-2">Reactivar</button>

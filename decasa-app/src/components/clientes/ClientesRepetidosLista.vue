@@ -9,7 +9,7 @@ defineEmits(['usar'])
 </script>
 
 <template>
-  <ul class="space-y-2">
+  <ul class="rejilla">
     <li v-for="c in clientes" :key="c.id"
       class="bg-white border border-amber-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-3">
       <div class="min-w-0 flex-1">

@@ -27,6 +27,7 @@ import BadgeEstado from '@/components/common/BadgeEstado.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import DesglosePorTipo from '@/components/reportes/DesglosePorTipo.vue'
 import { formatPct } from '@/utils/descuentos'
+import { tono } from '@/utils/tonoGrafica'
 import { StarIcon } from '@heroicons/vue/24/solid'
 
 const router = useRouter()
@@ -195,7 +196,7 @@ function metaTono(m) {
   return { badge: 'bg-gray-100 text-gray-500', barra: 'bg-gray-300' }
 }
 
-const TIENDA_COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
+const TIENDA_COLORS = ['#2563eb', tono('#1f3153'), '#479bdc', '#94a1b3', '#93c5fd', tono('#114f83')]
 
 // ── Carga ─────────────────────────────────────────────────────────────────────
 async function cargar() {
@@ -238,8 +239,8 @@ function buildLine() {
         {
           label: 'Valor órdenes',
           data: ordenes_valor,
-          borderColor: '#f59e0b',
-          backgroundColor: 'rgba(245,158,11,0.07)',
+          borderColor: '#94a1b3',
+          backgroundColor: 'rgba(148,161,179,0.10)',
           fill: true, tension: 0.4,
           pointRadius: labels.length > 20 ? 0 : 3,
         },
@@ -300,7 +301,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
     <div class="flex items-center justify-between">
@@ -356,7 +357,7 @@ onBeforeUnmount(() => {
       <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide pt-1">Mi resumen</p>
 
       <!-- KPI cards: el mismo recuadro del Resumen de Reportes, de una sola persona -->
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <!-- Total vendido: valor de las órdenes hechas en el período, con sus
              dos partes (lo que ya entró y lo que falta), que lo suman. -->
         <div class="col-span-2 bg-white rounded-xl shadow-sm p-4">
@@ -448,6 +449,7 @@ onBeforeUnmount(() => {
         </router-link>
       </div>
 
+      <div class="dos-columnas">
       <!-- Barra de meta mensual. Quien no ve Reportes la ve solo en % (usuario,
            2026-12-23: el vendedor no ve el total de su tienda). -->
       <div v-if="stats.meta_mes?.pct != null" class="bg-white rounded-xl shadow-sm p-4">
@@ -514,6 +516,7 @@ onBeforeUnmount(() => {
         <div class="h-48">
           <canvas ref="lineCanvas"></canvas>
         </div>
+      </div>
       </div>
 
       <!-- ══════ MIS TIENDAS ══════ -->
@@ -650,6 +653,7 @@ onBeforeUnmount(() => {
 
       <!-- ══════ DETALLE ══════ -->
 
+      <div class="dos-columnas">
       <!-- Top 5 productos -->
       <div v-if="stats.top_productos?.length" class="bg-white rounded-xl shadow-sm p-4">
         <p class="text-sm font-semibold text-gray-700 mb-3">Top productos</p>
@@ -695,6 +699,7 @@ onBeforeUnmount(() => {
             </div>
           </li>
         </ul>
+      </div>
       </div>
 
       <!-- Sin datos -->

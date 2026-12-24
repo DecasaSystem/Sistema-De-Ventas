@@ -167,7 +167,7 @@ onUnmounted(() => { if (observer) observer.disconnect() })
     />
 
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="f in lista"
           :key="f.id"

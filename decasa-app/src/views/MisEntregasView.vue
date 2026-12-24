@@ -248,7 +248,7 @@ function pendientesRuta(items) {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
     <div class="flex items-center gap-2">
@@ -310,7 +310,7 @@ function pendientesRuta(items) {
             <span class="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse flex-shrink-0"></span>
             <p class="text-xs font-semibold text-gray-500 uppercase">En proceso</p>
           </div>
-          <div class="space-y-3">
+          <div class="rejilla">
             <button
               v-for="grupo in rutasEnProceso"
               :key="grupo.despacho_id"
@@ -344,7 +344,7 @@ function pendientesRuta(items) {
             <span class="w-2.5 h-2.5 rounded-full bg-amber-400 flex-shrink-0"></span>
             <p class="text-xs font-semibold text-gray-500 uppercase">Pendientes</p>
           </div>
-          <div class="space-y-3">
+          <div class="rejilla">
             <div
               v-for="grupo in rutasPendientes"
               :key="grupo.despacho_id"
@@ -442,7 +442,7 @@ function pendientesRuta(items) {
 
           <!-- Aviso si la ruta aún no se ha iniciado -->
           <div v-if="infoRutaActiva?.despacho?.estado !== 'en_ruta'" class="bg-amber-50 px-4 py-2 border-b border-amber-100">
-            <p class="text-xs text-amber-700 font-medium text-center">⚠️ Inicia la ruta para poder registrar entregas</p>
+            <p class="text-xs text-amber-700 font-medium text-center">⚠︎ Inicia la ruta para poder registrar entregas</p>
           </div>
 
           <!-- Tarjetas de entrega (dentro del mismo contenedor) -->
@@ -516,7 +516,7 @@ function pendientesRuta(items) {
       <AppSpinner v-if="loadingHistorial && historial.length === 0" />
       <EmptyState v-else-if="!loadingHistorial && historial.length === 0" message="Todavía no tienes entregas completadas." />
 
-      <div v-else class="space-y-3">
+      <div v-else class="rejilla">
         <div
           v-for="item in historial"
           :key="item.id"
@@ -551,7 +551,7 @@ function pendientesRuta(items) {
           </div>
         </div>
 
-        <div class="text-center py-2">
+        <div class="col-span-full text-center py-2">
           <button
             v-if="historialHasMore"
             @click="cargarMas"

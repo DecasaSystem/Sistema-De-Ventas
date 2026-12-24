@@ -163,7 +163,7 @@ async function guardarDias() {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1">
@@ -258,7 +258,7 @@ async function guardarDias() {
 
     <p v-else-if="!lista.length" class="text-center py-12 text-gray-400 text-sm">Nadie coincide con "{{ busqueda }}".</p>
 
-    <div v-else class="space-y-2.5">
+    <div v-else class="rejilla">
       <button
         v-for="t in lista" :key="t.id"
         @click="router.push({ name: 'encargo-trabajador', params: { id: t.id } })"

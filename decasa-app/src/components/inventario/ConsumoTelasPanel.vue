@@ -207,7 +207,7 @@ onMounted(cargar)
       {{ busqueda ? 'Sin resultados.' : 'No hay productos marcados como tapizados. Márcalos desde Inventario → Gestionar.' }}
     </div>
 
-    <div v-else class="space-y-2">
+    <div v-else class="rejilla">
       <div
         v-for="p in productosFiltrados"
         :key="p.id"

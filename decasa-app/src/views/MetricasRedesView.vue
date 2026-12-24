@@ -81,7 +81,7 @@ onBeforeUnmount(() => { if (chart) chart.destroy() })
 </script>
 
 <template>
-  <div class="p-4 max-w-3xl mx-auto space-y-4 pb-10">
+  <div class="p-4 pantalla space-y-4 pb-10">
 
     <!-- Header -->
     <div>
@@ -106,7 +106,7 @@ onBeforeUnmount(() => { if (chart) chart.destroy() })
     <template v-else-if="data">
 
       <!-- KPIs generales -->
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="col-span-2 bg-blue-50 border border-blue-200 rounded-xl shadow-sm p-4">
           <p class="text-xs text-blue-700 font-semibold mb-1 uppercase tracking-wide">Solicitudes al equipo</p>
           <p class="text-2xl font-bold text-blue-700 leading-tight">{{ data.total }}</p>

@@ -24,6 +24,7 @@ import ProduccionAtrasos from '@/components/reportes/ProduccionAtrasos.vue'
 import SaldosAFavorLista from '@/components/reportes/SaldosAFavorLista.vue'
 import TableroReportes from '@/components/reportes/TableroReportes.vue'
 import { formatPct } from '@/utils/descuentos'
+import { tono } from '@/utils/tonoGrafica'
 import { useAuthStore } from '@/stores/auth'
 import { StarIcon } from '@heroicons/vue/24/solid'
 
@@ -211,12 +212,12 @@ const CANAL_LABELS = {
 }
 const CANAL_COLORS = {
   fisica:     '#2563eb',
-  whatsapp:   '#16a34a',
-  instagram:  '#e1306c',
-  facebook:   '#1877f2',
-  pagina:     '#7c3aed',
-  red_social: '#d97706',
-  otro:       '#6b7280',
+  whatsapp:   tono('#114f83'),
+  instagram:  tono('#1f3153'),
+  facebook:   '#479bdc',
+  pagina:     '#93c5fd',
+  red_social: '#7890b6',
+  otro:       '#94a1b3',
 }
 
 const conductores         = ref(null)
@@ -426,7 +427,7 @@ function buildLine() {
       labels,
       datasets: [
         { label: 'Cobrado', data: cobrado, borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.08)', fill: true, tension: 0.4, pointRadius: labels.length > 20 ? 0 : 3 },
-        { label: 'Valor órdenes', data: ordenes_valor, borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.07)', fill: true, tension: 0.4, pointRadius: labels.length > 20 ? 0 : 3 },
+        { label: 'Valor órdenes', data: ordenes_valor, borderColor: '#94a1b3', backgroundColor: 'rgba(148,161,179,0.10)', fill: true, tension: 0.4, pointRadius: labels.length > 20 ? 0 : 3 },
       ],
     },
     options: {
@@ -529,7 +530,7 @@ function buildVend() {
     type: 'bar',
     data: {
       labels: top.map(v => v.nombre.length > 18 ? v.nombre.slice(0, 16) + '…' : v.nombre),
-      datasets: [{ label: c.l, data: top.map(v => cifra(v, c.v)), backgroundColor: c.v === 'ingresos' ? '#2563eb' : c.v === 'cartera_pendiente' ? '#dc2626' : '#16a34a', borderRadius: 4 }],
+      datasets: [{ label: c.l, data: top.map(v => cifra(v, c.v)), backgroundColor: c.v === 'ingresos' ? '#2563eb' : c.v === 'cartera_pendiente' ? '#d42c20' : tono('#1f3153'), borderRadius: 4 }],
     },
     options: {
       indexAxis: 'y', responsive: true, maintainAspectRatio: false,
@@ -542,7 +543,7 @@ function buildVend() {
 watch([vendOrden, vendDesc, vendSoloConMovimiento, vendCuantos], () => nextTick(buildVend))
 
 // ── Chart: barras por tienda ──────────────────────────────────────────────────
-const TIENDA_COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
+const TIENDA_COLORS = ['#2563eb', tono('#1f3153'), '#479bdc', '#94a1b3', '#93c5fd', tono('#114f83')]
 
 function buildTiend() {
   if (tiendChart) { tiendChart.destroy(); tiendChart = null }
@@ -670,7 +671,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-3xl mx-auto space-y-4 pb-8">
+  <div class="p-4 pantalla space-y-4 pb-8">
 
     <!-- Header -->
     <h2 class="text-lg font-bold text-gray-800">Reportes</h2>
@@ -739,7 +740,7 @@ onBeforeUnmount(() => {
       <div v-show="tabActivo === 'resumen'" class="space-y-4">
 
         <!-- KPI cards -->
-        <div v-if="panel" class="grid grid-cols-2 gap-3">
+        <div v-if="panel" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="bg-white rounded-xl shadow-sm p-4 col-span-2">
             <p class="text-xs text-gray-400 mb-1">Total vendido</p>
             <p class="text-2xl font-bold text-green-600">{{ cop(panel.total_vendido) }}</p>
@@ -1350,7 +1351,7 @@ onBeforeUnmount(() => {
                   <div class="flex items-center gap-2">
                     <span
                       class="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                      :style="{ background: CANAL_COLORS[c.canal] ?? '#6b7280' }"
+                      :style="{ background: CANAL_COLORS[c.canal] ?? '#94a1b3' }"
                     />
                     <span class="text-sm font-semibold text-gray-800">
                       {{ CANAL_LABELS[c.canal] ?? c.canal }}
@@ -1367,7 +1368,7 @@ onBeforeUnmount(() => {
                     class="h-full rounded-full transition-all"
                     :style="{
                       width: c.pct_valor + '%',
-                      background: CANAL_COLORS[c.canal] ?? '#6b7280',
+                      background: CANAL_COLORS[c.canal] ?? '#94a1b3',
                     }"
                   />
                 </div>
@@ -1403,7 +1404,7 @@ onBeforeUnmount(() => {
             No hay conductores activos registrados.
           </div>
 
-          <div v-else class="space-y-3">
+          <div v-else class="rejilla">
             <div
               v-for="(c, i) in conductores"
               :key="c.id"
@@ -1508,8 +1509,8 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Por tienda -->
-          <div v-if="interesados.por_tienda.length" class="space-y-3">
-            <p class="text-sm font-semibold text-gray-700">Por tienda</p>
+          <div v-if="interesados.por_tienda.length" class="rejilla">
+            <p class="col-span-full text-sm font-semibold text-gray-700">Por tienda</p>
             <div
               v-for="(t, i) in interesados.por_tienda"
               :key="t.tienda_id"
@@ -1609,8 +1610,8 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Top 10 por tienda -->
-          <div v-if="resumenMensual.por_tienda.length" class="space-y-3">
-            <p class="text-sm font-semibold text-gray-700">Top 10 por tienda</p>
+          <div v-if="resumenMensual.por_tienda.length" class="rejilla">
+            <p class="col-span-full text-sm font-semibold text-gray-700">Top 10 por tienda</p>
             <div
               v-for="t in resumenMensual.por_tienda"
               :key="t.tienda_id"

@@ -430,7 +430,7 @@ async function descargarExcel() {
           </select>
         </div>
 
-        <ul class="space-y-2">
+        <ul class="rejilla">
           <li v-for="o in visibles" :key="o.orden_id"
             @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
             class="bg-white rounded-xl shadow-sm p-3.5 cursor-pointer hover:shadow-md transition-shadow border-l-4"

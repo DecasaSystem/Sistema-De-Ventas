@@ -24,6 +24,7 @@
  */
 import { computed } from 'vue'
 import { DEFECTO, num, mediosConFranquicia } from '@/utils/reglasComision'
+import { tono } from '@/utils/tonoGrafica'
 
 const props = defineProps({
   desglose: { type: Object, default: null },
@@ -41,19 +42,19 @@ const Medios = computed(() => medios.value.charAt(0).toUpperCase() + medios.valu
 
 /** Orden fijo: cada origen tiene su color, pase lo que pase. */
 const ORIGENES = [
-  { clave: 'pool',             label: 'Su parte de la bonificación de la tienda',     color: '#2a78d6' },
-  { clave: 'parte_equipo',     label: 'Su parte del equipo',   color: '#eb6834' },
+  { clave: 'pool',             label: 'Su parte de la bonificación de la tienda',     color: '#2563eb' },
+  { clave: 'parte_equipo',     label: 'Su parte del equipo',   color: tono('#1f3153') },
   // Sin el "(5%)": en una tienda ese 5% se parte entre los que estaban, así
   // que lo que le queda a cada uno no es el 5% del valor.
-  { clave: 'restauraciones',   label: 'Restauraciones',        color: '#1baf7a' },
-  { clave: 'de_independiente', label: 'De un independiente',   color: '#eda100' },
-  { clave: 'individual',       label: 'Sus ventas',            color: '#e87ba4' },
+  { clave: 'restauraciones',   label: 'Restauraciones',        color: '#479bdc' },
+  { clave: 'de_independiente', label: 'De un independiente',   color: '#94a1b3' },
+  { clave: 'individual',       label: 'Sus ventas',            color: tono('#114f83') },
   // Solo independientes: su parte del bolsón de restauraciones de todos.
-  { clave: 'bolson',           label: 'Bolsón de restauraciones', color: '#1baf7a' },
+  { clave: 'bolson',           label: 'Bolsón de restauraciones', color: '#479bdc' },
 ]
 
-const COLOR_TARJETA  = '#4a3aa7'
-const COLOR_EFECTIVO = '#9a9a94'
+const COLOR_TARJETA  = tono('#1f3153')
+const COLOR_EFECTIVO = '#94a1b3'
 
 const cop = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
 
@@ -81,9 +82,9 @@ const partes = computed(() => {
  * que el desglose por tipo de Estadísticas, para que se lean igual.
  */
 const TIPOS = [
-  { clave: 'venta',        label: 'Normales',        color: '#2a78d6' },
-  { clave: 'restauracion', label: 'Restauraciones',  color: '#eb6834' },
-  { clave: 'fv2',          label: 'FV2',             color: '#1baf7a' },
+  { clave: 'venta',        label: 'Normales',        color: '#2563eb' },
+  { clave: 'restauracion', label: 'Restauraciones',  color: tono('#1f3153') },
+  { clave: 'fv2',          label: 'FV2',             color: '#479bdc' },
 ]
 
 const tipos = computed(() => {

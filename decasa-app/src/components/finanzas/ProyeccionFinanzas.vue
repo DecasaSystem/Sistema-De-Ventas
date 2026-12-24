@@ -219,7 +219,7 @@ const simulado = computed(() => {
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 mt-4">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-4">
         <div class="rounded-lg bg-gray-100 p-3">
           <p class="text-[11px] text-gray-500">Utilidad del mes</p>
           <p :class="['text-lg font-bold', simulado.utilidad >= 0 ? 'text-green-600' : 'text-red-600']">{{ pesosCorto(simulado.utilidad) }}</p>

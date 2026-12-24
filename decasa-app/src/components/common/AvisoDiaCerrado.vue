@@ -29,7 +29,7 @@ const sugerida = computed(() => motivo.value ? siguienteAbierto(cal.value.cerrad
 
 <template>
   <p v-if="motivo" class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-700">
-    <span>⚠ {{ que }} cae en un día que no se abre: {{ motivo }}.</span>
+    <span>⚠︎ {{ que }} cae en un día que no se abre: {{ motivo }}.</span>
     <button
       v-if="sugerida && sugerida !== dia"
       type="button"

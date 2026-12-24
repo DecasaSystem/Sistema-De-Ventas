@@ -72,7 +72,7 @@ function alternarAyuda(t) {
     </div>
     <section v-for="s in secciones" :key="s.clave" class="space-y-2">
       <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">{{ s.titulo }}</h3>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div
           v-for="t in s.tarjetas"
           :key="t.clave"

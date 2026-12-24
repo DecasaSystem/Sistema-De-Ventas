@@ -618,6 +618,17 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   mínimo); la fecha que alcanza el taller solo avisa, no frena; la capacidad la ajusta solo un supervisor. **Trampa:** el
   estimado de una OP es el costo congelado del renglón de la orden (`orden_items.costo_unitario`), no la ficha de hoy.
 
+- **Rediseño visual de todo el sistema** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front, rama
+  `claude/visual-redesign-color-palette-fe646c`, sale de `develop`). Pidió azul y blanco ("el rojo está bien, pero
+  amarillos, verdes, morados, no sé qué"), usar todo el ancho ("Bonificaciones usa muy poca pantalla… se comen las
+  palabras"), letra más grande y animaciones rápidas, sin que la gente tenga que aprender de nuevo: nada cambió de lugar ni de
+  nombre, y no cambió ninguna cifra ni regla. Cómo se usa: `AGENT.md` §5. Se cambiaron los colores de base, no clase por clase. Por
+  defecto mío (**falta confirmar**): lo listo/pagado es azul (ya no verde); lo pendiente es gris con letra ocre; en el computador
+  la barra de abajo sigue abajo; "Cerrar sesión" ya no es rojo; en el taller, paso hecho = azul oscuro y el de ahora = azul claro.
+  Los Excel, los PDF, el catálogo público y la firma del cliente no se rediseñaron (comparten la paleta en lo que usan de la
+  app); los colores de Materiales en Costos siguen iguales porque ahí el color es el dato. Visto con datos de prueba a 1600 px y 390 px, claro y oscuro;
+  no todas las pantallas en las cuatro combinaciones. Trampa: Tailwind 4 deja un tono distinto por uso (`--background-color-green-600`
+  gana a `--color-green-600`).
 - **Reemplazos en todo el sistema** (usuario, 2026-12-22: "cuando uno se va a reemplazar a otro… cambia su interfaz
   y la de los demás"; contestó el plan con "Sí, con lo recomendado"; **subido a `develop`** ese día (9ff1929d), no a `main`, sin migración). Trabajadores → ficha
   → "Va a otra tienda" registra el reemplazo (el mismo renglón de Bonificaciones, ya no a mano) y, mientras dura, la
@@ -2440,7 +2451,7 @@ Decisiones del dueño del 2026-10-08:
   Ahora: neutros grafito (fondo `#111214`, tarjeta `#1c1d21`), la escala de cada color se voltea (tintes =
   el color transparente, textos = el tono 200/300), rellenos sólidos 500 bajan a 600, el logo lleva un filo claro
   (`.logo-app`), barra del celular (`theme-color`) oscura y sin destello blanco al abrir. Todo sale de
-  `scripts/generar-modo-oscuro.mjs` → `src/assets/modo-oscuro.css` (no editar el .css; volver a correr el script).
+  `scripts/generar-tema.mjs` (antes `generar-modo-oscuro.mjs`) → `src/assets/modo-oscuro.css` (no editar el .css; volver a correr el script).
   **Arreglos de paso:** la firma (lienzo y foto) se pintaba oscura con tinta oscura y no se veía: los lienzos e
   imágenes `bg-white` y la clase `papel` siguen blancos; las etiquetas `.label`/`.campo-label` de Nueva orden y la
   entrega eran gris oscuro a mano. Se quitó el modo oscuro propio de Bonificaciones (ya lo cubre lo general).

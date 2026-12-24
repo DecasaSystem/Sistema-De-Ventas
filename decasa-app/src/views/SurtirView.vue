@@ -988,7 +988,7 @@ onMounted(async () => {
 
 <template>
   <div>
-  <div class="p-4 max-w-2xl mx-auto space-y-4 pb-10">
+  <div class="p-4 pantalla space-y-4 pb-10">
 
     <!-- Header -->
     <div class="flex items-center gap-2">
@@ -1193,11 +1193,11 @@ onMounted(async () => {
       </div>
 
       <!-- ── PASO 1: Productos ── -->
-      <div v-if="paso === 1" class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">¿Qué productos vas a enviar?</h3>
+      <div v-if="paso === 1" class="rejilla">
+        <h3 class="col-span-full text-sm font-semibold text-gray-700">¿Qué productos vas a enviar?</h3>
 
         <!-- Toggle Desde fábrica -->
-        <label class="flex items-center gap-3 bg-purple-50 rounded-xl px-4 py-3 cursor-pointer select-none border border-purple-100">
+        <label class="col-span-full flex items-center gap-3 bg-purple-50 rounded-xl px-4 py-3 cursor-pointer select-none border border-purple-100">
           <button
             type="button"
             @click="desdeFabrica = !desdeFabrica; productosAgr = []; resultados = []; busquedaProd = ''; fabricaStockMap = {}"
@@ -1214,7 +1214,7 @@ onMounted(async () => {
         </label>
 
         <!-- Buscador -->
-        <div class="relative">
+        <div class="col-span-full relative">
           <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             v-model="busquedaProd"
@@ -1274,7 +1274,7 @@ onMounted(async () => {
         </div>
 
         <!-- Lista de productos agregados -->
-        <div v-if="productosAgr.length === 0" class="text-center py-8 text-sm text-gray-400">
+        <div v-if="productosAgr.length === 0" class="col-span-full text-center py-8 text-sm text-gray-400">
           Busca y agrega productos para surtir
         </div>
 
@@ -1376,7 +1376,7 @@ onMounted(async () => {
         <button
           @click="avanzar"
           :disabled="!paso1Valido"
-          class="w-full flex items-center justify-center gap-2 bg-blue-600 text-white rounded-xl py-3 text-sm font-bold hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          class="col-span-full w-full flex items-center justify-center gap-2 bg-blue-600 text-white rounded-xl py-3 text-sm font-bold hover:bg-blue-700 disabled:opacity-50 transition-colors"
         >
           Siguiente: seleccionar tiendas
           <ChevronRightIcon class="w-4 h-4" />
@@ -1486,7 +1486,7 @@ onMounted(async () => {
           <IconoS class="w-6 h-6 text-blue-500 mx-auto" />
         </div>
 
-        <div v-else class="space-y-3">
+        <div v-else class="rejilla">
           <div
             v-for="tid in tiendasSelec"
             :key="tid"
@@ -1530,10 +1530,10 @@ onMounted(async () => {
       </div>
 
       <!-- ── PASO 4: Revisión y envío ── -->
-      <div v-else-if="paso === 4" class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">Revisa el surtido antes de enviar</h3>
+      <div v-else-if="paso === 4" class="rejilla">
+        <h3 class="col-span-full text-sm font-semibold text-gray-700">Revisa el surtido antes de enviar</h3>
 
-        <div v-if="desdeFabrica" class="flex items-center gap-2 bg-purple-50 rounded-xl px-4 py-2.5 border border-purple-100">
+        <div v-if="desdeFabrica" class="col-span-full flex items-center gap-2 bg-purple-50 rounded-xl px-4 py-2.5 border border-purple-100">
           <span class="text-purple-700 text-sm font-semibold">Origen: Reserva de Fábrica</span>
           <span class="text-xs text-purple-500">— el stock de fábrica se reserva al enviar y se descuenta al aceptar</span>
         </div>
@@ -1568,7 +1568,7 @@ onMounted(async () => {
         </div>
 
         <!-- Notas -->
-        <div>
+        <div class="col-span-full">
           <label class="block text-sm font-medium text-gray-700 mb-1">Notas generales (opcional)</label>
           <textarea
             v-model="notasSurtido"
@@ -1579,7 +1579,7 @@ onMounted(async () => {
         </div>
 
         <!-- Toggle programar -->
-        <div class="bg-purple-50 rounded-xl border border-purple-100 overflow-hidden">
+        <div class="col-span-full bg-purple-50 rounded-xl border border-purple-100 overflow-hidden">
           <label class="flex items-center gap-3 px-4 py-3 cursor-pointer">
             <div class="cursor-pointer"
               @click="programarActivo = !programarActivo"
@@ -1605,9 +1605,9 @@ onMounted(async () => {
           </Transition>
         </div>
 
-        <p v-if="errEnvio" class="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{{ errEnvio }}</p>
+        <p v-if="errEnvio" class="col-span-full text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{{ errEnvio }}</p>
 
-        <div class="flex gap-2">
+        <div class="col-span-full flex gap-2">
           <button @click="retroceder" class="flex items-center gap-1 border border-gray-300 text-gray-600 rounded-xl px-4 py-3 text-sm font-semibold hover:bg-gray-50">
             <ChevronLeftIcon class="w-4 h-4" />
             Atrás
@@ -1707,8 +1707,8 @@ onMounted(async () => {
         </template>
 
         <!-- Productos seleccionados -->
-        <div v-if="tItems.length" class="space-y-2">
-          <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Productos a trasladar</p>
+        <div v-if="tItems.length" class="rejilla">
+          <p class="col-span-full text-xs font-semibold text-gray-500 uppercase tracking-wide">Productos a trasladar</p>
           <div v-for="(item, idx) in tItems" :key="item.producto.producto_id"
             class="bg-white rounded-xl border border-gray-200 shadow-sm flex items-center gap-3 px-3 py-3">
             <img v-if="item.producto.foto_url" :src="thumbUrl(item.producto.foto_url, 80)" loading="lazy" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
@@ -1746,7 +1746,7 @@ onMounted(async () => {
           <!-- Qué tela se manda. Solo sale si el producto tiene: sin esto la
                tela no viajaba, en el origen se recortaba el color que quedara
                y al destino llegaban unidades sin color. -->
-          <div v-for="(item, idx) in tItems" :key="'tela-' + item.producto.producto_id">
+          <div class="col-span-full" v-for="(item, idx) in tItems" :key="'tela-' + item.producto.producto_id">
             <div v-if="item.producto.telas?.length" class="-mt-1 pl-3 pr-3 pb-2">
               <label class="block text-xs font-medium text-gray-500 mb-1">
                 ¿De qué tela/medida? — {{ item.producto.nombre }}
@@ -1992,7 +1992,7 @@ onMounted(async () => {
       <div v-else-if="tHistorial.length === 0" class="text-center py-10 text-sm text-gray-400">
         No hay traslados registrados.
       </div>
-      <div v-else class="space-y-3">
+      <div v-else class="rejilla">
         <div v-for="tr in tHistorial" :key="tr.id" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
           <button
             @click="tDetalleAbierto[tr.id] = !tDetalleAbierto[tr.id]"
@@ -2048,7 +2048,7 @@ onMounted(async () => {
         No hay surtidos registrados.
       </div>
 
-      <div v-else class="space-y-3">
+      <div v-else class="rejilla">
         <div
           v-for="s in historial"
           :key="s.id"
@@ -2270,8 +2270,8 @@ onMounted(async () => {
           </div>
 
           <template v-else>
-            <div v-for="grupo in vcPickerGrupos" :key="grupo.tipo_variante_id" class="space-y-2">
-              <p class="text-xs font-bold text-gray-500 uppercase tracking-wide">{{ grupo.tipo.nombre }}</p>
+            <div v-for="grupo in vcPickerGrupos" :key="grupo.tipo_variante_id" class="rejilla">
+              <p class="col-span-full text-xs font-bold text-gray-500 uppercase tracking-wide">{{ grupo.tipo.nombre }}</p>
               <div
                 v-for="item in grupo.items"
                 :key="item.id"

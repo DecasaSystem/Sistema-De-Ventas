@@ -56,7 +56,7 @@ watch([plantilla, buscando], ([p, b]) => {
        de cero, no reciclar la lista de la otra. -->
   <component v-else-if="pantalla" :is="pantalla" :key="clave" :clave="clave" />
 
-  <div v-else class="p-4 max-w-md mx-auto text-center py-16 space-y-3">
+  <div v-else class="p-4 pantalla-media text-center py-16 space-y-3">
     <Squares2X2Icon class="w-12 h-12 text-gray-300 mx-auto" />
     <p class="text-sm font-semibold text-gray-700">Este módulo ya no existe</p>
     <p class="text-xs text-gray-400">Puede que lo hayan borrado desde Gestión.</p>

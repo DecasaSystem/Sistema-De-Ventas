@@ -974,7 +974,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header. Envuelve porque en un teléfono no caben los cuatro botones. -->
     <div class="flex items-center flex-wrap gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Producción</h2>
@@ -1212,7 +1212,7 @@ onUnmounted(() => {
 
     <!-- Lista -->
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="p in producciones"
           :key="p.id"
@@ -1291,7 +1291,7 @@ onUnmounted(() => {
                 :key="paso.id"
                 :class="[
                   'inline-block w-5 h-1.5 rounded-full',
-                  paso.estado === 'completado' ? 'bg-green-400' :
+                  paso.estado === 'completado' ? 'bg-blue-800' :
                   paso.estado === 'en_proceso'  ? 'bg-blue-400' :
                   paso.estado === 'cancelado'   ? 'bg-red-200' :
                   'bg-gray-200'
@@ -1579,7 +1579,7 @@ onUnmounted(() => {
                   Al cerrar el último paso se elige si la pieza va a la Reserva o a despacho.
                 </template>
               </p>
-              <div class="space-y-2">
+              <div class="rejilla">
                 <button
                   v-for="proc in PROCESOS_DISPONIBLES.filter(x => produccionSeleccionada?.destino !== 'reserva' || x.tipo !== 'despacho')"
                   :key="proc.tipo"

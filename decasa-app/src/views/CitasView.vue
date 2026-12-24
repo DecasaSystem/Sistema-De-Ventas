@@ -375,7 +375,7 @@ onMounted(async () => {
 
 <template>
   <div>
-  <div class="max-w-lg mx-auto px-4 py-4">
+  <div class="pantalla px-4 py-4">
     <div class="flex items-center justify-between mb-4">
       <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
         <CalendarDaysIcon class="w-6 h-6 text-blue-600" />
@@ -533,7 +533,7 @@ onMounted(async () => {
               />
               <span
                 v-if="diasConVisitas[celda.fecha]"
-                :class="['block w-1.5 h-1.5 rounded-full', diaSeleccionado === celda.fecha ? 'bg-amber-200' : 'bg-amber-500']"
+                :class="['block w-1.5 h-1.5 rotate-45', diaSeleccionado === celda.fecha ? 'bg-amber-200' : 'bg-amber-500']"
               />
             </span>
           </button>
@@ -544,7 +544,7 @@ onMounted(async () => {
       <!-- Leyenda -->
       <div class="flex items-center gap-3 mt-3 text-[10px] text-gray-400">
         <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Citas</span>
-        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Visitas</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rotate-45 bg-amber-500 inline-block" /> Visitas</span>
         <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm ring-1 ring-blue-400 inline-block" /> Hoy</span>
       </div>
     </div>
@@ -607,7 +607,7 @@ onMounted(async () => {
     </div>
 
     <!-- Lista -->
-    <div v-else class="space-y-3">
+    <div v-else class="rejilla">
       <div
         v-for="cita in citasMostradas"
         :key="cita.id"

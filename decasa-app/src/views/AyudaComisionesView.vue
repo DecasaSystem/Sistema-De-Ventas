@@ -167,7 +167,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
 </script>
 
 <template>
-  <div class="ayuda-comisiones p-4 max-w-2xl mx-auto space-y-4 pb-24">
+  <div class="ayuda-comisiones p-4 pantalla-media space-y-4 pb-24">
     <div class="flex items-center gap-2">
       <button type="button" @click="router.back()" class="text-gray-400 hover:text-gray-600" aria-label="Volver">
         <ArrowLeftIcon class="w-5 h-5" />

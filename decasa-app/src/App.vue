@@ -919,9 +919,9 @@ function formatFecha(iso) {
           class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors"
           :title="`Cambiar a ${auth.perfilAlternativo?.nombre ?? 'otro perfil'}`"
         >
-          <span class="text-xs font-semibold text-blue-700 max-w-[64px] sm:max-w-[80px] truncate">{{ auth.usuario?.nombre }}</span>
+          <span class="text-xs font-semibold text-blue-700 max-w-[64px] sm:max-w-[12rem] truncate">{{ auth.usuario?.nombre }}</span>
           <ArrowsRightLeftIcon class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-          <span class="hidden sm:inline text-xs text-gray-400 max-w-[64px] sm:max-w-[80px] truncate">{{ auth.perfilAlternativo?.nombre }}</span>
+          <span class="hidden sm:inline text-xs text-gray-400 max-w-[64px] sm:max-w-[12rem] truncate">{{ auth.perfilAlternativo?.nombre }}</span>
           <span v-if="auth.perfiles.length > 2" class="text-[10px] text-blue-400 font-semibold flex-shrink-0">{{ auth.perfilActivoIdx + 1 }}/{{ auth.perfiles.length }}</span>
         </button>
         <!-- Sin perfil alternativo: solo nombre -->
@@ -960,7 +960,7 @@ function formatFecha(iso) {
             <div v-if="abrirNotif" class="fixed inset-0 z-[100] bg-black/20 sm:bg-transparent" @click="abrirNotif = false" />
             <div
               v-if="abrirNotif"
-              class="fixed inset-x-2 top-14 z-[110] max-h-[70vh] overflow-y-auto overflow-x-hidden bg-white rounded-xl shadow-xl border border-gray-200 sm:inset-x-auto sm:left-auto sm:right-4 sm:w-80 sm:max-h-[28rem]"
+              class="menu fixed inset-x-2 top-14 z-[110] max-h-[70vh] overflow-y-auto overflow-x-hidden bg-white rounded-xl shadow-xl border border-gray-200 sm:inset-x-auto sm:left-auto sm:right-4 sm:w-[26rem] sm:max-h-[36rem]"
             >
               <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-gray-100 sticky top-0 bg-white">
                 <span class="font-semibold text-sm text-gray-700 shrink-0">Notificaciones</span>
@@ -1062,7 +1062,7 @@ function formatFecha(iso) {
 
         <button
           @click="doLogout"
-          class="flex items-center gap-1.5 bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-600 transition-colors"
+          class="flex items-center gap-1.5 border border-gray-200 text-gray-600 px-3 py-1.5 rounded-lg text-xs font-semibold hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
         >
           <ArrowRightStartOnRectangleIcon class="w-4 h-4" />
           Cerrar sesión

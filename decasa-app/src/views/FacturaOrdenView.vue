@@ -301,7 +301,7 @@ onMounted(cargar)
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-4">
+  <div class="p-4 pantalla space-y-4">
     <div class="flex items-center gap-2">
       <button @click="router.push({ name: 'facturacion-electronica' })" class="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100">
         <ArrowLeftIcon class="w-5 h-5" />

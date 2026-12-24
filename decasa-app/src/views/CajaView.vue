@@ -370,7 +370,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto px-4 py-6 space-y-4">
+  <div class="pantalla px-4 py-6 space-y-4">
 
     <!-- Header -->
     <div class="flex items-center justify-between">
@@ -498,7 +498,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
           <p class="text-sm text-gray-400">{{ hayFiltro ? 'Sin movimientos esos días' : 'Sin movimientos aún' }}</p>
         </div>
 
-        <div v-else class="space-y-2">
+        <div v-else class="rejilla">
           <div
             v-for="mov in movimientosMostrados"
             :key="mov.id"
@@ -615,7 +615,7 @@ const balancePositivo = computed(() => balance.value.balance >= 0)
           <button
             v-if="movimientos.length > 20 && !mostrarTodos"
             @click="mostrarTodos = true"
-            class="w-full py-2 text-xs text-blue-600 font-medium hover:underline"
+            class="col-span-full w-full py-2 text-xs text-blue-600 font-medium hover:underline"
           >
             Ver todos ({{ movimientos.length }})
           </button>

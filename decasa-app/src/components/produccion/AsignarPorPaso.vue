@@ -90,8 +90,8 @@ const opciones = computed(() => {
 </script>
 
 <template>
-  <div v-if="pasos.length" class="space-y-2">
-    <p class="text-sm font-semibold text-gray-800">
+  <div v-if="pasos.length" class="rejilla">
+    <p class="col-span-full text-sm font-semibold text-gray-800">
       ¿Quién lo hace? <span class="text-gray-400 font-normal">(opcional)</span>
     </p>
     <div v-for="p in pasosOrdenados" :key="p.tipo_proceso" class="rounded-xl border border-gray-200 bg-white p-2.5 space-y-2">

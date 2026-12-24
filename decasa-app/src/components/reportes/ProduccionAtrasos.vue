@@ -115,9 +115,9 @@ function armarTramos(c) {
 // ── Gráfica: en qué van las piezas ───────────────────────────────────────────
 // Colores aparte de los de tipo, para no confundir "verde = FV2".
 const ETAPAS = [
-  { clave: 'piezas_sin_empezar', label: 'Sin empezar', color: '#d14d72' },
-  { clave: 'piezas_en_proceso',  label: 'En proceso',  color: '#e8a23b' },
-  { clave: 'piezas_listas',      label: 'Listas',      color: '#7c5cd6' },
+  { clave: 'piezas_sin_empezar', label: 'Sin empezar', color: '#d42c20' },
+  { clave: 'piezas_en_proceso',  label: 'En proceso',  color: '#94a1b3' },
+  { clave: 'piezas_listas',      label: 'Listas',      color: '#2563eb' },
 ]
 const etapas = computed(() => ETAPAS.map(e => ({
   ...e, piezas: filtradas.value.reduce((s, r) => s + Number(r[e.clave] || 0), 0),
@@ -393,7 +393,7 @@ async function descargarExcel() {
           </select>
         </div>
 
-        <ul class="space-y-2">
+        <ul class="rejilla">
           <li v-for="r in visibles" :key="r.orden_id"
             @click="router.push({ name: 'orden-detalle', params: { id: r.orden_id } })"
             class="bg-white rounded-xl shadow-sm p-3.5 cursor-pointer hover:shadow-md transition-shadow border-l-4"

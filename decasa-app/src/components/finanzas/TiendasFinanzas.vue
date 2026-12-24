@@ -138,7 +138,7 @@ const filasDesglose = (t) => [
       <div class="bg-white rounded-xl shadow-sm p-4">
         <p class="text-sm font-semibold text-gray-800">Cuánto deja cada tienda</p>
         <p class="text-xs text-gray-400 mb-2">
-          Azul: lo que aporta con lo suyo. Verde/rojo: después de su parte de lo general
+          Azul: lo que aporta con lo suyo. Azul oscuro (rojo si pierde): después de su parte de lo general
           ({{ pesosCorto(datos.general) }} repartidos {{ REPARTO[datos.reparto] }}).
         </p>
         <GraficaFinanzas :armar="armar" :datos="tiendas" :alto="tiendas.length > 4 ? 'h-80' : 'h-60'" descripcion="Contribución y utilidad por tienda" />

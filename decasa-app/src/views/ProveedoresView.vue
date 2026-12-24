@@ -148,7 +148,7 @@ async function copiarUsuario(usuario) {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center justify-between mb-4">
       <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
         <BuildingStorefrontIcon class="w-6 h-6 text-blue-600" />
@@ -184,7 +184,7 @@ async function copiarUsuario(usuario) {
       {{ busqueda ? 'Ningún proveedor coincide con la búsqueda.' : 'Todavía no hay proveedores registrados.' }}
     </div>
 
-    <div v-else class="space-y-2.5">
+    <div v-else class="rejilla">
       <div
         v-for="p in filtrados"
         :key="p.id"

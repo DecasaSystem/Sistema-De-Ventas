@@ -288,7 +288,7 @@ async function guardarRitmo() {
 </script>
 
 <template>
-  <div class="max-w-lg mx-auto px-4 py-4 pb-24">
+  <div class="pantalla px-4 py-4 pb-24">
     <div class="flex items-center gap-3 mb-4">
       <button @click="router.back()" class="text-blue-600 text-sm font-medium">← Atrás</button>
       <h1 class="text-lg font-bold text-gray-800 flex items-center gap-2 flex-1 truncate">
@@ -424,7 +424,7 @@ async function guardarRitmo() {
       <p v-if="!revisiones.length" class="text-sm text-gray-400 bg-white rounded-xl shadow-sm p-4">
         Todavía no se le ha hecho ninguna.
       </p>
-      <div v-else class="space-y-2">
+      <div v-else class="rejilla">
         <button
           v-for="r in revisiones" :key="r.id"
           @click="verRevision(r)"

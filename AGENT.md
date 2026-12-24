@@ -170,7 +170,11 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   `puedeDespacho`…); el guard de rutas está en `src/router/index.js`. El backend
   vuelve a validar siempre: la UI solo esconde.
 - **Patrón visual** (el usuario pide seguirlo, no inventar estética):
-  contenedor `p-4 max-w-2xl mx-auto space-y-4`, título `h2 text-lg font-bold`,
+  contenedor `p-4 pantalla space-y-4` (todo el ancho; `pantalla-media` para formularios y
+  textos largos; **nunca `max-w-2xl mx-auto` en la raíz**), listas de tarjetas en
+  `rejilla` (o `rejilla-ancha` si la tarjeta es pesada; lo que no es tarjeta lleva
+  `col-span-full`), fichas de detalle en `dos-columnas` > `columna`, indicadores
+  `grid-cols-2 lg:grid-cols-4`, título `h2 text-lg font-bold`,
   pestañas en pastilla (`bg-gray-100 rounded-xl p-1`, activa `bg-white shadow-sm`),
   tarjetas `bg-white rounded-xl shadow-sm`, chips `rounded-full text-xs font-semibold`,
   botón primario `bg-blue-600 rounded-lg text-xs font-semibold`, modales como hoja
@@ -179,9 +183,17 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   del navegador**: `await confirmar('¿Eliminar X? Explicación.', { boton: 'Eliminar',
   tono: 'peligro' })` de `@/composables/useConfirmar` (hoja propia; tono `peligro`
   para borrar o quitar, `aviso` para plata o lo que no se deshace, `normal` lo demás).
+- **Colores (rediseño 2026-12-24):** azul y blanco. Todos salen de `scripts/paleta.mjs`:
+  se cambia ahí y se corre `node scripts/generar-tema.mjs` (escribe `tema.css` y
+  `modo-oscuro.css`; no editarlos). Las clases de Tailwind siguen, con otro tono: verde →
+  azul celeste (listo, pagado), morado/rosa → azul marino, ámbar/naranja → fondo gris y
+  letra ocre (falta algo), rojo → solo problemas. Un color que deba verse distinto de otro
+  no se confía a verde contra azul: usar tono oscuro contra claro. En gráficas, los azules
+  hondos van con `tono('#…')` (`utils/tonoGrafica.js`) para que se vean en oscuro.
+  Anchos, tamaño de letra y animaciones (de 120 a 220 ms): `src/assets/interfaz.css`.
 - **Modo oscuro:** no hay variantes `dark:`; las clases de siempre se vuelven a
   pintar. Los colores (grises, blanco, tintes `*-50…300`, textos de color) salen de
-  `src/assets/modo-oscuro.css`, **generado** con `node scripts/generar-modo-oscuro.mjs`
+  `src/assets/modo-oscuro.css`, **generado** con `node scripts/generar-tema.mjs`
   (se cambia el script, no el .css); lo demás (logo, cajas, pestaña activa, sombras,
   "papel" de las firmas) en `main.css`. No escribas colores oscuros a mano en una
   pantalla: usa las clases normales o las variables `--oscuro-*`.

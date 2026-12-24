@@ -109,7 +109,7 @@ function iconoDe(h) {
         <!-- Lo que armó la empresa -->
         <section v-for="s in secciones" :key="s.nombre">
           <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">{{ s.nombre }}</h3>
-          <div class="space-y-2">
+          <div class="rejilla">
             <div v-for="h in s.items" :key="h.id" class="bg-white rounded-xl p-3 shadow-sm">
               <p class="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
                 <component :is="iconoDe(h)" class="w-4 h-4 text-gray-400 shrink-0" />
@@ -141,7 +141,7 @@ function iconoDe(h) {
         <!-- Catálogos visuales: el link abre el visor tipo revista -->
         <section v-if="catalogosVisuales.length">
           <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Catálogos</h3>
-          <div class="space-y-2">
+          <div class="rejilla">
             <div v-for="c in catalogosVisuales" :key="c.slug" class="bg-white rounded-xl p-3 shadow-sm flex items-center gap-3">
               <div class="w-10 h-12 rounded bg-gray-100 shrink-0 overflow-hidden flex items-center justify-center">
                 <img v-if="c.portada_url" :src="c.portada_url" alt="" class="w-full h-full object-cover" />

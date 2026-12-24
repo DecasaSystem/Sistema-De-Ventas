@@ -79,7 +79,7 @@ onMounted(cargar)
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
 
     <!-- Header -->
     <div class="flex items-center gap-2">
@@ -135,7 +135,7 @@ onMounted(cargar)
         : 'No hay cotizaciones en esta pestaña.'"
     />
 
-    <ul v-else class="space-y-2">
+    <ul v-else class="rejilla">
       <li
         v-for="c in filtradas"
         :key="c.id"

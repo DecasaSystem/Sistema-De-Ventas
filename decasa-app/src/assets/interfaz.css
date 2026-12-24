@@ -1,0 +1,149 @@
+/* Cómo se ve y se mueve la app: anchos, tamaño de letra y animaciones.
+   Rediseño del 2026-12-24 (usuario: "contenedores tan finos que no se alcanza a
+   leer", "usar el ancho completo", "animaciones rápidas, no lentas"). Los
+   colores están en tema.css, que se genera desde scripts/paleta.mjs. */
+
+/* ── Tamaños ───────────────────────────────────────────────────────────────── */
+@theme {
+  /* La letra chica sube un punto: xs es el tamaño más usado de la app. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  /* Las ventanas (sm:max-w-md, sm:max-w-lg…) también eran angostas. */
+  --container-sm: 28rem;
+  --container-md: 34rem;
+  --container-lg: 40rem;
+  --container-xl: 46rem;
+  --container-2xl: 52rem;
+
+  --ease-sale: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 11 y 10 px escritos a mano en más de mil sitios: no se leían y, por ir en px,
+   tampoco crecían con el tamaño de letra que la persona escoge en su perfil. */
+.text-\[11px\] { font-size: 0.75rem; line-height: 1.35; }
+.text-\[10px\] { font-size: 0.6875rem; line-height: 1.3; }
+.text-\[9px\]  { font-size: 0.625rem; }
+
+/* En el computador todo un punto más grande (respeta la letra que escogió). */
+@media (min-width: 64rem) {
+  html.font-sm   { font-size: 15px; }
+  html.font-base { font-size: 17px; }
+  html.font-lg   { font-size: 19px; }
+}
+
+/* ── Anchos ────────────────────────────────────────────────────────────────── */
+/* El contenedor de cada pantalla. `pantalla` usa todo el ancho (listas, tablas,
+   tableros); `pantalla-media` es para formularios y textos, donde un renglón
+   de lado a lado se lee peor. Una pantalla nueva lleva una de las dos, nunca
+   `max-w-2xl mx-auto`. */
+.pantalla, .pantalla-media { width: 100%; margin-inline: auto; }
+.pantalla       { max-width: 112rem; }
+.pantalla-media { max-width: 68rem; }
+@media (min-width: 64rem) {
+  .pantalla, .pantalla-media { padding-inline: 1.75rem; }
+}
+
+/* Lista de tarjetas: una columna en el celular y las que quepan en el
+   computador. Lo que no es tarjeta (un título, un aviso, "cargando") lleva
+   `col-span-full`. `rejilla-ancha` es para tarjetas con mucho adentro. */
+.rejilla, .rejilla-ancha {
+  display: grid;
+  gap: 0.75rem;
+  align-items: stretch;   /* las de una misma fila, parejas */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tarjeta, 23rem)), 1fr));
+}
+.rejilla-ancha { --tarjeta: 31rem; align-items: start; }   /* estas se despliegan */
+
+/* Las cajas de texto, blancas (varias eran transparentes y se perdían en el fondo). */
+@layer base {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea { background-color: #fff; }
+}
+
+/* Un nombre o un subtítulo se parte en dos renglones antes de cortarse con "…".
+   Los <span> no: van dentro de botones y pastillas de una sola línea. */
+:is(p, h1, h2, h3, h4, td).truncate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* ── Movimiento ────────────────────────────────────────────────────────────── */
+/* Todo entre 90 y 200 ms: se siente que responde, no que se demora. Nada se
+   anima al salir más de 100 ms. Sin relleno al final (`backwards`, no `both`):
+   un transform que se queda puesto dañaría los `fixed` de adentro. */
+@keyframes entra       { from { opacity: 0; translate: 0 6px; } }
+@keyframes aparece     { from { opacity: 0; } }
+@keyframes hoja-sube   { from { opacity: 0; translate: 0 28px; } }
+@keyframes ventana-abre { from { opacity: 0; scale: 0.97; translate: 0 8px; } }
+@keyframes menu-baja   { from { opacity: 0; scale: 0.97; translate: 0 -4px; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Las tarjetas entran en cascada corta: las primeras 8, el resto de una. */
+  .rejilla > *, .rejilla-ancha > * { animation: entra 180ms var(--ease-sale) backwards; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(2) { animation-delay: 15ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(3) { animation-delay: 30ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(4) { animation-delay: 45ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(5) { animation-delay: 60ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(6) { animation-delay: 75ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(7) { animation-delay: 90ms; }
+  :is(.rejilla, .rejilla-ancha) > :nth-child(8) { animation-delay: 105ms; }
+
+  /* Lo que se despliega (el detalle de una tarjeta, los filtros, un menú). */
+  .despliega { animation: entra 150ms var(--ease-sale) backwards; }
+  .menu      { animation: menu-baja 120ms var(--ease-sale) backwards; transform-origin: top right; }
+
+  /* Ventanas: hoja que sube en el celular, ventana que abre en el computador.
+     Va por la forma del panel (rounded-t-2xl dentro del fondo fijo), así que las
+     ~200 que hay la tienen sin tocarlas una por una. */
+  .fixed.inset-0 > :is(.rounded-t-2xl, .rounded-t-3xl) { animation: hoja-sube 190ms var(--ease-sale) backwards; }
+  .fixed.inset-0 > .absolute.inset-0 { animation: aparece 120ms ease-out backwards; }
+  @media (min-width: 40rem) {
+    .fixed.inset-0 > :is(.rounded-t-2xl, .rounded-t-3xl) { animation-name: ventana-abre; animation-duration: 160ms; }
+  }
+
+  /* Los botones se hunden al tocarlos. `scale` va aparte de `transform`. */
+  button:not(:disabled):active, a.rounded-lg:active, a.rounded-xl:active { scale: 0.975; }
+  button.w-full:not(:disabled):active { scale: 0.99; }
+
+  /* La tarjeta que abre algo se levanta al pasar el mouse. */
+  @media (hover: hover) {
+    :is(.rejilla, .rejilla-ancha) > .cursor-pointer { transition: translate 120ms var(--ease-sale), box-shadow 120ms ease-out, background-color 120ms ease-out; }
+    :is(.rejilla, .rejilla-ancha) > .cursor-pointer:hover { translate: 0 -2px; box-shadow: 0 6px 18px rgb(31 49 83 / 0.12); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 1ms !important; }
+}
+
+/* Sombra teñida de azul: sobre el fondo frío la negra se veía sucia. */
+html:not(.dark) .shadow-sm { box-shadow: 0 0 0 1px rgb(31 49 83 / 0.05), 0 1px 3px rgb(31 49 83 / 0.07); }
+
+/* El foco del teclado, igual en toda la app. */
+:is(button, a, [role="button"], summary):focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+
+/* ── Inicio: los accesos ───────────────────────────────────────────────────── */
+.accesos { --tarjeta: 9.5rem; align-items: stretch; }
+@media (min-width: 64rem) { .accesos { --tarjeta: 13rem; gap: 1rem; } }
+.acceso-icono {
+  display: grid; place-items: center;
+  width: 3.25rem; height: 3.25rem;
+  border-radius: 1rem;
+  background-color: #eff6ff; color: #2563eb;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+html.dark .acceso-icono { background-color: rgb(96 165 250 / 0.14); color: #93c5fd; }
+@media (hover: hover) {
+  .acceso:hover .acceso-icono { background-color: #2563eb; color: #fff; }
+}
+
+/* ── Fichas de detalle en dos columnas ─────────────────────────────────────── */
+/* Los bloques van partidos en dos `columna` seguidas: en el celular se leen en
+   el mismo orden de siempre y en el computador quedan lado a lado. */
+.dos-columnas, .columna { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; }
+@media (min-width: 64rem) { .dos-columnas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Una columna que quedó sin nada (todo lo suyo estaba oculto) no deja el hueco. */
+.columna:not(:has(> *)) { display: none; }
+/* Un solo bloque (el otro no aplica a esta persona) ocupa todo el ancho. */
+.dos-columnas > :only-child { grid-column: 1 / -1; }

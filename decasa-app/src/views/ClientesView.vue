@@ -256,7 +256,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="p-4 max-w-2xl mx-auto space-y-3 pb-8">
+  <div class="p-4 pantalla space-y-3 pb-8">
     <!-- Header -->
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-lg font-bold text-gray-800 flex-1">Clientes</h2>
@@ -332,7 +332,7 @@ onUnmounted(() => {
 
     <!-- Lista -->
     <template v-else>
-      <ul class="space-y-2">
+      <ul class="rejilla">
         <li
           v-for="c in clientes"
           :key="c.id"
@@ -430,7 +430,7 @@ onUnmounted(() => {
           <!-- Aviso: posible cliente duplicado -->
           <div v-if="posiblesDuplicados.length" class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 space-y-1.5">
             <p class="text-xs font-semibold text-amber-800 flex items-center gap-1">
-              ⚠️ Es posible que este cliente ya exista ({{ posiblesDuplicados.length }}):
+              ⚠︎ Es posible que este cliente ya exista ({{ posiblesDuplicados.length }}):
             </p>
             <div
               v-for="c in posiblesDuplicados"
