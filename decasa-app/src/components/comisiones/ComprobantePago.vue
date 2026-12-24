@@ -14,17 +14,18 @@ import api from '@/api'
 import IconoS from '@/components/common/IconoS.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import { useToast } from '@/composables/useToast'
-import { compartirOBajarPdf } from '@/utils/compartirPdf'
+import { descargarPdf } from '@/utils/compartirPdf'
 
 const props = defineProps({
   vendedorId: { type: Number, required: true },
   nombre:     { type: String, default: '' },
   meses:      { type: Array, default: () => [] },   // vacío = todos
   fecha:      { type: String, default: null },
+  foto:       { type: String, default: null },       // la cuenta que ya hizo Listas
   puedePagar: { type: Boolean, default: false },
   pagando:    { type: Boolean, default: false },
 })
-const emit = defineEmits(['cerrar', 'pagar'])
+const emit = defineEmits(['cerrar', 'pagar', 'foto'])
 const toast = useToast()
 
 const html      = ref('')
@@ -34,7 +35,7 @@ const conOrdenes = ref(false)
 const cargando  = ref(false)
 const error     = ref('')
 const bajando   = ref(false)
-let foto   = null
+let foto   = props.foto
 let pedido = 0
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -75,6 +76,7 @@ async function cargar() {
     if (este !== pedido) return
     html.value = data.html
     foto = data.foto ?? null
+    if (foto) emit('foto', foto)   // si la de Listas ya no servía, la próxima persona usa esta
     persona.value = data.persona ?? null
     marcados.value = data.meses
   } catch (e) {
@@ -122,7 +124,7 @@ async function bajarPdf() {
   bajando.value = true
   try {
     const { data } = await api.get('/comisiones/comprobante', { params: { ...parametros(), pdf: 1 }, responseType: 'blob' })
-    await compartirOBajarPdf(data, `Comprobante bonificaciones ${props.nombre} ${[...marcados.value].sort().join(' ')}.pdf`)
+    descargarPdf(data, `Comprobante bonificaciones ${props.nombre} ${[...marcados.value].sort().join(' ')}.pdf`)
   } catch {
     toast.error('No se pudo hacer el PDF')
   } finally {
@@ -219,7 +221,7 @@ onBeforeUnmount(() => {
             <button
               type="button" @click="bajarPdf" :disabled="cargando || !html || bajando"
               class="flex-1 flex items-center justify-center gap-1.5 border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50 rounded-lg py-2.5 text-xs font-semibold"
-            ><ArrowDownTrayIcon class="w-4 h-4" /> {{ bajando ? 'Haciendo…' : 'Guardar PDF' }}</button>
+            ><ArrowDownTrayIcon class="w-4 h-4" /> {{ bajando ? 'Haciendo…' : 'Descargar PDF' }}</button>
             <button
               type="button" @click="imprimir" :disabled="cargando || !html"
               class="flex-1 flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg py-2.5 text-xs font-semibold"

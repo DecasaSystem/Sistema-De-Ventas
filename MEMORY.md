@@ -984,6 +984,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   defecto mío (**falta confirmar**): el comprobante de un mes del medio se puede imprimir (con las cifras de Listas y lo más
   viejo como pendiente), pero el pago no se deja registrar saltándose un mes; se firma a mano, no con la firma guardada; (decidido por el usuario el mismo día: quien paga solo firma, sin nombre ni cédula, porque a veces paga otro; quien recibe lleva solo el nombre) no
   lleva consecutivo sino una referencia (fecha + persona) y no queda guardado: se vuelve a sacar de lo pagado ese día.
+  **Abre rápido** (usuario, 2026-12-24: "se demora muchísimo", **subido a `develop`** ese día, sin migración): repetía la cuenta entera de Listas (53
+  consultas); ahora usa la que Listas dejó en caché una hora (`foto`, 7 consultas). Se bota si a la persona se le paga o se le mueve un
+  anticipo; un pago de un cliente después de cargar Listas no la bota: el papel dice lo que mostraba Listas.
+  **Descargar PDF baja el archivo de una** (usuario, mismo día, subido a `develop`: "lo único que me sale es para copiar y compartir"):
+  `descargarPdf`. Nómina sigue con la hoja de compartir (`compartirOBajarPdf`).
 - **Excel de Listas** (2026-10-28, **subido a `main`** ese día, commits db021a5 + 8bef5f1,
   sin migración, rama `claude/mystifying-wozniak-21d359`). Revisado con una copia de
   producción hecha en modo solo lectura: cuadró con Listas (13 personas, $13.918.917).

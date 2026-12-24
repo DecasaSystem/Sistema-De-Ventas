@@ -755,6 +755,31 @@ class ComisionesAtrasadasTest extends TestCase
         $this->comprobante()->assertStatus(404); // ya no hay nada por pagar
     }
 
+    public function test_el_comprobante_usa_la_cuenta_que_dejo_listas_mientras_sirva(): void
+    {
+        $foto = $this->jefe()->getJson('/api/comisiones/por-pagar?detalle=1')->json('foto');
+        $nuevo = $this->comprobante()->json();
+        $foto = $this->jefe()->getJson('/api/comisiones/por-pagar?detalle=1')->json('foto');
+
+        \App\Support\CachesDePeticion::olvidarTodo();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $r = $this->comprobante(['foto' => $foto])->assertOk()->json();
+        // Sin contar las preguntas de "¿existe la tabla?", que en producción van en caché.
+        $consultas = collect(DB::getQueryLog())->reject(fn ($q) => str_contains($q['query'], 'sqlite_master'))->count();
+        DB::disableQueryLog();
+
+        $this->assertSame($foto, $r['foto']);
+        $this->assertSame($nuevo['html'], $r['html']);
+        $this->assertLessThanOrEqual(5, $consultas, 'Con la cuenta de Listas no se vuelve a calcular nada');
+
+        // Un abono después de cargar Listas: la foto ya no sirve y se calcula.
+        $this->abonar(5_000);
+        $r2 = $this->comprobante(['foto' => $foto])->assertOk()->json();
+        $this->assertNotSame($foto, $r2['foto']);
+        $this->assertEquals($r['neto'] - 5_000, $r2['neto']);
+    }
+
     public function test_el_comprobante_en_pdf_y_quien_no_lo_ve(): void
     {
         $pdf = $this->jefe()->get('/api/comisiones/comprobante?pdf=1&vendedor_id=' . self::JUAN)->assertOk();
