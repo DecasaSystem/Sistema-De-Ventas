@@ -44,6 +44,7 @@ import { cloudinaryOpt } from '@/utils/cloudinary'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast = useToast()
 const auth  = useAuthStore()
@@ -666,7 +667,7 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
     />
 
     <!-- Categorías -->
-    <div v-if="categorias.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <FilaDesliza v-if="categorias.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
       <button type="button" @click="categoria = ''"
         :class="['shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors',
           categoria === '' ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300 hover:border-purple-400']">
@@ -677,16 +678,16 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
           categoria === c ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300 hover:border-purple-400']">
         {{ c }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Con / sin -->
-    <div class="flex gap-1.5 overflow-x-auto scrollbar-hide">
+    <FilaDesliza class="flex gap-1.5 overflow-x-auto scrollbar-hide">
       <button v-for="e in EXISTENCIAS" :key="e.valor" type="button" @click="existencia = e.valor"
         :class="['shrink-0 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
           existencia === e.valor ? 'border-purple-500 text-purple-600 bg-white' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300']">
         {{ e.texto }}
       </button>
-    </div>
+    </FilaDesliza>
 
 
     <!-- Lista -->

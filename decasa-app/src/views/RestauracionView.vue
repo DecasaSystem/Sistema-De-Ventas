@@ -20,6 +20,7 @@ import { getClientes } from '@/api/clientes'
 import { useToast } from '@/composables/useToast'
 import { useTelaFotos } from '@/composables/useTelaFotos'
 import InputPesos from '@/components/common/InputPesos.vue'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const auth  = useAuthStore()
 const toast = useToast()
@@ -290,7 +291,7 @@ onMounted(async () => {
       </div>
 
       <!-- Filtro estado -->
-      <div class="flex gap-2 mt-2 overflow-x-auto pb-1">
+      <FilaDesliza class="flex gap-2 mt-2 overflow-x-auto pb-1">
         <button
           v-for="opt in estadosOpts"
           :key="opt.value"
@@ -302,7 +303,7 @@ onMounted(async () => {
               : 'bg-gray-100 text-gray-600'
           ]"
         >{{ opt.label }}</button>
-      </div>
+      </FilaDesliza>
     </div>
 
     <!-- Lista -->

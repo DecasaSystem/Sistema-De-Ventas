@@ -43,6 +43,7 @@ import { tipoDeMueble, pasosDePlantilla } from '@/utils/plantillasTaller'
 import { useAjustesSistema } from '@/utils/ajustesSistema'
 import { fichaEnUnaLinea } from '@/utils/declaracionEspeciales'
 import { confirmar } from '@/composables/useConfirmar'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const auth   = useAuthStore()
 const router = useRouter()
@@ -1097,7 +1098,7 @@ onUnmounted(() => {
     <!-- En qué paso va. Los pasos son los de Procesos (se crean y se
          renombran allá); cada uno dice cuántas piezas están ahí ahora. -->
     <div v-if="porPaso" class="space-y-2">
-      <div class="flex gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <FilaDesliza class="flex gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           type="button"
           @click="escogerPaso('')"
@@ -1131,7 +1132,7 @@ onUnmounted(() => {
             class="rounded-full px-1.5 min-w-5 text-center"
           >{{ p.ahora }}</span>
         </button>
-      </div>
+      </FilaDesliza>
 
       <template v-if="pasoEscogido">
         <div class="flex bg-gray-100 rounded-xl p-1 text-xs font-semibold">

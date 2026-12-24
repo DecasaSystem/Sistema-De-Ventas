@@ -59,6 +59,7 @@ import { piezasPorJuego, enJuegos, precioPieza } from '@/utils/juegos'
 import { crearCola, conReintento } from '@/utils/colaPeticiones'
 import { confirmar } from '@/composables/useConfirmar'
 import { sinNombreEmpresa } from '@/utils/textosNegocio'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 // Las telas y medidas de cada tarjeta se piden en fila, de a 4: todas a la vez
 // (hasta 80 por página) hacían que el servidor respondiera 500 a muchas.
@@ -2694,7 +2695,7 @@ onMounted(async () => {
     </div>
 
     <!-- Filtro por categoría -->
-    <div v-if="tiendaId && categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <FilaDesliza v-if="tiendaId && categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
       <button
         @click="seleccionarCategoria('')"
         :class="[
@@ -2719,7 +2720,7 @@ onMounted(async () => {
       >
         {{ CATEGORY_LABELS[cat] ?? cat }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Ordenar y existencias: aplican a "Todas" y a cada categoría -->
     <div v-if="tiendaId" class="flex items-center gap-2">
@@ -2756,7 +2757,7 @@ onMounted(async () => {
 
       <div class="w-px h-5 bg-gray-200 flex-shrink-0" />
 
-      <div class="flex gap-1.5 overflow-x-auto scrollbar-hide">
+      <FilaDesliza class="flex gap-1.5 overflow-x-auto scrollbar-hide">
         <button
           v-for="e in EXISTENCIAS_INV"
           :key="e.valor"
@@ -2765,7 +2766,7 @@ onMounted(async () => {
           :class="['shrink-0 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
             existenciaInv === e.valor ? 'border-blue-500 text-blue-600 bg-white' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300']"
         >{{ e.texto }}</button>
-      </div>
+      </FilaDesliza>
     </div>
 
     <!-- Total de la categoría: la lista de abajo llega paginada, así que este

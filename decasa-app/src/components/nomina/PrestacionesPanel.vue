@@ -15,6 +15,7 @@ import {
 import LiquidacionForm from './LiquidacionForm.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useToast } from '@/composables/useToast'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast = useToast()
 
@@ -191,13 +192,13 @@ watch([sub, ref_], () => {
 
 <template>
   <div class="space-y-3">
-    <div class="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <FilaDesliza class="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button v-for="s in SUB" :key="s.id" @click="sub = s.id"
         :class="['shrink-0 rounded-full text-xs font-semibold px-3 py-1.5 border',
           sub === s.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200']">
         {{ s.label }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <div v-if="cargando && !resumen && !vacaciones.length && !liquidaciones.length" class="flex justify-center py-10">
       <IconoS class="w-8 h-8 text-blue-500" />

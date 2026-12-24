@@ -31,6 +31,7 @@ import UbicarHoja from '@/components/reserva/UbicarHoja.vue'
 import SelectorApartado from '@/components/reserva/SelectorApartado.vue'
 import { useSeccionesReserva } from '@/composables/useSeccionesReserva'
 import { useRoute, useRouter } from 'vue-router'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast      = useToast()
 const auth       = useAuthStore()
@@ -891,7 +892,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
     />
 
     <!-- Filtro por categoría -->
-    <div v-if="categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <FilaDesliza v-if="categoriasDisponibles.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
       <button
         @click="seleccionarCategoria('')"
         :class="[
@@ -916,7 +917,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
       >
         {{ cat }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Ordenar y existencias: aplican a "Todas" y a cada categoría -->
     <div class="flex items-center gap-2">
@@ -953,7 +954,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
 
       <div class="w-px h-5 bg-gray-200 flex-shrink-0" />
 
-      <div class="flex gap-1.5 overflow-x-auto scrollbar-hide">
+      <FilaDesliza class="flex gap-1.5 overflow-x-auto scrollbar-hide">
         <button
           v-for="e in EXISTENCIAS_RES"
           :key="e.valor"
@@ -962,7 +963,7 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
           :class="['shrink-0 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors',
             existenciaRes === e.valor ? 'border-purple-500 text-purple-600 bg-white' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300']"
         >{{ e.texto }}</button>
-      </div>
+      </FilaDesliza>
     </div>
 
     <!-- Total de la fábrica (o de la categoría): no sale de sumar lo cargado,

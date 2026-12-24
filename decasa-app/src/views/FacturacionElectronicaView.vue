@@ -14,6 +14,7 @@ import FacturacionAjustes from '@/components/facturacion/FacturacionAjustes.vue'
 import { estadoFE, pendientesFE, facturasFE, ESTADOS_FE } from '@/api/facturacionElectronica'
 import { pesos } from '@/utils/pesos'
 import { ArrowPathIcon, ExclamationTriangleIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const route  = useRoute()
 const router = useRouter()
@@ -137,12 +138,12 @@ onMounted(() => {
       <p v-else>Mientras esté apagada no sale nada aquí. {{ estado.puede_ajustes ? 'Se prende en Ajustes.' : 'La prende quien factura, en Ajustes.' }}</p>
     </div>
 
-    <div class="flex bg-gray-100 rounded-xl p-1 gap-1 overflow-x-auto">
+    <FilaDesliza class="flex bg-gray-100 rounded-xl p-1 gap-1 overflow-x-auto">
       <button v-for="t in tabs" :key="t.key" @click="tab = t.key"
         :class="['flex-1 whitespace-nowrap px-2 py-2 text-xs font-semibold rounded-lg', tab === t.key ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
         {{ t.label }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <FacturacionAjustes v-if="tab === 'ajustes'" @guardado="alGuardarAjustes" />
     <ConciliacionBancaria v-else-if="tab === 'conciliacion'" />

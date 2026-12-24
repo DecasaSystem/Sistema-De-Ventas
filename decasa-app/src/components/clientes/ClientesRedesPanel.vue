@@ -11,6 +11,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ClienteRedModal from './ClienteRedModal.vue'
 import ClienteRedForm from './ClienteRedForm.vue'
 import { ESTADOS_RED, canalBadge, haceCuanto, interesCorto } from './clientesRedes'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const lista = ref([])
 const conteos = ref({})
@@ -120,7 +121,7 @@ onUnmounted(() => { if (observer) observer.disconnect() })
     </div>
 
     <!-- Estados -->
-    <div class="flex gap-1.5 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <FilaDesliza class="flex gap-1.5 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button
         @click="filtrar('')"
         :class="['flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors',
@@ -133,7 +134,7 @@ onUnmounted(() => { if (observer) observer.disconnect() })
         :class="['flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors',
           estado === e.value ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200']"
       >{{ e.plural }} <span class="opacity-70">{{ conteos[e.value] ?? 0 }}</span></button>
-    </div>
+    </FilaDesliza>
 
     <!-- Buscador + canal -->
     <div class="flex gap-2">

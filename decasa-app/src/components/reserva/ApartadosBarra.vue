@@ -8,6 +8,7 @@ import { ref } from 'vue'
 import { MapPinIcon, PlusIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
 import ApartadosHoja from './ApartadosHoja.vue'
 import { useSeccionesReserva } from '@/composables/useSeccionesReserva'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const props = defineProps({
   tipo: { type: String, required: true },   // 'terminados' | 'prefabricados'
@@ -34,7 +35,7 @@ const chip = (activo) => ['shrink-0 rounded-full border px-3 py-1.5 text-xs font
 
     <div v-else class="flex items-center gap-2">
       <MapPinIcon class="w-4 h-4 text-gray-400 flex-shrink-0" aria-label="Apartados" />
-      <div class="flex gap-1.5 overflow-x-auto scrollbar-hide flex-1 min-w-0">
+      <FilaDesliza caja="flex-1" class="flex gap-1.5 overflow-x-auto scrollbar-hide">
         <button type="button" :class="chip(filtro === '')" @click="filtro = ''">Todos los apartados</button>
         <button v-for="s in secciones" :key="s.id" type="button" :class="chip(filtro === s.id)" @click="filtro = s.id">
           {{ s.nombre }} <span class="opacity-60">· {{ s[props.tipo] }}</span>
@@ -42,7 +43,7 @@ const chip = (activo) => ['shrink-0 rounded-full border px-3 py-1.5 text-xs font
         <button type="button" :class="chip(filtro === 'sin')" @click="filtro = 'sin'">
           Sin apartado <span class="opacity-60">· {{ sin[props.tipo] }}</span>
         </button>
-      </div>
+      </FilaDesliza>
       <button type="button" @click="editando = true" class="flex-shrink-0 text-blue-600 p-1" title="Crear o cambiar apartados" aria-label="Crear o cambiar apartados">
         <PencilSquareIcon class="w-5 h-5" />
       </button>

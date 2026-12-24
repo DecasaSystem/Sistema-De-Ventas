@@ -30,6 +30,7 @@ import AuditoriaPanel from '@/components/gestion/AuditoriaPanel.vue'
 import EditorHorario from '@/components/gestion/EditorHorario.vue'
 import { copiaHorario, horarioParaGuardar, horarioValido } from '@/utils/horario'
 import { confirmar } from '@/composables/useConfirmar'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast  = useToast()
 
@@ -322,7 +323,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
 
     <!-- Tabs -->
     <!-- Con 8 pestañas no caben a 390 px: la fila se desliza de lado. -->
-    <div class="flex gap-1 mb-4 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <FilaDesliza class="flex gap-1 mb-4 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button
         v-for="t in TABS" :key="t.valor"
         @click="tab = t.valor"
@@ -331,7 +332,7 @@ const inactivas = computed(() => tiendas.value.filter(t => !t.activa))
       >
         {{ t.label }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Cómo se llama cada módulo en esta empresa -->
     <ModulosPanel v-if="tab === 'modulos'" />

@@ -15,6 +15,7 @@ import TiendasFinanzas from '@/components/finanzas/TiendasFinanzas.vue'
 import GastoForm from '@/components/finanzas/GastoForm.vue'
 import AjustesFinanzas from '@/components/finanzas/AjustesFinanzas.vue'
 import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,13 +92,13 @@ function guardado() {
     </div>
 
     <!-- Pestañas en pastilla; en el celular se deslizan de lado. -->
-    <div class="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto no-scrollbar" role="tablist">
+    <FilaDesliza class="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
       <button v-for="p in PESTANAS" :key="p.id" @click="pestana = p.id" role="tab" :aria-selected="pestana === p.id"
         :class="['shrink-0 text-xs font-semibold rounded-lg px-3 py-2 transition-colors whitespace-nowrap',
           pestana === p.id ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500']">
         {{ p.label }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <ResumenFinanzas v-if="pestana === 'resumen'" :mes="mes" :version="version"
       @ir="pestana = $event" @pagar="nuevoGasto" />
@@ -114,7 +115,3 @@ function guardado() {
   </div>
 </template>
 
-<style scoped>
-.no-scrollbar { scrollbar-width: none; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
-</style>

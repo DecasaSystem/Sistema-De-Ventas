@@ -32,6 +32,7 @@ import {
   ArrowsPointingOutIcon, ArrowsPointingInIcon, ShareIcon, ArrowDownTrayIcon,
 } from '@heroicons/vue/24/outline'
 import { descargarFoto } from '@/utils/fotos'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const route  = useRoute()
 const router = useRouter()
@@ -421,7 +422,7 @@ async function descargarHoja() {
 
 async function scrollMiniActiva() {
   await nextTick()
-  const cont = miniRef.value
+  const cont = miniRef.value?.el
   const el   = cont?.children?.[i.value]
   // Sin 'smooth': al saltar de la primera a la última, la tira animando un
   // recorrido largo competía con la página que se está mostrando.
@@ -583,10 +584,10 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
         <div class="flex items-center justify-center px-3 pt-1.5">
           <span class="text-[11px] text-white/60 font-medium tabular-nums">{{ i + 1 }} / {{ total }}</span>
         </div>
-        <div
+        <FilaDesliza
           v-if="total > 1"
           ref="miniRef"
-          class="flex gap-1.5 overflow-x-auto px-3 py-2 no-scrollbar"
+          class="flex gap-1.5 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <button
             v-for="(pg, idx) in paginas" :key="idx"
@@ -608,13 +609,9 @@ const notaActual = computed(() => paginas.value[i.value]?.nota || '')
               draggable="false"
             />
           </button>
-        </div>
+        </FilaDesliza>
       </footer>
     </template>
   </div>
 </template>
 
-<style scoped>
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-</style>

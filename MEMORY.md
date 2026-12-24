@@ -2151,6 +2151,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   baja primero de "Sin apartado" y después del apartado que más tenga; una sola lista para Terminados y Prefabricados; los
   crea y borra quien ve Prefabricados; en la Reserva "Apartado" (comprado sin entregar) pasó a decir "Reservado". Visto con
   datos de prueba en 390 px, claro y oscuro.
+- **Flechas en las filas que se pasan de lado** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front): "cuando estoy
+  en un computador… con el clic no puedo pasar, necesito flechitas". `FilaDesliza` en las 26 filas y tablas de 21 archivos;
+  cómo usarlo en `AGENT.md` §5. Por defecto mío (**falta confirmar**): en el celular no salen (se desliza con el dedo); las
+  filas de pastillas ya no muestran la barra gris, las tablas sí. `RestauracionView.vue` (sin uso) tiene un error de
+  plantilla de antes. **Trampa:** un comentario que nombre `<script setup>` confunde a un script que inserte imports (pasó en
+  `OrdenesView`: compiló y la fila quedó sin componente).
 
 ## 4. Entorno y pruebas
 

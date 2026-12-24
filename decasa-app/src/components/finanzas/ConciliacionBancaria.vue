@@ -17,6 +17,7 @@ import {
   BuildingLibraryIcon, PlusIcon, PencilSquareIcon, ArrowUpTrayIcon, CheckCircleIcon,
   QuestionMarkCircleIcon, ExclamationTriangleIcon, MagnifyingGlassIcon, XMarkIcon,
 } from '@heroicons/vue/24/outline'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const toast = useToast()
 const router = useRouter()
@@ -270,7 +271,7 @@ onMounted(async () => {
 
     <template v-else>
       <!-- Cuentas -->
-      <div class="flex gap-2 overflow-x-auto pb-1">
+      <FilaDesliza class="flex gap-2 overflow-x-auto pb-1">
         <button v-for="c in cuentas" :key="c.id" @click="escogerCuenta(c.id)"
           :class="['shrink-0 rounded-xl px-3 py-2 text-left border transition-colors',
             c.id === cuentaId ? 'bg-blue-50 border-blue-300' : 'bg-white border-gray-200',
@@ -286,7 +287,7 @@ onMounted(async () => {
         <button @click="nuevaCuenta" class="shrink-0 rounded-xl px-3 py-2 border border-dashed border-gray-300 text-gray-500 text-xs font-semibold flex items-center gap-1">
           <PlusIcon class="w-4 h-4" /> Cuenta
         </button>
-      </div>
+      </FilaDesliza>
 
       <div v-if="cuenta" class="bg-white rounded-xl shadow-sm p-4 space-y-3">
         <div class="flex items-start justify-between gap-3">

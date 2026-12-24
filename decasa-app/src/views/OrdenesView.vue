@@ -42,6 +42,7 @@ import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { restauracionCompartidaCon } from '@/utils/ordenCompartida'
 import { hoyBogota } from '@/utils/fechas'
+import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const router = useRouter()
 const route  = useRoute()
@@ -696,7 +697,7 @@ onUnmounted(() => {
     </p>
 
     <!-- Filtro rápido por tienda -->
-    <div v-if="tiendas.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <FilaDesliza v-if="tiendas.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
       <button
         @click="seleccionarTienda('')"
         :class="[
@@ -721,7 +722,7 @@ onUnmounted(() => {
       >
         {{ t.nombre }}
       </button>
-    </div>
+    </FilaDesliza>
 
     <!-- Panel de filtros -->
     <div v-if="showFilters" class="bg-white rounded-xl shadow-sm p-4 space-y-3">

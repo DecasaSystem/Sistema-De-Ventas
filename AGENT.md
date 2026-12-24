@@ -197,6 +197,10 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   `<BotonAtras />` (`components/common/BotonAtras.vue`) a la izquierda del título; nunca
   `router.back()` suelto (abierta desde un aviso no hace nada). Una pantalla de adentro nueva
   se agrega a su mapa `LISTA_DE`; si tiene un paso propio al que volver, va en `:accion`.
+- **Filas que se pasan de lado** (categorías, pestañas, pastillas, tablas anchas): siempre
+  `<FilaDesliza class="flex gap-2 overflow-x-auto …">` (`components/common/FilaDesliza.vue`), nunca un
+  `div` con `overflow-x-auto` suelto: en el computador no se podía pasar sin flechas. Pone ‹ › solo con
+  ratón y solo si hay algo escondido (`tabla` las pone encima; `caja` para el ancho, ej. `flex-1`).
 - **Colores (rediseño 2026-12-24):** azul y blanco. Todos salen de `scripts/paleta.mjs`:
   se cambia ahí y se corre `node scripts/generar-tema.mjs` (escribe `tema.css` y
   `modo-oscuro.css`; no editarlos). Las clases de Tailwind siguen, con otro tono: verde →
