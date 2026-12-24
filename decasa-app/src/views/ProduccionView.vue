@@ -1,4 +1,5 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useTiposProceso } from '@/composables/useTiposProceso'
@@ -518,6 +519,8 @@ async function toggleFijada(p) {
   }
 }
 
+let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
+
 /**
  * @param {number}  page     Página a pedir.
  * @param {boolean} append   Sumar al final (scroll infinito) o reemplazar.
@@ -525,6 +528,7 @@ async function toggleFijada(p) {
  *   una sola vez lo que el usuario ya había bajado.
  */
 async function fetchProduccion(page = 1, append = false, porPagina = 20) {
+  const mio = append ? pedidoLista : ++pedidoLista
   // El spinner de pantalla completa solo cuando no hay nada que mostrar. Si
   // se pusiera siempre, la lista desaparecería un instante, la página se
   // quedaría sin altura y el navegador devolvería el scroll a cero: es lo que
@@ -553,6 +557,7 @@ async function fetchProduccion(page = 1, append = false, porPagina = 20) {
     if (page === 1) cargarPorPaso()
 
     const { data } = await getProduccion(params)
+    if (mio !== pedidoLista) return
 
     const list = data.data ?? []
     if (append) {
@@ -569,8 +574,10 @@ async function fetchProduccion(page = 1, append = false, porPagina = 20) {
   } catch {
     if (page === 1 && ! producciones.value.length) producciones.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -1065,31 +1072,27 @@ onUnmounted(() => {
       </button>
     </div>
 
+    <!-- Buscador -->
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por producto o cliente..."
+      fuente="produccion" :sin-resultados="!loading && !producciones.length" @buscar="buscar"
+    />
+
     <!-- Lo que volvió del camión y espera decisión. Va arriba de todo: mientras
          nadie resuelva, hay un mueble parado y un cliente esperando. Al
          resolverla, la pieza que vuelve al taller aparece en la lista de abajo,
          así que se recarga. -->
-    <DevolucionesPendientes @resuelta="fetchProduccion(1)" />
+    <div v-show="!busqueda.trim()" class="empty:hidden"><DevolucionesPendientes @resuelta="fetchProduccion(1)" /></div>
 
     <!-- Garantías: lo que se dañó después de entregado y espera dictamen, que
          lo recojan o la visita a domicilio. Hay un plazo legal corriendo. -->
-    <GarantiasPendientes @resuelta="fetchProduccion(1)" />
+    <div v-show="!busqueda.trim()" class="empty:hidden"><GarantiasPendientes @resuelta="fetchProduccion(1)" /></div>
 
     <p v-if="!auth.gestionaProduccion" class="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5">
       Estás viendo en qué va el taller. Para arrancar procesos o cambiarle el estado a
       una pieza hace falta el permiso de gestionar producción.
     </p>
-
-    <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="buscar"
-        placeholder="Buscar por producto o cliente..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
 
     <!-- En qué paso va. Los pasos son los de Procesos (se crean y se
          renombran allá); cada uno dice cuántas piezas están ahí ahora. -->

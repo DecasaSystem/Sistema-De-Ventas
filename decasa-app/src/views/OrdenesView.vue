@@ -19,6 +19,7 @@ function sitioGuardado() {
 </script>
 
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -27,9 +28,9 @@ import { useAuthStore } from '@/stores/auth'
 import { useTiposProceso } from '@/composables/useTiposProceso'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
-import { MagnifyingGlassIcon, Cog6ToothIcon, ArrowDownTrayIcon, MapPinIcon, CalendarIcon } from '@heroicons/vue/24/outline'
+import { Cog6ToothIcon, ArrowDownTrayIcon, MapPinIcon, CalendarIcon } from '@heroicons/vue/24/outline'
 import { XMarkIcon, MapPinIcon as MapPinSolid } from '@heroicons/vue/24/solid'
-import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getSugerenciasOrdenes, getChatsSinLeer, getVendedoresOrdenes } from '@/api/ordenes'
+import { getOrdenes, getTiendas, fijarOrden, quitarFijada, getChatsSinLeer, getVendedoresOrdenes } from '@/api/ordenes'
 import { useNotificacionesStore } from '@/stores/notificaciones'
 import { ChatBubbleLeftRightIcon } from '@heroicons/vue/24/solid'
 import { useRealtime } from '@/composables/useRealtime'
@@ -264,8 +265,6 @@ async function fetchOrdenes(page = 1, append = false) {
       ordenes.value = list
     }
 
-    if (!append) pedirSugerencias(list.length)
-
     hasMore.value = data.current_page < data.last_page
     currentPage.value = Math.ceil(ordenes.value.length / 20) || 1
   } catch (e) {
@@ -342,41 +341,11 @@ function seleccionarTienda(id) {
   setupObserver()
 }
 
-// ── "¿Quisiste decir…?" ──────────────────────────────────────────────────────
-// Si se buscó un nombre y no salió nada, los clientes con un nombre parecido
-// ("Maira Gonsales" → "Mayra González"). Un número o una serie no es un nombre.
-const sugerencias = ref([])
-
-async function pedirSugerencias(encontradas) {
-  const q = busqueda.value.trim()
-  sugerencias.value = []
-  if (encontradas > 0 || q.length < 3 || /\d/.test(q)) return
-  try {
-    const { data } = await getSugerenciasOrdenes(q)
-    // Si mientras tanto escribió otra cosa, estas ya no le sirven.
-    if (busqueda.value.trim() === q) sugerencias.value = (data ?? []).map(s => s.nombre)
-  } catch {}
-}
-
-function usarSugerencia(nombre) {
-  busqueda.value = nombre
-  sugerencias.value = []
-  buscar()
-}
-
 function buscar() {
   currentPage.value = 1
   fetchOrdenes(1, false)
   setupObserver()
 }
-
-// Búsqueda en vivo: espera a que el usuario deje de escribir (debounce) para
-// no disparar una petición por cada tecla.
-let searchTimer = null
-watch(busqueda, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(buscar, 350)
-})
 
 async function loadMore() {
   // Con un refresco en curso no: al terminar pisaría la página recién traída.
@@ -696,15 +665,11 @@ onUnmounted(() => {
     </div>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="buscar"
-        placeholder="Cliente, celular, 2567, R-1098, FV2-45..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Cliente, celular, 2567, R-1098, FV2-45..."
+      fuente="ordenes" :sin-resultados="!loading && !ordenes.length" @buscar="buscar"
+    />
 
     <!-- Apartados: normales vs órdenes con descuento especial -->
     <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
@@ -832,27 +797,10 @@ onUnmounted(() => {
     <!-- Loading inicial -->
     <AppSpinner v-if="loading" />
 
-    <!-- Empty state, con "¿Quisiste decir…?" si se buscó un nombre parecido -->
-    <div v-else-if="ordenes.length === 0" class="space-y-3">
-      <div v-if="sugerencias.length" class="bg-white rounded-xl shadow-sm p-4 space-y-2.5">
-        <p class="text-sm text-gray-700">
-          No hay órdenes de <span class="font-semibold">"{{ busqueda }}"</span>. ¿Quisiste decir…?
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="s in sugerencias" :key="s" type="button"
-            @click="usarSugerencia(s)"
-            class="rounded-full border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 active:bg-blue-200"
-          >
-            {{ s }}
-          </button>
-        </div>
-      </div>
-      <EmptyState
-        v-else
-        :message="busqueda ? 'No se encontraron órdenes.' : 'No hay órdenes registradas.'"
-      />
-    </div>
+    <EmptyState
+      v-else-if="ordenes.length === 0"
+      :message="busqueda ? 'No se encontraron órdenes.' : 'No hay órdenes registradas.'"
+    />
 
     <!-- Lista de órdenes -->
     <template v-else>
@@ -949,14 +897,14 @@ onUnmounted(() => {
                  :title="'Compartida con ' + restauracionCompartidaCon(o)">
                 Compartida con {{ restauracionCompartidaCon(o) }}
               </p>
-              <p class="text-sm font-semibold text-gray-700"><MoneyDisplay :amount="o.valor_total" /></p>
+              <p class="text-base font-bold text-gray-800 tabular-nums"><MoneyDisplay :amount="o.valor_total" bold /></p>
               <p
                 v-if="o.saldo_pendiente > 0"
-                class="text-xs font-medium text-red-500 mt-0.5"
+                class="text-sm font-semibold text-red-600 mt-0.5 tabular-nums"
               >
-                Resta <MoneyDisplay :amount="o.saldo_pendiente" />
+                Falta <MoneyDisplay :amount="o.saldo_pendiente" />
               </p>
-              <p v-else class="text-xs font-medium text-green-500 mt-0.5">Pagada</p>
+              <p v-else class="text-sm font-semibold text-blue-600 mt-0.5">Pagada</p>
             </div>
           </div>
         </li>

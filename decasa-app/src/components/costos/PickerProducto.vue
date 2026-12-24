@@ -7,6 +7,7 @@
  * como descripción). Si el producto tiene versiones con precio propio (la cama de 1.40,
  * la de 1.60), se pregunta de cuál es la receta: emite { producto, version }.
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, onMounted } from 'vue'
 import { MagnifyingGlassIcon, ChevronLeftIcon } from '@heroicons/vue/24/outline'
 import api from '@/api'
@@ -128,6 +129,7 @@ async function escoger(p) {
       </p>
     </div>
 
+    <QuisisteDecir v-if="!cargando && !resultados.length" class="px-4 pt-3" :texto="busqueda" fuente="productos" @usar="busqueda = $event; buscar()" />
     <AppSpinner v-if="cargando && !resultados.length" />
     <p v-else-if="!resultados.length" class="text-center py-12 text-sm text-gray-400">Ningún producto activo se llama así.</p>
     <ul v-else class="divide-y divide-gray-100">

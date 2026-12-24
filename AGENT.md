@@ -183,6 +183,16 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   del navegador**: `await confirmar('¿Eliminar X? Explicación.', { boton: 'Eliminar',
   tono: 'peligro' })` de `@/composables/useConfirmar` (hoja propia; tono `peligro`
   para borrar o quitar, `aviso` para plata o lo que no se deshace, `normal` lo demás).
+- **Buscadores:** el de una pantalla es `<Buscador v-model fuente="…" :sin-resultados @buscar />`
+  (`components/common/Buscador.vue`): recomienda mientras se escribe, trae "¿Quizás quisiste decir?" y
+  avisa solo al dejar de escribir (no ponerle otro `watch` con espera). Dentro de una hoja,
+  `<QuisisteDecir>` debajo del campo. Un filtro en la pantalla usa `coincide` de
+  `utils/nombresBuscador.js` (sin tildes, palabras en cualquier orden). Una lista nueva del servidor se
+  agrega a `BuscadorController` **con el mismo permiso de su pantalla**. Botar las respuestas viejas.
+- **Orden de importancia:** en una ficha va primero, a todo el ancho, lo que se viene a mirar (de quién es,
+  cuánto vale, cuánto falta por pagar, para cuándo y el botón principal); después el contenido y las
+  acciones; al final papeles, historial y lo que borra. Mientras se busca, los resúmenes no van encima
+  de lo encontrado.
 - **Botón Atrás:** toda pantalla (menos Inicio, la entrada y las públicas) lleva
   `<BotonAtras />` (`components/common/BotonAtras.vue`) a la izquierda del título; nunca
   `router.back()` suelto (abierta desde un aviso no hace nada). Una pantalla de adentro nueva

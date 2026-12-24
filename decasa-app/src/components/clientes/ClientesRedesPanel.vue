@@ -1,10 +1,11 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 // Clientes → Redes: las personas que escribieron por WhatsApp o Instagram, con el nombre
 // y el celular que le dieron a Elena antes de pasar con un asesor (dueño, 2026-10-08),
 // y las que el equipo agrega a mano: llamadas, visitas, referidos (dueño, 2026-10-13).
 // Aquí se buscan, se filtran por estado y se abren para llamar, anotar o pasarlas a clientes.
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
-import { MagnifyingGlassIcon, PhoneIcon, ChevronRightIcon, PlusIcon } from '@heroicons/vue/24/outline'
+import { PhoneIcon, ChevronRightIcon, PlusIcon } from '@heroicons/vue/24/outline'
 import { getClientesRedes } from '@/api/clientes'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ClienteRedModal from './ClienteRedModal.vue'
@@ -136,16 +137,11 @@ onUnmounted(() => { if (observer) observer.disconnect() })
 
     <!-- Buscador + canal -->
     <div class="flex gap-2">
-      <div class="relative flex-1">
-        <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-        <input
-          v-model="busqueda"
-          @keyup.enter="filtrar()"
-          type="search"
-          placeholder="Nombre, celular o producto..."
-          class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
+      <Buscador
+        v-model="busqueda" class="flex-1 min-w-0"
+        placeholder="Nombre, celular o producto..."
+        fuente="clientes-redes" :sin-resultados="!loading && !lista.length" @buscar="filtrar()"
+      />
       <div class="flex bg-gray-100 rounded-xl p-1 flex-shrink-0">
         <button
           v-for="c in [{ value: 'whatsapp', label: 'WA' }, { value: 'instagram', label: 'IG' }, { value: 'otros', label: 'Otros' }]"

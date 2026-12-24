@@ -30,3 +30,10 @@ export function fechaHoraBogota(momento = new Date()) {
   }).formatToParts(new Date(momento)).map(x => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`
 }
+
+/**
+ * Un día sin hora que manda el servidor ("2027-01-20T00:00:00Z"). Leído tal cual
+ * es la medianoche de Londres, o sea el 19 en la tarde de aquí: se mostraba un
+ * día antes. Se toma solo el día, al mediodía.
+ */
+export const diaSinHora = (f) => new Date(String(f).slice(0, 10) + 'T12:00:00')

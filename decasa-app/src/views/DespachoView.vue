@@ -1,4 +1,5 @@
 <script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
@@ -267,6 +268,7 @@ async function guardarCamion() {
 
 // conductores disponibles para asignar al camión
 const conductoresDisponibles = ref([])
+const nombresConductores = computed(() => camionesList.value.map(c => c.conductor?.nombre))
 async function cargarConductores() {
   try {
     const { conductores } = await import('@/api/despacho')
@@ -1549,11 +1551,9 @@ onBeforeUnmount(() => {
           <option value="">Todos los camiones</option>
           <option v-for="c in camionesList" :key="c.id" :value="c.id">{{ c.nombre ?? `Camión ${c.id}` }}</option>
         </select>
-        <input
-          v-model="filtrosHistorial.conductor"
-          type="text"
-          placeholder="Buscar por nombre de conductor..."
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        <Buscador
+          v-model="filtrosHistorial.conductor" placeholder="Buscar por nombre de conductor..."
+          :nombres="nombresConductores"
         />
         <div class="flex gap-2">
           <input

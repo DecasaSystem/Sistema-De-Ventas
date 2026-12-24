@@ -11,8 +11,9 @@
  * Se lista el producto y, si tiene medidas configurables, una fila por
  * medida. El color no aparece: un sofá gasta lo mismo en gris que en azul.
  */
+import { coincide } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted } from 'vue'
-import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
@@ -32,13 +33,8 @@ const estadoCampo   = ref({})
 
 const puedeEditar = computed(() => auth.isSupervisor)
 
-const productosFiltrados = computed(() => {
-  const q = busqueda.value.trim().toLowerCase()
-  if (!q) return productos.value
-  return productos.value.filter(p =>
-    p.nombre?.toLowerCase().includes(q) || p.categoria?.toLowerCase().includes(q)
-  )
-})
+const productosFiltrados = computed(() => productos.value.filter(p => coincide(busqueda.value, p.nombre, p.categoria)))
+const nombres = computed(() => productos.value.map(p => [p.nombre, p.categoria]))
 
 const conConsumo = computed(() =>
   productos.value.filter(p => p.metros != null || p.medidas.some(m => m.metros != null)).length
@@ -189,15 +185,11 @@ onMounted(cargar)
     </div>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-      <input
-        v-model="busqueda"
-        type="search"
-        placeholder="Buscar producto tapizado..."
-        class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar producto tapizado..."
+      :nombres="nombres" :sin-resultados="!cargando && !productosFiltrados.length"
+    />
 
     <div v-if="cargando" class="flex justify-center py-12">
       <AppSpinner />

@@ -3,6 +3,8 @@
  * Escoger una ficha suelta (sin producto, casi siempre del Excel) para usarla como la
  * receta de un producto. Las que se parecen al producto van primero.
  */
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed } from 'vue'
 import { MagnifyingGlassIcon, SparklesIcon } from '@heroicons/vue/24/outline'
 import PanelCostos from './PanelCostos.vue'
@@ -20,10 +22,7 @@ const { formatPeso } = useCostos()
 const busqueda = ref('')
 
 const lista = computed(() => {
-  const q = busqueda.value.trim().toLowerCase()
-  const filtradas = q
-    ? props.fichas.filter(f => f.nombre.toLowerCase().includes(q) || (f.categoria ?? '').toLowerCase().includes(q))
-    : props.fichas
+  const filtradas = props.fichas.filter(f => coincide(busqueda.value, f.nombre, f.categoria))
   const sug = new Set(props.primero)
   return [...filtradas].sort((a, b) => (sug.has(b.id) ? 1 : 0) - (sug.has(a.id) ? 1 : 0))
 })
@@ -39,6 +38,7 @@ const esSugerida = id => props.primero.includes(id)
           class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
     </div>
+    <QuisisteDecir v-if="!lista.length" class="px-4 pt-3" :texto="busqueda" :nombres="fichas" @usar="busqueda = $event" />
     <p v-if="!lista.length" class="text-center py-12 text-sm text-gray-400">Ninguna ficha sin producto se llama así.</p>
     <ul v-else class="divide-y divide-gray-100">
       <li v-for="f in lista" :key="f.id">

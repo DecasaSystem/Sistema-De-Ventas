@@ -1,10 +1,10 @@
 ﻿<script setup>
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter, useRoute } from 'vue-router'
 import {
-  MagnifyingGlassIcon,
   ChevronRightIcon,
   PhoneIcon,
   IdentificationIcon,
@@ -118,9 +118,12 @@ const tiposFiltro = [
   { value: 'interesado', label: 'Interesados' },
 ]
 
+let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
 async function fetchClientes(page = 1, append = false) {
+  const mio = append ? pedidoLista : ++pedidoLista
   if (page === 1) {
-    loading.value = true
+    // Con lista a la vista se recarga por debajo: escribiendo parpadearía.
+    loading.value = !clientes.value.length
   } else {
     loadingMore.value = true
   }
@@ -131,6 +134,7 @@ async function fetchClientes(page = 1, append = false) {
     if (filtroTipo.value) params.tipo = filtroTipo.value
 
     const { data } = await getClientes(params)
+    if (mio !== pedidoLista) return
 
     const list = data.data ?? []
     if (append) {
@@ -142,10 +146,12 @@ async function fetchClientes(page = 1, append = false) {
     hasMore.value = data.current_page < data.last_page
     currentPage.value = data.current_page
   } catch (e) {
-    if (page === 1) clientes.value = []
+    if (page === 1 && mio === pedidoLista) clientes.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -315,15 +321,11 @@ onUnmounted(() => {
     </div>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        @keyup.enter="buscar(true)"
-        placeholder="Buscar por nombre, cédula o teléfono..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por nombre, cédula o teléfono..."
+      fuente="clientes" :sin-resultados="!loading && !clientes.length" @buscar="buscar(true)"
+    />
 
     <!-- Loading -->
     <AppSpinner v-if="loading" />

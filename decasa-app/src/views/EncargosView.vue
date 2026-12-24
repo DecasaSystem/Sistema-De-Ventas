@@ -1,4 +1,7 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted } from 'vue'
@@ -75,12 +78,13 @@ onMounted(cargar)
 // pantalla un día cualquiera.
 const ORDEN = { vencida: 0, pronto: 1, al_dia: 2, sin_encargos: 3 }
 const lista = computed(() => {
-  const q = busqueda.value.trim().toLowerCase()
   return trabajadores.value
-    .filter(t => !q || t.nombre.toLowerCase().includes(q) || (t.cargo ?? '').toLowerCase().includes(q))
+    .filter(t => coincide(busqueda.value, t.nombre, t.cargo))
     .slice()
     .sort((a, b) => (ORDEN[a.revision.estado] - ORDEN[b.revision.estado]) || a.nombre.localeCompare(b.nombre))
 })
+
+const nombres = computed(() => trabajadores.value.map(t => [t.nombre, t.cargo]))
 
 // ── Entregar algo ──────────────────────────────────────────────────────────
 // El formulario vive en EntregaModal: se abre igual desde acá y desde la ficha
@@ -110,10 +114,7 @@ function alternar(id) {
   else seleccionados.value.splice(i, 1)
 }
 
-const candidatosFiltrados = computed(() => {
-  const q = buscaRevisor.value.trim().toLowerCase()
-  return q ? candidatos.value.filter(c => c.nombre.toLowerCase().includes(q)) : candidatos.value
-})
+const candidatosFiltrados = computed(() => candidatos.value.filter(c => coincide(buscaRevisor.value, c.nombre)))
 
 async function guardarQuienRevisa() {
   guardandoRevisores.value = true
@@ -225,13 +226,11 @@ async function guardarDias() {
     </div>
 
     <div class="flex items-center justify-between gap-2 mb-3">
-      <div class="relative flex-1">
-        <MagnifyingGlassIcon class="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          v-model="busqueda" placeholder="Buscar por nombre o cargo..."
-          class="w-full rounded-xl border border-gray-200 pl-9 pr-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-shadow"
-        />
-      </div>
+      <Buscador
+        v-model="busqueda" class="flex-1 min-w-0"
+        placeholder="Buscar por nombre o cargo..."
+        :nombres="nombres" :sin-resultados="!lista.length"
+      />
       <button
         v-if="puedeRevisar"
         @click="mostrarEntrega = true"
@@ -334,6 +333,7 @@ async function guardarDias() {
             </div>
 
             <div class="overflow-y-auto flex-1 px-5 py-3 space-y-1.5">
+              <QuisisteDecir v-if="!candidatosFiltrados.length" :texto="buscaRevisor" :nombres="candidatos" @usar="buscaRevisor = $event" />
               <button
                 v-for="c in candidatosFiltrados" :key="c.id"
                 @click="alternar(c.id)"

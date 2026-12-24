@@ -18,9 +18,10 @@
  * a producción, el sistema les crea el producto apagado y "por completar";
  * con "Completar producto" se le pone precio y lo demás y queda a la venta.
  */
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { MagnifyingGlassIcon, PlusIcon, XMarkIcon, PhotoIcon, CameraIcon, ArchiveBoxIcon, CubeTransparentIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/24/outline'
+import { PlusIcon, XMarkIcon, PhotoIcon, CameraIcon, ArchiveBoxIcon, CubeTransparentIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import IconoS from '@/components/common/IconoS.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -129,8 +130,6 @@ useCargarAlFinal(finalLista, {
   cargarMas: verMas,
 })
 
-let espera = null
-watch(busqueda, () => { clearTimeout(espera); espera = setTimeout(() => cargar(), 350) })
 watch([categoria, existencia], () => cargar())
 onMounted(() => {
   cargar()
@@ -603,11 +602,11 @@ function abrirCompletar(p) { completarProd.value = p; completarAbierto.value = t
     <p class="text-xs text-gray-400 -mt-1 px-1">"Nuevo" es para lo que no está en el inventario (un modelo viejo que no está en el catálogo). Lo que sí está se carga en su tarjeta.</p>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input v-model="busqueda" placeholder="Buscar por nombre o categoría..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por nombre o categoría..."
+      fuente="prefabricados" :sin-resultados="!cargando && !elementos.length" @buscar="cargar()"
+    />
 
     <!-- Categorías -->
     <div v-if="categorias.length" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">

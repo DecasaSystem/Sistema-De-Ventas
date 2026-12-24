@@ -1,4 +1,7 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
+import Buscador from '@/components/common/Buscador.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, watch } from 'vue'
@@ -785,12 +788,9 @@ async function borrarEmpleado(e) {
 
 const busquedaEmpleado = ref('')
 function coincideBusqueda(e) {
-  const q = busquedaEmpleado.value.trim().toLowerCase()
-  if (!q) return true
-  return (e.nombre ?? '').toLowerCase().includes(q)
-    || (e.cargo ?? '').toLowerCase().includes(q)
-    || (e.cedula ?? '').toLowerCase().includes(q)
+  return coincide(busquedaEmpleado.value, e.nombre, e.cargo, e.cedula)
 }
+const nombresEmpleados = computed(() => empleados.value.map(e => [e.nombre, e.cargo]))
 
 const empleadosActivos   = computed(() => empleados.value.filter(e => e.activo && coincideBusqueda(e)))
 const empleadosInactivos = computed(() => empleados.value.filter(e => !e.activo && coincideBusqueda(e)))
@@ -813,10 +813,7 @@ const lotePeriodo    = ref('quincenal')
 const guardandoLote  = ref(false)
 const busquedaAgregar = ref('')
 
-const porAgregarFiltrados = computed(() => {
-  const q = busquedaAgregar.value.trim().toLowerCase()
-  return porAgregar.value.filter(u => !q || (u.nombre ?? '').toLowerCase().includes(q))
-})
+const porAgregarFiltrados = computed(() => porAgregar.value.filter(u => coincide(busquedaAgregar.value, u.nombre)))
 
 async function abrirAgregar() {
   modalAgregar.value = true
@@ -1704,13 +1701,11 @@ async function quitarAjuste(id) {
         </p>
       </div>
 
-      <div class="relative mb-3">
-        <MagnifyingGlassIcon class="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          v-model="busquedaEmpleado" placeholder="Buscar por nombre, cargo o cédula..."
-          class="w-full rounded-xl border border-gray-200 pl-9 pr-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
-        />
-      </div>
+      <Buscador
+        v-model="busquedaEmpleado" class="mb-3"
+        placeholder="Buscar por nombre, cargo o cédula..."
+        :nombres="nombresEmpleados" :sin-resultados="!empleadosActivos.length && !empleadosInactivos.length"
+      />
 
       <p v-if="empleadosSinSueldo > 0" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
         {{ empleadosSinSueldo }} trabajador(es) todavía no tienen sueldo asignado: no se les puede liquidar hasta elegirles uno.
@@ -3299,6 +3294,7 @@ async function quitarAjuste(id) {
                   <input v-model="busquedaAgregar" type="text" placeholder="Buscar trabajador..."
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
+                <QuisisteDecir v-if="!porAgregarFiltrados.length" :texto="busquedaAgregar" :nombres="porAgregar" @usar="busquedaAgregar = $event" />
 
                 <div class="flex items-center justify-between">
                   <button @click="seleccionarTodos" class="text-xs font-semibold text-blue-600 hover:text-blue-700">

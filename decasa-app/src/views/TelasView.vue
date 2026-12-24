@@ -9,12 +9,14 @@
  * botones, pero sus ítems viven aparte (/modulos/{clave}/items), se miden en
  * la unidad que la empresa le puso y nadie los aparta desde una venta.
  */
+import { coincide } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import CampoSugerencias from '@/components/common/CampoSugerencias.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { ref, computed, onMounted, watch } from 'vue'
-import { MagnifyingGlassIcon, PlusIcon, MinusIcon, ArrowDownTrayIcon, PhotoIcon, XMarkIcon, TrashIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
+import { PlusIcon, MinusIcon, ArrowDownTrayIcon, PhotoIcon, XMarkIcon, TrashIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
 import { useModulosStore } from '@/stores/modulos'
 import { useToast } from '@/composables/useToast'
@@ -186,17 +188,11 @@ const itemsFiltrados = computed(() => {
     lista = lista.filter(t => t.marca === proveedorFiltro.value)
   }
   if (busqueda.value.trim()) {
-    const q = busqueda.value.toLowerCase()
-    lista = lista.filter(t =>
-      t.referencia?.toLowerCase().includes(q) ||
-      t.tipo?.toLowerCase().includes(q) ||
-      t.color?.toLowerCase().includes(q) ||
-      t.marca?.toLowerCase().includes(q) ||
-      t.textura?.toLowerCase().includes(q)
-    )
+    lista = lista.filter(t => coincide(busqueda.value, t.referencia, t.tipo, t.color, t.marca, t.textura))
   }
   return lista
 })
+const nombres = computed(() => items.value.flatMap(t => [[t.referencia, t.marca], [t.tipo, 'Tipo'], [t.color, 'Color'], [t.marca, 'Marca']]))
 
 async function cargar() {
   cargando.value = true
@@ -630,15 +626,11 @@ watch(pestana, v => { if (v === 'inventario') cargar() })
 
     <template v-if="pestana === 'inventario'">
     <!-- Search -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-      <input
-        v-model="busqueda"
-        type="search"
-        placeholder="Buscar por tipo, color, marca..."
-        class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por tipo, color, marca..."
+      :nombres="nombres" :sin-resultados="!cargando && !itemsFiltrados.length"
+    />
 
     <!-- Filtro por marca/proveedor -->
     <div v-if="proveedores.length" class="flex flex-wrap gap-2">

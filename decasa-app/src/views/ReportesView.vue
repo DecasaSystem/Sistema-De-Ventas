@@ -1,4 +1,5 @@
 ﻿<script setup>
+import Buscador from '@/components/common/Buscador.vue'
 // Las cifras de comisión de los textos salen de las reglas (Comisiones → Reglas).
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useReglasComision } from '@/composables/useReglasComision'
@@ -157,12 +158,6 @@ const tiendaFiltroNombre = computed(() => {
   return tiendas.value.find(t => String(t.id) === String(tiendaFiltro.value))?.nombre ?? null
 })
 
-let _busquedaTimer = null
-function onBusquedaInput() {
-  clearTimeout(_busquedaTimer)
-  _busquedaTimer = setTimeout(() => buscarProducto(), 350)
-}
-
 // Cambiar entre "más plata" y "más unidades" vuelve a pedir la lista con lo
 // que esté puesto: la búsqueda, la categoría o el top general.
 async function cambiarOrdenProductos(tipo) {
@@ -176,12 +171,14 @@ async function cambiarOrdenProductos(tipo) {
   }
 }
 
+let pedidoProductos = 0   // al escribir rápido, la respuesta vieja se bota
 async function buscarProducto() {
+  const mio = ++pedidoProductos
   const p = { ...paramsFiltro(), ...paramsClase() }
   if (categoriaFiltro.value) p.categoria = categoriaFiltro.value
   if (busquedaProducto.value.trim()) p.q = busquedaProducto.value.trim()
   const { data } = await getProductos({ ...p, limit: busquedaProducto.value.trim() ? 50 : 20, tipo: ordenProductos.value })
-  productos.value = data
+  if (mio === pedidoProductos) productos.value = data
 }
 
 // ── Resumen mensual (solo 1° de mes, supervisor) ──────────────────────────────
@@ -1171,16 +1168,10 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Buscar producto -->
-        <div class="relative">
-          <input
-            v-model="busquedaProducto"
-            @input="onBusquedaInput"
-            type="search"
-            placeholder="Buscar producto por nombre..."
-            class="w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm pr-9 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <svg v-if="!busquedaProducto" class="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        </div>
+        <Buscador
+          v-model="busquedaProducto" placeholder="Buscar producto por nombre..." fuente="productos"
+          :sin-resultados="!productos.length" @buscar="buscarProducto()"
+        />
 
         <!-- Tabla top productos -->
         <div ref="topProductosEl" class="bg-white rounded-xl shadow-sm overflow-hidden scroll-mt-4">

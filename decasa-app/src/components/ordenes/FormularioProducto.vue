@@ -13,6 +13,7 @@
  * sola puerta (AgregarItemsALaOrden). Un campo nuevo de producto va aquí, no en
  * una de las dos pantallas.
  */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import api from '@/api'
 import { buscarProductos, getTiendas } from '@/api/ordenes'
@@ -1064,6 +1065,7 @@ defineExpose({ hayPendiente, valorPendiente, descuentoPendiente, pendienteHecho,
         <p v-else-if="nuevoBuscado && nuevoQuery.length >= 2" class="mt-1 text-xs text-gray-500">
           No hay ningún producto con ese nombre. Si no está en el catálogo, va como diseño especial.
         </p>
+        <QuisisteDecir v-if="nuevoBuscado && !nuevoResultados.length" class="mt-2" :texto="nuevoQuery" fuente="productos" @usar="onBuscarNuevo($event)" />
       </div>
     </template>
 

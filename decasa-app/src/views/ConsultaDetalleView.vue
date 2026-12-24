@@ -1,4 +1,6 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { miniatura } from '@/utils/video'
@@ -123,10 +125,8 @@ const TIPO_COLOR = {
 const materialesCatalogo = ref([])
 
 function materialesFiltrados(busqueda) {
-  if (!busqueda?.trim()) return materialesCatalogo.value.slice(0, 10)
-  const term = busqueda.toLowerCase()
   return materialesCatalogo.value
-    .filter(m => m.nombre.toLowerCase().includes(term))
+    .filter(m => coincide(busqueda, m.nombre))
     .slice(0, 10)
 }
 
@@ -376,6 +376,27 @@ watch(() => consulta.value?.estado, (estado) => {
         </div>
       </div>
 
+      <!-- Estado respondida para el vendedor -->
+      <div v-if="consulta.estado === 'respondida'" class="bg-green-50 rounded-xl p-4 text-sm text-green-800 space-y-3">
+        <div class="flex items-start gap-2">
+          <CheckCircleIcon class="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p class="font-semibold">Consulta de costo respondida</p>
+            <p class="text-xs text-green-600 mt-0.5">
+              Los precios fueron calculados. Ve a la orden para confirmar si el cliente acepta y registrar el anticipo.
+            </p>
+          </div>
+        </div>
+        <button
+          v-if="consulta.solicitado_por_id === authStore.usuario?.id"
+          @click="router.push({ name: 'orden-detalle', params: { id: consulta.orden_id } })"
+          class="w-full bg-green-600 text-white rounded-xl py-2.5 text-sm font-bold hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
+        >
+          <CheckCircleIcon class="w-4 h-4" />
+          Ir a la orden — confirmar con el cliente
+        </button>
+      </div>
+
       <!-- Un card por cada ítem personalizado -->
       <div
         v-for="item in consulta.items"
@@ -553,6 +574,10 @@ watch(() => consulta.value?.estado, (estado) => {
                         <span class="text-violet-700 font-semibold ml-2 flex-shrink-0">{{ formatMoney(m.precio_unitario) }}</span>
                       </button>
                     </div>
+                    <QuisisteDecir
+                      v-else-if="fila._abierto" class="mt-1" :texto="fila._busqueda ?? ''" :nombres="materialesCatalogo"
+                      @mousedown.prevent @usar="fila._busqueda = $event"
+                    />
                     <!-- Chip del material seleccionado -->
                     <div v-if="fila.nombre" class="flex items-center gap-1 mt-1">
                       <span class="text-xs text-violet-700 font-medium">✓ {{ fila.nombre }}</span>
@@ -719,30 +744,8 @@ watch(() => consulta.value?.estado, (estado) => {
           {{ enviando ? 'Enviando...' : 'Enviar precios al vendedor' }}
         </button>
       </div>
-
-      <!-- Estado respondida para el vendedor -->
-      <div v-if="consulta.estado === 'respondida'" class="bg-green-50 rounded-xl p-4 text-sm text-green-800 space-y-3">
-        <div class="flex items-start gap-2">
-          <CheckCircleIcon class="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <p class="font-semibold">Consulta de costo respondida</p>
-            <p class="text-xs text-green-600 mt-0.5">
-              Los precios fueron calculados. Ve a la orden para confirmar si el cliente acepta y registrar el anticipo.
-            </p>
-          </div>
-        </div>
-        <button
-          v-if="consulta.solicitado_por_id === authStore.usuario?.id"
-          @click="router.push({ name: 'orden-detalle', params: { id: consulta.orden_id } })"
-          class="w-full bg-green-600 text-white rounded-xl py-2.5 text-sm font-bold hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
-        >
-          <CheckCircleIcon class="w-4 h-4" />
-          Ir a la orden — confirmar con el cliente
-        </button>
       </div>
-      
 
-      </div>
       <div class="columna">
       <!-- Chat -->
       <div class="bg-white rounded-xl shadow-sm overflow-hidden">

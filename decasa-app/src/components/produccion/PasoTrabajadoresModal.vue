@@ -1,4 +1,6 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import IconoS from '@/components/common/IconoS.vue'
 /**
  * Quién hizo el paso, cuánto tardó y cómo quedó.
@@ -131,7 +133,7 @@ const disponibles = computed(() => {
     : delProceso.value
   return base
     .filter(t => !yaEsta.has(t.id))
-    .filter(t => !term || t.nombre.toLowerCase().includes(term))
+    .filter(t => coincide(term, t.nombre))
 })
 
 /** Cuántos quedan escondidos por no ser de este proceso. */
@@ -320,6 +322,7 @@ function estrellasDe(promedio) {
               <p v-if="!disponibles.length" class="text-xs text-gray-400 text-center py-4">
                 {{ busqueda ? 'Nadie con ese nombre.' : 'No queda nadie por agregar.' }}
               </p>
+              <QuisisteDecir v-if="!disponibles.length" class="p-3" :texto="busqueda" :nombres="catalogo" @usar="busqueda = $event" />
             </div>
 
             <button

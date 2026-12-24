@@ -492,6 +492,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/reserva/movimientos/{productoId}',  [ReservaController::class, 'movimientos'])->whereNumber('productoId');
     });
 
+    // Los nombres que sugieren los buscadores mientras se escribe. Quién puede
+    // cada lista lo revisa el controlador, con la misma regla de la lista.
+    Route::get('/buscador/{fuente}', [\App\Http\Controllers\BuscadorController::class, 'nombres']);
+
     // Productos
     Route::get('/productos',             [ProductoController::class, 'index']);
     Route::get('/productos/categorias',  [ProductoController::class, 'categorias']);

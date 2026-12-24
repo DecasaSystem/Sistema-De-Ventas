@@ -1,12 +1,15 @@
 <script setup>
+import { coincide } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, onMounted, computed } from 'vue'
+import { diaSinHora } from '@/utils/fechas'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import { getCotizaciones } from '@/api/cotizaciones'
 import {
   DocumentTextIcon, PlusIcon, ClockIcon, CheckCircleIcon,
-  XCircleIcon, PaperAirplaneIcon, MagnifyingGlassIcon,
+  XCircleIcon, PaperAirplaneIcon,
 } from '@heroicons/vue/24/outline'
 import EmptyState from '@/components/common/EmptyState.vue'
 
@@ -25,8 +28,6 @@ const TABS = [
 ]
 
 const filtradas = computed(() => {
-  const term = search.value.trim().toLowerCase()
-
   return cotizaciones.value.filter((c) => {
     const coincideTab =
       tab.value === 'activas'     ? ['abierta', 'enviada'].includes(c.cotizacion_estado)
@@ -34,12 +35,10 @@ const filtradas = computed(() => {
       : c.cotizacion_estado === 'perdida'
 
     if (!coincideTab) return false
-    if (!term) return true
-
-    return (c.contacto_display ?? '').toLowerCase().includes(term)
-      || (c.cotizacion_ref ?? '').toLowerCase().includes(term)
+    return coincide(search.value, c.contacto_display, c.cotizacion_ref)
   })
 })
+const nombres = computed(() => cotizaciones.value.map(c => c.contacto_display))
 
 const activasCount = computed(() =>
   cotizaciones.value.filter(c => ['abierta', 'enviada'].includes(c.cotizacion_estado)).length
@@ -106,15 +105,11 @@ onMounted(cargar)
     </button>
 
     <!-- Buscador -->
-    <div class="relative">
-      <MagnifyingGlassIcon class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-      <input
-        v-model="search"
-        type="search"
-        placeholder="Buscar por cliente o COT-..."
-        class="w-full bg-white border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent"
-      />
-    </div>
+    <Buscador
+      v-model="search"
+      placeholder="Buscar por cliente o COT-..."
+      :nombres="nombres" :sin-resultados="!loading && !filtradas.length"
+    />
 
     <!-- Tabs -->
     <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
@@ -167,7 +162,7 @@ onMounted(cargar)
           v-if="c.esta_vencida && !['convertida', 'perdida'].includes(c.cotizacion_estado)"
           class="text-xs text-red-600 mt-1.5"
         >
-          Venció el {{ formatFecha(c.cotizacion_valida_hasta) }} — revisa precios antes de convertirla.
+          Venció el {{ formatFecha(diaSinHora(c.cotizacion_valida_hasta)) }} — revisa precios antes de convertirla.
         </p>
       </li>
     </ul>

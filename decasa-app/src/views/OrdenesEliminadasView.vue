@@ -6,9 +6,9 @@
  * cómo estaba —productos, pagos, comisiones—, quién la borró, cuándo, por qué
  * y qué pasó con su número. El servidor guarda la foto completa al borrarla.
  */
+import Buscador from '@/components/common/Buscador.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
-import { ref, onMounted, watch } from 'vue'
-import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
+import { ref, onMounted } from 'vue'
 import { getOrdenesEliminadas } from '@/api/ordenes'
 import { useToast } from '@/composables/useToast'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -33,25 +33,22 @@ const ESTADO = {
   en_camino: 'En camino', entregado: 'Entregada', cancelado: 'Cancelada', pendiente_cotizacion: 'Pendiente costo',
 }
 
+let pedido = 0   // al escribir rápido, la respuesta vieja se bota
 async function cargar(p = 1) {
+  const mio = ++pedido
   cargando.value = true
   try {
     const { data } = await getOrdenesEliminadas({ page: p, search: busqueda.value.trim() || undefined })
+    if (mio !== pedido) return
     lista.value  = p === 1 ? data.data : [...lista.value, ...data.data]
     pagina.value = data.current_page
     hayMas.value = data.current_page < data.last_page
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo cargar el historial.')
   } finally {
-    cargando.value = false
+    if (mio === pedido) cargando.value = false
   }
 }
-
-let timer = null
-watch(busqueda, () => {
-  clearTimeout(timer)
-  timer = setTimeout(() => cargar(1), 350)
-})
 
 onMounted(() => cargar(1))
 
@@ -71,14 +68,11 @@ function nombreItem(i) {
       Lo que se borró sigue aquí como estaba: productos, pagos y bonificaciones, con quién la eliminó y por qué.
     </p>
 
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-      <input
-        v-model="busqueda"
-        placeholder="Buscar por número, cliente o motivo..."
-        class="w-full rounded-lg border border-gray-300 pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar por número, cliente o motivo..."
+      fuente="eliminadas" :sin-resultados="!cargando && !lista.length" @buscar="cargar(1)"
+    />
 
     <AppSpinner v-if="cargando && !lista.length" />
 

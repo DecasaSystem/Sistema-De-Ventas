@@ -109,6 +109,38 @@ class QuisisteDecirTest extends TestCase
         $this->assertSame(['Maira Gonzaga', 'Mayra González'], $nombres);
     }
 
+    /** Los nombres que se cargan al tocar el buscador (GET /buscador/{fuente}). */
+    public function test_los_nombres_del_buscador_siguen_la_regla_de_su_lista(): void
+    {
+        $this->esquema();
+        Schema::create('productos', function (Blueprint $t) {
+            $t->id(); $t->string('nombre'); $t->string('categoria')->nullable(); $t->boolean('activo')->default(true);
+        });
+        $ana  = $this->usuario('vendedor', 'ana@d.com');
+        $otro = $this->usuario('vendedor', 'otro@d.com');
+        $cond = $this->usuario('conductor', 'cond@d.com');
+        $jefa = $this->usuario('supervisor', 'jefa@d.com');
+        foreach ([['Mayra González', $ana], ['mayra gonzález', $ana], ['Carlos Restrepo', $otro]] as [$nombre, $v]) {
+            $c = DB::table('clientes')->insertGetId(['nombre' => $nombre]);
+            DB::table('ordenes')->insert(['cliente_id' => $c, 'vendedor_id' => $v->id]);
+        }
+        DB::table('productos')->insert([
+            ['nombre' => 'Sofá Milán', 'categoria' => 'Sofás', 'activo' => true],
+            ['nombre' => 'Viejo', 'categoria' => 'Sofás', 'activo' => false],
+        ]);
+
+        // El mismo nombre dos veces sale una; el cliente ajeno no sale.
+        $this->assertCount(1, $this->actingAs($ana)->getJson('/api/buscador/ordenes')->assertOk()->json());
+        $this->assertCount(2, $this->actingAs($jefa)->getJson('/api/buscador/ordenes')->json());
+        $this->actingAs($ana)->getJson('/api/buscador/productos')->assertExactJson([['Sofá Milán', 'Sofás']]);
+
+        $this->actingAs($cond)->getJson('/api/buscador/ordenes')->assertForbidden();
+        $this->actingAs($cond)->getJson('/api/buscador/clientes')->assertForbidden();
+        $this->actingAs($ana)->getJson('/api/buscador/usuarios')->assertForbidden();
+        $this->actingAs($ana)->getJson('/api/buscador/eliminadas')->assertForbidden();
+        $this->actingAs($jefa)->getJson('/api/buscador/otra')->assertNotFound();
+    }
+
     public function test_un_numero_o_una_serie_no_pide_sugerencias(): void
     {
         $this->esquema();

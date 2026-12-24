@@ -14,6 +14,7 @@
  * El buscador sale solo cuando hay más de `buscarDesde` opciones; con pocas
  * estorba más de lo que ayuda.
  */
+import QuisisteDecir from './QuisisteDecir.vue'
 import { ref, computed, nextTick } from 'vue'
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import { CheckCircleIcon } from '@heroicons/vue/24/solid'
@@ -117,6 +118,7 @@ const TONOS = {
       <p v-if="!filtradas.length" class="px-3 py-6 text-center text-sm text-gray-400">
         Nada coincide con "{{ texto }}".
       </p>
+      <QuisisteDecir v-if="!filtradas.length" class="px-3 pb-3" :texto="texto" :nombres="opciones" @usar="texto = $event" />
     </div>
   </div>
 </template>

@@ -235,6 +235,21 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 
 ---
 
+### 5b. Buscadores (2026-12-24)
+`Buscador.vue` (pantallas) y `QuisisteDecir.vue` (dentro de una hoja) usan `utils/nombresBuscador.js`. Al tocar el
+campo se piden **una vez** los nombres de esa lista a `GET /api/buscador/{fuente}` (`ordenes`, `clientes`,
+`productos`, `reserva`, `prefabricados`, `produccion`, `usuarios`, `clientes-redes`, `eliminadas`; solo el nombre y a
+lo sumo la categoría, máximo 8.000, con el permiso de su pantalla) y quedan 10 minutos en memoria. Con ellos se
+recomienda a cada letra sin ir al servidor; la lista de la pantalla se pide solo al dejar de escribir (300 ms), con Enter o
+al escoger. Si nada coincide, compara letra por letra (la misma idea de `NombresParecidos`) y ofrece "¿Quizás quisiste
+decir?". Las listas que ya están en la pantalla pasan sus nombres con `:nombres` y no piden nada. Medido: escribir
+"cliente 331" letra por letra = 1 consulta de la lista. `/productos/sugerencias` y `/ordenes/sugerencias` siguen para las
+apps viejas abiertas.
+
+**La ficha de la orden** empieza con un resumen a todo el ancho: cliente, precio total, falta por pagar (o a favor; en una
+cancelada, lo pagado), barra, Registrar pago, fecha de entrega y los descuentos y el flete. Debajo, productos y datos a la
+izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el historial y Eliminar al final.
+
 ## 6. Módulos funcionales
 
 ### 6.1 Órdenes de venta

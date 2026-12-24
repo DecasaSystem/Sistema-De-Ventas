@@ -7,8 +7,10 @@
  * fichas que vinieron del Excel y no se han enlazado a un producto salen en "Sin
  * producto", con una sugerencia del producto al que se parecen.
  */
+import { coincide as coincideCon } from '@/utils/nombresBuscador'
+import Buscador from '@/components/common/Buscador.vue'
 import { ref, computed, onMounted, onActivated } from 'vue'
-import { MagnifyingGlassIcon, ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon, ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
+import { ChevronRightIcon, ExclamationTriangleIcon, PhotoIcon, SparklesIcon, LinkIcon, ArrowDownTrayIcon, ArchiveBoxIcon, ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
 import { descargarLibro } from '@/utils/exportarExcel'
 import { hoyBogota } from '@/utils/fechas'
 import { getRecetasProductos, vincularProducto } from '@/api/fichas'
@@ -57,10 +59,8 @@ const categorias = computed(() => [...new Set(datos.value.productos
   .filter(p => (filtro.value === 'no_fabricado') === (p.estado === 'no_fabricado'))
   .map(p => p.categoria).filter(Boolean))].sort())
 
-function coincide(texto) {
-  const q = busqueda.value.trim().toLowerCase()
-  return !q || String(texto ?? '').toLowerCase().includes(q)
-}
+const coincide = (...campos) => coincideCon(busqueda.value, ...campos)
+const nombres = computed(() => [...datos.value.productos, ...datos.value.sueltas].map(p => [p.nombre, p.categoria]))
 
 const grupos = computed(() => {
   // "En espera" junta los que no tienen nada y los que tienen medidas sin receta
@@ -70,7 +70,7 @@ const grupos = computed(() => {
   const lista = datos.value.productos.filter(p =>
     enFiltro(p)
     && (!categoria.value || p.categoria === categoria.value)
-    && (coincide(p.nombre) || coincide(p.categoria)))
+    && coincide(p.nombre, p.categoria))
   const mapa = new Map()
   for (const p of lista) {
     const c = p.categoria || 'Sin categoría'
@@ -190,11 +190,11 @@ function descargarExcel() {
 
 <template>
   <div class="space-y-3">
-    <div class="relative">
-      <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-      <input v-model="busqueda" type="search" placeholder="Buscar producto o categoría…"
-        class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
-    </div>
+    <Buscador
+      v-model="busqueda"
+      placeholder="Buscar producto o categoría…"
+      :nombres="nombres" :sin-resultados="!grupos.length"
+    />
 
     <!-- Cuántos hay en cada estado: tocar uno filtra -->
     <div v-if="resumen.productos" class="grid grid-cols-3 gap-2">

@@ -4,6 +4,7 @@
  * orden se entrega → le aparece aquí al facturador → entra, revisa todo y
  * toca Facturar. Qué sale aquí lo deciden los Ajustes (quien factura).
  */
+import Buscador from '@/components/common/Buscador.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
@@ -12,7 +13,7 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 import FacturacionAjustes from '@/components/facturacion/FacturacionAjustes.vue'
 import { estadoFE, pendientesFE, facturasFE, ESTADOS_FE } from '@/api/facturacionElectronica'
 import { pesos } from '@/utils/pesos'
-import { MagnifyingGlassIcon, ArrowPathIcon, ExclamationTriangleIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon, ExclamationTriangleIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
 
 const route  = useRoute()
 const router = useRouter()
@@ -51,7 +52,11 @@ async function cargarEstado() {
   }
 }
 
+// Los clientes de la lista sin buscar: es lo que sugiere el buscador.
+const nombres = ref([])
+let pedido = 0   // al escribir rápido, la respuesta vieja se bota
 async function cargar() {
+  const mio = ++pedido
   if (tab.value === 'ajustes' || tab.value === 'conciliacion') { cargando.value = false; return }
   cargando.value = true
   error.value = ''
@@ -60,13 +65,15 @@ async function cargar() {
     const { data } = tab.value === 'pendientes'
       ? await pendientesFE(params)
       : await facturasFE({ ...params, grupo: tab.value })
+    if (mio !== pedido) return
     filas.value = data.data ?? []
+    if (!buscar.value) nombres.value = filas.value.map(f => f.cliente)
   } catch (e) {
     // Si `cargarEstado` (va a la vez) ya dijo por qué, su mensaje es más claro.
     error.value ||= e.response?.data?.message ?? 'No se pudo cargar la lista.'
-    filas.value = []
+    if (mio === pedido) filas.value = []
   } finally {
-    cargando.value = false
+    if (mio === pedido) cargando.value = false
   }
 }
 
@@ -83,8 +90,6 @@ function fecha(v) {
   return new Date(v).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: 'America/Bogota' })
 }
 
-let t
-watch(buscar, () => { clearTimeout(t); t = setTimeout(cargar, 350) })
 watch(tab, (v) => {
   router.replace({ query: v === 'pendientes' ? {} : { pestana: v } })
   cargar()
@@ -143,11 +148,11 @@ onMounted(() => {
     <ConciliacionBancaria v-else-if="tab === 'conciliacion'" />
 
     <template v-else>
-      <div class="relative">
-        <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input v-model="buscar" type="text" placeholder="Cliente, cédula, # orden o # factura"
-          class="w-full pl-9 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
+      <Buscador
+        v-model="buscar"
+        placeholder="Cliente, cédula, # orden o # factura"
+        :nombres="nombres" :sin-resultados="!cargando && !filas.length" @buscar="cargar"
+      />
 
       <div v-if="error" class="bg-white border border-red-200 rounded-xl p-3 text-sm text-red-700 flex gap-2">
         <ExclamationTriangleIcon class="w-5 h-5 shrink-0" /> {{ error }}

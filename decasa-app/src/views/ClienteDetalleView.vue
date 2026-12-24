@@ -317,17 +317,30 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="cliente">
-      <div class="dos-columnas">
-      <div class="columna">
-      <!-- Canal badge -->
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <component :is="canalIcon" class="w-5 h-5 text-gray-400" />
-          <span class="text-sm text-gray-500 capitalize">{{ canalLabel }}</span>
+      <!-- Lo que debe va primero y a lo ancho en el celular: con tres casillas
+           iguales, un saldo de millones se salía de la suya. -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div class="bg-white rounded-xl shadow-sm p-3 text-center col-span-2 sm:col-span-1">
+          <p
+            class="text-xl font-bold tabular-nums"
+            :class="cliente.saldo_pendiente_total > 0 ? 'text-red-600' : 'text-green-600'"
+          >
+            ${{ formatMoney(cliente.saldo_pendiente_total) }}
+          </p>
+          <p class="text-xs text-gray-500 mt-0.5">Le falta por pagar</p>
         </div>
-        <span class="text-xs text-gray-400">Registrado {{ formatFecha(cliente.created_at) }}</span>
+        <div class="bg-white rounded-xl shadow-sm p-3 text-center">
+          <p class="text-xl font-bold text-gray-800">{{ cliente.total_ordenes }}</p>
+          <p class="text-xs text-gray-500 mt-0.5">Órdenes</p>
+        </div>
+        <div class="bg-white rounded-xl shadow-sm p-3 text-center">
+          <p class="text-xl font-bold text-gray-800">{{ formatFechaCorta(cliente.ultima_compra) }}</p>
+          <p class="text-xs text-gray-500 mt-0.5">Última compra</p>
+        </div>
       </div>
 
+      <div class="dos-columnas">
+      <div class="columna">
       <!-- Badge de tipo de cliente -->
       <div
         v-if="cliente.tipo === 'interesado'"
@@ -551,28 +564,16 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- KPIs -->
-      <div class="grid grid-cols-3 gap-3">
-        <div class="bg-white rounded-xl shadow-sm p-3 text-center">
-          <p class="text-xl font-bold text-gray-800">{{ cliente.total_ordenes }}</p>
-          <p class="text-xs text-gray-400 mt-0.5">Órdenes</p>
+      <!-- Canal badge -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <component :is="canalIcon" class="w-5 h-5 text-gray-400" />
+          <span class="text-sm text-gray-500 capitalize">{{ canalLabel }}</span>
         </div>
-        <div class="bg-white rounded-xl shadow-sm p-3 text-center">
-          <p
-            class="text-xl font-bold"
-            :class="cliente.saldo_pendiente_total > 0 ? 'text-red-600' : 'text-green-600'"
-          >
-            ${{ formatMoney(cliente.saldo_pendiente_total) }}
-          </p>
-          <p class="text-xs text-gray-400 mt-0.5">Saldo pend.</p>
-        </div>
-        <div class="bg-white rounded-xl shadow-sm p-3 text-center">
-          <p class="text-xl font-bold text-gray-800">{{ formatFechaCorta(cliente.ultima_compra) }}</p>
-          <p class="text-xs text-gray-400 mt-0.5">Última compra</p>
-        </div>
+        <span class="text-xs text-gray-400">Registrado {{ formatFecha(cliente.created_at) }}</span>
+      </div>
       </div>
 
-      </div>
       <div class="columna">
       <!-- Órdenes del cliente -->
       <div class="space-y-3">

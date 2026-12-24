@@ -629,6 +629,15 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   app); los colores de Materiales en Costos siguen iguales porque ahí el color es el dato. Visto con datos de prueba a 1600 px y 390 px, claro y oscuro;
   no todas las pantallas en las cuatro combinaciones. Trampa: Tailwind 4 deja un tono distinto por uso (`--background-color-green-600`
   gana a `--color-green-600`).
+- **Buscadores que recomiendan y lo importante arriba** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración): "que a medida que
+  vayas escribiendo te vaya recomendando" y "el precio y lo que falta por pagar está casi en lo último". Detalle en
+  `docs/PROYECTO.md` §5b. Los nombres se piden una sola vez al tocar el buscador (10 min de memoria) y se filtran en el
+  aparato: nunca una petición por letra. Orden: el resumen (precio, falta por pagar, entrega, Registrar pago) va arriba; igual
+  en cotización, cliente, trabajador (Editar primero, Desactivar de último) y consulta. No cambió ninguna cifra ni permiso. Por
+  defecto mío (**falta confirmar**): en la tarjeta de Órdenes "Resta" pasó a "Falta"; en Inventario, Reserva y Producción lo de
+  arriba (total, surtidos, traslados, garantías) se esconde mientras se busca y vuelve al borrar; en Producción el buscador va
+  antes de garantías y devoluciones. Sin recomendaciones: variantes, íconos, módulos, conciliación y los de Alegra. De paso: la
+  vigencia de una cotización salía un día antes (pantalla y WhatsApp); un día sin hora se lee con `diaSinHora` (`utils/fechas.js`).
 - **Botón Atrás en todas las pantallas** (usuario, 2026-12-24, **subido a `develop`** ese día, no a `main`, sin migración, solo front): "hay muchos módulos que no
   tienen el botón de ir hacia atrás". Faltaba en 23 pantallas (Órdenes, Inventario, Clientes, Caja, Reportes…) y donde estaba era de
   cuatro formas distintas. Ahora es uno solo (`BotonAtras`): vuelve a donde estaba la persona; abierta desde un aviso o recargada, a la

@@ -1,5 +1,6 @@
 <script setup>
 /** Buscador del catálogo de materiales, para agregar o cambiar el material de un ítem. */
+import QuisisteDecir from '@/components/common/QuisisteDecir.vue'
 import { ref, onMounted } from 'vue'
 import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { getMateriales } from '@/api/materiales'
@@ -22,12 +23,14 @@ const { formatPeso } = useCostos()
 const busqueda   = ref(props.inicial)
 const resultados = ref([])
 const cargando   = ref(false)
+const todos      = ref([])   // el catálogo entero, si se abrió sin nada escrito
 let debounce     = null
 
 async function buscar() {
   cargando.value = true
   try {
     const { data } = await getMateriales(busqueda.value)
+    if (!busqueda.value) todos.value = data
     resultados.value = data.filter(m => m.id !== props.excluir)
   } finally {
     cargando.value = false
@@ -59,8 +62,9 @@ onMounted(buscar)
       <span class="block text-xs text-gray-400">Tendrás que poner el precio a mano y no se actualizará solo</span>
     </button>
 
+    <QuisisteDecir v-if="!cargando && !resultados.length && todos.length" class="px-4 pt-3" :texto="busqueda" :nombres="todos" @usar="busqueda = $event; buscar()" />
     <AppSpinner v-if="cargando && !resultados.length" />
-    <p v-else-if="!resultados.length" class="text-center py-12 text-sm text-gray-400">
+    <p v-else-if="!resultados.length" class="text-center py-6 px-4 text-sm text-gray-500">
       Ningún material se llama así. Créalo en la pestaña Materiales para que su precio se mantenga al día.
     </p>
     <ul v-else class="divide-y divide-gray-100">
