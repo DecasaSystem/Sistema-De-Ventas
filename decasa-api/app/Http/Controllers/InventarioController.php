@@ -11,6 +11,7 @@ use App\Models\OrdenItem;
 use App\Models\SurtidoTienda;
 use App\Models\Tienda;
 use App\Support\OrdenExistencias;
+use App\Support\QuienMueveStock;
 use App\Support\ValorInventario;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -598,6 +599,11 @@ class InventarioController extends Controller
             'tienda_id' => 'exists:tiendas,id',
         ]);
 
+        // Meter stock pide lo mismo que sacarlo. Antes solo se revisaba al
+        // sacar: un vendedor le subía unidades a cualquier tienda por la API
+        // (auditoría de seguridad, 2026-12-24).
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
+
         $inv = DB::transaction(function () use ($data, $request) {
             $inv = Inventario::firstOrCreate(
                 ['producto_id' => $data['producto_id'], 'tienda_id' => $data['tienda_id']],
@@ -694,10 +700,8 @@ class InventarioController extends Controller
             'motivo'      => 'nullable|string|max:200',
         ]);
 
-        $user = $request->user();
-        if ($user->rol === 'vendedor' && $user->tiendaDeTrabajo() != $data['tienda_id']) {
-            abort(403, 'Solo puedes quitar stock de tu propia tienda.');
-        }
+        // La misma puerta de la entrada, con la misma regla de las variantes.
+        QuienMueveStock::exigir($request->user(), (int) $data['tienda_id']);
 
         $inv = DB::transaction(function () use ($data, $request) {
             $inv = Inventario::where('producto_id', $data['producto_id'])

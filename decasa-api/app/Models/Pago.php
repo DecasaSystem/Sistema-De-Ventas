@@ -105,7 +105,23 @@ class Pago extends Model
         'comprobante_fotos',
         // A qué cuenta bancaria entró (conciliación, 2026-12-22).
         'cuenta_bancaria_id',
+        // La clave del formulario: el mismo envío no se guarda dos veces.
+        'clave_envio',
     ];
+
+    /** El pago que ya quedó con esa clave en esa orden, o null. */
+    public static function conClave(int $ordenId, ?string $clave): ?self
+    {
+        if (! $clave || ! \App\Support\Esquema::columna('pagos', 'clave_envio')) return null;
+
+        return self::where('orden_id', $ordenId)->where('clave_envio', $clave)->first();
+    }
+
+    /** La clave para guardarla, si la base ya tiene la columna. */
+    public static function claveParaGuardar(?string $clave): array
+    {
+        return $clave && \App\Support\Esquema::columna('pagos', 'clave_envio') ? ['clave_envio' => $clave] : [];
+    }
 
     protected function casts(): array
     {

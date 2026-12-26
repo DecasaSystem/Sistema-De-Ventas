@@ -4764,6 +4764,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :saldo-pendiente="Number(orden.saldo_pendiente)"
       :tienda-orden-id="orden.tienda_id"
       :tienda-orden-nombre="orden.tienda?.nombre ?? ''"
+      :cajas="orden.cajas_para_cobrar ?? null"
       @close="showPagoModal = false"
       @pago-registrado="onPagoRegistrado"
     />

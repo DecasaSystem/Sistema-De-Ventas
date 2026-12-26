@@ -1903,6 +1903,8 @@ class OrdenController extends Controller
         // sigue mirando la pantalla.
         $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
         $orden->puede_editar = $orden->laPuedeEditar($usuario);
+        // Las cajas a las que le puede meter un pago (null = cualquiera).
+        $orden->cajas_para_cobrar = $orden->cajasDondeCobra($usuario);
         // A qué estados se puede pedir pasar a mano desde aquí (la misma tabla
         // que revisa updateEstado). La pantalla tenía su propia copia.
         $orden->estados_a_mano = \App\Support\EstadosOrden::aMano($orden->estado) ?? [];
@@ -2063,6 +2065,9 @@ class OrdenController extends Controller
         }
 
         DB::transaction(function () use ($orden, $data, $usuario) {
+            Orden::bloquearSiSigue($orden->id, fn ($o) => $o->estado === 'pendiente_cotizacion',
+                'La orden ya no está pendiente de cotización: alguien la confirmó hace un momento.');
+
             $orden->update([
                 'firma_url'        => ($data['firma_url'] ?? null) ?: $orden->firma_url,
                 'factura_foto_url' => ($data['factura_fotos'][0] ?? null) ?: ($data['factura_foto_url'] ?? null),
@@ -3536,6 +3541,9 @@ class OrdenController extends Controller
         // No se fuerza un mínimo — el vendedor puede poner cualquier monto ≥ 0
 
         DB::transaction(function () use ($orden, $data, $tieneItemsCotizacion, $usuario, $request) {
+            Orden::bloquearSiSigue($orden->id, fn ($o) => $o->estado === 'borrador',
+                'Este borrador ya se completó hace un momento.');
+
             $nuevoEstado = $tieneItemsCotizacion ? 'pendiente_cotizacion' : 'pendiente_anticipo';
 
             // Solo se tocan si vienen en la petición: un borrador que ya se

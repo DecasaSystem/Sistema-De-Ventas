@@ -571,6 +571,9 @@ class CotizacionController extends Controller
             && collect($metodosAnticipo)->contains(fn ($m) => Orden::metodoPierdeDescuento($m));
 
         $orden = DB::transaction(function () use ($cotizacion, $data, $usuario, $esFv2, $fv2SinIva, $fotosFactura, $quitaCondicionado) {
+            Orden::bloquearSiSigue($cotizacion->id, fn ($o) => $o->cotizacion_estado !== 'convertida',
+                'Esta cotización ya se convirtió en orden.');
+
             // 1. Cliente formal
             $clienteId = $data['cliente_id'] ?? $cotizacion->cliente_id;
             if (! $clienteId && ! empty($data['cliente_nuevo'])) {

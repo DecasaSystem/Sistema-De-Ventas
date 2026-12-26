@@ -325,7 +325,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S8, S9, S10 y S13** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -345,12 +345,8 @@ enterarse rápido.
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
 | S6 | Media | Entrada sin freno por cuenta y con el límite compartido entre todos | Internet | Leído |
 | S7 | Media | Sesiones de 60 días; sin segundo paso | Quien robe un celular o una sesión | Probado |
-| S8 | Media | Un vendedor le mete inventario a cualquier tienda | Vendedor | Probado |
-| S9 | Media | Cualquier sesión ve todas las devoluciones (cliente, orden, plata) | Cualquier usuario | Probado |
-| S10 | Media | Un supervisor se cambia su propio sueldo de Nómina sin tener Nómina | Supervisor | Probado |
 | S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
 | S12 | Media | Enlaces de fotos, firmas y comprobantes sin revisar de dónde son | Vendedor | Leído |
-| S13 | Media | Dos pagos a la vez pueden pasarse del saldo; un pago se anota en la caja de otra tienda | Vendedor | Leído |
 | S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
 | S15 | Media | Faltan cabeceras del navegador (CSP, HSTS, Permissions-Policy) | — | Leído |
 | S16 | Media | Excel que ejecuta fórmulas escritas en el nombre de un cliente | Un cliente por redes | Probado |
@@ -401,15 +397,6 @@ adivinar la clave de **una** cuenta.
   segundo paso).
 - Volver a pedir la contraseña para lo grave: roles, pagar nómina, cambiar correos.
 
-**S8. Inventario.** `InventarioController::entrada` no revisa la tienda (`salida` sí). Usar `QuienMueveStock::exigir` en las
-dos. Probado: un vendedor de la tienda 1 subió de 3 a 53 en la tienda 2; sacar le dio 403.
-
-**S9. Devoluciones.** `DevolucionController::index` no filtra. Quien decide, despacha o maneja garantías ve todas; los demás,
-solo las de `Orden::visiblesPara`.
-
-**S10. Sueldo.** `nomina_sueldo_id` y `periodicidad` en `UsuarioController` (crear y editar): exigir `acceso_nomina`, y que
-nadie cambie lo suyo.
-
 **S11. Costos.** `/calcular-precio-item` solo pide sesión y contesta precios de materiales y costo. Pedir Nueva orden,
 Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el `desglose` y el margen en
 `/consultas-costo` para quien solo preguntó. *Decisión del dueño (7.6).*
@@ -422,10 +409,6 @@ aprobada.
   viejos no se tocan.
 - `UrlsPermitidas::esFoto` acepta cualquier `amazonaws.com` y cualquier cuenta de Cloudinary: limitarla igual.
 - En la app, un `enlaceSeguro()` para todo `:href` que venga de datos.
-
-**S13. Pagos.** `PagoController::store` y `registrarAnticipo` calculan el saldo antes de bloquear la orden. Meter todo en
-una transacción con `lockForUpdate` y una clave por envío, como el chat (`clave_envio`). La `tienda_id` del pago: solo la de
-trabajo, salvo supervisor.
 
 **S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
 y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
@@ -458,7 +441,7 @@ Instagram. Escribir los textos como texto en esa clase; los que arma la app no s
 ### 7.5 Fase D — Que siga seguro
 
 - Prueba automática que recorra **todas** las rutas con cada rol y falle si una nueva contesta sin tener permiso declarado
-  (es la clase de error de S8, S9 y S11).
+  (es la clase de error de S11 y de los ya cerrados S8 y S9).
 - Dependencias: revisión semanal; altas y críticas en menos de 7 días.
 - Alertas: Sentry, y aviso al super admin por muchos fallos de entrada, correo cambiado, permisos delicados y descargas
   grandes de clientes.
@@ -480,6 +463,10 @@ Instagram. Escribir los textos como texto en esa clase; los que arma la app no s
 4. El vendedor que pidió un costo puede bajar ese precio hasta 99 % sin aprobación (`ajustarPrecio`): ¿se deja, se pone un
    tope o pasa por solicitud?
 5. ¿Puede el vendedor marcar "listo" una pieza del taller?
+6. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
+   adelanto, y subir el valor de un sueldo que también es el suyo: ¿lo hace otra persona, o basta un aviso?
+7. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
+   ¿hay algún caso real (ej. un independiente que recibe en otra tienda) que haya que dejar pasar?
 
 ### 7.7 Lo que se revisó y está bien
 

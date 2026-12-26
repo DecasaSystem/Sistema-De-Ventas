@@ -2178,14 +2178,20 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
 
 - **Auditoría de seguridad completa** (usuario, 2026-12-24: "que sea super seguro… ve apuntando en un archivo las
   vulnerabilidades y para solucionarlas como un plan"). Plan en `docs/PLAN.md` §7. **Fase A hecha el 2026-12-26** (usuario:
-  "Fase A completa"), **subida a `develop`** ese día, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7 y §11. Faltan las fases B a D y los pasos
-  de los paneles. **Antes de subirla a `main` tiene que estar `RESPALDO_CLAVE` en Render, o deja de salir el respaldo.**
+  "Fase A completa"), **subida a `develop`** ese día, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7 y §11. **De la fase B, hechos S8, S9,
+  S10 y S13 el 2026-12-26** (inventario de otra tienda, devoluciones, sueldo propio y pagos a la vez), **subidos a `develop`** ese día, no a `main`, trae
+  **migración** `2026_12_31_000001_clave_envio_en_pagos` (solo agrega la columna). Por defecto mío (**falta confirmar**): con
+  Nómina tampoco se cambia lo propio, salvo que no haya nadie más con Nómina o sea el único super admin; un vendedor solo
+  anota pagos en la caja de la orden, la compartida o la de donde trabaja hoy (antes la pantalla ofrecía todas). Falta el resto
+  de la B, la C, la D y los pasos de los paneles. **Antes de subirla a `main` tiene que estar `RESPALDO_CLAVE` en Render, o deja de salir el respaldo.**
   Por defecto mío (**falta confirmar**): un supervisor sigue editando nombre, sueldo y tienda de otro supervisor (lo del
   sueldo es S10, fase B); el aviso de "te cambiaron la cuenta" se puede apagar como cualquier otro. Decisiones que faltan
   del dueño: §7.6.
   **Reglas:** una ruta nueva sin `permiso:`/`role:` tiene que revisar quién pregunta dentro del controlador (así se colaron
   la entrada de inventario a otra tienda y la lista de devoluciones); quien cambie correo o contraseña llama
   `Usuario::cortarAccesos`; `costos_seed.sql` no lleva `usuarios`.
+  Todo lo que crea un pago calcula el saldo **dentro** de la transacción con la orden bloqueada, nunca antes; para probarlo
+  sin dos conexiones, meter el otro pago en `TransactionBeginning` (ver `RegistrarAnticipoTest`).
   **Trampas:** `PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false` a secas **no cifra** (la base iba en claro); las opciones de
   PDO se juntan con `+`, no con `...` (vuelve a numerar las llaves y PDO las ignora, sin error).
 

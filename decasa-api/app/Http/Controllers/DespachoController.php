@@ -1414,6 +1414,8 @@ class DespachoController extends Controller
                 : ($traePago ? 'required|in:efectivo,transferencia,tarjeta,addi,otro' : 'nullable|in:efectivo,transferencia,tarjeta,addi,otro'),
             'pagos'         => 'nullable|string',
             'referencia'    => 'nullable|string|max:100',
+            // Una por formulario: el mismo envío no cobra dos veces.
+            'clave_envio'   => 'nullable|string|max:60',
             // Fotos por producto: `fotos_producto[{orden_item_id}][]`, hasta 3
             // de cada uno. `foto_producto` (una sola para todo) queda para un
             // teléfono que todavía tenga la pantalla vieja.
@@ -1473,6 +1475,13 @@ class DespachoController extends Controller
             ]];
         }
         $montoCobrado = round(array_sum(array_column($pagosLista, 'monto')), 2);
+
+        // El mismo formulario otra vez, con el pago ya guardado: se contesta que
+        // sí, para que la pantalla siga con "entregado".
+        $clave = $data['clave_envio'] ?? null;
+        if ($this->yaSeCobroEstaEntrega($item, $clave, $pagosLista)) {
+            return $this->entregaConSaldo($item);
+        }
 
         // ── Fotos de lo que se entrega, producto por producto ────────────────
         // Cada producto que se queda el cliente necesita al menos una foto: es
@@ -1610,10 +1619,9 @@ class DespachoController extends Controller
                 ], 422);
             }
 
-            DescuentoCondicionadoService::quitar($orden, $usuario, $metodoQueLoPierde);
-            $orden->refresh();
-            $item->setRelation('orden', $orden);
-            $saldoPendiente = $orden->saldoPendiente() + $fleteViaje;
+            // Se quita al guardar, junto con el pago: si después falla la subida
+            // de una foto, el cliente no se queda sin descuento y sin pago.
+            $saldoPendiente = $saldoExigido;
         }
 
         if ($traePago && $montoCobrado > $saldoPendiente + 0.01) {
@@ -1668,7 +1676,33 @@ class DespachoController extends Controller
         // regla de cierre). Si todo volvió en el camión, la de la devolución.
         $fotoProducto = $fotosProducto[0]['url'] ?? $fotoDevolucion;
 
-        DB::transaction(function () use ($item, $data, $usuario, $fotoProducto, $fotosProducto, $fotoPago, $fotosPago, $fotoAnexo, $traePago, $pagosLista, $fotosDePago, $esLaUltima, $firmaRecibido, $fotoNovedad, $conforme, $devoluciones, $fotoDevolucion, $lineas, $devueltoPorItem) {
+        $repetida = DB::transaction(function () use ($item, $data, $usuario, $fotoProducto, $fotosProducto, $fotoPago, $fotosPago, $fotoAnexo, $traePago, $pagosLista, $fotosDePago, $esLaUltima, $firmaRecibido, $fotoNovedad, $conforme, $devoluciones, $fotoDevolucion, $lineas, $devueltoPorItem, $montoCobrado, $clave, $metodoQueLoPierde) {
+            // Todo lo de arriba se leyó sin bloquear (hay fotos que subir en el
+            // medio). Aquí se bloquea la orden y se mira otra vez: que nadie haya
+            // cerrado la entrega y que lo cobrado siga cabiendo en lo que debe.
+            $orden = Orden::lockForUpdate()->findOrFail($item->orden_id);
+            $item->refresh();
+            $item->setRelation('orden', $orden);
+            if ($item->estado === 'entregado') {
+                abort(response()->json(['message' => 'Esta entrega ya fue completada.'], 422));
+            }
+            if ($this->yaSeCobroEstaEntrega($item, $clave, $traePago ? $pagosLista : [])) return true;
+
+            $pierdeDescuento = $traePago && $metodoQueLoPierde !== null && $orden->tieneDescuentoCondicionadoVivo();
+            $debe = ($pierdeDescuento ? $orden->valorSinDescuentoCondicionado() - $orden->totalPagado() : $orden->saldoPendiente())
+                + FleteDeViaje::sinCobrar($item);
+            if ($traePago && $montoCobrado > $debe + 0.01) {
+                abort(response()->json([
+                    'message' => 'Mientras tanto entró otro pago en esta orden: ahora debe $'
+                        . number_format(max(0, round($debe, 2)), 0, ',', '.') . ' y estás cobrando $'
+                        . number_format($montoCobrado, 0, ',', '.') . '. Vuelve a abrir la entrega.',
+                ], 422));
+            }
+            if ($pierdeDescuento) {
+                DescuentoCondicionadoService::quitar($orden, $usuario, $metodoQueLoPierde);
+                $orden->refresh();
+            }
+
             // El flete del viaje extra entra a la orden con la entrega.
             FleteDeViaje::cobrar($item, $usuario);
 
@@ -1710,6 +1744,7 @@ class DespachoController extends Controller
                     'referencia'  => $p['referencia'] ?? null,
                     'comprobante_url'   => $suyas[0] ?? null,
                     'comprobante_fotos' => $suyas ?: null,
+                    ...Pago::claveParaGuardar($clave ? "{$clave}:{$k}" : null),
                 ]);
             }
 
@@ -1730,7 +1765,10 @@ class DespachoController extends Controller
                     'estado'           => 'pendiente',
                 ]);
             }
+
+            return false;
         });
+        if ($repetida) return $this->entregaConSaldo($item);
 
         // Fuera de la transacción: avisar no puede tumbar una entrega ya hecha.
         foreach (Devolucion::where('despacho_item_id', $item->id)->with('orden.cliente', 'item.producto')->get() as $dev) {
@@ -1768,6 +1806,41 @@ class DespachoController extends Controller
         }
 
         return response()->json($item);
+    }
+
+    /** La entrega con lo pagado y lo que falta, como la espera la pantalla. */
+    private function entregaConSaldo(DespachoItem $item)
+    {
+        $item->load('orden.cliente:id,nombre');
+        $item->orden->total_pagado    = $item->orden->totalPagado();
+        $item->orden->saldo_pendiente = $item->orden->saldoPendiente();
+
+        return response()->json($item);
+    }
+
+    /**
+     * ¿Este mismo formulario ya guardó sus pagos? Pasa cuando se guardó pero no
+     * alcanzó a llegar la respuesta (o falló el paso siguiente, "entregado") y
+     * se toca otra vez: en una entrega parcial el abono quedaba doble. Si en el
+     * camino cambiaron las cifras no es el mismo: se frena para que lo miren.
+     */
+    private function yaSeCobroEstaEntrega(DespachoItem $item, ?string $clave, array $pagosLista): bool
+    {
+        if (! $clave || ! \App\Support\Esquema::columna('pagos', 'clave_envio')) return false;
+
+        $guardados = Pago::where('despacho_item_id', $item->id)
+            ->whereIn('clave_envio', array_map(fn ($k) => "{$clave}:{$k}", range(0, 3)))->orderBy('id')->get();
+        if ($guardados->isEmpty()) return false;
+
+        $firma = fn ($p) => $p['metodo'] . '|' . number_format((float) $p['monto'], 2, '.', '');
+        if ($guardados->map($firma)->all() !== collect($pagosLista)->map($firma)->values()->all()) {
+            abort(response()->json([
+                'message' => 'El pago de esta entrega ya quedó registrado ($'
+                    . number_format((float) $guardados->sum('monto'), 0, ',', '.') . '). Cierra y vuelve a abrir la entrega para seguir.',
+            ], 422));
+        }
+
+        return true;
     }
 
     /**

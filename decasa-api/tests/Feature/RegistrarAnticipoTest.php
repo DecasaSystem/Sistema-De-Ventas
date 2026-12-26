@@ -157,4 +157,97 @@ class RegistrarAnticipoTest extends TestCase
         $this->assertSame(1, Pago::count());
         $this->assertEquals(1_850_000, (float) $orden->fresh()->valor_total);
     }
+
+    // ── Dos pagos a la vez, el mismo dos veces, y a qué caja entra ───────────
+
+    private function abonar(Usuario $u, Orden $orden, array $mas = [])
+    {
+        return $this->actingAs($u)->postJson("/api/ordenes/{$orden->id}/pagos", $mas + [
+            'monto' => 1_000_000, 'metodo' => 'efectivo', 'comprobante_url' => 'https://ejemplo/c.png',
+        ]);
+    }
+
+    /** Otra persona alcanza a cobrar mientras este pago va en camino: justo antes de que se bloquee la orden. */
+    private function otroCobraMientrasTanto(Orden $orden, float $monto, string $tipo = 'abono'): void
+    {
+        $ya = false;
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\TransactionBeginning::class,
+            function () use (&$ya, $orden, $monto, $tipo) {
+                if ($ya) return;
+                $ya = true;
+                DB::table('pagos')->insert(['orden_id' => $orden->id, 'tipo' => $tipo, 'monto' => $monto, 'metodo' => 'efectivo']);
+            });
+    }
+
+    public function test_dos_cobros_a_la_vez_no_pasan_del_total(): void
+    {
+        $orden = $this->orden();
+        $v     = $this->vendedora();
+        $this->otroCobraMientrasTanto($orden, 1_000_000);
+
+        // Debía 1.750.000; el otro cobró 1.000.000: el segundo millón ya no cabe.
+        $this->abonar($v, $orden)->assertStatus(422)->assertJsonValidationErrors('monto');
+        $this->assertSame(0, Pago::where('vendedor_id', $v->id)->count());
+    }
+
+    public function test_dos_anticipos_a_la_vez_no_quedan_dobles(): void
+    {
+        $orden = $this->orden();
+        $v     = $this->vendedora();
+        $this->otroCobraMientrasTanto($orden, 500_000, 'anticipo');
+
+        $this->actingAs($v)->postJson("/api/ordenes/{$orden->id}/anticipo", ['monto' => 500_000, 'metodo' => 'efectivo'])
+            ->assertStatus(422)->assertJsonPath('message', 'Esta orden ya tiene anticipo. Corrígelo desde el mismo formulario.');
+    }
+
+    public function test_el_mismo_abono_mandado_dos_veces_queda_una(): void
+    {
+        $orden = $this->orden();
+        $v     = $this->vendedora();
+
+        $id = $this->abonar($v, $orden, ['monto' => 300_000, 'clave_envio' => 'abc'])->assertCreated()->json('pago.id');
+        $this->abonar($v, $orden, ['monto' => 300_000, 'clave_envio' => 'abc'])->assertOk()
+            ->assertJsonPath('pago.id', $id)->assertJsonPath('total_pagado', 300000)->assertJsonPath('saldo_pendiente', 1450000);
+        // La misma clave con otra cifra no es el mismo pago: se frena, no se calla.
+        $this->abonar($v, $orden, ['monto' => 400_000, 'clave_envio' => 'abc'])->assertStatus(422);
+        $this->assertSame(1, Pago::count());
+
+        // Otro abono igual, de otro formulario, sí entra (y sin clave, app vieja, también).
+        $this->abonar($v, $orden, ['monto' => 300_000, 'clave_envio' => 'xyz'])->assertCreated();
+        $this->abonar($v, $orden, ['monto' => 300_000])->assertCreated();
+        $this->assertSame(3, Pago::count());
+    }
+
+    public function test_un_pago_rechazado_no_le_quita_el_descuento_al_cliente(): void
+    {
+        $orden = $this->orden('en_produccion', 100_000);
+
+        $this->abonar($this->vendedora(), $orden, ['monto' => 9_000_000, 'metodo' => 'tarjeta', 'aceptar_perdida_descuento' => true])
+            ->assertStatus(422);
+
+        $orden->refresh();
+        $this->assertEquals(1_750_000, $orden->valor_total);
+        $this->assertNull($orden->descuento_condicionado_revertido_at);
+        $this->assertSame(0, DB::table('orden_ediciones')->count());
+    }
+
+    public function test_un_vendedor_no_le_anota_plata_a_la_caja_de_otra_tienda(): void
+    {
+        DB::table('tiendas')->insert([['id' => 1, 'nombre' => 'Norte'], ['id' => 2, 'nombre' => 'Unicentro'], ['id' => 3, 'nombre' => 'El Edén']]);
+        $v = $this->vendedora();
+        $v->update(['tienda_default_id' => 1]);
+        $orden = $this->orden();                          // de la tienda 8
+        $orden->update(['tienda_abonada_id' => 2]);       // compartida con la 2
+        $abono = fn (Usuario $u, int $t) => $this->abonar($u, $orden, ['monto' => 100_000, 'tienda_id' => $t]);
+
+        $this->assertSame([8, 2, 1], $orden->fresh()->cajasDondeCobra($v->fresh()));
+        $abono($v, 3)->assertStatus(422)->assertJsonValidationErrors('tienda_id');
+        $this->assertSame(0, Pago::count());
+        foreach ([8, 2, 1] as $t) $abono($v, $t)->assertCreated();
+
+        // El supervisor, en cualquiera.
+        $s = Usuario::create(['nombre' => 'Jefa', 'email' => 's@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+        $this->assertNull($orden->fresh()->cajasDondeCobra($s));
+        $abono($s, 3)->assertCreated();
+    }
 }

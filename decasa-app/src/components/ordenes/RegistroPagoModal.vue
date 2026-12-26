@@ -10,6 +10,7 @@ import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
 import { PhotoIcon, XMarkIcon, PlayIcon } from '@heroicons/vue/24/outline'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { miniatura } from '@/utils/video'
+import { nuevaClaveEnvio, tiendasDondeCobra } from '@/utils/claveEnvio'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { formatPct } from '@/utils/descuentos'
 
@@ -21,6 +22,8 @@ const props = defineProps({
   // Tienda de la orden: es la que viene marcada por defecto
   tiendaOrdenId: { type: [Number, String], default: null },
   tiendaOrdenNombre: { type: String, default: '' },
+  // Ids de las cajas a las que puede entrar el pago (null = cualquiera).
+  cajas: { type: Array, default: null },
 })
 
 const valorTotalN     = computed(() => Number(props.valorTotal))
@@ -47,7 +50,8 @@ const notas         = ref('')
 // ── Tienda donde se recibe el dinero ─────────────────────────────────────────
 // El cliente puede abonar en una sede distinta a la que hizo la venta; el
 // efectivo entra a la caja de donde abona, no a la de la orden.
-const tiendas  = ref([])
+const todas    = ref([])
+const tiendas  = computed(() => tiendasDondeCobra(todas.value, props.cajas))
 const tiendaId = ref(null)
 const auth     = useAuthStore()
 
@@ -66,12 +70,13 @@ const esOtraTienda = computed(() =>
 onMounted(async () => {
   try {
     const { data } = await getTiendas()
-    tiendas.value = Array.isArray(data) ? data : []
+    todas.value = Array.isArray(data) ? data : []
   } catch {
-    tiendas.value = []
+    todas.value = []
   }
 })
 const loading       = ref(false)
+let claveEnvio      = nuevaClaveEnvio()
 const error         = ref('')
 
 // Una o varias fotos del comprobante: dos transferencias, o el pantallazo
@@ -126,6 +131,7 @@ const quedaDebiendo = computed(() => Math.max(0, topeSaldo.value - montoPagado.v
 
 watch(() => props.show, (val) => {
   if (val) {
+    claveEnvio             = nuevaClaveEnvio()
     monto.value            = ''
     metodo.value           = 'efectivo'
     referencia.value       = ''
@@ -228,6 +234,7 @@ async function submit() {
       comprobante_fotos: comprobantes.value.map(c => c.url).filter(Boolean),
       tienda_id:        tiendaId.value || undefined,
       cuenta_bancaria_id: cuentaId.value || undefined,
+      clave_envio:      claveEnvio,
       // El vendedor ya vio el aviso y le informó al cliente
       aceptar_perdida_descuento: avisoDescuento.value ? true : undefined,
     })

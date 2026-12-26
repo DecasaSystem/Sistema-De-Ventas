@@ -588,6 +588,17 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     va con `ALEGRA_EMAIL`); en Ajustes escoger numeración, IVA, productos, cajas, bodegas; arrancar en
     "Solo borrador" y pasar a "Mandar a la DIAN" cuando cuadre con lo hecho a mano.
 
+**Un pago a la vez** (auditoría de seguridad, 2026-12-26). Registrar pago, el anticipo, corregir un pago y el cobro de la
+entrega bloquean la orden (`lockForUpdate`) y **dentro** revisan estado, saldo y descuento: antes dos personas cobrando a la
+vez leían el mismo saldo y entre las dos se pasaban del total. El descuento por efectivo se quita solo si el pago sí entra.
+- *El mismo envío no se guarda dos veces:* la pantalla manda una `clave_envio` por formulario (`utils/claveEnvio.js`,
+  `pagos.clave_envio`, única). Si se cayó la señal y se toca otra vez, contesta el pago que ya quedó; con otra cifra, 422.
+  En la entrega va `{clave}:{renglón}` y cubre también cuando falló el paso de "entregado". Sin clave (app vieja) sigue igual.
+- *A qué caja entra* (`Orden::cajasDondeCobra`): la de la tienda de la orden, la compartida o la de donde trabaja hoy; el
+  supervisor, cualquiera. La orden trae `cajas_para_cobrar` y la pantalla solo ofrece esas.
+- Completar un borrador, confirmar y convertir una cotización revisan otra vez con la orden bloqueada
+  (`Orden::bloquearSiSigue`): con dos toques quedaban dos anticipos.
+
 ### 6.5 Inventario y variantes
 `InventarioController`, `VarianteController`, `ProductoVarianteConfigController`,
 `TipoVarianteController`, `ProductoController`.
@@ -2463,6 +2474,16 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   `cuenta_cambiada`. Un super admin no se marca "no usa el programa" sin quitarle antes la marca.
   `UsuariosSeeder` no corre en producción ni trae contraseña (`SEED_PASSWORD` o una al azar). Tests en
   `CuentasSegurasTest`.
+- **Cada quien en lo suyo** (auditoría de seguridad, 2026-12-26):
+  - *Stock:* meter y sacar (`/inventario/entrada` y `/salida`) pasan por `QuienMueveStock::exigir`, igual que las
+    variantes. Antes un vendedor podía subirle unidades a otra tienda. Test `StockSoloEnSuTiendaTest`.
+  - *Devoluciones:* `GET /devoluciones` las muestra todas a quien trabaja con ellas (`devoluciones.recoger`: supervisor,
+    Despacho, quien maneja Producción); a los demás, las de las órdenes que pueden abrir (`Orden::visiblesPara`).
+  - *Sueldo* (`App\Support\QuienCambiaElSueldo`): el sueldo, la bonificación, la frecuencia, desde cuándo, el auxilio y la
+    seguridad social los cambia solo quien tiene Nómina (también si van en `/usuarios`), y **nadie los suyos**, tampoco
+    desde Nómina ni metiéndose en un grupo. Excepciones para no quedar trabado: no hay otra persona con Nómina, o es el
+    único super admin. Solo frena si algo cambia de verdad. Test `NadieSeCambiaElSueldoTest`.
+  - *Pagos:* ver §6.4, "Un pago a la vez".
 - **Super admin y rangos** (2026-11-19, `App\Support\RangoDeUsuarios`). `usuarios.es_super_admin`
   es una marca encima del rol (el super admin sigue siendo supervisor y vendiendo). El primero
   se pone **solo desde la consola**: `php artisan usuarios:super-admin <correo>`. Con al menos

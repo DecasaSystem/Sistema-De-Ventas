@@ -163,6 +163,8 @@ abstract class TestCase extends BaseTestCase
         $agregar('pagos',          'comprobante_url',    fn ($t) => $t->string('comprobante_url')->nullable());
         $agregar('pagos',          'comprobante_fotos',  fn ($t) => $t->json('comprobante_fotos')->nullable());
         $agregar('pagos',          'despacho_item_id',   fn ($t) => $t->unsignedBigInteger('despacho_item_id')->nullable());
+        // La clave por formulario (2026_12_31_000001).
+        $agregar('pagos',          'clave_envio',        fn ($t) => $t->string('clave_envio', 64)->nullable()->unique());
         $agregar('despacho_items', 'fotos_pago',         fn ($t) => $t->json('fotos_pago')->nullable());
         $agregar('devoluciones',   'preferencia_cliente', fn ($t) => $t->string('preferencia_cliente')->nullable());
         $agregar('despacho_items', 'firma_omitida_motivo', fn ($t) => $t->string('firma_omitida_motivo')->nullable());
@@ -266,7 +268,7 @@ abstract class TestCase extends BaseTestCase
         }
         if (! \Illuminate\Support\Facades\Schema::hasTable('pagos')) {
             \Illuminate\Support\Facades\Schema::create('pagos', function ($t) {
-                $t->unsignedBigInteger('despacho_item_id')->nullable();
+                $t->unsignedBigInteger('despacho_item_id')->nullable(); $t->string('clave_envio', 64)->nullable()->unique();
                 $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('vendedor_id')->nullable();
                 $t->unsignedBigInteger('tienda_id')->nullable(); $t->string('tipo')->nullable();
                 $t->decimal('monto', 15, 2)->default(0); $t->string('metodo')->nullable();

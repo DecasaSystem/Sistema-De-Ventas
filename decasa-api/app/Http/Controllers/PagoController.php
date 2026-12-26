@@ -58,13 +58,8 @@ class PagoController extends Controller
         // 'entregado' se acepta para poder cobrar el saldo residual de una venta
         // directa (el cliente se llevó el producto pagando solo una parte). El guard
         // de sobrepago más abajo impide registrar pagos si ya no hay saldo.
+        // Se revisa con la orden bloqueada, junto con el saldo.
         $estadosQueAceptanPago = ['pendiente_anticipo', 'en_produccion', 'listo_entrega', 'en_camino', 'entregado'];
-        if (! in_array($orden->estado, $estadosQueAceptanPago)) {
-            return response()->json(['message' => 'No se pueden registrar pagos en una orden con estado "' . $orden->estado . '".'], 422);
-        }
-        if ($orden->estado === 'entregado' && $orden->saldoPendiente() <= 0.01) {
-            return response()->json(['message' => 'Esta orden ya está pagada por completo.'], 422);
-        }
 
         $data = $request->validate([
             'monto'           => 'required|numeric|min:1',
@@ -84,67 +79,95 @@ class PagoController extends Controller
             'cuenta_bancaria_id' => 'nullable|integer',
             // El vendedor confirma que ya le avisó al cliente que sube el total
             'aceptar_perdida_descuento' => 'nullable|boolean',
+            // Una por formulario: el mismo envío no se guarda dos veces.
+            'clave_envio'     => 'nullable|string|max:64',
         ]);
 
-        // ── Descuento condicionado al medio de pago ──────────────────────────
-        // Si el cliente saca la tarjeta, el descuento por pagar en efectivo o
-        // transferencia se pierde completo y el total sube. Hay que avisar ANTES
-        // de cobrar, y revertir ANTES de validar el monto contra el saldo: si no,
-        // se rechazaría un pago que con el total nuevo sí es válido.
-        $pierdeDescuento = $orden->tieneDescuentoCondicionadoVivo()
-            && Orden::metodoPierdeDescuento($data['metodo']);
+        $cajas = $orden->cajasDondeCobra($usuario);
+        if (! empty($data['tienda_id']) && $cajas !== null && ! in_array((int) $data['tienda_id'], $cajas, true)) {
+            $mensaje = 'El pago solo puede entrar a la caja de la tienda de la orden o a la de donde trabajas.';
 
-        if ($pierdeDescuento && ! $request->boolean('aceptar_perdida_descuento')) {
-            $valorNuevo = $orden->valorSinDescuentoCondicionado();
-
-            return response()->json([
-                'message' => 'Esta orden tiene un descuento por pago en efectivo o transferencia. Al pagar con '
-                    . $data['metodo'] . ' el descuento se pierde y el total sube.',
-                'descuento_en_riesgo' => [
-                    'descuento'        => (float) $orden->descuento_condicionado,
-                    'pct'              => (float) $orden->descuento_condicionado_pct,
-                    'valor_actual'     => (float) $orden->valor_total,
-                    'valor_sin_descuento' => $valorNuevo,
-                    'saldo_actual'     => round($orden->saldoPendiente(), 2),
-                    'saldo_sin_descuento' => round($valorNuevo - $orden->totalPagado(), 2),
-                ],
-            ], 409);
+            return response()->json(['message' => $mensaje, 'errors' => ['tienda_id' => [$mensaje]]], 422);
         }
-
-        if ($pierdeDescuento) {
-            DescuentoCondicionadoService::quitar($orden, $usuario, $data['metodo']);
-            $orden->refresh();
-        }
-
-        $saldoPendiente = $orden->saldoPendiente();
-
-        if ($data['monto'] > $saldoPendiente + 0.01) {
-            return response()->json([
-                'message' => "El monto ({$data['monto']}) supera el saldo pendiente (" . round($saldoPendiente, 2) . ").",
-                'errors'  => ['monto' => ['No puede superar el saldo pendiente.']],
-            ], 422);
-        }
-
-        // Determinar tipo de pago
-        $tipoPago = abs($data['monto'] - $saldoPendiente) < 0.01 ? 'saldo_final' : 'abono';
 
         $fotosComprobante = array_values(array_filter($data['comprobante_fotos'] ?? []));
         if (! $fotosComprobante && ! empty($data['comprobante_url'])) {
             $fotosComprobante = [$data['comprobante_url']];
         }
 
-        $pago = $orden->pagos()->create([
-            'vendedor_id'    => $usuario->id,
-            'tienda_id'      => $data['tienda_id'] ?? $orden->tienda_id,
-            'tipo'           => $tipoPago,
-            'monto'          => $data['monto'],
-            'metodo'         => $data['metodo'],
-            'referencia'     => $data['referencia'] ?? null,
-            'notas'          => $data['notas'] ?? null,
-            'comprobante_url' => $fotosComprobante[0] ?? null,
-            'comprobante_fotos' => $fotosComprobante ?: null,
-            'cuenta_bancaria_id' => \App\Models\CuentaBancaria::valida($data['cuenta_bancaria_id'] ?? null, $data['metodo']),
-        ]);
+        // Con la orden bloqueada: dos personas cobrando a la vez leían el mismo
+        // saldo y entre las dos se pasaban del total. La segunda espera aquí y
+        // revisa con el pago de la primera ya contado.
+        [$orden, $pago, $pierdeDescuento, $repetido] = DB::transaction(function () use ($id, $request, $data, $usuario, $estadosQueAceptanPago, $fotosComprobante) {
+            $orden = Orden::with('items')->lockForUpdate()->findOrFail($id);
+
+            if ($ya = Pago::conClave($orden->id, $data['clave_envio'] ?? null)) {
+                // Se cayó la señal después de guardar y lo mandó otra vez. Si en
+                // el camino cambió la cifra, no es el mismo pago: que lo mire.
+                if (abs((float) $ya->monto - (float) $data['monto']) >= 0.01 || $ya->metodo !== $data['metodo']) {
+                    abort(response()->json([
+                        'message' => 'Ya quedó registrado un pago de $' . number_format((float) $ya->monto, 0, ',', '.')
+                            . " en {$ya->metodo} con este formulario. Cierra y revisa los pagos de la orden antes de registrar otro.",
+                    ], 422));
+                }
+
+                return [$orden, $ya, false, true];
+            }
+
+            if (! in_array($orden->estado, $estadosQueAceptanPago)) {
+                abort(response()->json(['message' => 'No se pueden registrar pagos en una orden con estado "' . $orden->estado . '".'], 422));
+            }
+            if ($orden->estado === 'entregado' && $orden->saldoPendiente() <= 0.01) {
+                abort(response()->json(['message' => 'Esta orden ya está pagada por completo.'], 422));
+            }
+
+            // ── Descuento condicionado al medio de pago ──────────────────────
+            // Si el cliente saca la tarjeta, el descuento por pagar en efectivo o
+            // transferencia se pierde completo y el total sube. Hay que avisar
+            // ANTES de cobrar, y validar el monto contra el saldo ya sin
+            // descuento: si no, se rechazaría un pago que con el total nuevo sí
+            // es válido.
+            $pierdeDescuento = $orden->tieneDescuentoCondicionadoVivo()
+                && Orden::metodoPierdeDescuento($data['metodo']);
+            $this->avisarSiPierdeDescuento($request, $orden, $pierdeDescuento, $data['metodo']);
+
+            $saldoPendiente = $this->exigirQueQuepa($orden, (float) $data['monto'], $pierdeDescuento);
+
+            // Después de saber que el pago sí cabe: antes, uno rechazado por el
+            // monto ya le había quitado el descuento al cliente.
+            if ($pierdeDescuento) {
+                DescuentoCondicionadoService::quitar($orden, $usuario, $data['metodo']);
+                $orden->refresh();
+            }
+
+            $pago = $orden->pagos()->create([
+                'vendedor_id'    => $usuario->id,
+                'tienda_id'      => $data['tienda_id'] ?? $orden->tienda_id,
+                'tipo'           => abs($data['monto'] - $saldoPendiente) < 0.01 ? 'saldo_final' : 'abono',
+                'monto'          => $data['monto'],
+                'metodo'         => $data['metodo'],
+                'referencia'     => $data['referencia'] ?? null,
+                'notas'          => $data['notas'] ?? null,
+                'comprobante_url' => $fotosComprobante[0] ?? null,
+                'comprobante_fotos' => $fotosComprobante ?: null,
+                'cuenta_bancaria_id' => \App\Models\CuentaBancaria::valida($data['cuenta_bancaria_id'] ?? null, $data['metodo']),
+                ...Pago::claveParaGuardar($data['clave_envio'] ?? null),
+            ]);
+
+            return [$orden, $pago, $pierdeDescuento, false];
+        });
+
+        // El mismo envío otra vez: ya se avisó y ya se ajustó la bonificación.
+        if ($repetido) {
+            return response()->json([
+                'pago'            => $pago,
+                'total_pagado'    => $orden->totalPagado(),
+                'saldo_pendiente' => $orden->saldoPendiente(),
+                'estado_orden'    => $orden->estado,
+                'descuento_revertido' => false,
+            ]);
+        }
+        $tipoPago = $pago->tipo;
 
         // La comisión se calcula sobre lo que de verdad le entra a la empresa,
         // y eso solo se sabe al cobrar: si este pago fue con datáfono, la base
@@ -192,6 +215,44 @@ class PagoController extends Controller
             'estado_orden'   => $orden->fresh()->estado,
             'descuento_revertido' => $pierdeDescuento,
         ], 201);
+    }
+
+    /** Corta con 409 y las cifras si el medio hace perder el descuento y nadie lo ha confirmado. */
+    private function avisarSiPierdeDescuento(Request $request, Orden $orden, bool $pierde, string $metodo): void
+    {
+        if (! $pierde || $request->boolean('aceptar_perdida_descuento')) return;
+
+        $valorNuevo = $orden->valorSinDescuentoCondicionado();
+
+        abort(response()->json([
+            'message' => 'Esta orden tiene un descuento por pago en efectivo o transferencia. Al pagar con '
+                . $metodo . ' el descuento se pierde y el total sube.',
+            'descuento_en_riesgo' => [
+                'descuento'        => (float) $orden->descuento_condicionado,
+                'pct'              => (float) $orden->descuento_condicionado_pct,
+                'valor_actual'     => (float) $orden->valor_total,
+                'valor_sin_descuento' => $valorNuevo,
+                'saldo_actual'     => round($orden->saldoPendiente(), 2),
+                'saldo_sin_descuento' => round($valorNuevo - $orden->totalPagado(), 2),
+            ],
+        ], 409));
+    }
+
+    /** Corta con 422 si el monto pasa de lo que se debe. Devuelve ese saldo. */
+    private function exigirQueQuepa(Orden $orden, float $monto, bool $pierdeDescuento): float
+    {
+        $saldo = $pierdeDescuento
+            ? $orden->valorSinDescuentoCondicionado() - $orden->totalPagado()
+            : $orden->saldoPendiente();
+
+        if ($monto > $saldo + 0.01) {
+            abort(response()->json([
+                'message' => "El monto ({$monto}) supera el saldo pendiente (" . round($saldo, 2) . ").",
+                'errors'  => ['monto' => ['No puede superar el saldo pendiente.']],
+            ], 422));
+        }
+
+        return $saldo;
     }
 
     /**
@@ -255,16 +316,7 @@ class PagoController extends Controller
 
         // Solo mientras la orden está en espera o en producción: después, lo
         // que entra ya es un abono ("Registrar pago").
-        if (! in_array($orden->estado, ['pendiente_anticipo', 'en_produccion'], true)) {
-            return response()->json([
-                'message' => 'En una orden "' . $orden->estado . '" el anticipo ya no se registra por aquí: usa "Registrar pago".',
-            ], 422);
-        }
-
-        if ($orden->pagos()->where('tipo', 'anticipo')->exists()) {
-            return response()->json(['message' => 'Esta orden ya tiene anticipo. Corrígelo desde el mismo formulario.'], 422);
-        }
-
+        // (se revisa abajo, con la orden bloqueada).
         $data = $request->validate([
             'monto'      => 'required|numeric|min:1',
             'metodo'     => 'required|in:efectivo,transferencia,tarjeta,addi,otro',
@@ -272,39 +324,32 @@ class PagoController extends Controller
             'aceptar_perdida_descuento' => 'nullable|boolean',
         ]);
 
-        // Con tarjeta se pierde el descuento por efectivo/transferencia: se
-        // avisa antes, igual que al registrar cualquier pago.
-        $pierdeDescuento = $orden->tieneDescuentoCondicionadoVivo()
-            && Orden::metodoPierdeDescuento($data['metodo']);
+        [$orden, $pago, $pierdeDescuento] = DB::transaction(function () use ($id, $request, $usuario, $data) {
+            // Bloqueada: con dos toques seguidos, los dos veían la orden sin
+            // anticipo y quedaban dos.
+            $orden = Orden::with('items')->lockForUpdate()->findOrFail($id);
 
-        if ($pierdeDescuento && ! $request->boolean('aceptar_perdida_descuento')) {
-            $valorNuevo = $orden->valorSinDescuentoCondicionado();
+            if (! in_array($orden->estado, ['pendiente_anticipo', 'en_produccion'], true)) {
+                abort(response()->json([
+                    'message' => 'En una orden "' . $orden->estado . '" el anticipo ya no se registra por aquí: usa "Registrar pago".',
+                ], 422));
+            }
+            if ($orden->pagos()->where('tipo', 'anticipo')->exists()) {
+                abort(response()->json(['message' => 'Esta orden ya tiene anticipo. Corrígelo desde el mismo formulario.'], 422));
+            }
 
-            return response()->json([
-                'message' => 'Esta orden tiene un descuento por pago en efectivo o transferencia. Al pagar con '
-                    . $data['metodo'] . ' el descuento se pierde y el total sube.',
-                'descuento_en_riesgo' => [
-                    'descuento'           => (float) $orden->descuento_condicionado,
-                    'valor_actual'        => (float) $orden->valor_total,
-                    'valor_sin_descuento' => $valorNuevo,
-                ],
-            ], 409);
-        }
+            // Con tarjeta se pierde el descuento por efectivo/transferencia: se
+            // avisa antes, igual que al registrar cualquier pago.
+            $pierdeDescuento = $orden->tieneDescuentoCondicionadoVivo()
+                && Orden::metodoPierdeDescuento($data['metodo']);
+            $this->avisarSiPierdeDescuento($request, $orden, $pierdeDescuento, $data['metodo']);
+            $this->exigirQueQuepa($orden, (float) $data['monto'], $pierdeDescuento);
 
-        if ($pierdeDescuento) {
-            DescuentoCondicionadoService::quitar($orden, $usuario, $data['metodo']);
-            $orden->refresh();
-        }
+            if ($pierdeDescuento) {
+                DescuentoCondicionadoService::quitar($orden, $usuario, $data['metodo']);
+                $orden->refresh();
+            }
 
-        $saldoPendiente = $orden->saldoPendiente();
-        if ($data['monto'] > $saldoPendiente + 0.01) {
-            return response()->json([
-                'message' => "El monto ({$data['monto']}) supera el saldo pendiente (" . round($saldoPendiente, 2) . ").",
-                'errors'  => ['monto' => ['No puede superar el saldo pendiente.']],
-            ], 422);
-        }
-
-        $pago = DB::transaction(function () use ($orden, $usuario, $data) {
             $pago = $orden->pagos()->create([
                 'vendedor_id' => $usuario->id,
                 'tienda_id'   => $orden->tienda_id,
@@ -325,7 +370,7 @@ class PagoController extends Controller
                 ]],
             ]);
 
-            return $pago;
+            return [$orden, $pago, $pierdeDescuento];
         });
 
         ComisionController::sincronizarValorOrden($orden->fresh());
@@ -452,7 +497,15 @@ class PagoController extends Controller
         }
 
         if (! empty($cambios)) {
-            DB::transaction(function () use ($pago, $data, $orden, $usuario, $cambios, $pierdeDescuento, $recuperaDescuento) {
+            DB::transaction(function () use ($pago, $data, &$orden, $usuario, $cambios, $pierdeDescuento, $recuperaDescuento) {
+                // Bloqueada y otra vez el tope: mientras tanto pudo entrar otro
+                // pago, y entre los dos se pasarían del total.
+                $orden = Orden::lockForUpdate()->findOrFail($orden->id);
+                $pago->setRelation('orden', $orden);
+                if ($problema = self::problemaConElMonto($pago, (float) $data['monto'], $data['metodo'] ?? null)) {
+                    abort(response()->json($problema, 422));
+                }
+
                 // Sube el total, recalcula la comisión y deja su propia
                 // entrada en el historial ("Descuento … retirado").
                 if ($pierdeDescuento) {

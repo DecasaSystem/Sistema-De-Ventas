@@ -8,6 +8,7 @@ use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Support\Esquema;
 use App\Support\ModulosDeVenta;
+use App\Support\QuienCambiaElSueldo;
 use App\Support\RangoDeUsuarios;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -228,7 +229,9 @@ class UsuarioController extends Controller
         if (! RangoDeUsuarios::puedeDarRol($request->user(), $rolNuevo)) {
             return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
         }
-
+        if ($porQue = QuienCambiaElSueldo::porQueNo($request->user(), null, $data)) {
+            return response()->json(['message' => $porQue], 403);
+        }
 
         // Va por su cuenta quien vende: un vendedor, o un supervisor que además
         // vende (Henry lleva el taller y vende por su cuenta). Un conductor o
@@ -417,6 +420,9 @@ class UsuarioController extends Controller
         }
         if (isset($cambiosDePermiso['rol_id']) && ! RangoDeUsuarios::puedeDarRol($quien, Rol::find($data['rol_id']))) {
             return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
+        }
+        if ($porQue = QuienCambiaElSueldo::porQueNo($quien, $usuario, $data)) {
+            return response()->json(['message' => $porQue], 403);
         }
         // La marca de super admin: la pone o la quita solo un super admin, y
         // nunca se queda la empresa sin ninguno.

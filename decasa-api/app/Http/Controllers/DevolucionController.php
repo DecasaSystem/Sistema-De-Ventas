@@ -178,9 +178,16 @@ class DevolucionController extends Controller
      * La bandeja de quien decide. Lo pendiente primero y lo más viejo arriba:
      * una devolución sin resolver es un mueble parado en la bodega y un cliente
      * esperando respuesta.
+     *
+     * Todas las ve quien trabaja con ellas (supervisor, Despacho, quien maneja
+     * Producción). Los demás, las de las órdenes que pueden abrir: traen el
+     * cliente y la plata, y antes le salían completas a cualquier sesión
+     * (auditoría de seguridad, 2026-12-24).
      */
     public function index(Request $request)
     {
+        $usuario = $request->user();
+
         $q = Devolucion::with([
             // La orden entera: `referencia` no es columna (se arma con serie, número
             // y estado). Pedirla en el select tumbaba la lista en MySQL y la orden
@@ -190,6 +197,10 @@ class DevolucionController extends Controller
             'item', 'item.producto:id,nombre',
             'reportadoPor:id,nombre', 'decididoPor:id,nombre',
         ]);
+
+        if (! $this->puedeRecoger($usuario)) {
+            $q->whereHas('orden', fn ($o) => $o->visiblesPara($usuario));
+        }
 
         if ($estado = $request->query('estado')) {
             $q->where('estado', $estado);
