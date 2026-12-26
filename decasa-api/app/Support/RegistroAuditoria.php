@@ -39,7 +39,7 @@ class RegistroAuditoria
     private const SIEMPRE_FUERA = ['updated_at'];
 
     /** Campos que se anotan como "cambió" sin mostrar el valor. */
-    private const SECRETOS = ['password', 'remember_token', 'google_id', 'token', 'secret'];
+    private const SECRETOS = ['password', 'remember_token', 'google_id', 'token', 'secret', 'dos_pasos_secreto', 'dos_pasos_codigos'];
 
     /** Lo más largo que se guarda de un valor (fotos en base64, textos enormes). */
     private const LARGO_MAXIMO = 1000;

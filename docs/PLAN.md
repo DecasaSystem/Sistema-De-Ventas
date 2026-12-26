@@ -230,7 +230,6 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 ### Gestión, usuarios y notificaciones
 - Impuestos configurables, secuencias editables (prefijos y consecutivos por tienda), unidades de
   medida, plantillas de correo/WhatsApp.
-- Verificación en dos pasos para supervisores y super admin (§7, S7).
 - Avisos al cliente con plantillas; horario de "no molestar"; escalamiento si nadie atiende.
 
 ### App (front)
@@ -324,7 +323,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8 a S13, S16 y casi todo S7** (ver `PROYECTO.md` §7); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6 a S14 y S16; de S7 falta volver a pedir la contraseña** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -342,7 +341,7 @@ enterarse rápido.
 |---|---|---|---|---|
 | S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
-| S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
+| S7 | Media | Lo grave no vuelve a pedir la contraseña | Quien robe un celular o una sesión | Probado |
 | S15 | Media | La política de contenido del navegador solo avisa: falta que bloquee | — | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
 | S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
@@ -359,7 +358,9 @@ Esto lo hace el usuario. **En este orden, y lo primero antes de subir la fase A 
 2. **Contraseñas que estuvieron en el repo:** cambiar la de las 8 personas de `costos_seed.sql` y desactivar las cuentas de
    fábrica (`admin@`, `vendedor@` y `conductor@decasa.com`) si existen en producción. Siguen en el historial de git: lo que
    protege es cambiarlas. Si el usuario de base `decasa_app` se creó alguna vez con la clave del script, cambiarla también.
-3. **Que haya un super admin** en producción: sin ninguno, los rangos no frenan nada (`usuarios:super-admin`).
+3. **Que haya un super admin** en producción: sin ninguno, los rangos no frenan nada (`usuarios:super-admin`), y cualquier
+   supervisor le puede quitar a otro el código para entrar. Mejor dos: si uno pierde el celular, el otro se lo quita.
+   Avisarles a los supervisores y a quien maneja plata que tienen 7 días para activar el código (`PROYECTO.md` §7).
 4. **Después de subir:** en el Shell de Render, `php artisan base:probar-certificado` dice si la conexión va cifrada. Si la
    base dejara de conectar, `DB_TLS=false` en Render vuelve a lo de antes.
 5. **Certificado de Aiven:** descargarlo (Aiven → CA certificate), subirlo a Render como Secret File `aiven-ca.pem`, probar
@@ -376,9 +377,8 @@ Quedó pendiente de código:
 
 ### 7.3 Fase B — Siguiente (dos o tres entregas chicas)
 
-**S7. Segundo paso.** (Freno por cuenta, Mis sesiones y cierre por falta de uso: hechos el 2026-12-26.) Falta:
-- **Segundo paso** para super admin, supervisores, Nómina, Finanzas y Facturación (código de una app, o solo Google con
-  segundo paso).
+**S7. Lo que falta de la entrada.** (Freno por cuenta, Mis sesiones, cierre por falta de uso y código para entrar: hechos
+el 2026-12-26.)
 - Volver a pedir la contraseña para lo grave: roles, pagar nómina, cambiar correos.
 - Los fallos se cuentan en la caché de archivos: un despliegue los borra, y con dos contenedores habría que pasarla a Redis.
 - Mirar en producción qué cabeceras llegan para saber la dirección real de quien entra (`X-Forwarded-For` se falsifica
@@ -417,7 +417,7 @@ estar en producción:
 - Alertas: Sentry, y aviso al super admin por muchos fallos de entrada, correo cambiado, permisos delicados y descargas
   grandes de clientes.
 - Guardar los secretos en un gestor y cambiarlos una vez al año o cuando alguien se va: Aiven, Cloudinary, OpenAI, Alegra,
-  correo, `AGENT_TOKEN`, VAPID, Reverb, `APP_KEY` (ojo: cambiarla invalida lo cifrado con ella).
+  correo, `AGENT_TOKEN`, VAPID, Reverb, `APP_KEY` (ojo: cambiarla invalida lo cifrado con ella, también los códigos para entrar).
 - Segundo paso en GitHub, Render, Vercel, Aiven, Cloudinary, OpenAI, Alegra, el correo y la cuenta de Google.
 - Salida de un trabajador: desactivar el mismo día (ya cierra sus sesiones) y revisar perfiles alternos.
 - Qué hacer si pasa algo (una hoja): a quién llamar, cómo cerrar todas las sesiones, qué claves cambiar, qué respaldo usar.
@@ -428,11 +428,10 @@ estar en producción:
 
 ### 7.6 Lo que decide el dueño
 
-1. S7: ¿segundo paso obligatorio para supervisores, o solo para super admin y quien maneja plata?
-2. ¿Puede el vendedor marcar "listo" una pieza del taller?
-3. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
+1. ¿Puede el vendedor marcar "listo" una pieza del taller?
+2. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
    adelanto, y subir el valor de un sueldo que también es el suyo: ¿lo hace otra persona, o basta un aviso?
-4. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
+3. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
    ¿hay algún caso real (ej. un independiente que recibe en otra tienda) que haya que dejar pasar?
 
 ### 7.7 Lo que se revisó y está bien

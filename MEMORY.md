@@ -2194,8 +2194,18 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   anota pagos en la caja de la orden, la compartida o la de donde trabaja hoy (antes la pantalla ofrecía todas).
   **Entrada y sesiones (S6 y S7) hechas el mismo día, subidas a `develop`**, no a `main`, trae **migración** `2026_12_31_000002_sesion_en_push_subscriptions`
   (solo agrega la columna); cómo quedó en `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): 5 fallos y esperas de
-  1, 5, 15 y 30 minutos; la sesión se cierra a los 14 días sin uso, 7 para supervisores y quien maneja plata; el segundo paso
-  no se hizo (espera decisión). Al subir, a quien lleve más de esos días sin entrar se le pide la contraseña.
+  1, 5, 15 y 30 minutos; la sesión se cierra a los 14 días sin uso, 7 para supervisores y quien maneja plata. Al subir,
+  a quien lleve más de esos días sin entrar se le pide la contraseña.
+  **Código para entrar (segundo paso, S7) hecho el mismo día, subido a `develop`**, no a `main`, trae **migración**
+  `2026_12_31_000003_segundo_paso_al_entrar` (agrega 5 columnas a `usuarios` y crea `aparatos_confiables`); cómo quedó en
+  `docs/PROYECTO.md` §7. Decidido por el dueño: obligatorio para super admin, supervisores y quien tenga Nómina, Finanzas,
+  Facturación o pague bonificaciones; con una app de códigos y códigos de respaldo; se vuelve a pedir cada 30 días en un
+  aparato de confianza; 7 días de plazo y después no siguen sin activarlo. Por defecto mío (**falta confirmar**): con Google
+  también se pide; los demás lo pueden activar si quieren; a quien se lo quitan por perder el celular no se le da otro plazo;
+  una cuenta sin código ya no abre sola la de un supervisor que sí lo tiene. **Subir backend y front juntos**: con la app vieja,
+  a quien ya lo activó le sale "Recarga la página". No probado con un celular real ni con Google Authenticator (los códigos
+  sí cuadran con los de la norma RFC 6238). Trampa: una hoja que depende de la sesión se cierra sola cuando `fetchMe` la
+  refresca al volver a la app (se perdían los códigos de respaldo a la vista): lo que se está usando se deja fijo.
   **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
   probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
   normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).

@@ -2504,6 +2504,26 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
     ese aparato (`push_subscriptions.sesion_id`).
   - *Perfiles alternos*: al abrir la app, la principal mantiene al día la sesión de quien autorizó; la de quien no, vencida,
     sale del aparato y se le pide la contraseña.
+- **Código para entrar** (segundo paso; auditoría S7, 2026-12-26). Reglas en `App\Services\SegundoPaso`, test `SegundoPasoTest`.
+  - *Qué es:* además de la contraseña (o de Google), 6 números de una app como Google Authenticator (`CodigoDeApp`, TOTP
+    estándar, sin librería ni servicio externo; el QR se dibuja en el aparato). **Obligatorio** para las mismas cuentas de
+    `SesionesAbiertas::esDelicada`: super admin, supervisores, Nómina, Finanzas, facturación y "También las paga". A los
+    demás se les ofrece en Configuración → Seguridad.
+  - *Plazo:* 7 días desde la primera vez que el servidor ve a la persona cuando ya le toca (`usuarios.dos_pasos_plazo`); la
+    app lo recuerda una vez al día con "Después". Vencido, el middleware `segundo.paso` contesta 403 `falta_segundo_paso` a
+    todo menos activarlo, ver quién es, sus sesiones y salir, y la app muestra solo eso (`PlazoSegundoPaso.vue`).
+  - *Entrar:* si toca, `/auth/login` y `/auth/google` contestan 409 con un `reto` cifrado (10 minutos, se cae al cambiar la
+    contraseña) y sin sesión; `POST /auth/segundo-paso` recibe el código. Cada código sirve una vez, y tiene el freno de 5
+    fallos con su aviso.
+  - *Confiar en este aparato:* 30 días sin pedir el código ahí (la contraseña, siempre). Tabla `aparatos_confiables`, que
+    guarda solo la huella; cabecera `X-Confianza`. Se olvida al cambiar la contraseña o el correo, o con "Pedirlo en todos".
+  - *Perdió el celular:* 8 códigos de respaldo de un solo uso (se ven una vez; entrar con uno avisa). Sin ellos, quien le
+    puede cambiar la contraseña se lo quita en Trabajadores → ficha: se le cierran las sesiones y al entrar lo activa de
+    nuevo, sin plazo. Al único super admin, en el Shell de Render: `php artisan usuarios:quitar-segundo-paso correo`.
+  - *Perfiles alternos:* una cuenta sin código no abre sola la de quien sí lo tiene: queda "por activar" y se entra con código.
+  - Activarlo pide la contraseña (salvo recién entrado, 15 minutos) y cambiar de celular pide un código del de ahora. El
+    secreto va cifrado con `APP_KEY`: **cambiarla obliga a todos a activarlo otra vez** (antes hay que quitárselo a cada uno).
+  - `SEGUNDO_PASO=false` en Render lo apaga entero, por si un día nadie puede entrar.
 - **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
   - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
     cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál

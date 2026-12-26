@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
 
 const router = useRouter()
 const auth   = useAuthStore()
@@ -17,6 +18,21 @@ const sesionCerrada = ref(sessionStorage.getItem('sesionCerrada') === '1')
 sessionStorage.removeItem('sesionCerrada')
 sessionStorage.removeItem('saliendo')
 
+// La cuenta pide además el código de la app: { reto, dias }.
+const pideCodigo = ref(null)
+function noEntro(e, siNo) {
+  if (e.response?.data?.segundo_paso) pideCodigo.value = e.response.data
+  else error.value = e.response?.data?.message ?? siNo
+}
+async function conCodigo(datos) {
+  await auth.loginConCodigo(datos)
+  router.push({ name: 'dashboard' })
+}
+function volver() {
+  pideCodigo.value = null
+  password.value = ''
+}
+
 async function submit() {
   error.value   = ''
   loading.value = true
@@ -24,7 +40,7 @@ async function submit() {
     await auth.login(email.value, password.value)
     router.push({ name: 'dashboard' })
   } catch (e) {
-    error.value = e.response?.data?.message ?? 'Credenciales incorrectas'
+    noEntro(e, 'Credenciales incorrectas')
   } finally {
     loading.value = false
   }
@@ -68,7 +84,7 @@ async function entrarConGoogle(respuesta) {
   } catch (e) {
     // El servidor dice exactamente qué pasó —correo sin cuenta, cuenta
     // inactiva—, y eso es más útil que un "no se pudo" genérico.
-    error.value = e.response?.data?.message ?? 'No se pudo entrar con Google.'
+    noEntro(e, 'No se pudo entrar con Google.')
   } finally {
     loading.value = false
   }
@@ -110,7 +126,12 @@ onMounted(async () => {
         Pasa cuando llevas varios días sin entrar, si cambió tu contraseña o si se cerró desde otro aparato. Vuelve a entrar.
       </p>
 
-      <form @submit.prevent="submit" class="bg-white rounded-2xl shadow p-6 space-y-4">
+      <div v-if="pideCodigo" class="bg-white rounded-2xl shadow p-6">
+        <PedirCodigo :key="pideCodigo.reto" :reto="pideCodigo.reto" :dias="pideCodigo.dias" :al-enviar="conCodigo" @volver="volver" />
+      </div>
+
+      <!-- v-show: el botón de Google ya está dibujado adentro. -->
+      <form v-show="!pideCodigo" @submit.prevent="submit" class="bg-white rounded-2xl shadow p-6 space-y-4">
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Correo</label>
           <input

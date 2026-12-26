@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
+use App\Services\NotificacionService;
+use App\Services\SegundoPaso;
 use App\Support\FrenoDeEntrada;
 use App\Support\PaseDeAparato;
 use App\Support\SesionesAbiertas;
@@ -16,6 +18,9 @@ use App\Models\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    /** En el nombre de la sesión que abrió otra cuenta (perfiles alternos). */
+    public const ABIERTA_DESDE = ' · desde la cuenta de ';
+
     /**
      * Quién puede entrar, se entre como se entre.
      *
@@ -84,7 +89,68 @@ class AuthController extends Controller
         }
         FrenoDeEntrada::soltar($llave);
 
+        return $this->entrar($usuario, $request);
+    }
+
+    /** Contraseña o Google correctos: la sesión, o el pedido del código si le toca. */
+    private function entrar(Usuario $usuario, Request $request)
+    {
+        if (SegundoPaso::loPide($usuario, $request)) {
+            // 409 y no 200: una app vieja abierta tomaría esto por una sesión.
+            return response()->json([
+                'message'      => 'Tu cuenta pide además un código. Recarga la página para poder escribirlo.',
+                'segundo_paso' => true,
+                'reto'         => SegundoPaso::reto($usuario),
+                'dias'         => SegundoPaso::DIAS_DE_CONFIANZA,
+            ], 409);
+        }
+
         return response()->json($this->sesionIniciada($usuario));
+    }
+
+    /**
+     * POST /api/auth/segundo-paso — el código de la app (o uno de respaldo).
+     * `reto` es lo que contestó la entrada al acertar la contraseña.
+     */
+    public function segundoPaso(Request $request)
+    {
+        $data = $request->validate([
+            'reto' => 'required|string|max:2000', 'codigo' => 'required|string|max:20', 'confiar' => 'boolean',
+        ]);
+
+        $de      = SegundoPaso::deQuien($data['reto']);
+        $usuario = $de ? $this->quienesPuedenEntrar()->find($de['id']) : null;
+        // Si mientras tanto le cambiaron la contraseña, la de antes ya no vale.
+        if (! $usuario || ! SegundoPaso::activo($usuario) || ! hash_equals(SegundoPaso::huellaDeClave($usuario), $de['huella'])) {
+            return response()->json(['message' => 'Se pasó el tiempo. Vuelve a escribir tu correo y contraseña.', 'reto_vencido' => true], 422);
+        }
+
+        // El mismo freno de la contraseña, con cupo propio para el aparato conocido.
+        $pase  = PaseDeAparato::deLaPeticion($request);
+        $llave = 'codigo:' . ($pase && PaseDeAparato::dueno($pase) === (int) $usuario->id ? "pase:{$pase}" : $usuario->id);
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con el código.');
+        }
+        $cual = SegundoPaso::revisar($usuario, $data['codigo']);
+        if (! $cual) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) AvisarIntentosDeEntrada::dispatch($usuario->id, true);
+
+            return response()->json([
+                'message' => 'Ese código no es o ya se usó. Escribe el que muestra la app en este momento.' . FrenoDeEntrada::loQueSigue($freno['fallos']),
+            ], 422);
+        }
+        FrenoDeEntrada::soltar($llave);
+
+        if ($cual === 'respaldo') {
+            $quedan = SegundoPaso::quedan($usuario);
+            NotificacionService::crear('cuenta_cambiada', 'Entraron con un código de respaldo',
+                'Entraron a tu cuenta con uno de tus códigos de respaldo' . ($quedan ? "; te quedan {$quedan}" : ' y era el último: saca otros en Configuración → Seguridad')
+                    . '. Si no fuiste tú, cambia la contraseña ya.', [], $usuario->id, true);
+        }
+
+        return response()->json($this->sesionIniciada($usuario)
+            + ['email' => $usuario->email, 'confianza' => ($data['confiar'] ?? false) ? SegundoPaso::confiar($usuario) : null]);
     }
 
     /** Cambia cuando cambia la contraseña: con una nueva, el freno empieza de cero. */
@@ -149,7 +215,9 @@ class AuthController extends Controller
             $usuario->update(['google_id' => $datos['sub']]);
         }
 
-        return response()->json($this->sesionIniciada($usuario));
+        // Con Google también: la app de códigos es aparte de cómo cuida cada
+        // quien su cuenta de Google.
+        return $this->entrar($usuario, $request);
     }
 
     /**
@@ -196,7 +264,7 @@ class AuthController extends Controller
     private function sesionIniciada(Usuario $usuario, ?string $desde = null): array
     {
         $aparato = SesionesAbiertas::nombreDelAparato(request()->userAgent())
-            . ($desde ? " · desde la cuenta de {$desde}" : '');
+            . ($desde ? self::ABIERTA_DESDE . $desde : '');
 
         return array_merge(
             [
@@ -248,6 +316,8 @@ class AuthController extends Controller
             // la marca en la ficha). El servidor lo vuelve a mirar siempre.
             'es_super_admin'     => (bool) ($usuario->es_super_admin ?? false),
             'hay_super_admin'    => \App\Support\RangoDeUsuarios::activo(),
+            // Código además de la contraseña: si le toca, si lo tiene y cuánto le queda.
+            'segundo_paso'       => SegundoPaso::estado($usuario),
             // Permisos especiales (fase 6).
             'asigna_fechas'      => $usuario->tienePermiso('asigna_fechas'),
             'edita_catalogo'     => $usuario->tienePermiso('edita_catalogo'),
@@ -497,11 +567,12 @@ class AuthController extends Controller
 
         $yo = $request->user()->load('perfilesAlternos:id,nombre,email');
 
-        [$vencidas, $porAbrir] = $this->revisarAbiertas($yo, $data['abiertas'] ?? []);
+        $conCodigo = $this->pidenSuCodigo($yo);
+        [$vencidas, $porAbrir] = $this->revisarAbiertas($yo, $data['abiertas'] ?? [], $conCodigo);
         $tengo = array_diff($tengo, $porAbrir);
 
         $faltan = $yo->perfilesAlternos
-            ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true))
+            ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true) && ! in_array((int) $a->id, $conCodigo, true))
             ->pluck('id');
 
         $sesiones = $faltan->isEmpty() ? collect() : $this->quienesPuedenEntrar()
@@ -520,11 +591,26 @@ class AuthController extends Controller
     }
 
     /**
+     * Los perfiles que entran con código y no se abren solos desde esta cuenta:
+     * si ella no lo tiene, su contraseña sola terminaría abriendo la del
+     * supervisor. Se les pide entrar (la app los deja en "por activar").
+     *
+     * @return int[]
+     */
+    private function pidenSuCodigo(Usuario $yo): array
+    {
+        if (! SegundoPaso::prendido() || SegundoPaso::activo($yo) || $yo->perfilesAlternos->isEmpty()) return [];
+
+        return Usuario::whereIn('id', $yo->perfilesAlternos->pluck('id'))->whereNotNull('dos_pasos_desde')
+            ->pluck('id')->map(fn ($v) => (int) $v)->all();
+    }
+
+    /**
      * Las sesiones de los demás perfiles que el aparato dice tener.
      *
      * @return array{0: int[], 1: int[]} [vencidas que piden contraseña, vencidas que se abren solas]
      */
-    private function revisarAbiertas(Usuario $yo, array $abiertas): array
+    private function revisarAbiertas(Usuario $yo, array $abiertas, array $conCodigo = []): array
     {
         if (! $abiertas) return [[], []];
 
@@ -542,7 +628,7 @@ class AuthController extends Controller
 
             if ($sirve) {
                 if ($autorizado && ($s->last_used_at === null || $s->last_used_at->lt(now()->subHours(12)))) $alDia[] = $s->id;
-            } elseif ($autorizado) {
+            } elseif ($autorizado && ! in_array($id, $conCodigo, true)) {
                 $porAbrir[] = $id;
             } else {
                 $vencidas[] = $id;

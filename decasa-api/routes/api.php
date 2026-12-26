@@ -77,6 +77,8 @@ use Illuminate\Support\Facades\Route;
 // ── Auth (público) ────────────────────────────────────────────────────────────
 Route::post('/auth/login',  [AuthController::class, 'login'])->middleware('throttle:entrar');
 Route::post('/auth/google', [AuthController::class, 'loginGoogle'])->middleware('throttle:entrar');
+// El código de la app, después de acertar la contraseña o entrar con Google.
+Route::post('/auth/segundo-paso', [AuthController::class, 'segundoPaso'])->middleware('throttle:entrar');
 
 // ── Agentes de WhatsApp e Instagram (sin usuario, con token: TokenDelAgente) ──
 // Ver docs/contrato-agentes.md.
@@ -121,7 +123,7 @@ Route::get('/push/vapid-key', [PushSubscriptionController::class, 'vapidKey']);
 Route::post('/errores-front', [\App\Http\Controllers\ErrorFrontController::class, 'store'])->middleware('throttle:60,1');
 
 // ── Rutas protegidas ─────────────────────────────────────────────────────────
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
 
     Route::post('/auth/logout',    [AuthController::class, 'logout']);
 
@@ -140,6 +142,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/perfiles-alternos/confirmar', [AuthController::class, 'confirmarPerfilAlterno']);
     Route::post('/auth/perfiles-alternos/sesiones',  [AuthController::class, 'sesionesDePerfilesAlternos']);
     Route::patch('/auth/mi-cuenta',  [AuthController::class, 'actualizarCuenta']);
+    // Código para entrar (Configuración → Seguridad). Ver App\Services\SegundoPaso.
+    Route::get('/auth/dos-pasos',            [\App\Http\Controllers\SegundoPasoController::class, 'index']);
+    Route::post('/auth/dos-pasos/preparar',  [\App\Http\Controllers\SegundoPasoController::class, 'preparar']);
+    Route::post('/auth/dos-pasos/activar',   [\App\Http\Controllers\SegundoPasoController::class, 'activar'])->middleware('throttle:20,1');
+    Route::post('/auth/dos-pasos/respaldos', [\App\Http\Controllers\SegundoPasoController::class, 'respaldos']);
+    Route::delete('/auth/dos-pasos/aparatos', [\App\Http\Controllers\SegundoPasoController::class, 'olvidarAparatos']);
+    Route::delete('/auth/dos-pasos',         [\App\Http\Controllers\SegundoPasoController::class, 'quitarMio']);
     // Mis sesiones: cada quien ve y cierra las suyas.
     Route::get('/auth/sesiones',         [\App\Http\Controllers\SesionesController::class, 'index']);
     Route::delete('/auth/sesiones',      [\App\Http\Controllers\SesionesController::class, 'cerrarLasDemas']);
@@ -883,6 +892,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/usuarios/{id}',                 [UsuarioController::class, 'update']);
         Route::patch('/usuarios/{id}/toggle-activo', [UsuarioController::class, 'toggleActivo']);
         Route::post('/usuarios/{id}/reset-password', [UsuarioController::class, 'resetPassword']);
+        Route::delete('/usuarios/{id}/dos-pasos', [\App\Http\Controllers\SegundoPasoController::class, 'quitarA'])->whereNumber('id');
         // Qué grupos de avisos le llegan (ver App\Support\TiposNotificacion)
         Route::get('/usuarios/{id}/notificaciones',  [\App\Http\Controllers\NotificacionesUsuarioController::class, 'show'])->whereNumber('id');
         Route::put('/usuarios/{id}/notificaciones',  [\App\Http\Controllers\NotificacionesUsuarioController::class, 'update'])->whereNumber('id');

@@ -29,5 +29,28 @@ export function guardarPase(correo, pase, { siFalta = false } = {}) {
 export function cabecerasDeEntrada(correo) {
   const pases = leer()
   const pase = pases[limpio(correo)] ?? Object.values(pases).at(-1)
-  return pase ? { 'X-Aparato': pase } : {}
+  const confianzas = Object.values(leerConfianzas()).join(',')
+  return { ...(pase ? { 'X-Aparato': pase } : {}), ...(confianzas ? { 'X-Confianza': confianzas } : {}) }
+}
+
+/**
+ * "Confiar en este aparato": la seña de cada cuenta que lo marcó. Con ella no
+ * se pide el código aquí durante 30 días (la contraseña, siempre). Se queda al
+ * cerrar sesión; el servidor la olvida al cambiar la contraseña.
+ */
+const CONFIANZA = 'confianzaAparato'
+
+function leerConfianzas() {
+  try { return JSON.parse(localStorage.getItem(CONFIANZA) ?? '{}') || {} } catch { return {} }
+}
+
+export function guardarConfianza(usuarioId, sena) {
+  if (!usuarioId || !sena) return
+  const todas = leerConfianzas()
+  delete todas[usuarioId]
+  // Las llaves son números y se ordenan solas: sobran las que no quepan.
+  const demas = Object.entries(todas).slice(-(MAXIMO - 1))
+  try {
+    localStorage.setItem(CONFIANZA, JSON.stringify({ ...Object.fromEntries(demas), [usuarioId]: sena }))
+  } catch { /* sin almacenamiento: se vuelve a pedir el código */ }
 }

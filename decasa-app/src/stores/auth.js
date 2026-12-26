@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import api from '@/api'
-import { guardarPase } from '@/utils/paseAparato'
+import { guardarPase, guardarConfianza } from '@/utils/paseAparato'
+import { entrarConCodigo as apiEntrarConCodigo } from '@/api/segundoPaso'
 import { login as apiLogin, loginGoogle as apiLoginGoogle, logout as apiLogout } from '@/api/auth'
 
 // 'perfilesAlt' guarda las sesiones de los otros perfiles para que no se
@@ -300,6 +301,17 @@ export const useAuthStore = defineStore('auth', () => {
     _abrirSesion(await apiLoginGoogle(credential))
   }
 
+  /**
+   * Con el código de la app. Si la cuenta lo pide, `login` y `loginConGoogle`
+   * fallan con un 409 que trae `reto` (ver PedirCodigo.vue).
+   */
+  async function loginConCodigo({ reto, codigo, confiar }) {
+    const res = await apiEntrarConCodigo(reto, codigo, confiar)
+    guardarPase(res.data.email, res.data.pase)
+    guardarConfianza(res.data.id, res.data.confianza)
+    _abrirSesion(res)
+  }
+
   function _abrirSesion({ data }) {
     const u = _buildUsuario(data)
 
@@ -563,6 +575,16 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error(`Máximo ${MAX_PERFILES} perfiles en un mismo equipo.`)
     }
     const { data } = await apiLogin(email, password)
+    return _agregarPerfil(data, email)
+  }
+
+  async function perfilConCodigo({ reto, codigo, confiar }) {
+    const { data } = await apiEntrarConCodigo(reto, codigo, confiar)
+    guardarConfianza(data.id, data.confianza)
+    return _agregarPerfil(data, data.email)
+  }
+
+  async function _agregarPerfil(data, email) {
     guardarPase(email, data.pase)
     if (_perfiles.value.some(p => p?.usuario?.id === data.id)) {
       throw new Error('Este usuario ya está entre los perfiles.')
@@ -639,7 +661,7 @@ export const useAuthStore = defineStore('auth', () => {
     puedeNuevaOrden, puedeOrdenes, puedeClientes, puedeCotizaciones, puedeCaja,
     puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeEditarPrefabricados, puedeInventario, puedeCrearProductos, puedeEditarReserva, puedeTrasladar,
     tienePerfilAlternativo, puedeAgregarPerfil, perfiles, perfilesRecordados, perfilesPorActivar, perfilAlternativo, perfilActivoIdx,
-    login, loginConGoogle, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
+    login, loginConGoogle, loginConCodigo, perfilConCodigo, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
     loginPerfilAlternativo, cambiarPerfil, eliminarPerfilAlternativo, sincronizarPerfiles,
   }
 })

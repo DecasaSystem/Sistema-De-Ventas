@@ -138,7 +138,7 @@ class Usuario extends Authenticatable
         'created_at',
     ];
 
-    protected $hidden = ['password'];
+    protected $hidden = ['password', 'dos_pasos_secreto', 'dos_pasos_codigos', 'dos_pasos_ultimo', 'dos_pasos_plazo'];
 
     protected function casts(): array
     {
@@ -241,6 +241,8 @@ class Usuario extends Authenticatable
     {
         $sesion = $menosEsta instanceof \Laravel\Sanctum\PersonalAccessToken ? $menosEsta->getKey() : null;
         \App\Support\SesionesAbiertas::cerrarTodas($this, $sesion);
+        // Y los aparatos en los que confiaba: que vuelvan a pedir el código.
+        \App\Services\SegundoPaso::olvidarAparatos($this);
 
         if (\App\Support\Esquema::tabla('perfiles_alternos')
             && \App\Support\Esquema::columna('perfiles_alternos', 'autorizado_at')) {

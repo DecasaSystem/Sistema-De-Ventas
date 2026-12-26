@@ -11,8 +11,10 @@ import {
   KeyIcon,
   PencilIcon,
   BanknotesIcon,
+  DevicePhoneMobileIcon,
 } from '@heroicons/vue/24/outline'
 import { getUsuario, toggleActivo, resetPassword, updateUsuario } from '@/api/usuarios'
+import { quitarSegundoPasoA } from '@/api/segundoPaso'
 import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
 import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosDelRol, modulosParaGuardar } from '@/utils/modulosDeVenta'
 import { useAuthStore } from '@/stores/auth'
@@ -23,6 +25,7 @@ import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import NotificacionesTrabajador from '@/components/usuarios/NotificacionesTrabajador.vue'
 import ReemplazosTrabajador from '@/components/usuarios/ReemplazosTrabajador.vue'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route = useRoute()
 const toast = useToast()
@@ -157,6 +160,19 @@ async function doResetPassword() {
     actionError.value = e.response?.data?.message ?? 'Error al resetear la contraseña.'
   } finally {
     actionLoading.value = false
+  }
+}
+
+async function quitarCodigo() {
+  const u = usuario.value
+  const despues = u.dos_pasos_obligatorio ? ' Al entrar tendrá que activarlo de nuevo.' : ''
+  if (!await confirmar(`¿Quitarle el código para entrar a ${u.nombre}? Es para cuando perdió el celular y los códigos de respaldo: confirma primero que sí es esa persona quien lo pide. Se cierran sus sesiones.${despues}`, { boton: 'Quitar código', tono: 'peligro' })) return
+  try {
+    const { data } = await quitarSegundoPasoA(u.id)
+    u.dos_pasos = false
+    toast.success(data.message)
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo quitar. Intenta de nuevo.')
   }
 }
 
@@ -489,6 +505,13 @@ onMounted(async () => {
             <p class="font-medium text-gray-800">{{ usuario.tienda_default.nombre }}</p>
           </div>
         </div>
+        <div v-if="usuario.dos_pasos || usuario.dos_pasos_obligatorio" class="flex items-center gap-3">
+          <DevicePhoneMobileIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <div>
+            <p class="text-xs text-gray-400">Código para entrar</p>
+            <p class="font-medium" :class="usuario.dos_pasos ? 'text-gray-800' : 'text-amber-700'">{{ usuario.dos_pasos ? 'Activado' : 'Le toca y no lo ha activado' }}</p>
+          </div>
+        </div>
         <div class="flex items-center gap-3">
           <CalendarIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
           <div>
@@ -533,6 +556,16 @@ onMounted(async () => {
         >
           <KeyIcon class="w-5 h-5" />
           Resetear contraseña
+        </button>
+
+        <!-- Perdió el celular de los códigos -->
+        <button
+          v-if="usuario.dos_pasos && usuario.id !== authStore.usuario?.id" type="button"
+          @click="quitarCodigo"
+          class="w-full bg-amber-50 text-amber-700 rounded-xl py-3 text-sm font-semibold hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+        >
+          <DevicePhoneMobileIcon class="w-5 h-5" />
+          Quitarle el código para entrar
         </button>
 
         <!-- Desactivar: de último, que no se toque por error -->

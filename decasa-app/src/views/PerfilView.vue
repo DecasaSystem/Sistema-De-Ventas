@@ -25,6 +25,8 @@ import api from '@/api'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
 import MisSesiones from '@/components/usuarios/MisSesiones.vue'
+import MiSegundoPaso from '@/components/segundoPaso/MiSegundoPaso.vue'
+import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
 import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 import { registrarPush } from '@/composables/usePushNotifications'
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/solid'
@@ -217,6 +219,13 @@ const altPassword     = ref('')
 const altGuardando    = ref(false)
 const altErr          = ref('')
 const altMostrarPass  = ref(false)
+const altPideCodigo   = ref(null) // esa cuenta entra además con código: { reto, dias }
+
+async function perfilConCodigo(datos) {
+  await auth.perfilConCodigo(datos)
+  altPideCodigo.value = null
+  mostrarFormAlt.value = false
+}
 
 // Colores del avatar por puesto en la lista, para distinguirlos de un vistazo.
 const AVATAR_COLORS = ['bg-blue-500', 'bg-purple-500', 'bg-emerald-500', 'bg-amber-500']
@@ -232,6 +241,7 @@ function abrirFormAlt(recordado = null) {
 
 function cancelarAlt() {
   mostrarFormAlt.value = false
+  altPideCodigo.value = null
   altErr.value = ''
 }
 
@@ -246,7 +256,10 @@ async function activarPerfilAlternativo() {
     await auth.loginPerfilAlternativo(altEmail.value, altPassword.value)
     mostrarFormAlt.value = false
   } catch (e) {
-    if (e.message?.includes('ya está entre') || e.message?.includes('Máximo')) {
+    if (e.response?.data?.segundo_paso) {
+      altPideCodigo.value = e.response.data
+      altPassword.value = ''
+    } else if (e.message?.includes('ya está entre') || e.message?.includes('Máximo')) {
       altErr.value = e.message
     } else {
       const serverMsg = e.response?.data?.errors?.email?.[0] ?? e.response?.data?.message ?? null
@@ -546,6 +559,8 @@ function rolLabel(usuario) {
                 {{ auth.tienePerfilAlternativo ? 'Agregar otro perfil' : 'Activar perfil alternativo' }}
               </button>
 
+              <PedirCodigo v-else-if="altPideCodigo" :reto="altPideCodigo.reto" :dias="altPideCodigo.dias" :al-enviar="perfilConCodigo" @volver="altPideCodigo = null" />
+
               <div v-else class="space-y-3">
                 <p class="text-xs text-gray-700 font-medium">Ingresa el correo y contraseña de la otra persona:</p>
                 <p class="text-xs text-gray-500">Debe ser un usuario que ya tenga cuenta en SODEGE (creado en el módulo Usuarios).</p>
@@ -582,6 +597,7 @@ function rolLabel(usuario) {
 
         <!-- Seguridad -->
         <template v-else-if="abierta.clave === 'seguridad'">
+          <MiSegundoPaso :key="`codigo-${vueltaSesiones}`" />
           <MisSesiones :key="vueltaSesiones" />
           <div class="bg-white rounded-xl shadow-sm p-4 space-y-4">
             <div>

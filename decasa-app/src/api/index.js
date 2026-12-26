@@ -70,6 +70,10 @@ api.interceptors.response.use(
       // 'perfilAlt' se mantiene para restaurar el doble perfil en el próximo login
       window.location.href = '/login'
     }
+    // Se le acabó el plazo del código para entrar: la app muestra cómo activarlo.
+    if (err.response?.status === 403 && err.response.data?.falta_segundo_paso) {
+      window.dispatchEvent(new Event('falta-segundo-paso'))
+    }
     // Un día que el negocio no abre (CalendarioNegocio en el servidor: domingo,
     // festivo, día especial): se pregunta aquí, una sola vez para toda la app
     // (citas, visitas, rutas), y si dice que sí se vuelve a mandar igual.

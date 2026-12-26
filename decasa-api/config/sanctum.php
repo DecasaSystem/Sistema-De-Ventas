@@ -80,6 +80,10 @@ return [
     'dias_sin_uso' => (int) env('SESION_DIAS_SIN_USO', 14),
     'dias_sin_uso_delicada' => (int) env('SESION_DIAS_SIN_USO_DELICADA', 7),
 
+    // El código de una app además de la contraseña (App\Services\SegundoPaso).
+    // SEGUNDO_PASO=false lo apaga entero: la salida si un día nadie puede entrar.
+    'segundo_paso' => (bool) env('SEGUNDO_PASO', true),
+
     'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
 
     /*

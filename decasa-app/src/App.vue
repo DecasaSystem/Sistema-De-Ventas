@@ -20,6 +20,7 @@ import ScrollToTop from '@/components/common/ScrollToTop.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import VisorFoto from '@/components/common/VisorFoto.vue'
 import HojaConfirmar from '@/components/common/HojaConfirmar.vue'
+import PlazoSegundoPaso from '@/components/segundoPaso/PlazoSegundoPaso.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { despuesDeLaPantalla } from '@/utils/despuesDeLaPantalla'
@@ -108,7 +109,10 @@ const { conectar: conectarSurtidos } = useSurtidosSocket()
 // El catálogo público es una página para el cliente: no lleva el menú del
 // programa aunque quien la abra tenga sesión iniciada.
 const SIN_MENU = ['login', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
-const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(route.name))
+// Se le acabó el plazo para activar el código para entrar: el servidor no le
+// contesta nada, así que no se monta ninguna pantalla (PlazoSegundoPaso).
+const frenada       = computed(() => auth.isAuthenticated && !!auth.usuario?.segundo_paso?.vencido)
+const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(route.name) && !frenada.value)
 // Las páginas que se le mandan al cliente (catálogos, firma). Ahí no se ofrece
 // instalar el programa: el cliente quedaba con un ícono "SODEGE" que abre el
 // inicio de sesión. En el login sí, para que el personal lo instale.
@@ -1086,7 +1090,7 @@ function formatFecha(iso) {
       <AvisoReemplazo v-if="showNav" />
       <RouterView v-slot="{ Component, route }">
         <Transition name="page">
-          <component :is="Component" :key="route.fullPath" />
+          <component :is="Component" v-if="!frenada || SIN_MENU.includes(route.name)" :key="route.fullPath" />
         </Transition>
       </RouterView>
     </main>
@@ -1338,6 +1342,9 @@ function formatFecha(iso) {
     <!-- Confirmar con una hoja propia, no con el confirm() del navegador (useConfirmar) -->
     <HojaConfirmar />
 
+    <!-- Código para entrar: recordarlo durante el plazo, exigirlo al vencerse -->
+    <PlazoSegundoPaso v-if="auth.isAuthenticated && !SIN_MENU.includes(route.name)" @salir="doLogout" />
+
     <!-- Burbuja con los mensajes de órdenes por contestar. No depende del rol:
          le sale a quien le escribieron. -->
     <BurbujaMensajes v-if="showNav" />
@@ -1345,7 +1352,7 @@ function formatFecha(iso) {
     <!-- Agente de IA — solo supervisor, vendedor y ebanista -->
     <!-- Tampoco en las páginas para el cliente (catálogos): aunque quien las
          abra tenga sesión, lo que se ve ahí es lo que verá el cliente. -->
-    <AgentChat v-if="auth.isAuthenticated && !SIN_MENU.includes(route.name) && (auth.isSupervisor || auth.usuario?.rol === 'vendedor')" />
+    <AgentChat v-if="auth.isAuthenticated && !frenada && !SIN_MENU.includes(route.name) && (auth.isSupervisor || auth.usuario?.rol === 'vendedor')" />
   </div>
 </template>
 

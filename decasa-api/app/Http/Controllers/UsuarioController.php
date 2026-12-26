@@ -27,6 +27,9 @@ class UsuarioController extends Controller
             // Trabajador de fábrica: sin login, sin tienda, sin permisos. Su
             // rol hace de oficio (Lijador, Laquero...) y aparece en Nómina.
             'no_usa_programa'     => (bool) $u->no_usa_programa,
+            // Entra con contraseña y código de una app (App\Services\SegundoPaso).
+            'dos_pasos'           => \App\Services\SegundoPaso::activo($u),
+            'dos_pasos_obligatorio' => ! $u->no_usa_programa && \App\Services\SegundoPaso::obligatorio($u),
             'apto_comisiones'     => (bool) $u->apto_comisiones,
             'apto_compartir_ventas' => (bool) ($u->apto_compartir_ventas ?? false),
             'apto_produccion'     => (bool) $u->apto_produccion,
