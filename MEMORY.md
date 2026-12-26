@@ -2220,6 +2220,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   15 minutos; "roles" incluye los permisos y la contraseña de otro, crear cuentas y quitarle a otro el código para entrar;
   "pagar nómina" incluye prestaciones, vacaciones, liquidaciones, adelantos y préstamos; pagar Bonificaciones y Finanzas
   **no** la piden. Quien entra siempre con Google necesita saber su contraseña del programa. Subir backend y front juntos.
+  **Invitar con el correo real, hecho el mismo día, subido a `develop`**, no a `main`, trae **migración** `2026_12_31_000004_invitaciones_de_cuenta` (crea
+  `invitaciones_cuenta` y agrega `usuarios.correo_confirmado_at`); cómo quedó en `docs/PROYECTO.md` §7. Pedido del usuario: muchas
+  cuentas tienen correos inventados y quiere que cada uno entre con el suyo "sin borrar toda esa información". Por defecto mío
+  (**falta confirmar**): también se acepta creando contraseña, sin Google; el enlace vence a los 7 días; quien maneja plata crea
+  contraseña aunque entre con Google; invitar viene escogido al crear. **Google no estaba configurado en producción** ese día (ni la
+  variable de Render ni la de Vercel): sin eso, la invitación sirve con contraseña. No probado con un correo ni un Google reales.
   **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
   probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
   normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).

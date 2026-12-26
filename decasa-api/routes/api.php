@@ -79,6 +79,9 @@ Route::post('/auth/login',  [AuthController::class, 'login'])->middleware('throt
 Route::post('/auth/google', [AuthController::class, 'loginGoogle'])->middleware('throttle:entrar');
 // El código de la app, después de acertar la contraseña o entrar con Google.
 Route::post('/auth/segundo-paso', [AuthController::class, 'segundoPaso'])->middleware('throttle:entrar');
+// La invitación que le llegó por correo (App\Services\InvitarCuenta): la llave es el enlace.
+Route::get('/auth/invitaciones/{llave}',  [AuthController::class, 'verInvitacion'])->middleware('throttle:60,1');
+Route::post('/auth/invitaciones/{llave}', [AuthController::class, 'aceptarInvitacion'])->middleware('throttle:entrar');
 
 // ── Agentes de WhatsApp e Instagram (sin usuario, con token: TokenDelAgente) ──
 // Ver docs/contrato-agentes.md.
@@ -895,6 +898,9 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
         Route::put('/usuarios/{id}',                 [UsuarioController::class, 'update']);
         Route::patch('/usuarios/{id}/toggle-activo', [UsuarioController::class, 'toggleActivo']);
         Route::post('/usuarios/{id}/reset-password', [UsuarioController::class, 'resetPassword'])->middleware('clave');
+        // Que entre con su correo de verdad: cambia con qué entra, por eso pide la contraseña.
+        Route::post('/usuarios/{id}/invitacion',   [\App\Http\Controllers\InvitacionCuentaController::class, 'store'])->whereNumber('id')->middleware('clave');
+        Route::delete('/usuarios/{id}/invitacion', [\App\Http\Controllers\InvitacionCuentaController::class, 'destroy'])->whereNumber('id');
         Route::delete('/usuarios/{id}/dos-pasos', [\App\Http\Controllers\SegundoPasoController::class, 'quitarA'])->whereNumber('id')->middleware('clave');
         // Qué grupos de avisos le llegan (ver App\Support\TiposNotificacion)
         Route::get('/usuarios/{id}/notificaciones',  [\App\Http\Controllers\NotificacionesUsuarioController::class, 'show'])->whereNumber('id');

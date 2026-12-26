@@ -239,6 +239,11 @@ class Usuario extends Authenticatable
      */
     public function cortarAccesos(mixed $menosEsta = null, bool $correoNuevo = false): void
     {
+        // Una invitación pendiente también es una forma de entrar.
+        \App\Services\InvitarCuenta::anular($this);
+        if ($correoNuevo && $this->correo_confirmado_at && ! $this->wasChanged('correo_confirmado_at')) {
+            $this->forceFill(['correo_confirmado_at' => null])->save();
+        }
         $sesion = $menosEsta instanceof \Laravel\Sanctum\PersonalAccessToken ? $menosEsta->getKey() : null;
         \App\Support\SesionesAbiertas::cerrarTodas($this, $sesion);
         // Y los aparatos en los que confiaba: que vuelvan a pedir el código.
@@ -251,6 +256,12 @@ class Usuario extends Authenticatable
         if ($correoNuevo && \App\Support\Esquema::columna('usuarios', 'google_id')) {
             $this->forceFill(['google_id' => null])->save();
         }
+    }
+
+    /** La invitación que se le mandó y no ha aceptado (App\Services\InvitarCuenta). */
+    public function invitacionViva()
+    {
+        return $this->hasOne(InvitacionCuenta::class)->whereNull('aceptada_at')->latestOfMany();
     }
 
     public function tiendaDefault()

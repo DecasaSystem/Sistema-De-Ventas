@@ -21,6 +21,8 @@ const routes = [
   // Donde el cliente lee y firma el anexo de garantías (el enlace que le
   // llega por WhatsApp o correo). Sin sesión: la llave es el token.
   { path: '/firmar/:token', name: 'firmar-anexo', component: () => import('@/views/FirmarAnexoView.vue') },
+  // La invitación que le llega a un trabajador para entrar con su correo real.
+  { path: '/invitacion/:llave', name: 'invitacion', component: () => import('@/views/InvitacionView.vue') },
   { path: '/c', name: 'catalogos-portada', component: () => import('@/views/CatalogosPortadaView.vue') },
   { path: '/c/:slug', name: 'catalogo-visor', component: () => import('@/views/CatalogoVisorView.vue') },
   { path: '/',        name: 'dashboard',  component: () => import('@/views/DashboardView.vue'),  meta: { requiresAuth: true } },

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Rol;
 use App\Models\Tienda;
 use App\Models\Usuario;
+use App\Services\InvitarCuenta;
 use App\Services\NotificacionService;
 use App\Support\Esquema;
 use App\Support\ModulosDeVenta;
@@ -13,6 +14,7 @@ use App\Support\ClaveReciente;
 use App\Support\RangoDeUsuarios;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class UsuarioController extends Controller
@@ -30,6 +32,8 @@ class UsuarioController extends Controller
             'no_usa_programa'     => (bool) $u->no_usa_programa,
             // Entra con contraseña y código de una app (App\Services\SegundoPaso).
             'dos_pasos'           => \App\Services\SegundoPaso::activo($u),
+            // Si el correo es suyo de verdad, y la invitación que tiene pendiente.
+            ...InvitarCuenta::estado($u),
             'dos_pasos_obligatorio' => ! $u->no_usa_programa && \App\Services\SegundoPaso::obligatorio($u),
             'apto_comisiones'     => (bool) $u->apto_comisiones,
             'apto_compartir_ventas' => (bool) ($u->apto_compartir_ventas ?? false),
@@ -124,7 +128,7 @@ class UsuarioController extends Controller
     public function index(Request $request)
     {
         $query = $this->conDesempeno(
-            Usuario::with(['tiendaDefault:id,nombre,ciudad', 'rolAsignado'])
+            Usuario::with(['tiendaDefault:id,nombre,ciudad', 'rolAsignado', ...(InvitarCuenta::disponible() ? ['invitacionViva'] : [])])
         );
 
         if ($rol = $request->query('rol')) {
@@ -162,7 +166,9 @@ class UsuarioController extends Controller
             // inventarle un correo falso a cada persona de fábrica.
             'no_usa_programa'   => 'boolean',
             'email'             => 'required_if:no_usa_programa,false,0|nullable|email|unique:usuarios,email',
-            'password'          => 'required_if:no_usa_programa,false,0|nullable|string|min:8|confirmed',
+            // Invitado por correo, la contraseña la pone la persona (InvitarCuenta).
+            'invitar'           => 'boolean',
+            'password'          => [Rule::requiredIf(fn () => ! $request->boolean('no_usa_programa') && ! $request->boolean('invitar')), 'nullable', 'string', 'min:8', 'confirmed'],
             'cedula'            => 'nullable|string|max:20|unique:usuarios,cedula',
             'apto_comisiones'   => 'boolean',
             'apto_compartir_ventas' => 'boolean',
@@ -246,6 +252,8 @@ class UsuarioController extends Controller
         // Crear a alguien que entra es darle permisos: con una sesión ajena
         // abierta bastaba crearse una cuenta para no necesitar esa sesión.
         if (! $noUsaPrograma) ClaveReciente::exigir($request);
+        $invitar = ! $noUsaPrograma && $request->boolean('invitar') && InvitarCuenta::disponible();
+        abort_if(! $noUsaPrograma && ! $invitar && empty($data['password']), 422, 'La contraseña es obligatoria.');
 
         $usuario = Usuario::create([
             'nombre'              => $data['nombre'],
@@ -253,7 +261,8 @@ class UsuarioController extends Controller
             // El de fábrica queda sin credenciales: el login busca por correo,
             // así que sin correo no hay forma de que entre ni por accidente.
             'email'               => $noUsaPrograma ? null : $data['email'],
-            'password'            => $noUsaPrograma ? null : Hash::make($data['password']),
+            // Invitado: una que nadie conoce, hasta que acepte.
+            'password'            => $noUsaPrograma ? null : Hash::make($invitar ? Str::random(40) : $data['password']),
             'no_usa_programa'     => $noUsaPrograma,
             // Quien no usa el programa no hace ventas: no puede ser apto.
             'apto_comisiones'     => ! $noUsaPrograma && $request->boolean('apto_comisiones'),
@@ -285,7 +294,9 @@ class UsuarioController extends Controller
         RangoDeUsuarios::anotar($request->user(), $usuario,
             $this->diferencias(array_map(fn () => null, $this->permisosDe($usuario)), array_filter($this->permisosDe($usuario))));
 
-        return response()->json($this->comoJson($usuario->load(['rolAsignado'])), 201);
+        $aviso = $invitar ? $this->mandarInvitacion($request, $usuario) : null;
+
+        return response()->json($this->comoJson($usuario->load(['rolAsignado'])) + ($aviso ? ['invitacion_fallo' => $aviso] : []), 201);
     }
 
     /**
@@ -346,6 +357,7 @@ class UsuarioController extends Controller
             // de este mismo registro.
             'no_usa_programa'   => 'sometimes|boolean',
             'password'          => 'sometimes|nullable|string|min:8|confirmed',
+            'invitar'           => 'sometimes|boolean',
             'apto_comisiones'   => 'nullable|boolean',
             'apto_compartir_ventas' => 'nullable|boolean',
             'apto_produccion'   => 'nullable|boolean',
@@ -459,6 +471,8 @@ class UsuarioController extends Controller
         if ($request->has('notif_stock')) {
             $data['notif_stock'] = $request->boolean('notif_stock');
         }
+        unset($data['invitar']);
+        $invitar = false;
         // ── Pasar de "no usa el programa" a que sí lo use, y al revés ──────
         if ($request->has('no_usa_programa')) {
             $ahoraNoUsa = $request->boolean('no_usa_programa');
@@ -474,6 +488,11 @@ class UsuarioController extends Controller
                         'message' => 'Para que use el programa hay que darle un correo.',
                         'errors'  => ['email' => ['Escribe el correo con el que va a entrar.']],
                     ], 422);
+                }
+                // Invitado, la contraseña la pone la persona al aceptar.
+                if ($cambiaElUso && $request->boolean('invitar') && InvitarCuenta::disponible()) {
+                    $data['password'] = Str::random(40);
+                    $invitar = true;
                 }
                 if (empty($data['password']) && ! $usuario->password) {
                     return response()->json([
@@ -630,12 +649,31 @@ class UsuarioController extends Controller
 
         $usuario->load(['tiendaDefault:id,nombre,ciudad', 'rolAsignado']);
 
-        $json = $this->comoJson($usuario);
+        $fallo = $invitar ? $this->mandarInvitacion($request, $usuario) : null;
+        $json  = $this->comoJson($usuario);
+        if ($fallo) $json['invitacion_fallo'] = $fallo;
         if ($traslado) {
             $json['traslado_comisiones'] = $traslado;
         }
 
         return response()->json($json);
+    }
+
+    /**
+     * Le manda la invitación a quien se le acaba de dar cuenta. Si el correo no
+     * sale, la persona ya quedó creada: se dice por qué y se reenvía en su ficha.
+     */
+    private function mandarInvitacion(Request $request, Usuario $a): ?string
+    {
+        try {
+            InvitarCuenta::invitar($a, $a->email, $request->user(), AnexoGarantiaController::baseApp($request));
+
+            return null;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return "{$a->nombre} quedó guardado, pero no salió el correo a {$a->email}. Revísalo y reenvíale la invitación desde su ficha.";
+        }
     }
 
     /**

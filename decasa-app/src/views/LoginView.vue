@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { ponerBotonGoogle } from '@/utils/botonGoogle'
 import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
 
 const router = useRouter()
@@ -47,39 +48,16 @@ async function submit() {
 }
 
 // ── Entrar con Google ────────────────────────────────────────────────────────
-//
-// El botón lo dibuja Google, no nosotros: es el que la gente reconoce y el
-// único que se puede usar según sus reglas de marca. Sin la clave configurada
-// no aparece nada, y se entra con la contraseña de siempre.
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
-const botonGoogle      = ref(null)
-const googleListo      = ref(false)
+// Sin la clave configurada, o si Google no carga, no aparece nada y se entra
+// con la contraseña de siempre (utils/botonGoogle.js).
+const botonGoogle = ref(null)
+const googleListo = ref(false)
 
-function cargarScriptGoogle() {
-  return new Promise((resolve, reject) => {
-    if (window.google?.accounts?.id) return resolve()
-    const existente = document.getElementById('gsi-client')
-    if (existente) {
-      existente.addEventListener('load', () => resolve())
-      existente.addEventListener('error', reject)
-      return
-    }
-    const s = document.createElement('script')
-    s.id     = 'gsi-client'
-    s.src    = 'https://accounts.google.com/gsi/client'
-    s.async  = true
-    s.defer  = true
-    s.onload  = () => resolve()
-    s.onerror = reject
-    document.head.appendChild(s)
-  })
-}
-
-async function entrarConGoogle(respuesta) {
+async function entrarConGoogle(credencial) {
   error.value   = ''
   loading.value = true
   try {
-    await auth.loginConGoogle(respuesta.credential)
+    await auth.loginConGoogle(credencial)
     router.push({ name: 'dashboard' })
   } catch (e) {
     // El servidor dice exactamente qué pasó —correo sin cuenta, cuenta
@@ -90,26 +68,7 @@ async function entrarConGoogle(respuesta) {
   }
 }
 
-onMounted(async () => {
-  if (!GOOGLE_CLIENT_ID) return
-  try {
-    await cargarScriptGoogle()
-    window.google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
-      callback:  entrarConGoogle,
-    })
-    window.google.accounts.id.renderButton(botonGoogle.value, {
-      theme: 'outline', size: 'large', width: 320,
-      text: 'signin_with', shape: 'pill', locale: 'es',
-    })
-    googleListo.value = true
-  } catch {
-    // Sin internet hacia Google o con el script bloqueado: no se muestra el
-    // botón y la contraseña sigue funcionando. Entrar nunca puede depender
-    // de que un tercero responda.
-    googleListo.value = false
-  }
-})
+onMounted(async () => { googleListo.value = await ponerBotonGoogle(botonGoogle.value, entrarConGoogle) })
 </script>
 
 <template>

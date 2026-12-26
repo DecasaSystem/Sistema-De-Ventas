@@ -5,15 +5,16 @@ namespace App\Http\Controllers;
 use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
+use App\Services\InvitarCuenta;
 use App\Services\SegundoPaso;
 use App\Support\ClaveReciente;
+use App\Support\CuentaDeGoogle;
 use App\Support\FrenoDeEntrada;
 use App\Support\PaseDeAparato;
 use App\Support\SesionesAbiertas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 use App\Models\PersonalAccessToken;
 
@@ -180,14 +181,13 @@ class AuthController extends Controller
     {
         $request->validate(['credential' => 'required|string']);
 
-        $clientId = config('services.google.client_id');
-        if (! $clientId) {
+        if (! CuentaDeGoogle::configurado()) {
             return response()->json([
                 'message' => 'Entrar con Google no está configurado en este servidor.',
             ], 503);
         }
 
-        $datos = $this->verificarTokenGoogle($request->input('credential'), $clientId);
+        $datos = CuentaDeGoogle::de($request->input('credential'));
         if (! $datos) {
             return response()->json([
                 'message' => 'No se pudo verificar tu cuenta de Google. Intenta de nuevo.',
@@ -212,46 +212,71 @@ class AuthController extends Controller
         if (! $usuario->google_id) {
             $usuario->update(['google_id' => $datos['sub']]);
         }
+        // Entró con esa cuenta: el correo es suyo, haya abierto la invitación o no.
+        if (InvitarCuenta::disponible() && ! $usuario->correo_confirmado_at) {
+            $usuario->forceFill(['correo_confirmado_at' => now()])->save();
+            InvitarCuenta::anular($usuario);
+        }
 
         // Con Google también: la app de códigos es aparte de cómo cuida cada
         // quien su cuenta de Google.
         return $this->entrar($usuario, $request);
     }
 
-    /**
-     * Comprueba el ID token con Google y devuelve de quién es.
-     *
-     * Se le pregunta a Google en vez de validar la firma aquí para no sumar
-     * una dependencia entera por un puñado de entradas al día: Google revisa
-     * firma y vencimiento, y de este lado queda comprobar que el token sea
-     * para ESTA aplicación y que el correo esté verificado. Sin lo primero,
-     * cualquiera podría entrar con un token sacado de otra app.
-     */
-    private function verificarTokenGoogle(string $credential, string $clientId): ?array
+    /** GET /api/auth/invitaciones/{llave} — a quién y con qué correo invitaron. */
+    public function verInvitacion(string $llave)
     {
-        try {
-            $res = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $credential,
-            ]);
-        } catch (\Throwable) {
-            return null;
+        $inv = InvitarCuenta::deLlave($llave);
+        if (! $inv) return $this->invitacionQueNoSirve();
+
+        return response()->json([
+            'nombre'  => $inv->usuario->nombre,
+            'correo'  => $inv->correo,
+            'empresa' => \App\Support\PlantillasDocumento::empresa()['nombre'],
+            'google'  => CuentaDeGoogle::configurado(),
+            // Aunque entre con Google: se le vuelve a pedir para lo grave (ClaveReciente).
+            'crea_clave' => SesionesAbiertas::esDelicada($inv->usuario),
+        ]);
+    }
+
+    /** POST /api/auth/invitaciones/{llave} { credential?, password?, password_confirmation? } — una de las dos, o ambas */
+    public function aceptarInvitacion(Request $request, string $llave)
+    {
+        $data = $request->validate([
+            'credential' => 'nullable|string|required_without:password',
+            'password'   => 'nullable|string|min:8|max:200|confirmed',
+        ], [
+            'credential.required_without' => 'Entra con Google o escribe tu contraseña.',
+            'password.min'                => 'La contraseña debe tener al menos 8 caracteres.',
+            'password.confirmed'          => 'Las contraseñas no coinciden.',
+        ]);
+        $inv = InvitarCuenta::deLlave($llave);
+        if (! $inv) return $this->invitacionQueNoSirve();
+
+        if (empty($data['password']) && SesionesAbiertas::esDelicada($inv->usuario)) {
+            throw ValidationException::withMessages(['password' => ['Crea también tu contraseña: se te pide para pagar nómina o cambiar permisos.']]);
+        }
+        $google = null;
+        if (! empty($data['credential'])) {
+            $google = CuentaDeGoogle::de($data['credential']);
+            if (! $google) return response()->json(['message' => 'No se pudo verificar tu cuenta de Google. Intenta de nuevo.'], 422);
+        }
+        $usuario = InvitarCuenta::aceptar($inv, $google, $data['password'] ?? null);
+
+        if ($inv->invitado_por_id && $inv->invitado_por_id !== $usuario->id) {
+            NotificacionService::crear('cuenta_cambiada', "{$usuario->nombre} aceptó la invitación",
+                "Ya entra con {$usuario->email}.", [], $inv->invitado_por_id);
         }
 
-        if (! $res->successful()) {
-            return null;
-        }
+        // La misma puerta de siempre: si tiene el código activado, se lo pide.
+        return $this->entrar($usuario, $request);
+    }
 
-        $datos = $res->json();
-        $verificado = $datos['email_verified'] ?? false;
-
-        if (($datos['aud'] ?? null) !== $clientId
-            || empty($datos['email'])
-            || empty($datos['sub'])
-            || ! in_array($verificado, [true, 'true'], true)) {
-            return null;
-        }
-
-        return ['email' => $datos['email'], 'sub' => $datos['sub']];
+    private function invitacionQueNoSirve()
+    {
+        return response()->json([
+            'message' => 'Este enlace ya no sirve: se usó, se venció o te mandaron otro. Si ya aceptaste, entra como siempre; si no, pide que te inviten de nuevo.',
+        ], 410);
     }
 
     /**

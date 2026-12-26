@@ -240,6 +240,9 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="text-xs text-gray-400 truncate">{{ u.email }}</p>
+          <p v-if="u.activo && (u.invitacion || u.correo_confirmado === false)" class="text-xs text-amber-700 truncate">
+            {{ u.invitacion ? (u.invitacion.vencida ? 'Se venció la invitación' : 'Invitado, falta que acepte') : 'Correo sin confirmar' }}
+          </p>
           <!-- Cómo le va en el taller: aquí es donde se decide a quién darle más trabajo -->
           <p v-if="u.desempeno?.pasos" class="text-xs flex items-center gap-1 mt-0.5">
             <template v-if="u.desempeno.calidad_promedio">

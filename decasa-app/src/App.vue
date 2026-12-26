@@ -109,7 +109,7 @@ const { conectar: conectarSurtidos } = useSurtidosSocket()
 
 // El catálogo público es una página para el cliente: no lleva el menú del
 // programa aunque quien la abra tenga sesión iniciada.
-const SIN_MENU = ['login', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
+const SIN_MENU = ['login', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion']
 // Se le acabó el plazo para activar el código para entrar: el servidor no le
 // contesta nada, así que no se monta ninguna pantalla (PlazoSegundoPaso).
 const frenada       = computed(() => auth.isAuthenticated && !!auth.usuario?.segundo_paso?.vencido)
@@ -117,7 +117,7 @@ const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(
 // Las páginas que se le mandan al cliente (catálogos, firma). Ahí no se ofrece
 // instalar el programa: el cliente quedaba con un ícono "SODEGE" que abre el
 // inicio de sesión. En el login sí, para que el personal lo instale.
-const PAGINAS_DEL_CLIENTE = ['catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo']
+const PAGINAS_DEL_CLIENTE = ['catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion']
 const esPaginaDelCliente  = computed(() => PAGINAS_DEL_CLIENTE.includes(route.name))
 const abrirNotif    = ref(false)
 // El resumen del día desplegado en la campana ("5 órdenes atrasadas" → la lista)

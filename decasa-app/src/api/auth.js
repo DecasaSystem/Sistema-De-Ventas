@@ -9,6 +9,10 @@ export const login = (email, password) =>
 export const loginGoogle = (credential) =>
   api.post('/auth/google', { credential }, { headers: cabecerasDeEntrada() })
 
+// La invitación por correo: con Google, con la contraseña que creó, o las dos.
+export const aceptarInvitacion = (llave, datos) =>
+  api.post(`/auth/invitaciones/${llave}`, datos, { headers: cabecerasDeEntrada() })
+
 export const logout = () =>
   api.post('/auth/logout')
 

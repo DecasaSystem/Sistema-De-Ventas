@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import api from '@/api'
 import { guardarPase, guardarConfianza } from '@/utils/paseAparato'
 import { entrarConCodigo as apiEntrarConCodigo } from '@/api/segundoPaso'
-import { login as apiLogin, loginGoogle as apiLoginGoogle, logout as apiLogout } from '@/api/auth'
+import { login as apiLogin, loginGoogle as apiLoginGoogle, aceptarInvitacion as apiAceptarInvitacion, logout as apiLogout } from '@/api/auth'
 
 // 'perfilesAlt' guarda las sesiones de los otros perfiles para que no se
 // pierdan cuando la sesion se cae sola (un 401, un token vencido). Al cerrar
@@ -299,6 +299,13 @@ export const useAuthStore = defineStore('auth', () => {
   /** Entrar con Google. Del lado de acá la sesión que llega es la misma. */
   async function loginConGoogle(credential) {
     _abrirSesion(await apiLoginGoogle(credential))
+  }
+
+  /** Aceptó la invitación que le llegó al correo: queda adentro como cualquier entrada. */
+  async function aceptarInvitacion(llave, datos, correo) {
+    const res = await apiAceptarInvitacion(llave, datos)
+    guardarPase(correo, res.data.pase)
+    _abrirSesion(res)
   }
 
   /**
@@ -661,7 +668,7 @@ export const useAuthStore = defineStore('auth', () => {
     puedeNuevaOrden, puedeOrdenes, puedeClientes, puedeCotizaciones, puedeCaja,
     puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeEditarPrefabricados, puedeInventario, puedeCrearProductos, puedeEditarReserva, puedeTrasladar,
     tienePerfilAlternativo, puedeAgregarPerfil, perfiles, perfilesRecordados, perfilesPorActivar, perfilAlternativo, perfilActivoIdx,
-    login, loginConGoogle, loginConCodigo, perfilConCodigo, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
+    login, loginConGoogle, aceptarInvitacion, loginConCodigo, perfilConCodigo, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
     loginPerfilAlternativo, cambiarPerfil, eliminarPerfilAlternativo, sincronizarPerfiles,
   }
 })

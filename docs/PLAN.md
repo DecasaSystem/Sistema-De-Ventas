@@ -349,8 +349,8 @@ enterarse rápido.
 
 ### 7.2 Pasar todo esto a producción (v1.2.0)
 
-Revisado el 2026-12-26 sobre `3335c38a`: 10 commits, se une a `main` sin choques, la app compila y pasaron las 2.072
-pruebas. Trae **3 migraciones** que solo agregan (`2026_12_31_000001` a `000003`): probadas sobre el esquema de `main`,
+Revisado el 2026-12-26 sobre `3335c38a` (sin las invitaciones por correo, que vinieron después): 10 commits, se une a `main` sin choques, la app compila y pasaron las 2.072
+pruebas. Trae **3 migraciones** que solo agregan (`2026_12_31_000001` a `000003`; con las invitaciones son 4): probadas sobre el esquema de `main`,
 corren, no quitan columnas ni cambian lo que hay y repetirlas no hace nada. No se probaron contra MySQL de verdad; el SQL
 que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace el usuario, en este orden:**
 
@@ -361,11 +361,12 @@ que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace
 3. **¿La base acepta la conexión cifrada?** Es lo único que podría dejar el programa sin base. En el Shell de Render, con la
    versión de hoy (solo mira, no muestra la clave). Tiene que decir "BIEN" y un cifrado; si no, poner `DB_TLS=false` antes de subir:
    ```
-   php -r '$v=fn($k)=>getenv($k)?:""; $u=$v("DB_URL")?parse_url($v("DB_URL")):[]; $d=fn($a,$b)=>isset($u[$a])?urldecode($u[$a]):$v($b); try{$p=new PDO("mysql:host=".$d("host","DB_HOST").";port=".$d("port","DB_PORT"),$d("user","DB_USERNAME"),$d("pass","DB_PASSWORD"),[PDO::MYSQL_ATTR_SSL_CIPHER=>"DEFAULT",PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT=>false,PDO::ATTR_TIMEOUT=>15]);echo "BIEN: ".($p->query("SHOW STATUS LIKE \"Ssl_cipher\"")->fetch()[1]?:"conecta SIN cifrar"),"\n";}catch(Throwable $e){echo "NO CONECTA: ".$e->getMessage(),"\n";}'
+   php -r '$v=fn($k)=>getenv($k)?:""; $u=$v("DB_URL")?parse_url($v("DB_URL")):[]; $d=fn($a,$b)=>isset($u[$a])?urldecode($u[$a]):$v($b); try{$p=new PDO("mysql:host=".$d("host","DB_HOST").";port=".$d("port","DB_PORT"),$d("user","DB_USERNAME"),$d("pass","DB_PASSWORD"),[PDO::MYSQL_ATTR_SSL_CIPHER=>"DEFAULT",PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT=>false,PDO::ATTR_TIMEOUT=>15]);echo "BIEN: ".($p->query("SHOW STATUS LIKE ".$p->quote("Ssl_cipher"))->fetch()[1]?:"conecta SIN cifrar"),"\n";}catch(Throwable $e){echo "NO CONECTA: ".$e->getMessage(),"\n";}'
    ```
 4. **Dos super admin**, en el Shell: `php artisan usuarios:super-admin correo` (si ya lo es, lo dice). Si uno pierde el celular,
    el otro le quita el código. Sin ninguno, los rangos no frenan nada.
-5. **Contraseñas que estuvieron en el repo:** cambiar las de las 8 personas y desactivar `admin@`, `vendedor@` y
+5. **Contraseñas que estuvieron en el repo:** cambiar las de las 8 cuentas (después de subir también sirve invitarlas con su
+   correo real: al aceptar, la vieja muere) y desactivar `admin@`, `vendedor@` y
    `conductor@decasa.com` si existen. Siguen en el historial de git: lo que protege es cambiarlas. Si el usuario de base
    `decasa_app` se creó con la clave del script, cambiarla también.
 6. **Avisar a la gente:** supervisores y quien maneja plata tienen 7 días para activar el código (con Google Authenticator u
@@ -374,19 +375,25 @@ que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace
 7. En Vercel, que el último despliegue de `develop` diga **Ready**: la compilación se frena a propósito si
    `VITE_REVERB_HOST` no es el servidor que está en la política de `vercel.json`. En GitHub, que el CI esté en verde.
 8. Que haya llegado el respaldo de ese día.
+9. **Entrar con Google** (hoy no está configurado; sin esto la invitación pide crear contraseña). En Google Cloud → APIs y
+   servicios: configurar la pantalla de consentimiento (externa y **publicada**, no "en prueba") y crear un ID de cliente de
+   OAuth tipo *Aplicación web* con origen autorizado `https://sistema-de-ventas-olive.vercel.app`. El ID va igual en Render
+   (`GOOGLE_CLIENT_ID`) y en Vercel (`VITE_GOOGLE_CLIENT_ID`, que toma efecto en el siguiente despliegue). El secreto no se usa.
 
 **Al subir:** a una hora sin ventas (sábado por la tarde o domingo), con `release/1.2.0` y su tag. Servidor y app van en la
 misma subida; el orden en que terminen no importa, pero con la app vieja abierta algunas cosas piden recargar.
 
 **Después, el mismo día:**
-1. Entrar, abrir una orden y Nueva orden. En los logs de Render, las 3 migraciones en DONE.
+1. Entrar, abrir una orden y Nueva orden. En los logs de Render, las 4 migraciones en DONE.
 2. `php artisan base:probar-certificado`: tiene que decir que va cifrada.
 3. `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem`: si dice "Bien", poner
    `MYSQL_ATTR_SSL_CA=/etc/secrets/aiven-ca.pem` (reinicia el servidor: también a hora tranquila).
 4. `php artisan respaldo:base`: que llegue y abra con la clave. Después, borrar del buzón los viejos sin cifrar y probar una
    restauración.
 5. Activar el código con un celular de verdad en las dos cuentas de super admin y guardar los códigos de respaldo.
-6. Subir una foto y registrar un pago de verdad. Buscar en los logs `[archivo-ajeno]` y `[front]`, ese día y los siguientes.
+6. **Invitarse uno mismo primero** (Trabajadores → su ficha) o a una cuenta de prueba, y ver que el correo llega y abre. Después,
+   invitar a los demás: los que tienen correo inventado salen con "Correo sin confirmar".
+7. Subir una foto y registrar un pago de verdad. Buscar en los logs `[archivo-ajeno]` y `[front]`, ese día y los siguientes.
 
 **Si algo sale mal** (variables de Render, sin tocar código):
 

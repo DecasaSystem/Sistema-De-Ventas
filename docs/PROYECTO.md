@@ -2543,6 +2543,23 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - *Cómo va:* el servidor contesta 409 `pide_clave` **antes de guardar nada**; `api/index.js` abre `HojaClave.vue` y repite la
     petición. Ninguna pantalla hace nada. Una ruta nueva grave: `->middleware('clave')`; si depende de qué se cambia,
     `ClaveReciente::exigir($request)` en el controlador, antes de escribir.
+- **Invitar con el correo real** (usuario, 2026-12-26: había cuentas con correos inventados y contraseñas que puso otro).
+  Reglas en `App\Services\InvitarCuenta`, test `InvitarCuentaTest`.
+  - *Quien ya existe:* Trabajadores → ficha → "Invitar con su correo real". Le llega un enlace a ese correo; al aceptarlo es la
+    **misma persona** (mismo renglón de `usuarios`): solo cambia con qué entra. Hasta que acepte sigue entrando como hoy. Al
+    aceptar mueren el correo y la contraseña viejos y se cierran sus sesiones; a quien invitó le llega un aviso.
+  - *Uno nuevo:* Crear usuario → "Invitar por correo" (viene escogido; "Ponerle contraseña" sigue estando). También al darle
+    cuenta a quien no usaba el programa. Si el correo no sale, la persona queda creada y se reenvía desde su ficha.
+  - *Aceptar:* `/invitacion/:llave` (pública, `InvitacionView`). Con Google basta un toque, y tiene que ser la cuenta invitada
+    (en Gmail no importan los puntos ni lo que va después de "+"). Sin Google crea su contraseña. Quien maneja plata o
+    permisos crea contraseña **aunque entre con Google**, porque se le vuelve a pedir para lo grave. Si tiene el código
+    para entrar, se le pide igual.
+  - *El enlace:* vence en 7 días, sirve una vez y solo hay uno vivo por persona. Se guarda su huella, no el enlace, y nunca
+    sale por la API ni queda en el log (`RutaParaElLog`). Cambiarle el correo o la contraseña por otro lado lo anula.
+  - *Quién invita:* quien le puede cambiar el correo (`RangoDeUsuarios`), con la contraseña otra vez.
+  - *"Sin confirmar"* en la lista y la ficha: `usuarios.correo_confirmado_at` vacío. Se llena al aceptar o al entrar con Google.
+  - Google solo aparece con `GOOGLE_CLIENT_ID` en Render y `VITE_GOOGLE_CLIENT_ID` en Vercel (el mismo valor). El botón es uno
+    solo, `utils/botonGoogle.js`. Quien solo usa Google y quiera una contraseña: se la ponen en su ficha o lo invitan otra vez.
 - **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
   - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
     cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál

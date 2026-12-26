@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\RutaParaElLog;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,7 +58,7 @@ class MedirPeticion
         if ($total >= self::LENTA_MS) {
             Log::warning(sprintf(
                 '[lenta] %s /%s %.0f ms · %d consultas (%.0f ms en base) · %d bytes',
-                $request->method(), $request->path(), $total, self::$consultas, self::$msBase,
+                $request->method(), RutaParaElLog::limpia($request->path()), $total, self::$consultas, self::$msBase,
                 strlen((string) $response->getContent())
             ), ['usuario_id' => $request->user()?->id, 'status' => $response->getStatusCode()]);
         }

@@ -16,6 +16,9 @@ export const setMisUrgentes = (urgentes) => api.put('/auth/mis-notificaciones', 
 export const setResumenUsuario = (id, resumen) => api.put(`/usuarios/${id}/notificaciones`, { resumen })
 export const setMisResumen = (resumen) => api.put('/auth/mis-notificaciones', { resumen })
 export const resetPassword =(id, password) => api.post(`/usuarios/${id}/reset-password`, { password })
+// Que entre con su correo de verdad: le llega un enlace (InvitarCuenta en el servidor).
+export const invitarUsuario = (id, correo) => api.post(`/usuarios/${id}/invitacion`, { correo })
+export const anularInvitacion = (id) => api.delete(`/usuarios/${id}/invitacion`)
 // Va a reemplazar a alguien en otra tienda, o a apoyar (Trabajadores → ficha).
 // Ver UsuarioReemplazoController en el servidor.
 export const getReemplazosUsuario = (id) => api.get(`/usuarios/${id}/reemplazos`)
