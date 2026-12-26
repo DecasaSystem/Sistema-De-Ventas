@@ -103,8 +103,11 @@ export function imprimirReceta(ficha) {
 <p class="sub">${esc(ficha.categoria ?? '')}${ficha.producto ? ' · ' + esc(ficha.producto.nombre) : ''} · ${new Date().toLocaleDateString('es-CO')}</p>
 ${secciones}
 <table class="tot"><tbody>${totales(ficha).map(([t, v]) => `<tr><td>${esc(t)}</td><td>${pesos(v)}</td></tr>`).join('')}</tbody></table>
-<script>window.onload = () => { window.print() }<\/script>
 </body></html>`)
   w.document.close()
+  // Se imprime desde aquí y no con un script adentro de la hoja: la política de
+  // contenido (vercel.json) no deja correr scripts sueltos. La espera es para que
+  // la hoja alcance a pintarse.
+  setTimeout(() => { if (!w.closed) { w.focus(); w.print() } }, 300)
   return true
 }

@@ -345,7 +345,7 @@ enterarse rápido.
 | S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
 | S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
 | S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
-| S15 | Media | Faltan cabeceras del navegador (CSP, HSTS, Permissions-Policy) | — | Leído |
+| S15 | Media | La política de contenido del navegador solo avisa: falta que bloquee | — | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
 | S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
 | S19 | Baja | Mensajes de error con detalles internos | Con sesión | Leído |
@@ -393,9 +393,12 @@ Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el 
 **S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
 y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
 
-**S15. Cabeceras** en `decasa-app/vercel.json`: `Strict-Transport-Security`, `Permissions-Policy` (cámara solo propia) y
-`Content-Security-Policy`, primero en modo aviso (`Report-Only`) una semana. Hay que permitir Google, Cloudinary, el tiempo
-real y el script corto de `index.html`. Es lo que más limita el daño si algún día se cuela código en una página.
+**S15. Cabeceras: pasar de aviso a bloquear.** Las cabeceras están (2026-12-26, `PROYECTO.md` §7). Una semana después de
+estar en producción:
+- Buscar `[front] csp` en los logs de Render. Cada renglón dice qué se bloquearía. Si es algo nuestro, se agrega a la
+  política; si es una foto vieja de otro sitio, decidir si se vuelve a subir.
+- Sin avisos nuestros: en `decasa-app/vercel.json`, cambiar `Content-Security-Policy-Report-Only` por
+  `Content-Security-Policy`. Es lo que más limita el daño si algún día se cuela código en una página.
 
 ### 7.4 Fase C — Endurecer
 

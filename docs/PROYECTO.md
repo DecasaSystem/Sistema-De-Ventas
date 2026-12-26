@@ -2506,6 +2506,20 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
 - **Excel sin fórmulas ajenas** (misma auditoría): `ReporteExport` escribe como texto lo que empieza por `=` (el nombre de un
   cliente puede venir de WhatsApp). Los que arma la app con exceljs ya lo hacían: ahí una fórmula solo sale de `{ formula }`,
   y nunca se le mete un texto escrito por alguien.
+- **Cabeceras del navegador** (auditoría de seguridad, 2026-12-26), en `decasa-app/vercel.json`.
+  - *Política de contenido* (CSP): de dónde puede cargar cosas la app. Scripts, solo los propios, el corto de `index.html` (por
+    su huella) y el de Google para entrar; fotos y videos, de Cloudinary y del servidor; conexiones, a esos y al tiempo
+    real. **Está en modo aviso** (`Content-Security-Policy-Report-Only`): no bloquea nada.
+  - Lo que bloquearía llega al log de Render como `[front] csp` (`registrarPolitica` en `utils/registroErrores.js`): una vez
+    por sitio en cada apertura, sin la dirección completa y sin lo de las extensiones del navegador.
+  - **Un sitio externo nuevo se agrega a esa política**, también en `connect-src`: el service worker vuelve a pedir cada foto y
+    cada letra, y para él todo es una conexión. Nada de scripts sueltos en el HTML (por eso la hoja de imprimir recetas se
+    manda a imprimir desde la app).
+  - `vite build` falla si cambia el script de `index.html` sin actualizar su huella, o si el servidor de los `rewrites` (o
+    `VITE_REVERB_HOST`) no está en la política: al mudar el backend hay que cambiar los dos.
+  - *Permisos* (`Permissions-Policy`): micrófono, ubicación, pagos, USB, bluetooth y compartir pantalla, apagados; cámara, solo
+    la app. *Siempre https* (HSTS): Vercel ya lo ponía; la API en Render no lo mandaba y ahora sí (`SecurityHeaders`).
+  - Test `CabecerasDeSeguridadTest`.
 - **Cada quien en lo suyo** (auditoría de seguridad, 2026-12-26):
   - *Stock:* meter y sacar (`/inventario/entrada` y `/salida`) pasan por `QuienMueveStock::exigir`, igual que las
     variantes. Antes un vendedor podía subirle unidades a otra tienda. Test `StockSoloEnSuTiendaTest`.

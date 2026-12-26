@@ -123,6 +123,29 @@ export function registrarErrorDePeticion(err) {
   })
 }
 
+/**
+ * Lo que la política de contenido (vercel.json) no deja cargar, o no dejaría
+ * mientras está en modo aviso: "[front] csp" en Render. Una vez por sitio en cada
+ * apertura, sin la dirección completa, y sin lo que meten las extensiones del
+ * navegador de la persona, que no es de la app.
+ */
+const politicaVista = new Set()
+function registrarPolitica(e) {
+  const deExtension = /^[a-z-]*extension:/i
+  if (deExtension.test(e.blockedURI) || deExtension.test(e.sourceFile ?? '')) return
+  let que = e.blockedURI || 'inline'
+  try { if (/^(https?|wss?):/i.test(que)) que = new URL(que).origin } catch { /* se deja como vino */ }
+  const directiva = e.effectiveDirective || e.violatedDirective
+  const clave = `${directiva}|${que}`
+  if (politicaVista.has(clave) || politicaVista.size >= 20) return
+  politicaVista.add(clave)
+  registrarError({
+    tipo: 'csp',
+    mensaje: `${directiva} ${e.disposition === 'enforce' ? 'bloqueó' : 'bloquearía'} ${que}`,
+    pila: e.sourceFile ? `${String(e.sourceFile).split('?')[0]}:${e.lineNumber}` : undefined,
+  })
+}
+
 /** Se llama una vez al arrancar (main.js). */
 export function instalarRegistroErrores(app, router) {
   window.addEventListener('error', (e) => {
@@ -136,6 +159,7 @@ export function instalarRegistroErrores(app, router) {
     if (r?.isAxiosError) return
     registrarError({ tipo: 'promesa', mensaje: r?.message ?? String(r), pila: r?.stack })
   })
+  document.addEventListener('securitypolicyviolation', registrarPolitica)
   const anterior = app.config.errorHandler
   app.config.errorHandler = (err, instancia, info) => {
     registrarError({

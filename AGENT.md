@@ -217,6 +217,8 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   "papel" de las firmas) en `main.css`. No escribas colores oscuros a mano en una
   pantalla: usa las clases normales o las variables `--oscuro-*`.
 - **Mobile first:** se usa en celulares (390 px). Revisa ahí y en oscuro.
+- **Sitio externo nuevo** (script, foto, API, letra): agregarlo a la política de contenido de `decasa-app/vercel.json`,
+  también en `connect-src`. Nada de `<script>` suelto en HTML armado a mano (`docs/PROYECTO.md` §7).
 - Muchas peticiones a la vez → `src/utils/colaPeticiones.js` (`crearCola`,
   `conReintento`). Peticiones de fondo con `{ silencioso: true }`.
 - **Campos de números:** todo input que pida un número, teléfono, cédula o NIT lleva `v-numero="'entero'"`
