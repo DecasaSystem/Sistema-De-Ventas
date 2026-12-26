@@ -323,7 +323,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6 a S14 y S16; de S7 falta volver a pedir la contraseña** (ver `PROYECTO.md` §7); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6 a S14 y S16** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -341,7 +341,6 @@ enterarse rápido.
 |---|---|---|---|---|
 | S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
-| S7 | Media | Lo grave no vuelve a pedir la contraseña | Quien robe un celular o una sesión | Probado |
 | S15 | Media | La política de contenido del navegador solo avisa: falta que bloquee | — | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
 | S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
@@ -377,9 +376,7 @@ Quedó pendiente de código:
 
 ### 7.3 Fase B — Siguiente (dos o tres entregas chicas)
 
-**S7. Lo que falta de la entrada.** (Freno por cuenta, Mis sesiones, cierre por falta de uso y código para entrar: hechos
-el 2026-12-26.)
-- Volver a pedir la contraseña para lo grave: roles, pagar nómina, cambiar correos.
+**S7. Por mirar de la entrada** (lo demás se hizo el 2026-12-26):
 - Los fallos se cuentan en la caché de archivos: un despliegue los borra, y con dos contenedores habría que pasarla a Redis.
 - Mirar en producción qué cabeceras llegan para saber la dirección real de quien entra (`X-Forwarded-For` se falsifica
   llamando directo a Render); hoy no se usa.

@@ -9,6 +9,7 @@ use App\Services\NotificacionService;
 use App\Support\Esquema;
 use App\Support\ModulosDeVenta;
 use App\Support\QuienCambiaElSueldo;
+use App\Support\ClaveReciente;
 use App\Support\RangoDeUsuarios;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -242,6 +243,9 @@ class UsuarioController extends Controller
         $independiente = Usuario::puedeSerIndependiente($arquetipo) && $request->boolean('independiente');
 
         $noUsaPrograma = $request->boolean('no_usa_programa');
+        // Crear a alguien que entra es darle permisos: con una sesión ajena
+        // abierta bastaba crearse una cuenta para no necesitar esa sesión.
+        if (! $noUsaPrograma) ClaveReciente::exigir($request);
 
         $usuario = Usuario::create([
             'nombre'              => $data['nombre'],
@@ -439,6 +443,9 @@ class UsuarioController extends Controller
             }
             $data['es_super_admin'] = $request->boolean('es_super_admin');
         }
+        // Rol, permisos, correo o contraseña: otra vez la contraseña de quien lo
+        // cambia. Los demás datos de la ficha no la piden.
+        if ($tocaPermisos) ClaveReciente::exigir($request);
         // Un super admin que no puede entrar sería una empresa sin quien reparta
         // los permisos: primero se le quita la marca.
         if ($cambiaElUso && $request->boolean('no_usa_programa')

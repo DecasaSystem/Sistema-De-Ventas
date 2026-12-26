@@ -142,6 +142,8 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
     Route::post('/auth/perfiles-alternos/confirmar', [AuthController::class, 'confirmarPerfilAlterno']);
     Route::post('/auth/perfiles-alternos/sesiones',  [AuthController::class, 'sesionesDePerfilesAlternos']);
     Route::patch('/auth/mi-cuenta',  [AuthController::class, 'actualizarCuenta']);
+    // Escribir otra vez la contraseña antes de algo grave (rutas con `clave`).
+    Route::post('/auth/confirmar-clave', [AuthController::class, 'confirmarClave']);
     // Código para entrar (Configuración → Seguridad). Ver App\Services\SegundoPaso.
     Route::get('/auth/dos-pasos',            [\App\Http\Controllers\SegundoPasoController::class, 'index']);
     Route::post('/auth/dos-pasos/preparar',  [\App\Http\Controllers\SegundoPasoController::class, 'preparar']);
@@ -250,11 +252,12 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
     Route::patch('/tipos-proceso/{id}',    [TipoProcesoController::class, 'update'])->whereNumber('id');
     Route::delete('/tipos-proceso/{id}',   [TipoProcesoController::class, 'destroy'])->whereNumber('id');
 
-    // Roles/puestos de trabajo, configurables desde Gestión.
+    // Roles/puestos de trabajo, configurables desde Gestión. Cambiarlos pide
+    // otra vez la contraseña (`clave`), como pagar nómina: ver ClaveReciente.
     Route::get('/roles',           [RolController::class, 'index']);
-    Route::post('/roles',          [RolController::class, 'store']);
-    Route::patch('/roles/{id}',    [RolController::class, 'update'])->whereNumber('id');
-    Route::delete('/roles/{id}',   [RolController::class, 'destroy'])->whereNumber('id');
+    Route::post('/roles',          [RolController::class, 'store'])->middleware('clave');
+    Route::patch('/roles/{id}',    [RolController::class, 'update'])->whereNumber('id')->middleware('clave');
+    Route::delete('/roles/{id}',   [RolController::class, 'destroy'])->whereNumber('id')->middleware('clave');
 
     // Nómina — los ciclos de pago se calculan del calendario según la
     // frecuencia de cada trabajador; no hay períodos que crear a mano.
@@ -281,16 +284,16 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
         // cada pago. Literales antes de {id}.
         Route::get('/prestaciones',                    [NominaPrestacionController::class, 'index']);
         Route::get('/prestaciones/vacaciones',         [NominaPrestacionController::class, 'vacaciones']);
-        Route::post('/prestaciones/vacaciones',        [NominaPrestacionController::class, 'registrarVacaciones']);
+        Route::post('/prestaciones/vacaciones',        [NominaPrestacionController::class, 'registrarVacaciones'])->middleware('clave');
         Route::get('/prestaciones/vacaciones/fechas',  [NominaPrestacionController::class, 'fechasVacaciones']);
         Route::get('/prestaciones/historial',          [NominaPrestacionController::class, 'historial']);
         Route::get('/prestaciones/ajustes',            [NominaPrestacionController::class, 'ajustes']);
         Route::put('/prestaciones/ajustes',            [NominaPrestacionController::class, 'guardarAjustes']);
-        Route::post('/prestaciones/pagar',             [NominaPrestacionController::class, 'pagar']);
+        Route::post('/prestaciones/pagar',             [NominaPrestacionController::class, 'pagar'])->middleware('clave');
         Route::post('/prestaciones/{id}/anular',       [NominaPrestacionController::class, 'anular'])->whereNumber('id');
         Route::get('/liquidaciones',                   [NominaPrestacionController::class, 'liquidaciones']);
         Route::post('/liquidaciones/calcular',         [NominaPrestacionController::class, 'calcular']);
-        Route::post('/liquidaciones',                  [NominaPrestacionController::class, 'store']);
+        Route::post('/liquidaciones',                  [NominaPrestacionController::class, 'store'])->middleware('clave');
         Route::post('/liquidaciones/{id}/anular',      [NominaPrestacionController::class, 'anularLiquidacion'])->whereNumber('id');
         Route::get('/liquidaciones/{id}/pdf',          [NominaPrestacionController::class, 'pdf'])->whereNumber('id');
 
@@ -306,9 +309,9 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
         // Ojo con el orden: /pagos/pendientes tiene que ir antes de
         // cualquier /pagos/{id} para que no se lo trague como parámetro.
         Route::get('/pagos/pendientes',     [NominaPagoController::class, 'pendientes']);
-        Route::post('/pagos/lote',          [NominaPagoController::class, 'lote']);
+        Route::post('/pagos/lote',          [NominaPagoController::class, 'lote'])->middleware('clave');
         Route::get('/pagos',                [NominaPagoController::class, 'index']);
-        Route::post('/pagos',               [NominaPagoController::class, 'store']);
+        Route::post('/pagos',               [NominaPagoController::class, 'store'])->middleware('clave');
         Route::delete('/pagos/{id}',        [NominaPagoController::class, 'destroy'])->whereNumber('id');
         // Desprendible (colilla) de un pago y certificado laboral, en PDF.
         Route::get('/pagos/{id}/desprendible', [NominaPagoController::class, 'desprendible'])->whereNumber('id');
@@ -320,12 +323,12 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
 
         // Prestamos que se descuentan solos por cuotas.
         Route::get('/prestamos',            [NominaPrestamoController::class, 'index']);
-        Route::post('/prestamos',           [NominaPrestamoController::class, 'store']);
+        Route::post('/prestamos',           [NominaPrestamoController::class, 'store'])->middleware('clave');
         Route::patch('/prestamos/{id}',     [NominaPrestamoController::class, 'update'])->whereNumber('id');
         Route::delete('/prestamos/{id}',    [NominaPrestamoController::class, 'destroy'])->whereNumber('id');
         // Adelantos de sueldo: se entrega antes y el próximo pago lo descuenta.
         Route::get('/adelantos',            [\App\Http\Controllers\NominaAdelantoController::class, 'index']);
-        Route::post('/adelantos',           [\App\Http\Controllers\NominaAdelantoController::class, 'store']);
+        Route::post('/adelantos',           [\App\Http\Controllers\NominaAdelantoController::class, 'store'])->middleware('clave');
         Route::delete('/adelantos/{id}',    [\App\Http\Controllers\NominaAdelantoController::class, 'destroy'])->whereNumber('id');
         // Lo que el trabajador paga por fuera de la nómina ("el 10 llega y paga todo").
         Route::post('/prestamos/{id}/abonos', [NominaPrestamoController::class, 'abonar'])->whereNumber('id');
@@ -891,8 +894,8 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
         Route::post('/usuarios',                     [UsuarioController::class, 'store']);
         Route::put('/usuarios/{id}',                 [UsuarioController::class, 'update']);
         Route::patch('/usuarios/{id}/toggle-activo', [UsuarioController::class, 'toggleActivo']);
-        Route::post('/usuarios/{id}/reset-password', [UsuarioController::class, 'resetPassword']);
-        Route::delete('/usuarios/{id}/dos-pasos', [\App\Http\Controllers\SegundoPasoController::class, 'quitarA'])->whereNumber('id');
+        Route::post('/usuarios/{id}/reset-password', [UsuarioController::class, 'resetPassword'])->middleware('clave');
+        Route::delete('/usuarios/{id}/dos-pasos', [\App\Http\Controllers\SegundoPasoController::class, 'quitarA'])->whereNumber('id')->middleware('clave');
         // Qué grupos de avisos le llegan (ver App\Support\TiposNotificacion)
         Route::get('/usuarios/{id}/notificaciones',  [\App\Http\Controllers\NotificacionesUsuarioController::class, 'show'])->whereNumber('id');
         Route::put('/usuarios/{id}/notificaciones',  [\App\Http\Controllers\NotificacionesUsuarioController::class, 'update'])->whereNumber('id');

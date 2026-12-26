@@ -2,7 +2,10 @@
 
 namespace App\Support;
 
+use App\Jobs\AvisarIntentosDeEntrada;
+use App\Models\Usuario;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -64,6 +67,28 @@ class FrenoDeEntrada
             // Una avalancha sobre la misma cuenta: que espere su turno.
             return ['espera' => 5, 'fallos' => self::INTENTOS];
         }
+    }
+
+    /**
+     * Para lo que se escribe ya adentro (contraseña o código): revisa con el
+     * mismo freno y, si falla, contesta 422 en `$campo` o 429 si hay que esperar.
+     */
+    public static function exigir(string $llave, Usuario $yo, string $campo, string $falla, callable $revisar): void
+    {
+        $freno = self::apartar($llave, substr(hash('sha256', (string) $yo->password), 0, 12));
+        if ($freno['espera'] > 0) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Demasiados intentos. Espera ' . self::enPalabras($freno['espera']) . ' y vuelve a intentar.',
+                'espera'  => $freno['espera'],
+            ], 429));
+        }
+        if (! $revisar()) {
+            if ($freno['fallos'] === self::INTENTOS) AvisarIntentosDeEntrada::dispatch($yo->id, $campo === 'codigo');
+            throw new HttpResponseException(response()->json([
+                'message' => $falla . self::loQueSigue($freno['fallos']), 'errors' => [$campo => [$falla]],
+            ], 422));
+        }
+        self::soltar($llave);
     }
 
     /** Acertó: se olvida lo que llevaba. */

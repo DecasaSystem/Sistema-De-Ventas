@@ -2,16 +2,14 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Services\SegundoPaso;
+use App\Support\ClaveReciente;
 use App\Support\FrenoDeEntrada;
 use App\Support\RangoDeUsuarios;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Configuración → Seguridad → Código para entrar. Entrar con el código va en
@@ -19,9 +17,6 @@ use Laravel\Sanctum\PersonalAccessToken;
  */
 class SegundoPasoController extends Controller
 {
-    /** Recién entró: acaba de escribir la contraseña, no se le pide otra vez. */
-    private const MINUTOS_RECIEN = 15;
-
     /** GET /api/auth/dos-pasos */
     public function index(Request $request)
     {
@@ -30,7 +25,7 @@ class SegundoPasoController extends Controller
         return response()->json(SegundoPaso::estado($yo) + [
             'respaldos'  => SegundoPaso::activo($yo) ? SegundoPaso::quedan($yo) : 0,
             'aparatos'   => SegundoPaso::activo($yo) ? SegundoPaso::aparatos($yo) : [],
-            'pide_clave' => ! SegundoPaso::activo($yo) && ! $this->recienEntro($request),
+            'pide_clave' => ! SegundoPaso::activo($yo) && ! ClaveReciente::tiene($request),
         ]);
     }
 
@@ -48,8 +43,8 @@ class SegundoPasoController extends Controller
 
         if (SegundoPaso::activo($yo)) {
             $this->exigirCodigo($yo, (string) ($data['codigo'] ?? ''));
-        } elseif (! $this->recienEntro($request)) {
-            $this->frenando('mi-cuenta:' . $yo->id, $yo, 'password', 'La contraseña no es correcta.',
+        } elseif (! ClaveReciente::tiene($request)) {
+            FrenoDeEntrada::exigir('mi-cuenta:' . $yo->id, $yo, 'password', 'La contraseña no es correcta.',
                 fn () => Hash::check((string) ($data['password'] ?? ''), (string) $yo->password));
         }
 
@@ -138,40 +133,8 @@ class SegundoPasoController extends Controller
 
     private function exigirCodigo(Usuario $yo, string $codigo): void
     {
-        $this->frenando('codigo-mio:' . $yo->id, $yo, 'codigo', 'Ese código no es o ya se usó. Espera el siguiente y escríbelo.',
+        FrenoDeEntrada::exigir('codigo-mio:' . $yo->id, $yo, 'codigo', 'Ese código no es o ya se usó. Espera el siguiente y escríbelo.',
             fn () => SegundoPaso::revisar($yo, $codigo) !== null);
-    }
-
-    /** El mismo freno de la entrada: 5 fallos y a esperar. */
-    private function frenando(string $llave, Usuario $yo, string $campo, string $falla, callable $revisar): void
-    {
-        $freno = FrenoDeEntrada::apartar($llave, substr(hash('sha256', (string) $yo->password), 0, 12));
-        if ($freno['espera'] > 0) {
-            throw new HttpResponseException(response()->json([
-                'message' => 'Demasiados intentos. Espera ' . FrenoDeEntrada::enPalabras($freno['espera']) . ' y vuelve a intentar.',
-                'espera'  => $freno['espera'],
-            ], 429));
-        }
-        if (! $revisar()) {
-            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) AvisarIntentosDeEntrada::dispatch($yo->id, $campo === 'codigo');
-            throw new HttpResponseException(response()->json([
-                'message' => $falla . FrenoDeEntrada::loQueSigue($freno['fallos']), 'errors' => [$campo => [$falla]],
-            ], 422));
-        }
-        FrenoDeEntrada::soltar($llave);
-    }
-
-    /**
-     * ¿Escribió la contraseña hace un momento en esta sesión? La que abrió sola
-     * otra cuenta (perfiles alternos) no cuenta: ahí nadie escribió la suya.
-     */
-    private function recienEntro(Request $request): bool
-    {
-        $s = $request->user()->currentAccessToken();
-
-        return $s instanceof PersonalAccessToken
-            && ! str_contains((string) $s->name, AuthController::ABIERTA_DESDE)
-            && $s->created_at?->gt(now()->subMinutes(self::MINUTOS_RECIEN));
     }
 
     private function avisar(Usuario $a, string $que): void

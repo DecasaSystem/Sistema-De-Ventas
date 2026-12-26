@@ -54,6 +54,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role'    => CheckRole::class,
             'permiso' => CheckPermiso::class,
             'agente'  => TokenDelAgente::class,
+            'clave'   => \App\Http\Middleware\PedirClave::class,
             'segundo.paso' => \App\Http\Middleware\PedirSegundoPaso::class,
         ]);
     })

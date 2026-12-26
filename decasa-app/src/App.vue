@@ -20,6 +20,7 @@ import ScrollToTop from '@/components/common/ScrollToTop.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import VisorFoto from '@/components/common/VisorFoto.vue'
 import HojaConfirmar from '@/components/common/HojaConfirmar.vue'
+import HojaClave from '@/components/common/HojaClave.vue'
 import PlazoSegundoPaso from '@/components/segundoPaso/PlazoSegundoPaso.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useVisorFoto } from '@/composables/useVisorFoto'
@@ -1341,6 +1342,9 @@ function formatFecha(iso) {
 
     <!-- Confirmar con una hoja propia, no con el confirm() del navegador (useConfirmar) -->
     <HojaConfirmar />
+
+    <!-- Contraseña otra vez para lo grave (usePedirClave, la llama api/index.js) -->
+    <HojaClave />
 
     <!-- Código para entrar: recordarlo durante el plazo, exigirlo al vencerse -->
     <PlazoSegundoPaso v-if="auth.isAuthenticated && !SIN_MENU.includes(route.name)" @salir="doLogout" />

@@ -2524,6 +2524,17 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - Activarlo pide la contraseña (salvo recién entrado, 15 minutos) y cambiar de celular pide un código del de ahora. El
     secreto va cifrado con `APP_KEY`: **cambiarla obliga a todos a activarlo otra vez** (antes hay que quitárselo a cada uno).
   - `SEGUNDO_PASO=false` en Render lo apaga entero, por si un día nadie puede entrar.
+- **Contraseña otra vez para lo grave** (S7, 2026-12-26). `App\Support\ClaveReciente`, test `ClaveParaLoGraveTest`. Con un
+  celular ajeno abierto en la mano se mira, pero no se saca plata ni se queda uno con una cuenta.
+  - *Qué la pide:* crear, cambiar o borrar un rol; en la ficha de alguien, el rol, los permisos, el correo, la contraseña o si
+    usa el programa (el nombre, la tienda y lo demás no); crear a alguien que entra; quitarle a otro el código para entrar;
+    y en Nómina, pagar (uno o todos), prestaciones, vacaciones, liquidaciones, adelantos y préstamos nuevos. Deshacer un
+    pago no la pide.
+  - *Cuánto vale:* 15 minutos en esa sesión. Recién entrado no se pide, salvo si la sesión la abrió sola otra cuenta. Se cae
+    al cambiar la contraseña. Los fallos cuentan en el mismo freno de Configuración (5 y a esperar).
+  - *Cómo va:* el servidor contesta 409 `pide_clave` **antes de guardar nada**; `api/index.js` abre `HojaClave.vue` y repite la
+    petición. Ninguna pantalla hace nada. Una ruta nueva grave: `->middleware('clave')`; si depende de qué se cambia,
+    `ClaveReciente::exigir($request)` en el controlador, antes de escribir.
 - **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
   - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
     cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál

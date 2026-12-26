@@ -70,6 +70,11 @@ api.interceptors.response.use(
       // 'perfilAlt' se mantiene para restaurar el doble perfil en el próximo login
       window.location.href = '/login'
     }
+    // Algo grave (roles, pagar nómina, correos): se pide otra vez la contraseña y
+    // se repite la petición. El servidor no alcanzó a guardar nada (ClaveReciente).
+    if (err.response?.status === 409 && err.response.data?.pide_clave && !err.config?._claveConfirmada) {
+      return pedirClaveYSeguir(err)
+    }
     // Se le acabó el plazo del código para entrar: la app muestra cómo activarlo.
     if (err.response?.status === 403 && err.response.data?.falta_segundo_paso) {
       window.dispatchEvent(new Event('falta-segundo-paso'))
@@ -83,6 +88,19 @@ api.interceptors.response.use(
     return Promise.reject(err)
   }
 )
+
+async function pedirClaveYSeguir(err) {
+  const { pedirClave } = await import('@/composables/usePedirClave')
+  if (!await pedirClave()) {
+    err.claveCancelada = true
+    // Lo que muestra la pantalla que lo pidió.
+    err.response.data.message = 'No se hizo el cambio: falta confirmarlo con tu contraseña.'
+    return Promise.reject(err)
+  }
+  const config = { ...err.config, _claveConfirmada: true }
+  if (typeof config.data === 'string' && config.data) config.data = JSON.parse(config.data)
+  return api.request(config)
+}
 
 async function preguntarDiaCerrado(err) {
   const errores = err.response.data.errors

@@ -2206,6 +2206,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   a quien ya lo activó le sale "Recarga la página". No probado con un celular real ni con Google Authenticator (los códigos
   sí cuadran con los de la norma RFC 6238). Trampa: una hoja que depende de la sesión se cierra sola cuando `fetchMe` la
   refresca al volver a la app (se perdían los códigos de respaldo a la vista): lo que se está usando se deja fijo.
+  **Contraseña otra vez para lo grave (cierra S7) hecho el mismo día, subido a `develop`**, no a `main`, sin migración; cómo quedó en
+  `docs/PROYECTO.md` §7. Pedido del usuario: roles, pagar nómina y cambiar correos. Por defecto mío (**falta confirmar**): vale
+  15 minutos; "roles" incluye los permisos y la contraseña de otro, crear cuentas y quitarle a otro el código para entrar;
+  "pagar nómina" incluye prestaciones, vacaciones, liquidaciones, adelantos y préstamos; pagar Bonificaciones y Finanzas
+  **no** la piden. Quien entra siempre con Google necesita saber su contraseña del programa. Subir backend y front juntos.
   **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
   probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
   normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).

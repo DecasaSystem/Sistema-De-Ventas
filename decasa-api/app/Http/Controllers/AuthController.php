@@ -6,6 +6,7 @@ use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Services\SegundoPaso;
+use App\Support\ClaveReciente;
 use App\Support\FrenoDeEntrada;
 use App\Support\PaseDeAparato;
 use App\Support\SesionesAbiertas;
@@ -18,9 +19,6 @@ use App\Models\PersonalAccessToken;
 
 class AuthController extends Controller
 {
-    /** En el nombre de la sesión que abrió otra cuenta (perfiles alternos). */
-    public const ABIERTA_DESDE = ' · desde la cuenta de ';
-
     /**
      * Quién puede entrar, se entre como se entre.
      *
@@ -264,7 +262,7 @@ class AuthController extends Controller
     private function sesionIniciada(Usuario $usuario, ?string $desde = null): array
     {
         $aparato = SesionesAbiertas::nombreDelAparato(request()->userAgent())
-            . ($desde ? self::ABIERTA_DESDE . $desde : '');
+            . ($desde ? ClaveReciente::ABIERTA_DESDE . $desde : '');
 
         return array_merge(
             [
@@ -681,6 +679,23 @@ class AuthController extends Controller
         $data = $request->validate(['firma_url' => ['required', 'string', 'max:500', 'url', 'regex:/^https:\/\//i']]);
         $request->user()->update(['firma_url' => $data['firma_url']]);
         return response()->json(['firma_url' => $data['firma_url']]);
+    }
+
+    /**
+     * POST /api/auth/confirmar-clave — vuelve a escribir la contraseña para algo
+     * grave (roles, pagar nómina, correos). Vale unos minutos en esta sesión.
+     */
+    public function confirmarClave(Request $request)
+    {
+        $data = $request->validate(['password' => 'required|string|max:200'], ['password.required' => 'Escribe tu contraseña.']);
+        $yo   = $request->user();
+
+        // La misma cuenta de fallos de Configuración: no son dos sitios para adivinar.
+        FrenoDeEntrada::exigir('mi-cuenta:' . $yo->id, $yo, 'password', 'La contraseña no es correcta.',
+            fn () => Hash::check($data['password'], (string) $yo->password));
+        ClaveReciente::anotar($request);
+
+        return response()->json(['minutos' => ClaveReciente::MINUTOS]);
     }
 
     public function actualizarCuenta(Request $request)
