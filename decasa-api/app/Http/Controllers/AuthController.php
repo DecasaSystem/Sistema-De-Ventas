@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
+use App\Support\FrenoDeEntrada;
+use App\Support\PaseDeAparato;
+use App\Support\SesionesAbiertas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use App\Models\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -48,13 +53,52 @@ class AuthController extends Controller
 
         $usuario = $this->usuarioQuePuedeEntrar($request->email);
 
-        if (! $usuario || ! Hash::check($request->password, $usuario->password)) {
-            throw ValidationException::withMessages([
-                'email' => ['Las credenciales no son correctas.'],
-            ]);
+        // Freno por cuenta. Por persona y no por lo que se escribió: MySQL toma
+        // por el mismo correo uno con tilde o mayúsculas, y cada variante
+        // habría estrenado sus cinco intentos. Un aparato donde ya entró lleva
+        // su propia cuenta (PaseDeAparato): fallar a propósito desde otro lado
+        // no lo deja por fuera.
+        $pase  = PaseDeAparato::deLaPeticion($request);
+        $llave = match (true) {
+            $usuario && $pase && PaseDeAparato::dueno($pase) === (int) $usuario->id => 'pase:' . $pase,
+            (bool) $usuario => 'usuario:' . $usuario->id,
+            default         => 'correo:' . mb_strtolower(trim($request->email)),
+        };
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con este correo.');
         }
 
+        // Sin usuario se hace el mismo trabajo: si contestara más rápido, la
+        // demora diría qué correos tienen cuenta.
+        $acerto = $usuario
+            ? Hash::check($request->password, $usuario->password)
+            : (Hash::make('nadie') === '');
+        if (! $acerto) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) {
+                AvisarIntentosDeEntrada::dispatch($usuario?->id);
+            }
+            throw ValidationException::withMessages([
+                'email' => ['Las credenciales no son correctas.' . FrenoDeEntrada::loQueSigue($freno['fallos'])],
+            ]);
+        }
+        FrenoDeEntrada::soltar($llave);
+
         return response()->json($this->sesionIniciada($usuario));
+    }
+
+    /** Cambia cuando cambia la contraseña: con una nueva, el freno empieza de cero. */
+    private function huella(?Usuario $u): string
+    {
+        return $u ? substr(hash('sha256', (string) $u->password), 0, 12) : '';
+    }
+
+    private function queEspere(int $segundos, string $porQue)
+    {
+        return response()->json([
+            'message' => $porQue . ' Espera ' . FrenoDeEntrada::enPalabras($segundos) . ' y vuelve a intentar.',
+            'espera'  => $segundos,
+        ], 429, ['Retry-After' => $segundos]);
     }
 
     /**
@@ -144,11 +188,21 @@ class AuthController extends Controller
         return ['email' => $datos['email'], 'sub' => $datos['sub']];
     }
 
-    /** Sesión nueva: el token del aparato más quién es y qué puede hacer. */
-    private function sesionIniciada(Usuario $usuario): array
+    /**
+     * Sesión nueva: el token del aparato más quién es y qué puede hacer. El
+     * nombre del token es cómo se reconoce el aparato en Mis sesiones;
+     * `$desde`, la cuenta que la abrió sola (perfiles alternos).
+     */
+    private function sesionIniciada(Usuario $usuario, ?string $desde = null): array
     {
+        $aparato = SesionesAbiertas::nombreDelAparato(request()->userAgent())
+            . ($desde ? " · desde la cuenta de {$desde}" : '');
+
         return array_merge(
-            ['token' => $usuario->createToken('decasa-token')->plainTextToken],
+            [
+                'token' => $usuario->createToken($aparato)->plainTextToken,
+                'pase'  => PaseDeAparato::crear($usuario),
+            ],
             $this->datosDeSesion($usuario)
         );
     }
@@ -328,7 +382,8 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $sesion = $request->user()->currentAccessToken();
+        $sesion instanceof PersonalAccessToken ? SesionesAbiertas::cerrar($sesion) : $sesion->delete();
 
         return response()->json(['message' => 'Sesión cerrada.']);
     }
@@ -342,6 +397,8 @@ class AuthController extends Controller
         return response()->json(array_merge($this->datosDeSesion($usuario), [
             'email'          => $usuario->email,
             'tienda_default' => $usuario->tiendaDefault,
+            // Para el aparato que ya estaba adentro antes de que existiera el pase.
+            'pase'           => PaseDeAparato::crear($usuario),
         ]));
     }
 
@@ -417,6 +474,13 @@ class AuthController extends Controller
      * datos— queden listos sin volver a escribir contraseñas. `tengo` son los
      * que el aparato ya tiene: a esos no se les crea otro token.
      *
+     * `abiertas` dice además cuál es la sesión de cada uno. Desde que las
+     * sesiones se cierran por falta de uso hacía falta: la del compañero que
+     * lleva días sin entrar se vencía con la principal en uso, y al pasar a él
+     * la app botaba a todos. A quien autorizó se le mantiene al día (o se le
+     * abre otra si ya venció); de quien no, se contesta en `vencidas` para que
+     * la app le pida la contraseña.
+     *
      * Pasan los mismos candados que al entrar: a quien desactivaron o ya no
      * usa el programa no se le abre sesión.
      */
@@ -425,10 +489,16 @@ class AuthController extends Controller
         $data = $request->validate([
             'tengo'   => 'sometimes|array|max:' . Usuario::MAX_PERFILES,
             'tengo.*' => 'integer',
+            'abiertas'              => 'sometimes|array|max:' . Usuario::MAX_PERFILES,
+            'abiertas.*.usuario_id' => 'required|integer',
+            'abiertas.*.sesion_id'  => 'required|integer',
         ]);
         $tengo = array_map('intval', $data['tengo'] ?? []);
 
         $yo = $request->user()->load('perfilesAlternos:id,nombre,email');
+
+        [$vencidas, $porAbrir] = $this->revisarAbiertas($yo, $data['abiertas'] ?? []);
+        $tengo = array_diff($tengo, $porAbrir);
 
         $faltan = $yo->perfilesAlternos
             ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true))
@@ -439,13 +509,50 @@ class AuthController extends Controller
             ->with(['rolAsignado', 'perfilesAlternos:id,nombre,email'])
             ->get()
             ->sortBy(fn ($u) => $faltan->search($u->id))
-            ->map(fn ($u) => array_merge($this->sesionIniciada($u), ['email' => $u->email]))
+            ->map(fn ($u) => array_merge($this->sesionIniciada($u, $yo->nombre), ['email' => $u->email]))
             ->values();
 
         return response()->json([
             'perfiles_alternos' => $this->listaDeAlternos($yo),
             'sesiones'          => $sesiones,
+            'vencidas'          => $vencidas,
         ]);
+    }
+
+    /**
+     * Las sesiones de los demás perfiles que el aparato dice tener.
+     *
+     * @return array{0: int[], 1: int[]} [vencidas que piden contraseña, vencidas que se abren solas]
+     */
+    private function revisarAbiertas(Usuario $yo, array $abiertas): array
+    {
+        if (! $abiertas) return [[], []];
+
+        $autorizados = $yo->perfilesAlternos->filter(fn ($a) => $a->pivot->autorizado_at)->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $tokens = \App\Models\PersonalAccessToken::with('tokenable')->whereIn('id', array_column($abiertas, 'sesion_id'))->get()->keyBy('id');
+
+        $vencidas = $porAbrir = $alDia = [];
+        foreach ($abiertas as $a) {
+            $id = (int) $a['usuario_id'];
+            $s  = $tokens->get((int) $a['sesion_id']);
+            $sirve = $s && $s->tokenable instanceof Usuario && (int) $s->tokenable->id === $id
+                && $s->tokenable->activo && ! $s->tokenable->no_usa_programa
+                && SesionesAbiertas::vigente($s, $s->tokenable);
+            $autorizado = in_array($id, $autorizados, true);
+
+            if ($sirve) {
+                if ($autorizado && ($s->last_used_at === null || $s->last_used_at->lt(now()->subHours(12)))) $alDia[] = $s->id;
+            } elseif ($autorizado) {
+                $porAbrir[] = $id;
+            } else {
+                $vencidas[] = $id;
+            }
+        }
+        if ($alDia) {
+            DB::table('personal_access_tokens')->whereIn('id', $alDia)->update(['last_used_at' => now()]);
+        }
+
+        return [$vencidas, $porAbrir];
     }
 
     /** Con quiénes alterna, en orden, y si cada uno ya autorizó. */
@@ -501,12 +608,21 @@ class AuthController extends Controller
             'password_nuevo_confirmation' => 'nullable|string',
         ]);
 
+        // El mismo freno de la entrada: con un celular ajeno abierto en la mano
+        // se podía probar aquí la contraseña sin límite.
+        $llave = 'mi-cuenta:' . $usuario->id;
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con la contraseña actual.');
+        }
         if (! Hash::check($data['password_actual'], $usuario->password)) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) AvisarIntentosDeEntrada::dispatch($usuario->id);
             return response()->json([
-                'message' => 'La contraseña actual no es correcta.',
+                'message' => 'La contraseña actual no es correcta.' . FrenoDeEntrada::loQueSigue($freno['fallos']),
                 'errors'  => ['password_actual' => ['Contraseña incorrecta.']],
             ], 422);
         }
+        FrenoDeEntrada::soltar($llave);
 
         $updates = [];
         $correoNuevo = ! empty($data['email'])

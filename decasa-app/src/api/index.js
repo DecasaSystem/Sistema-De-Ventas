@@ -58,6 +58,11 @@ api.interceptors.response.use(
     // el celular se ve como "Error al guardar…" y no dice qué pasó).
     registrarErrorDePeticion(err)
     if (err.response?.status === 401) {
+      // Que la pantalla de entrada diga qué pasó, en vez de aparecer de la nada.
+      // No si la persona está saliendo ella misma (ver logout en stores/auth).
+      if (localStorage.getItem('token') && !sessionStorage.getItem('saliendo')) {
+        sessionStorage.setItem('sesionCerrada', '1')
+      }
       localStorage.removeItem('token')
       localStorage.removeItem('usuario')
       localStorage.removeItem('perfiles')

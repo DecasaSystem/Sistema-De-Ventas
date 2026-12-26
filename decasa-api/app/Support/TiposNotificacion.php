@@ -34,9 +34,9 @@ class TiposNotificacion
         ],
         'cuenta' => [
             'nombre'      => 'Cambios en tu cuenta',
-            'descripcion' => 'Cuando otra persona le cambia el correo o la contraseña con que entra al programa.',
-            'tipos'       => ['cuenta_cambiada'],
-            'aviso'       => 'Sin este aviso no se entera si alguien le cambia la cuenta para entrar por ella.',
+            'descripcion' => 'Cuando otra persona le cambia el correo o la contraseña con que entra al programa, o falla varias veces su contraseña.',
+            'tipos'       => ['cuenta_cambiada', 'intentos_de_entrada'],
+            'aviso'       => 'Sin este aviso no se entera si alguien le cambia la cuenta o intenta entrar por ella.',
         ],
         'ventas' => [
             'nombre'      => 'Nuevas ventas',

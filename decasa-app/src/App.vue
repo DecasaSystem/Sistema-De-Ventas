@@ -143,12 +143,19 @@ const mostrarCarga = computed(() =>
  * tiempo y no hay por qué pedirlo en cada vistazo.
  */
 let ultimoRefresco = 0
+let ultimaSincronizacion = Date.now()
 function refrescarPermisos() {
   if (document.visibilityState !== 'visible' || !auth.isAuthenticated) return
   const ahora = Date.now()
   if (ahora - ultimoRefresco < 60_000) return
   ultimoRefresco = ahora
   auth.fetchMe()
+  // Con la app abierta días sin recargar, los demás perfiles se quedarían sin
+  // uso y se cerrarían solos: se ponen al día un par de veces al día.
+  if (ahora - ultimaSincronizacion > 6 * 3_600_000) {
+    ultimaSincronizacion = ahora
+    auth.sincronizarPerfiles()
+  }
 }
 
 /**
@@ -739,6 +746,7 @@ function destinoNotificacion(tipo, datos) {
   if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
+  if (tipo === 'intentos_de_entrada') return { name: 'perfil', query: { seccion: 'seguridad' } }
   // Alguien va a cubrir o a apoyar en otra tienda: a Órdenes, que es lo
   // primero que cambia para quien va (las de esa tienda y las suyas).
   if (tipo === 'reemplazo_asignado') return { name: 'ordenes' }

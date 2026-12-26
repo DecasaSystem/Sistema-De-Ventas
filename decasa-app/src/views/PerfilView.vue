@@ -24,6 +24,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import api from '@/api'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
+import MisSesiones from '@/components/usuarios/MisSesiones.vue'
 import AvisosDelDia from '@/components/usuarios/AvisosDelDia.vue'
 import { registrarPush } from '@/composables/usePushNotifications'
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/solid'
@@ -55,7 +56,7 @@ const secciones = computed(() => [
     descripcion: `Cambiar de usuario sin cerrar sesión cuando varias personas comparten un equipo. Hasta ${MAX_PERFILES}.`,
     resumen: `${auth.perfiles.length} de ${MAX_PERFILES} en este equipo` },
   { clave: 'seguridad',      nombre: 'Seguridad',      icono: LockClosedIcon,   color: 'text-gray-600',
-    descripcion: 'Cambia tu correo o tu contraseña. Siempre se pide la contraseña actual.', resumen: 'Correo y contraseña' },
+    descripcion: 'Dónde está abierta tu cuenta, y tu correo y contraseña.', resumen: 'Sesiones, correo y contraseña' },
 ].filter(s => s.ve !== false))
 
 // En el PC hay espacio para el menú y la sección a la vez.
@@ -156,6 +157,7 @@ function cancelarCambio() {
 const segForm = ref({ password_actual: '', email: '', password_nuevo: '', password_nuevo_confirmation: '' })
 const segGuardando  = ref(false)
 const segOk         = ref(false)
+const vueltaSesiones = ref(0) // al cambiar la cuenta se cierran las demás: se vuelve a pedir la lista
 const segErr        = ref('')
 const segFieldErrs  = ref({})
 const mostrarActual = ref(false)
@@ -198,6 +200,7 @@ async function guardarCuenta() {
     segOk.value = true
     resetSeg()
     segOk.value = true
+    vueltaSesiones.value++
   } catch (e) {
     const errs = e.response?.data?.errors ?? {}
     segFieldErrs.value = errs
@@ -579,7 +582,12 @@ function rolLabel(usuario) {
 
         <!-- Seguridad -->
         <template v-else-if="abierta.clave === 'seguridad'">
+          <MisSesiones :key="vueltaSesiones" />
           <div class="bg-white rounded-xl shadow-sm p-4 space-y-4">
+            <div>
+              <p class="text-sm font-semibold text-gray-800">Correo y contraseña</p>
+              <p class="text-xs text-gray-500 mt-0.5">Se pide la contraseña actual. Al cambiarlos se cierran tus demás sesiones.</p>
+            </div>
             <div v-if="segOk" class="flex items-center gap-2 text-green-600 text-sm border border-green-200 rounded-lg px-3 py-2">
               <CheckCircleIcon class="w-4 h-4 flex-shrink-0" />
               Cambios guardados correctamente.

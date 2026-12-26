@@ -323,8 +323,8 @@ class GuiaDeLaApp
         ],
         'perfil-seguridad' => [
             'titulo'   => 'Seguridad',
-            'para_que' => 'Cambiar tu contraseña.',
-            'pasos'    => ['Escribe la contraseña actual y la nueva.'],
+            'para_que' => 'Cambiar tu contraseña y ver o cerrar tus sesiones abiertas.',
+            'pasos'    => ['En Mis sesiones ves dónde está abierta tu cuenta y cierras la que no reconozcas.', 'Para cambiar la contraseña, escribe la actual y la nueva.'],
         ],
     ];
 

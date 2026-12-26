@@ -75,8 +75,8 @@ use App\Http\Controllers\NominaAusenciaController;
 use Illuminate\Support\Facades\Route;
 
 // ── Auth (público) ────────────────────────────────────────────────────────────
-Route::post('/auth/login',  [AuthController::class, 'login'])->middleware('throttle:10,1');
-Route::post('/auth/google', [AuthController::class, 'loginGoogle'])->middleware('throttle:10,1');
+Route::post('/auth/login',  [AuthController::class, 'login'])->middleware('throttle:entrar');
+Route::post('/auth/google', [AuthController::class, 'loginGoogle'])->middleware('throttle:entrar');
 
 // ── Agentes de WhatsApp e Instagram (sin usuario, con token: TokenDelAgente) ──
 // Ver docs/contrato-agentes.md.
@@ -140,6 +140,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/perfiles-alternos/confirmar', [AuthController::class, 'confirmarPerfilAlterno']);
     Route::post('/auth/perfiles-alternos/sesiones',  [AuthController::class, 'sesionesDePerfilesAlternos']);
     Route::patch('/auth/mi-cuenta',  [AuthController::class, 'actualizarCuenta']);
+    // Mis sesiones: cada quien ve y cierra las suyas.
+    Route::get('/auth/sesiones',         [\App\Http\Controllers\SesionesController::class, 'index']);
+    Route::delete('/auth/sesiones',      [\App\Http\Controllers\SesionesController::class, 'cerrarLasDemas']);
+    Route::delete('/auth/sesiones/cuentas/{usuarioId}', [\App\Http\Controllers\SesionesController::class, 'quitarCuenta'])->whereNumber('usuarioId');
+    Route::delete('/auth/sesiones/{id}', [\App\Http\Controllers\SesionesController::class, 'cerrar'])->whereNumber('id');
 
     // Tiendas (solo lectura — usada por el selector de tienda en la orden)
     Route::get('/tiendas', [TiendaController::class, 'index']);

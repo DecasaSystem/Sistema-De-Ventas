@@ -2474,6 +2474,23 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   `cuenta_cambiada`. Un super admin no se marca "no usa el programa" sin quitarle antes la marca.
   `UsuariosSeeder` no corre en producción ni trae contraseña (`SEED_PASSWORD` o una al azar). Tests en
   `CuentasSegurasTest`.
+- **Entrar y sesiones abiertas** (auditoría de seguridad, 2026-12-26). Test `EntradaYSesionesTest`.
+  - *Freno por cuenta* (`App\Support\FrenoDeEntrada`): a los 5 fallos seguidos hay que esperar 1 minuto, y cada fallo más
+    alarga la espera (5, 15 y 30). Ni con la contraseña buena se entra mientras tanto. Se olvida al acertar, a las 24 h o
+    si le cambian la contraseña. Al quinto fallo le llega a la persona el aviso urgente `intentos_de_entrada` (uno cada
+    12 h). Lo mismo al escribir la contraseña actual en Configuración. Un correo sin cuenta se comporta igual. Google no
+    tiene este freno.
+  - *Pase del aparato* (`PaseDeAparato`, cabecera `X-Aparato`, `utils/paseAparato.js`): el aparato donde la persona ya
+    entró lleva su propia cuenta de fallos y su propio cupo (10 por minuto); los demás comparten 30 por minuto (`throttle:entrar`).
+    Así nadie la deja por fuera fallando a propósito. No abre nada sin la contraseña.
+  - *Falta de uso* (`SesionesAbiertas`): se cierra a los **14 días** sin uso, o **7** si es supervisor, super admin o tiene
+    Nómina, Finanzas, facturación o "También las paga". Máximo 60 días aunque se use a diario. Se cambian con
+    `SESION_DIAS_SIN_USO` y `SESION_DIAS_SIN_USO_DELICADA`. `sesiones:limpiar` (4:10 a. m.) borra las que ya no sirven.
+  - *Mis sesiones* (Configuración → Seguridad, `MisSesiones.vue`, `SesionesController`): los aparatos propios, cerrar uno o
+    las demás, y quitarle el permiso a una cuenta que abre la sesión sola. Cerrar una sesión también le quita los avisos a
+    ese aparato (`push_subscriptions.sesion_id`).
+  - *Perfiles alternos*: al abrir la app, la principal mantiene al día la sesión de quien autorizó; la de quien no, vencida,
+    sale del aparato y se le pide la contraseña.
 - **Cada quien en lo suyo** (auditoría de seguridad, 2026-12-26):
   - *Stock:* meter y sacar (`/inventario/entrada` y `/salida`) pasan por `QuienMueveStock::exigir`, igual que las
     variantes. Antes un vendedor podía subirle unidades a otra tienda. Test `StockSoloEnSuTiendaTest`.

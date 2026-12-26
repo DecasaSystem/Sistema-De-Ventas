@@ -8,7 +8,7 @@ class PushSubscription extends Model
 {
     protected $table = 'push_subscriptions';
 
-    protected $fillable = ['usuario_id', 'endpoint', 'p256dh', 'auth_token'];
+    protected $fillable = ['usuario_id', 'endpoint', 'p256dh', 'auth_token', 'sesion_id'];
 
     public function usuario()
     {

@@ -74,6 +74,17 @@ Schedule::job(new AvisarRevisionesEncargos())
     ->skip(fn () => \App\Models\Modulo::estaApagado('encargos'))
     ->withoutOverlapping();
 
+// Sesiones que ya no sirven (vencidas o sin uso) y los avisos de esos aparatos.
+Artisan::command('sesiones:limpiar', function () {
+    $this->info('Sesiones viejas borradas: ' . \App\Support\SesionesAbiertas::limpiar());
+})->purpose('Borra las sesiones vencidas o que nadie ha usado');
+
+Schedule::command('sesiones:limpiar')
+    ->dailyAt('04:10')
+    ->timezone('America/Bogota')
+    ->name('sesiones-limpiar')
+    ->withoutOverlapping();
+
 // Comisiones: lo que hace el botón Recalcular, cada mañana. Así el día 20 las
 // que quedan listas se marcan y el supervisor recibe el aviso sin que nadie
 // tenga que acordarse de pulsar nada.

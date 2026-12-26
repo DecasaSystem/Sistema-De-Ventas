@@ -230,7 +230,7 @@ class Usuario extends Authenticatable
 
     /**
      * Cierra lo que tenga abierto con sus credenciales de antes (auditoría de
-     * seguridad, 2026-12-24): las sesiones de todos sus aparatos y el permiso
+     * seguridad, 2026-12-24): las sesiones de todos sus aparatos (con sus avisos) y el permiso
      * que dio para que otra cuenta le abriera la sesión sola. Con correo nuevo
      * se suelta además la cuenta de Google enlazada, que era la del correo
      * viejo: si no, la persona no podría entrar con el nuevo.
@@ -240,7 +240,7 @@ class Usuario extends Authenticatable
     public function cortarAccesos(mixed $menosEsta = null, bool $correoNuevo = false): void
     {
         $sesion = $menosEsta instanceof \Laravel\Sanctum\PersonalAccessToken ? $menosEsta->getKey() : null;
-        $this->tokens()->when($sesion, fn ($q) => $q->whereKeyNot($sesion))->delete();
+        \App\Support\SesionesAbiertas::cerrarTodas($this, $sesion);
 
         if (\App\Support\Esquema::tabla('perfiles_alternos')
             && \App\Support\Esquema::columna('perfiles_alternos', 'autorizado_at')) {

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import api from '@/api'
+import { guardarPase } from '@/utils/paseAparato'
 import { login as apiLogin, loginGoogle as apiLoginGoogle, logout as apiLogout } from '@/api/auth'
 
 // 'perfilesAlt' guarda las sesiones de los otros perfiles para que no se
@@ -289,7 +290,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   // ── Acciones de sesión ────────────────────────────────────────────────────
   async function login(email, password) {
-    _abrirSesion(await apiLogin(email, password))
+    const res = await apiLogin(email, password)
+    guardarPase(email, res.data.pase)
+    _abrirSesion(res)
   }
 
   /** Entrar con Google. Del lado de acá la sesión que llega es la misma. */
@@ -339,8 +342,13 @@ export const useAuthStore = defineStore('auth', () => {
    * de los que ya autorizaron (escribieron su contraseña una vez en cualquier
    * aparato) y aquí solo se agregan los que faltan.
    *
-   * De paso autoriza los vínculos de antes de este cambio: si este aparato
-   * tiene la sesión de esa persona, ya demostró su contraseña aquí.
+   * También dice cuál es la sesión de cada uno: las que nadie usa se cierran
+   * solas, y sin esto la del compañero que lleva días sin entrar se vencía con
+   * la principal en uso y al pasar a él la app botaba a todos.
+   *
+   * Aquí NO se autoriza a nadie (antes sí, por los vínculos de octubre): quien
+   * quitaba el permiso en Mis sesiones quedaba autorizado otra vez al abrir la
+   * app en ese aparato. Solo autoriza quien escribe su contraseña.
    */
   let _sincronizando = null
   function sincronizarPerfiles() {
@@ -357,6 +365,9 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       data = await _conToken(principal.token, 'POST', '/auth/perfiles-alternos/sesiones', {
         tengo: _perfiles.value.slice(1).map(p => p?.usuario?.id).filter(Boolean),
+        abiertas: _perfiles.value.slice(1)
+          .map(p => ({ usuario_id: p?.usuario?.id, sesion_id: Number(String(p?.token ?? '').split('|')[0]) }))
+          .filter(a => a.usuario_id && a.sesion_id),
       })
     } catch { return }
 
@@ -365,25 +376,37 @@ export const useAuthStore = defineStore('auth', () => {
 
     const lista = data.perfiles_alternos ?? []
     const aqui  = new Set(_perfiles.value.map(p => p?.usuario?.id))
-    const nuevos = (data.sesiones ?? [])
-      .filter(s => s?.token && s?.id && !aqui.has(s.id))
+    const abiertas = (data.sesiones ?? []).filter(s => s?.token && s?.id)
+    for (const s of abiertas) guardarPase(s.email, s.pase, { siFalta: true })
+
+    // Las que se habían vencido y el servidor abrió de nuevo: cambia el token.
+    for (const s of abiertas) {
+      const p = _perfiles.value.find((x, i) => i > 0 && x?.usuario?.id === s.id)
+      if (p) p.token = s.token
+    }
+    const nuevos = abiertas
+      .filter(s => !aqui.has(s.id))
       .slice(0, MAX_PERFILES - _perfiles.value.length)
       .map(s => ({ token: s.token, usuario: _buildUsuario(s) }))
 
-    // Los de antes de este cambio: anotados en la cuenta pero sin autorizar,
-    // y con su sesión viva en este aparato.
-    for (const r of lista) {
-      if (r.autorizado) continue
-      const enAparato = _perfiles.value.find(p => p?.usuario?.id === r.id && p?.token)
-      if (enAparato && await _confirmarAlterno(enAparato.token, principalId)) r.autorizado = true
+    // Las vencidas de quien no autorizó se sacan: quedan en "por activar" y se
+    // les pide la contraseña. La del que está en pantalla no se toca aquí: el
+    // servidor ya le contesta 401 y la app vuelve a la entrada.
+    const enPantalla = _perfiles.value[_perfilActivo.value]
+    const vencidas = new Set((data.vencidas ?? []).filter(id => id !== enPantalla?.usuario?.id))
+    if (vencidas.size) {
+      _perfiles.value = _perfiles.value.filter((p, i) => i === 0 || !vencidas.has(p?.usuario?.id))
+      _perfilActivo.value = Math.max(0, _perfiles.value.indexOf(enPantalla))
     }
+    token.value = _perfiles.value[_perfilActivo.value]?.token ?? token.value
 
     const p0 = _perfiles.value[0]
     p0.usuario = { ...p0.usuario, perfiles_alternos: lista }
     if (nuevos.length) _perfiles.value = [..._perfiles.value, ...nuevos]
     if (_perfilActivo.value === 0) usuario.value = p0.usuario
     _syncStorage()
-    _persistirAlt()
+    if (_perfiles.value.length > 1) _persistirAlt()
+    else if (vencidas.size) localStorage.removeItem(KEY_PERFIL_ALT)
   }
 
   async function fetchMe() {
@@ -391,6 +414,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const { data } = await api.get('/auth/me')
       const u = _buildUsuario(data)
+      guardarPase(data.email, data.pase, { siFalta: true })
       usuario.value = u
       if (_perfiles.value[_perfilActivo.value]) {
         _perfiles.value[_perfilActivo.value].usuario = u
@@ -452,6 +476,7 @@ export const useAuthStore = defineStore('auth', () => {
    * vencido), no cuando alguien decide salir.
    */
   async function logout() {
+    sessionStorage.setItem('saliendo', '1')
     try { await apiLogout() } catch {}
 
     // Se cierran tambien las sesiones de los otros perfiles en el servidor:
@@ -538,6 +563,7 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error(`Máximo ${MAX_PERFILES} perfiles en un mismo equipo.`)
     }
     const { data } = await apiLogin(email, password)
+    guardarPase(email, data.pase)
     if (_perfiles.value.some(p => p?.usuario?.id === data.id)) {
       throw new Error('Este usuario ya está entre los perfiles.')
     }

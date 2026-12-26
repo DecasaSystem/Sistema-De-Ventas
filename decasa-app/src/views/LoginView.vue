@@ -12,6 +12,11 @@ const error       = ref('')
 const loading     = ref(false)
 const mostrarPass = ref(false)
 
+// Llegó aquí porque la sesión ya no servía (la app lo anota antes de traerlo).
+const sesionCerrada = ref(sessionStorage.getItem('sesionCerrada') === '1')
+sessionStorage.removeItem('sesionCerrada')
+sessionStorage.removeItem('saliendo')
+
 async function submit() {
   error.value   = ''
   loading.value = true
@@ -99,6 +104,11 @@ onMounted(async () => {
         <h1 class="text-3xl font-bold text-gray-900">SODEGE</h1>
         <p class="mt-1 text-sm text-gray-500">Software De Gestion Empresarial</p>
       </div>
+
+      <p v-if="sesionCerrada" class="mb-4 rounded-xl bg-white shadow-sm px-4 py-3 text-sm text-gray-600">
+        <span class="font-semibold text-gray-800">Tu sesión se cerró.</span>
+        Pasa cuando llevas varios días sin entrar, si cambió tu contraseña o si se cerró desde otro aparato. Vuelve a entrar.
+      </p>
 
       <form @submit.prevent="submit" class="bg-white rounded-2xl shadow p-6 space-y-4">
         <div>

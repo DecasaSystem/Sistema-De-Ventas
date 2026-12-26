@@ -705,7 +705,7 @@ class UsuarioController extends Controller
         // Desactivado: se le cierran las sesiones abiertas en todos sus
         // aparatos (antes seguían sirviendo hasta 60 días).
         if (! $usuario->activo) {
-            $usuario->tokens()->delete();
+            \App\Support\SesionesAbiertas::cerrarTodas($usuario);
         }
 
         return response()->json([

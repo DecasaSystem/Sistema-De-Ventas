@@ -230,8 +230,7 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
 ### Gestión, usuarios y notificaciones
 - Impuestos configurables, secuencias editables (prefijos y consecutivos por tienda), unidades de
   medida, plantillas de correo/WhatsApp.
-- Verificación en dos pasos para supervisores y super admin; cerrar sesión por inactividad; lista
-  de sesiones abiertas.
+- Verificación en dos pasos para supervisores y super admin (§7, S7).
 - Avisos al cliente con plantillas; horario de "no molestar"; escalamiento si nadie atiende.
 
 ### App (front)
@@ -325,7 +324,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S8, S9, S10 y S13** (ver `PROYECTO.md` §7); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8, S9, S10, S13 y casi todo S7** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -343,8 +342,7 @@ enterarse rápido.
 |---|---|---|---|---|
 | S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
-| S6 | Media | Entrada sin freno por cuenta y con el límite compartido entre todos | Internet | Leído |
-| S7 | Media | Sesiones de 60 días; sin segundo paso | Quien robe un celular o una sesión | Probado |
+| S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
 | S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
 | S12 | Media | Enlaces de fotos, firmas y comprobantes sin revisar de dónde son | Vendedor | Leído |
 | S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
@@ -382,20 +380,13 @@ Quedó pendiente de código:
 
 ### 7.3 Fase B — Siguiente (dos o tres entregas chicas)
 
-**S6. Entrada.** `/auth/login` permite 10 por minuto por IP, pero no hay proxies de confianza: `ip()` sería la del
-intermediario. Dos efectos: todos comparten el cupo (cualquiera deja a la empresa sin poder entrar) y nadie frena el
-adivinar la clave de **una** cuenta.
-- Límite por **correo** (ej. 5 fallos → espera que crece) además del de IP, y aviso a la persona.
-- Mirar en producción qué cabeceras llegan antes de confiar en alguna: `X-Forwarded-For` se falsifica llamando directo a
-  Render.
-- Misma demora exista o no el correo.
-
-**S7. Sesiones.** El token dura 60 días en `localStorage`. (Cambiar correo o contraseña ya cierra las demás sesiones.)
-- Pantalla "Mis sesiones" con "Cerrar todas".
-- Vencer a los 7–14 días sin uso; menos para supervisores.
+**S7. Segundo paso.** (Freno por cuenta, Mis sesiones y cierre por falta de uso: hechos el 2026-12-26.) Falta:
 - **Segundo paso** para super admin, supervisores, Nómina, Finanzas y Facturación (código de una app, o solo Google con
   segundo paso).
 - Volver a pedir la contraseña para lo grave: roles, pagar nómina, cambiar correos.
+- Los fallos se cuentan en la caché de archivos: un despliegue los borra, y con dos contenedores habría que pasarla a Redis.
+- Mirar en producción qué cabeceras llegan para saber la dirección real de quien entra (`X-Forwarded-For` se falsifica
+  llamando directo a Render); hoy no se usa.
 
 **S11. Costos.** `/calcular-precio-item` solo pide sesión y contesta precios de materiales y costo. Pedir Nueva orden,
 Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el `desglose` y el margen en
