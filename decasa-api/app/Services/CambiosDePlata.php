@@ -25,6 +25,9 @@ use App\Models\Usuario;
  *   - ponerle precio a lo que espera cotización ($0 → su precio): es el paso
  *     normal de esas órdenes, no una corrección;
  *   - registrar un abono nuevo: es plata que entra, no un cambio.
+ *
+ * Por la misma solicitud va reemplazar o quitar la firma, el anexo o el
+ * comprobante de una orden que ya salió (PapelesDeLaOrden).
  */
 class CambiosDePlata
 {
@@ -152,7 +155,7 @@ class CambiosDePlata
             $filas[] = self::fila('Se agrega', '—', $nombre . ' × ' . (int) ($nuevo['cantidad'] ?? 1) . ' @ ' . self::pesos($nuevo['precio_unitario'] ?? 0));
         }
 
-        return $filas;
+        return array_merge($filas, array_values(PapelesDeLaOrden::protegidos($orden, $payload)));
     }
 
     /** Lo que cambia de plata en un abono: el monto y el medio. La referencia no. */
@@ -198,10 +201,11 @@ class CambiosDePlata
     }
 
     /**
-     * Solo lo de plata de un payload de editar orden: lo que va a la solicitud.
-     * Lo demás (fotos, notas, fechas, specs) el vendedor lo guarda directo.
+     * Solo lo de plata de un payload de editar orden, más los papeles que no se
+     * reemplazan solos: lo que va a la solicitud. Lo demás (notas, fechas,
+     * specs, una foto que faltaba) el vendedor lo guarda directo.
      */
-    public static function soloPlata(array $payload): array
+    public static function soloPlata(Orden $orden, array $payload): array
     {
         $out = array_intersect_key($payload, array_flip([
             'descuento_total', 'descuento_condicionado_monto', 'costo_envio', 'anticipo_pct', 'items_eliminar', 'items_nuevos',
@@ -212,7 +216,7 @@ class CambiosDePlata
             if ($plata) $items[] = ['id' => $i['id']] + $plata;
         }
         if ($items) $out['items'] = $items;
-        return $out;
+        return $out + array_intersect_key($payload, PapelesDeLaOrden::protegidos($orden, $payload));
     }
 
     private static function fila(string $label, $antes, $despues, ?string $tipo = null): array

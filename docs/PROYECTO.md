@@ -273,6 +273,12 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
 - **Editar** (`update`): lo que mueve plata lo pide el vendedor como
   `SolicitudCambio` (con motivo y foto) y lo aprueba un supervisor. Avisa al
   taller (`AvisoProduccion`) y a facturación (`AvisoFacturacion`).
+- **Firma, anexo y comprobantes** (`Services/PapelesDeLaOrden`, usuario 2026-12-26): en una orden lista para entregar, en
+  camino o entregada, quien no es supervisor no los reemplaza ni los quita solo: va por la misma `SolicitudCambio` y quien
+  aprueba ve el de antes y el nuevo. Agregar uno que falta es libre. Cualquier cambio, en cualquier estado, guarda en el
+  historial el archivo anterior y el nuevo (`fotos_antes` / `fotos_despues`, `PapelAntesDespues.vue`); los de antes de ese
+  día no los tienen ahí. La foto del anexo que se toma al entregar no pisa la que ya había. Pruebas al final de
+  `SolicitudCambioTest`.
 - **Estados** (`updateEstado`), **cancelar/anular**, **eliminar** (supervisor,
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,

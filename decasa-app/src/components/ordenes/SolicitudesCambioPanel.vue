@@ -13,6 +13,7 @@ import { getSolicitudesCambio, aprobarSolicitudCambio, rechazarSolicitudCambio, 
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
 import { useVisorFoto } from '@/composables/useVisorFoto'
 import { ShieldCheckIcon, ArrowRightIcon, CheckIcon, XMarkIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
 
@@ -48,6 +49,8 @@ const verHistorial = ref(false)
 const esSupervisor = computed(() => auth.usuario?.rol === 'supervisor')
 // Pedir que se cancele la orden (el vendedor que la subió, 2026-11-17).
 const esCancelacion = (s) => !!s?.cambios_orden?.cancelar
+// Reemplazar o quitar la firma, el anexo o el comprobante de una orden que ya salió.
+const esPapeles = (s) => !!s?.resumen?.length && s.resumen.every(c => c.tipo === 'papel')
 defineExpose({ cargar, hayPendiente: computed(() => !!pendiente.value) })
 const esMia = computed(() => pendiente.value && Number(pendiente.value.solicitante_id) === Number(auth.usuario?.id))
 
@@ -130,7 +133,7 @@ async function retirar() {
           <ShieldCheckIcon class="w-5 h-5" />
         </div>
         <div class="min-w-0">
-          <p class="text-sm font-bold text-amber-900">{{ esCancelacion(pendiente) ? 'Piden cancelar esta orden' : 'Cambio de dinero esperando aprobación' }}</p>
+          <p class="text-sm font-bold text-amber-900">{{ esCancelacion(pendiente) ? 'Piden cancelar esta orden' : esPapeles(pendiente) ? 'Cambio de papeles esperando aprobación' : 'Cambio de dinero esperando aprobación' }}</p>
           <p class="text-xs text-amber-800 mt-0.5">
             Lo pidió <span class="font-semibold">{{ pendiente.solicitante?.nombre ?? 'un vendedor' }}</span>
             <template v-if="pendiente.supervisor"> a <span class="font-semibold">{{ pendiente.supervisor.nombre }}</span></template>
@@ -143,7 +146,8 @@ async function retirar() {
         <ul class="rounded-lg bg-white border border-amber-200 divide-y divide-amber-100">
           <li v-for="(c, i) in pendiente.resumen" :key="i" class="px-3 py-2">
             <p class="text-sm font-medium text-gray-800">{{ c.label }}</p>
-            <p class="flex items-center gap-2 text-sm mt-0.5">
+            <PapelAntesDespues v-if="c.tipo === 'papel'" :cambio="c" class="mt-1.5" />
+            <p v-else class="flex items-center gap-2 text-sm mt-0.5">
               <span class="text-gray-400 line-through">{{ valor(c.antes, c) }}</span>
               <ArrowRightIcon class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
               <span class="font-semibold text-gray-900">{{ valor(c.despues, c) }}</span>

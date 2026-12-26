@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Orden;
+use App\Models\OrdenEdicion;
 use App\Models\OrdenItem;
 use App\Models\Pago;
 use App\Models\SolicitudCambio;
@@ -54,7 +55,7 @@ class SolicitudCambioTest extends TestCase
             $t->string('serie')->nullable(); $t->unsignedInteger('serie_numero')->nullable();
             $t->unsignedInteger('cotizacion_numero')->nullable();
             $t->string('notas')->nullable(); $t->string('canal')->nullable();
-            $t->string('factura_foto_url')->nullable(); $t->string('anexo_foto_url')->nullable();
+            $t->string('factura_foto_url')->nullable(); $t->json('factura_fotos')->nullable(); $t->string('anexo_foto_url')->nullable();
             $t->string('firma_url')->nullable(); $t->decimal('anticipo_pct', 5, 2)->nullable();
             $t->string('departamento_envio')->nullable(); $t->string('ciudad_envio')->nullable();
             $t->string('direccion_envio')->nullable(); $t->date('fecha_sugerida_vendedor')->nullable();
@@ -898,5 +899,120 @@ class SolicitudCambioTest extends TestCase
 
         $this->pedir($orden, ['cambios_orden' => ['precio_consulta' => ['consulta_id' => $consulta,
             'items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 1]]]]])->assertStatus(404);
+    }
+
+    // ── Los papeles de una orden que ya salió (S14, 2026-12-26) ──────────────
+
+    private function conPapeles(string $estado = 'entregado'): Orden
+    {
+        [$orden] = $this->orden($estado);
+        DB::table('ordenes')->where('id', $orden->id)->update([
+            'firma_url' => 'https://x.example/firma.png', 'anexo_foto_url' => 'https://x.example/anexo.jpg',
+            'factura_foto_url' => 'https://x.example/f1.jpg',
+            'factura_fotos' => json_encode(['https://x.example/f1.jpg', 'https://x.example/f2.jpg']),
+        ]);
+
+        return $orden->fresh();
+    }
+
+    private function editar(Usuario $u, Orden $orden, array $datos)
+    {
+        return $this->actingAs($u)->patchJson("/api/ordenes/{$orden->id}", $datos);
+    }
+
+    public function test_el_vendedor_no_reemplaza_ni_quita_los_papeles_de_una_orden_que_ya_salio(): void
+    {
+        $orden = $this->conPapeles();
+
+        foreach ([
+            ['firma_url' => 'https://x.example/otra.png'],
+            ['anexo_foto_url' => 'https://x.example/otro.jpg'],
+            ['anexo_foto_url' => null],
+            ['factura_foto_url' => null],
+            // Quitar una de la lista, o cambiar la suelta dejando la lista igual.
+            ['factura_fotos' => ['https://x.example/f1.jpg']],
+            ['factura_fotos' => ['https://x.example/f1.jpg', 'https://x.example/f2.jpg'], 'factura_foto_url' => 'https://x.example/z.jpg'],
+        ] as $datos) {
+            foreach (['listo_entrega', 'en_camino', 'entregado'] as $estado) {
+                DB::table('ordenes')->where('id', $orden->id)->update(['estado' => $estado]);
+                $this->editar($this->paola, $orden, $datos)->assertStatus(403)->assertJsonPath('requiere_aprobacion', true);
+            }
+        }
+        $ahora = $orden->fresh();
+        $this->assertSame('https://x.example/firma.png', $ahora->firma_url);
+        $this->assertSame('https://x.example/anexo.jpg', $ahora->anexo_foto_url);
+        $this->assertCount(2, $ahora->factura_fotos);
+    }
+
+    public function test_agregar_un_papel_que_falta_sigue_libre(): void
+    {
+        $orden = $this->conPapeles();
+        DB::table('ordenes')->where('id', $orden->id)->update(['anexo_foto_url' => null]);
+
+        $this->editar($this->paola, $orden, [
+            'anexo_foto_url' => 'https://x.example/anexo.jpg',
+            'factura_fotos'  => ['https://x.example/f1.jpg', 'https://x.example/f2.jpg', 'https://x.example/f3.jpg'],
+        ])->assertOk();
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+        $this->assertCount(3, $orden->fresh()->factura_fotos);
+    }
+
+    public function test_un_supervisor_aprueba_la_firma_nueva_y_la_de_antes_queda_en_el_historial(): void
+    {
+        $orden  = $this->conPapeles();
+        $pedido = ['cambios_orden' => ['firma_url' => 'https://x.example/nueva.png', 'notas' => 'Algo']];
+
+        $this->actingAs($this->paola)->postJson("/api/ordenes/{$orden->id}/solicitudes-cambio/revisar", $pedido)
+            ->assertOk()->assertJsonPath('papeles', ['firma_url'])
+            ->assertJsonPath('cambios.0.fotos_antes', ['https://x.example/firma.png']);
+
+        $id = $this->pedir($orden, $pedido)->assertCreated()
+            ->assertJsonPath('cambios_orden', ['firma_url' => 'https://x.example/nueva.png'])->json('id');
+        $this->assertSame('https://x.example/firma.png', $orden->fresh()->firma_url, 'sin aprobar no cambia');
+        $this->assertSame("Aprobar cambio de papeles en {$orden->referencia}", DB::table('notificaciones')->where('tipo', 'solicitud_cambio')->value('titulo'));
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+        $this->assertSame('https://x.example/nueva.png', $orden->fresh()->firma_url);
+
+        $fila = OrdenEdicion::where('orden_id', $orden->id)->latest('id')->first()->cambios[0];
+        $this->assertSame('Cambio de papeles aprobado', $fila['label']);
+        $this->assertSame(['https://x.example/firma.png'], $fila['cambios'][0]['fotos_antes']);
+        $this->assertSame(['https://x.example/nueva.png'], $fila['cambios'][0]['fotos_despues']);
+    }
+
+    public function test_rechazada_queda_el_papel_de_antes(): void
+    {
+        $orden = $this->conPapeles();
+        $id = $this->pedir($orden, ['cambios_orden' => ['anexo_foto_url' => null]])->assertCreated()->json('id');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/rechazar", ['respuesta' => 'Ese anexo está bien.'])->assertOk();
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+    }
+
+    public function test_el_cambio_directo_tambien_deja_ver_el_papel_de_antes(): void
+    {
+        // El supervisor en una entregada, y el vendedor antes de que salga.
+        $orden = $this->conPapeles();
+        $this->editar($this->jefa, $orden, ['anexo_foto_url' => null])->assertOk();
+        DB::table('ordenes')->where('id', $orden->id)->update(['estado' => 'en_produccion']);
+        $this->editar($this->paola, $orden, ['factura_fotos' => ['https://x.example/f2.jpg']])->assertOk();
+
+        $filas = OrdenEdicion::where('orden_id', $orden->id)->orderBy('id')->get()->flatMap(fn ($e) => $e->cambios)->keyBy('campo');
+        $this->assertSame(['https://x.example/anexo.jpg'], $filas['anexo_foto_url']['fotos_antes']);
+        $this->assertSame([], $filas['anexo_foto_url']['fotos_despues']);
+        $this->assertSame(['https://x.example/f1.jpg', 'https://x.example/f2.jpg'], $filas['factura_fotos']['fotos_antes']);
+    }
+
+    public function test_el_anexo_que_se_toma_al_entregar_no_pisa_el_que_habia(): void
+    {
+        $orden = $this->conPapeles('en_camino');
+        \App\Services\PapelesDeLaOrden::anexoAlEntregar($orden, 'https://x.example/camion.jpg', $this->paola);
+
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+        $this->assertSame(['https://x.example/camion.jpg'], OrdenEdicion::latest('id')->first()->cambios[0]['fotos_despues']);
+
+        $orden->update(['anexo_foto_url' => null]);
+        \App\Services\PapelesDeLaOrden::anexoAlEntregar($orden, 'https://x.example/camion.jpg', $this->paola);
+        $this->assertSame('https://x.example/camion.jpg', $orden->fresh()->anexo_foto_url);
     }
 }

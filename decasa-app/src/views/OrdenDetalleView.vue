@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import SolicitudesCambioPanel from '@/components/ordenes/SolicitudesCambioPanel.vue'
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
+import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
 import PedirCambioDineroModal from '@/components/ordenes/PedirCambioDineroModal.vue'
 import { revisarCambiosDePlata } from '@/api/ordenes'
 import { devolverPlata as devolverPlataApi, destinosSaldoAFavor, aplicarSaldoAFavor } from '@/api/ordenes'
@@ -4366,7 +4367,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                   :class="['rounded-lg border px-3 py-2.5 space-y-1.5',
                     cambio.tipo === 'aprobacion_dinero' ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200']">
                   <p :class="['text-xs font-bold', cambio.tipo === 'aprobacion_dinero' ? 'text-green-800' : 'text-red-800']">
-                    {{ cambio.tipo === 'aprobacion_dinero' ? 'Cambio de dinero aprobado' : 'Cambio de dinero rechazado' }}
+                    {{ cambio.label ?? (cambio.tipo === 'aprobacion_dinero' ? 'Cambio de dinero aprobado' : 'Cambio de dinero rechazado') }}
                     por {{ cambio.revisado_por }}
                   </p>
                   <p class="text-[11px] text-gray-600">
@@ -4379,6 +4380,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                       <span class="text-red-500 line-through ml-1">{{ formatCambioVal(c.antes) }}</span>
                       <span class="mx-1 text-gray-400">→</span>
                       <span :class="cambio.tipo === 'aprobacion_dinero' ? 'text-green-700' : 'text-gray-500'">{{ formatCambioVal(c.despues) }}</span>
+                      <PapelAntesDespues :cambio="c" chica class="my-1" />
                     </li>
                   </ul>
                   <p class="text-[11px] text-gray-700"><span class="font-semibold">Motivo:</span> {{ cambio.motivo }}</p>
@@ -4421,6 +4423,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 </template>
 
                 <span v-else class="text-gray-400 ml-1">— sin cambios visibles</span>
+                <PapelAntesDespues :cambio="cambio" chica class="mt-1" />
                 </template>
               </li>
             </ul>

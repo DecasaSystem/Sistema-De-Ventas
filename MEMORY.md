@@ -511,6 +511,11 @@ escribiendo precios (Fase 1b).
   (`PROYECTO.md` §6.11). Por defecto mío (**falta confirmar**): el tope lo cambia cualquier supervisor; subir el precio no pide
   permiso; el tope es solo para consultas: el descuento de una venta nueva o de una cotización que se arma en Nueva orden
   sigue libre, como siempre.
+- **La firma, el anexo y los comprobantes de una orden que ya salió no los cambia solo el vendedor** (usuario, 2026-12-26,
+  **subido a `develop`** ese día, no a `main`, sin migración): lista para entregar, en camino o entregada, reemplazarlos o quitarlos lo aprueba un
+  supervisor; agregar uno que falta sigue libre, y el papel anterior queda siempre en el historial (`PROYECTO.md` §6.1).
+  Pasados los 5 u 8 días el vendedor sigue sin poder editar: desde la app no tiene cómo pedirlo y lo cambia un supervisor
+  (**falta confirmar** si se le ofrece). Una entrega por partes que vuelve a "en producción" se edita como cualquier otra.
 - **Reasignar el vendedor se lleva la tienda** (dueño, 2026-10-16, caso R-1093:
   la subió Flabio y era de Gladys, de El Edén). Si el vendedor nuevo tiene tienda,
   la orden pasa a esa tienda (también entregada) y la comisión se rehace ahí: en

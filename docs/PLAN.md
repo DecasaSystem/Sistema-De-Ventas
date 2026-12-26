@@ -343,7 +343,6 @@ enterarse rápido.
 | S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
 | S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
-| S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
 | S15 | Media | La política de contenido del navegador solo avisa: falta que bloquee | — | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
 | S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
@@ -384,9 +383,6 @@ Quedó pendiente de código:
 - Los fallos se cuentan en la caché de archivos: un despliegue los borra, y con dos contenedores habría que pasarla a Redis.
 - Mirar en producción qué cabeceras llegan para saber la dirección real de quien entra (`X-Forwarded-For` se falsifica
   llamando directo a Render); hoy no se usa.
-
-**S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
-y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
 
 **S15. Cabeceras: pasar de aviso a bloquear.** Las cabeceras están (2026-12-26, `PROYECTO.md` §7). Una semana después de
 estar en producción:
@@ -433,11 +429,10 @@ estar en producción:
 ### 7.6 Lo que decide el dueño
 
 1. S7: ¿segundo paso obligatorio para supervisores, o solo para super admin y quien maneja plata?
-2. S14: ¿cambiar una firma o un anexo de una orden entregada pide aprobación?
-3. ¿Puede el vendedor marcar "listo" una pieza del taller?
-4. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
+2. ¿Puede el vendedor marcar "listo" una pieza del taller?
+3. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
    adelanto, y subir el valor de un sueldo que también es el suyo: ¿lo hace otra persona, o basta un aviso?
-5. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
+4. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
    ¿hay algún caso real (ej. un independiente que recibe en otra tienda) que haya que dejar pasar?
 
 ### 7.7 Lo que se revisó y está bien

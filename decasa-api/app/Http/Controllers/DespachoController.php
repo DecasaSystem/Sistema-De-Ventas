@@ -1723,7 +1723,7 @@ class DespachoController extends Controller
             ]);
 
             if ($fotoAnexo) {
-                $item->orden->update(['anexo_foto_url' => $fotoAnexo]);
+                \App\Services\PapelesDeLaOrden::anexoAlEntregar($item->orden, $fotoAnexo, $usuario);
             }
 
             // Qué se llevó el cliente en esta entrega, y qué volvió.
