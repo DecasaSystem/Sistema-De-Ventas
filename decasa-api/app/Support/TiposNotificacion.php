@@ -32,6 +32,12 @@ class TiposNotificacion
             'descripcion' => 'Cuando un supervisor le da a alguien Facturación, Costos, Bonificaciones, Nómina, Finanzas, Compras o Despacho. Solo al super admin.',
             'tipos'       => ['permiso_delicado'],
         ],
+        'cuenta' => [
+            'nombre'      => 'Cambios en tu cuenta',
+            'descripcion' => 'Cuando otra persona le cambia el correo o la contraseña con que entra al programa.',
+            'tipos'       => ['cuenta_cambiada'],
+            'aviso'       => 'Sin este aviso no se entera si alguien le cambia la cuenta para entrar por ella.',
+        ],
         'ventas' => [
             'nombre'      => 'Nuevas ventas',
             'descripcion' => 'Cada orden o restauración nueva, la venta de una tienda con producto de otra y el producto tomado de la reserva de fábrica.',

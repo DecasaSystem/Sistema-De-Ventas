@@ -509,6 +509,8 @@ class AuthController extends Controller
         }
 
         $updates = [];
+        $correoNuevo = ! empty($data['email'])
+            && mb_strtolower(trim($data['email'])) !== mb_strtolower(trim((string) $usuario->email));
         if (! empty($data['email'])) {
             $updates['email'] = $data['email'];
         }
@@ -522,11 +524,13 @@ class AuthController extends Controller
 
         $usuario->update($updates);
 
-        // Cambiar la contraseña retira el permiso que había dado para que otras
-        // cuentas le abrieran la sesión solas: si alguien la cambia es porque
-        // ya no quiere que entren por ella. Vuelve a autorizar escribiéndola.
-        if (isset($updates['password'])) {
-            DB::table('perfiles_alternos')->where('alterno_id', $usuario->id)->update(['autorizado_at' => null]);
+        // Cambiar la contraseña o el correo cierra las sesiones de los demás
+        // aparatos (esta sigue) y retira el permiso que había dado para que
+        // otras cuentas le abrieran la sesión solas: si alguien la cambia es
+        // porque ya no quiere que entren por ella. Vuelve a autorizar
+        // escribiéndola.
+        if (isset($updates['password']) || $correoNuevo) {
+            $usuario->cortarAccesos($usuario->currentAccessToken(), $correoNuevo);
         }
 
         return response()->json([

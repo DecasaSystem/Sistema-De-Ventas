@@ -43,6 +43,16 @@ class RespaldarBaseDatos extends Command
     {
         $inicio = microtime(true);
 
+        // Sin clave no viaja (auditoría de seguridad, 2026-12-24): la copia trae
+        // la base entera —cédulas, direcciones, nómina— y el correo no es sitio
+        // para dejarla legible. Se avisa igual que cuando falla, para que nadie
+        // crea que hay copia. Se mira antes de volcar, que tarda.
+        if (! $this->option('guardar') && ! $this->hayClave()) {
+            return $this->fallar('falta la variable RESPALDO_CLAVE en el servidor: sin ella la copia '
+                . 'saldría sin cifrar y no se manda. Ponla en Render (Environment), con 20 caracteres o más, '
+                . 'y guárdala fuera de este correo.');
+        }
+
         try {
             [$sql, $resumen] = $this->volcar();
         } catch (\Throwable $e) {
@@ -204,12 +214,14 @@ class RespaldarBaseDatos extends Command
      * direcciones de todos los clientes y viaja por correo; sin clave, quien
      * tenga acceso al buzón (o a un reenvío) se lleva la base entera. El
      * Explorador de Windows no abre zips con AES: se abren con 7-Zip o WinRAR,
-     * que piden la clave. Sin clave sale como siempre (doble clic y listo).
+     * que piden la clave. Sin clave no se arma: ver `handle`.
      */
     private function enZip(string $sql, ?string $clave = null): array
     {
         $clave ??= config('app.respaldo_clave');
-        $clave  = is_string($clave) && $clave !== '' ? $clave : null;
+        if (! is_string($clave) || $clave === '') {
+            throw new \RuntimeException('falta RESPALDO_CLAVE');
+        }
 
         $base = 'decasa_' . now()->format('Y-m-d_Hi');
         $tmp  = tempnam(sys_get_temp_dir(), 'respaldo');
@@ -220,15 +232,13 @@ class RespaldarBaseDatos extends Command
         }
         $zip->addFromString($base . '.sql', $sql);
         $zip->setCompressionName($base . '.sql', \ZipArchive::CM_DEFLATE, 9);
-        if ($clave !== null) {
-            // Si el PHP del servidor no sabe cifrar, mejor fallar (y avisar por
-            // correo) que mandar en claro algo que se creía cifrado.
-            if (! \ZipArchive::isEncryptionMethodSupported(\ZipArchive::EM_AES_256)
-                || ! $zip->setEncryptionName($base . '.sql', \ZipArchive::EM_AES_256, $clave)) {
-                $zip->close();
-                @unlink($tmp);
-                throw new \RuntimeException('este servidor no puede cifrar el zip con AES-256');
-            }
+        // Si el PHP del servidor no sabe cifrar, mejor fallar (y avisar por
+        // correo) que mandar en claro algo que se creía cifrado.
+        if (! \ZipArchive::isEncryptionMethodSupported(\ZipArchive::EM_AES_256)
+            || ! $zip->setEncryptionName($base . '.sql', \ZipArchive::EM_AES_256, $clave)) {
+            $zip->close();
+            @unlink($tmp);
+            throw new \RuntimeException('este servidor no puede cifrar el zip con AES-256');
         }
         $zip->close();
 
@@ -236,6 +246,13 @@ class RespaldarBaseDatos extends Command
         @unlink($tmp);
 
         return [$bytes, $base . '.zip'];
+    }
+
+    private function hayClave(): bool
+    {
+        $clave = config('app.respaldo_clave');
+
+        return is_string($clave) && $clave !== '';
     }
 
     private function cuerpoDelCorreo(array $resumen, string $sql, string $gz, float $inicio): string
@@ -246,9 +263,10 @@ class RespaldarBaseDatos extends Command
              . 'Filas: ' . number_format($resumen['filas']) . "\n"
              . 'Tamaño: ' . $this->enMegas(strlen($gz)) . ' (' . $this->enMegas(strlen($sql)) . " sin comprimir)\n"
              . 'Tardó: ' . round(microtime(true) - $inicio, 1) . " segundos\n\n"
-             . (filled(config('app.respaldo_clave'))
-                 ? "El .zip va CIFRADO con la clave de respaldo (la variable RESPALDO_CLAVE del\n"
-                   . "servidor). Ábrelo con 7-Zip o WinRAR: el Explorador de Windows no lo abre.\n"
+             . "El .zip va CIFRADO con la clave de respaldo (la variable RESPALDO_CLAVE del\n"
+             . "servidor). Ábrelo con 7-Zip o WinRAR: el Explorador de Windows no lo abre.\n"
+             . (mb_strlen((string) config('app.respaldo_clave')) < 20
+                 ? "OJO: esa clave es corta (menos de 20 caracteres). Conviene una más larga.\n"
                  : "")
              . "Para restaurarla hace falta descomprimir el .zip y cargar el .sql en una base\n"
              . "vacía. Guarda este correo: si un día se pierde el servidor, esto es lo único\n"

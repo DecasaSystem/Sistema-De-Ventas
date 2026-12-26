@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Rol;
 use App\Models\Tienda;
 use App\Models\Usuario;
+use App\Services\NotificacionService;
 use App\Support\Esquema;
 use App\Support\ModulosDeVenta;
 use App\Support\RangoDeUsuarios;
@@ -398,7 +399,16 @@ class UsuarioController extends Controller
             ->mapWithKeys(fn ($c) => [$c => $c === 'rol_id' ? $request->input($c) : $request->boolean($c)])
             ->all();
         $cambiosDePermiso = RangoDeUsuarios::cambios($usuario, $pedidos);
-        $tocaPermisos = $cambiosDePermiso || ! empty($data['password']);
+        // El correo es con lo que se entra: cambiárselo a alguien por uno propio
+        // es entrar como él con Google. Y "no usa el programa" lo deja por
+        // fuera. Los dos pesan lo mismo que la contraseña (auditoría de
+        // seguridad, 2026-12-24: un supervisor quedaba de super admin así).
+        $correoNuevo = array_key_exists('email', $data)
+            && mb_strtolower(trim((string) $data['email'])) !== mb_strtolower(trim((string) $usuario->email));
+        $claveNueva   = ! empty($data['password']);
+        $cambiaElUso  = $request->has('no_usa_programa')
+            && $request->boolean('no_usa_programa') !== (bool) $usuario->no_usa_programa;
+        $tocaPermisos = $cambiosDePermiso || $claveNueva || $correoNuevo || $cambiaElUso;
         if ($tocaPermisos && ($porQue = RangoDeUsuarios::porQueNoPuede($quien, $usuario))) {
             return response()->json(['message' => $porQue], 403);
         }
@@ -419,6 +429,12 @@ class UsuarioController extends Controller
                 return response()->json(['message' => 'Es el único super admin: nombra otro antes de quitarle la marca.'], 422);
             }
             $data['es_super_admin'] = $request->boolean('es_super_admin');
+        }
+        // Un super admin que no puede entrar sería una empresa sin quien reparta
+        // los permisos: primero se le quita la marca.
+        if ($cambiaElUso && $request->boolean('no_usa_programa')
+            && ($data['es_super_admin'] ?? RangoDeUsuarios::esSuperAdmin($usuario))) {
+            return response()->json(['message' => 'Es super admin: quítale primero esa marca para dejarlo sin el programa.'], 422);
         }
 
         if ($request->has('notif_asignar_fecha')) {
@@ -455,7 +471,6 @@ class UsuarioController extends Controller
                 // otro— y se le cierran las sesiones abiertas. La contraseña se
                 // deja como está; sin correo no hay por dónde entrar.
                 $data['email'] = null;
-                $usuario->tokens()->delete();
             }
         }
 
@@ -565,7 +580,18 @@ class UsuarioController extends Controller
         $sedeAntes = $usuario->tienda_default_id ? (int) $usuario->tienda_default_id : null;
 
         $permisosAntes = $this->permisosDe($usuario);
+        $yaEntraba     = filled($usuario->email);
         $usuario->update($data);
+        // Correo o contraseña nuevos, o ya no usa el programa: lo que estuviera
+        // abierto con lo de antes se cierra (menos la sesión de quien se lo
+        // cambia a sí mismo).
+        if ($correoNuevo || $claveNueva || ($cambiaElUso && $data['no_usa_programa'])) {
+            $usuario->cortarAccesos($quien->id === $usuario->id ? $quien->currentAccessToken() : null, $correoNuevo);
+            // Si apenas se le está dando cuenta, no hay nada que advertirle.
+            if ($yaEntraba) {
+                $this->avisarCuentaCambiada($quien, $usuario, $correoNuevo, $claveNueva);
+            }
+        }
         RangoDeUsuarios::anotar($quien, $usuario, $this->diferencias($permisosAntes, $this->permisosDe($usuario->fresh())));
         RangoDeUsuarios::olvidar();
 
@@ -594,6 +620,29 @@ class UsuarioController extends Controller
         }
 
         return response()->json($json);
+    }
+
+    /**
+     * Le avisa a la persona que otro le cambió con qué entra. Si no fue de
+     * acuerdo con ella, que se entere en el celular ese mismo momento.
+     */
+    private function avisarCuentaCambiada(Usuario $quien, Usuario $a, bool $correo, bool $clave): void
+    {
+        if ($quien->id === $a->id || $a->no_usa_programa || ! ($correo || $clave)) return;
+
+        $que = $correo && $clave ? 'el correo y la contraseña' : ($correo ? 'el correo' : 'la contraseña');
+        try {
+            NotificacionService::crear(
+                'cuenta_cambiada',
+                'Cambiaron con qué entras al programa',
+                "{$quien->nombre} te cambió {$que}. Si no lo sabías, avísale al super admin.",
+                [],
+                $a->id,
+                true,
+            );
+        } catch (\Throwable $e) {
+            \Log::warning('[seguridad] No se pudo avisar el cambio de cuenta', ['usuario' => $a->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /** Lo que la ficha le dice a quien mira si no puede cambiar los permisos. */
@@ -680,8 +729,11 @@ class UsuarioController extends Controller
         ]);
 
         // Si se le cambia la contraseña porque alguien más la sabía, la
-        // sesión de ese otro tiene que caer también: se cierran todas.
-        $usuario->tokens()->delete();
+        // sesión de ese otro tiene que caer también: se cierran todas, y se
+        // retira el permiso de abrirla desde otro perfil.
+        $yo = $request->user();
+        $usuario->cortarAccesos($yo->id === $usuario->id ? $yo->currentAccessToken() : null);
+        $this->avisarCuentaCambiada($yo, $usuario, false, true);
 
         return response()->json(['message' => 'Contraseña actualizada. Se cerraron sus sesiones abiertas.']);
     }

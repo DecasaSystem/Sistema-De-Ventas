@@ -24,7 +24,7 @@ class RespaldoPorCorreoTest extends TestCase
              . str_repeat("INSERT INTO `pagos` VALUES (1, 150000.00);\n", 5000);
 
         $enZip = (new \ReflectionMethod(RespaldarBaseDatos::class, 'enZip'))->getClosure(new RespaldarBaseDatos());
-        [$bytes, $nombre] = $enZip($sql);
+        [$bytes, $nombre] = $enZip($sql, 'clave-de-prueba');
 
         $this->assertStringEndsWith('.zip', $nombre);
         $this->assertStringStartsWith("PK\x03\x04", $bytes, 'es un zip de verdad, no un .gz renombrado');
@@ -36,6 +36,7 @@ class RespaldoPorCorreoTest extends TestCase
         $this->assertTrue($zip->open($tmp));
         $this->assertSame(1, $zip->numFiles);
         $this->assertSame(substr($nombre, 0, -4) . '.sql', $zip->getNameIndex(0));
+        $zip->setPassword('clave-de-prueba');
         $this->assertSame($sql, $zip->getFromIndex(0), 'el .sql de adentro es idéntico al volcado');
         $zip->close();
         @unlink($tmp);
@@ -67,19 +68,21 @@ class RespaldoPorCorreoTest extends TestCase
         @unlink($tmp);
     }
 
-    public function test_sin_clave_sale_como_siempre(): void
+    /**
+     * Sin clave no viaja la base en claro (auditoría de seguridad, 2026-12-24):
+     * llega el aviso de que falló, sin adjunto.
+     */
+    public function test_sin_clave_no_se_manda_y_avisa(): void
     {
-        config(['app.respaldo_clave' => null]);
+        config(['app.respaldo_clave' => null, 'mail.default' => 'array', 'mail.from.address' => 'empresa@x.co']);
 
-        $enZip = (new \ReflectionMethod(RespaldarBaseDatos::class, 'enZip'))->getClosure(new RespaldarBaseDatos());
-        [$bytes] = $enZip("SELECT 1;\n");
+        $this->artisan('respaldo:base')->assertFailed();
 
-        $tmp = tempnam(sys_get_temp_dir(), 'z');
-        file_put_contents($tmp, $bytes);
-        $zip = new \ZipArchive();
-        $zip->open($tmp);
-        $this->assertSame(\ZipArchive::EM_NONE, $zip->statIndex(0)['encryption_method']);
-        $zip->close();
-        @unlink($tmp);
+        $enviados = app('mailer')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $enviados);
+        $correo = $enviados[0]->getOriginalMessage();
+        $this->assertStringContainsString('FALLÓ', $correo->getSubject());
+        $this->assertStringContainsString('RESPALDO_CLAVE', $correo->getTextBody());
+        $this->assertCount(0, $correo->getAttachments());
     }
 }

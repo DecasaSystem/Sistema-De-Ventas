@@ -33,10 +33,8 @@ Lo hace el usuario o el contador.
   (`MaxRequestWorkers`) + cola + programador + los dos bots.
 - **Cerrar la lista de IPs de Aiven** (hoy abierta a todo internet), después de la mudanza: solo las
   IPs de salida de Render y la de quien administra.
-- Poner `RESPALDO_CLAVE` en Render (el respaldo cifrado ya está programado) y **probar una vez
-  restaurar** un respaldo.
-- Confirmar en Render: `CACHE_STORE=file`, `FRONTEND_URL` y que no existan en producción las
-  cuentas del seeder (contraseña conocida).
+- **Seguridad:** los pasos de §7.2, empezando por `RESPALDO_CLAVE` **antes** de subir la fase A a `main`.
+- Confirmar en Render: `CACHE_STORE=file` y `FRONTEND_URL`.
 - Separar procesos (web, cola, Reverb) y Redis para cola y caché, si se crece.
 - Si se quiere Metabase o Looker Studio: crear en Aiven un usuario de **solo lectura** con `SELECT`
   únicamente sobre las vistas `bi_*` (ver `PROYECTO.md` §6.18), y después de subir la Fase 4 mirar en
@@ -247,7 +245,7 @@ Las de plata se preguntan al dueño o al contador antes de tocarlas (§6).
   (`AgregarVideo.vue`).
 
 ### Seguridad
-- Aviso bajo de `openai-php/client` (revisar al actualizar dependencias).
+- Todo lo de seguridad está en **§7** (auditoría del 2026-12-24). La fase A ya está en el código.
 
 ---
 
@@ -322,3 +320,185 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 **Facturación**
 23. Con el contador: el modo "por cada pago" (factura de anticipo) y el trato de Addi.
 24. Ventas de independientes se facturan; sin cédula se pide; los pagos se registran en Alegra.
+
+---
+
+## 7. Plan de seguridad (auditoría del 2026-12-24)
+
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5); faltan
+los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
+cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
+
+Cómo se comprobó cada punto:
+- **Probado**: se corrió contra el código y pasó.
+- **Leído**: sale del código, no se ejecutó.
+- **Aviso**: lo reporta la revisión de librerías; no se intentó explotar aquí.
+
+Ningún sistema queda "sin ninguna vulnerabilidad". La meta es cerrar lo conocido, que lo que falle haga poco daño y
+enterarse rápido.
+
+### 7.1 Resumen
+
+| # | Gravedad | Qué | Quién puede | Comprobado |
+|---|---|---|---|---|
+| S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
+| S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
+| S6 | Media | Entrada sin freno por cuenta y con el límite compartido entre todos | Internet | Leído |
+| S7 | Media | Sesiones de 60 días; sin segundo paso | Quien robe un celular o una sesión | Probado |
+| S8 | Media | Un vendedor le mete inventario a cualquier tienda | Vendedor | Probado |
+| S9 | Media | Cualquier sesión ve todas las devoluciones (cliente, orden, plata) | Cualquier usuario | Probado |
+| S10 | Media | Un supervisor se cambia su propio sueldo de Nómina sin tener Nómina | Supervisor | Probado |
+| S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
+| S12 | Media | Enlaces de fotos, firmas y comprobantes sin revisar de dónde son | Vendedor | Leído |
+| S13 | Media | Dos pagos a la vez pueden pasarse del saldo; un pago se anota en la caja de otra tienda | Vendedor | Leído |
+| S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
+| S15 | Media | Faltan cabeceras del navegador (CSP, HSTS, Permissions-Policy) | — | Leído |
+| S16 | Media | Excel que ejecuta fórmulas escritas en el nombre de un cliente | Un cliente por redes | Probado |
+| S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
+| S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
+| S19 | Baja | Mensajes de error con detalles internos | Con sesión | Leído |
+| S20 | Baja | Despliegue: versiones sin fijar, tiempo real como root, archivos basura | — | Leído |
+
+### 7.2 Fase A — Lo que falta (el código ya está; ver `PROYECTO.md` §7 y §11)
+
+Esto lo hace el usuario. **En este orden, y lo primero antes de subir la fase A a `main`:**
+
+1. **`RESPALDO_CLAVE` en Render** (20 caracteres o más, guardada fuera del correo). Desde la fase A, **sin ella no sale el
+   respaldo**: llega un correo diciendo que falló. Después: probar una restauración y borrar del buzón los respaldos viejos
+   sin cifrar.
+2. **Contraseñas que estuvieron en el repo:** cambiar la de las 8 personas de `costos_seed.sql` y desactivar las cuentas de
+   fábrica (`admin@`, `vendedor@` y `conductor@decasa.com`) si existen en producción. Siguen en el historial de git: lo que
+   protege es cambiarlas. Si el usuario de base `decasa_app` se creó alguna vez con la clave del script, cambiarla también.
+3. **Que haya un super admin** en producción: sin ninguno, los rangos no frenan nada (`usuarios:super-admin`).
+4. **Después de subir:** en el Shell de Render, `php artisan base:probar-certificado` dice si la conexión va cifrada. Si la
+   base dejara de conectar, `DB_TLS=false` en Render vuelve a lo de antes.
+5. **Certificado de Aiven:** descargarlo (Aiven → CA certificate), subirlo a Render como Secret File `aiven-ca.pem`, probar
+   con `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem` y, si dice "Bien", poner
+   `MYSQL_ATTR_SSL_CA=/etc/secrets/aiven-ca.pem`.
+6. **IPs de Aiven** (§1): solo Render, los bots y quien administra.
+
+Quedó pendiente de código:
+- Revisar cómo se conectan los **agentes** a la base (repo aparte): pueden tener el mismo problema de ir sin cifrar.
+- Un usuario de base para cada bot, con permiso solo sobre las tablas de `contrato-agentes.md`, y otro sin permisos de
+  estructura para la aplicación (las migraciones sí los necesitan).
+- Dos avisos sin arreglo disponible: `openai-php/client` (bajo; `openai-php/laravel` no deja subirlo) y `unzipper`/`uuid`,
+  que trae `exceljs` (la app solo escribe Excel: no usa esa parte). Por eso los avisos del CI siguen sin frenar.
+
+### 7.3 Fase B — Siguiente (dos o tres entregas chicas)
+
+**S6. Entrada.** `/auth/login` permite 10 por minuto por IP, pero no hay proxies de confianza: `ip()` sería la del
+intermediario. Dos efectos: todos comparten el cupo (cualquiera deja a la empresa sin poder entrar) y nadie frena el
+adivinar la clave de **una** cuenta.
+- Límite por **correo** (ej. 5 fallos → espera que crece) además del de IP, y aviso a la persona.
+- Mirar en producción qué cabeceras llegan antes de confiar en alguna: `X-Forwarded-For` se falsifica llamando directo a
+  Render.
+- Misma demora exista o no el correo.
+
+**S7. Sesiones.** El token dura 60 días en `localStorage`. (Cambiar correo o contraseña ya cierra las demás sesiones.)
+- Pantalla "Mis sesiones" con "Cerrar todas".
+- Vencer a los 7–14 días sin uso; menos para supervisores.
+- **Segundo paso** para super admin, supervisores, Nómina, Finanzas y Facturación (código de una app, o solo Google con
+  segundo paso).
+- Volver a pedir la contraseña para lo grave: roles, pagar nómina, cambiar correos.
+
+**S8. Inventario.** `InventarioController::entrada` no revisa la tienda (`salida` sí). Usar `QuienMueveStock::exigir` en las
+dos. Probado: un vendedor de la tienda 1 subió de 3 a 53 en la tienda 2; sacar le dio 403.
+
+**S9. Devoluciones.** `DevolucionController::index` no filtra. Quien decide, despacha o maneja garantías ve todas; los demás,
+solo las de `Orden::visiblesPara`.
+
+**S10. Sueldo.** `nomina_sueldo_id` y `periodicidad` en `UsuarioController` (crear y editar): exigir `acceso_nomina`, y que
+nadie cambie lo suyo.
+
+**S11. Costos.** `/calcular-precio-item` solo pide sesión y contesta precios de materiales y costo. Pedir Nueva orden,
+Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el `desglose` y el margen en
+`/consultas-costo` para quien solo preguntó. *Decisión del dueño (7.6).*
+
+**S12. Enlaces.** Firma, anexo, declaración, bocetos, comprobantes, soportes y fotos de variantes se guardan como texto
+libre. Se probó si un enlace `javascript:` robaba la sesión: en Chrome **no**, porque todos abren en otra pestaña; basta un
+enlace nuevo sin eso para que sí. Hoy ya sirve para mandar a un supervisor a una página falsa o cambiar una foto después de
+aprobada.
+- Una sola regla `UrlDeArchivo` (https y **nuestra** cuenta de Cloudinary) en todos los `*_url` y `*_fotos`. Los datos
+  viejos no se tocan.
+- `UrlsPermitidas::esFoto` acepta cualquier `amazonaws.com` y cualquier cuenta de Cloudinary: limitarla igual.
+- En la app, un `enlaceSeguro()` para todo `:href` que venga de datos.
+
+**S13. Pagos.** `PagoController::store` y `registrarAnticipo` calculan el saldo antes de bloquear la orden. Meter todo en
+una transacción con `lockForUpdate` y una clave por envío, como el chat (`clave_envio`). La `tienda_id` del pago: solo la de
+trabajo, salvo supervisor.
+
+**S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
+y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
+
+**S15. Cabeceras** en `decasa-app/vercel.json`: `Strict-Transport-Security`, `Permissions-Policy` (cámara solo propia) y
+`Content-Security-Policy`, primero en modo aviso (`Report-Only`) una semana. Hay que permitir Google, Cloudinary, el tiempo
+real y el script corto de `index.html`. Es lo que más limita el daño si algún día se cuela código en una página.
+
+**S16. Excel.** `ReporteExport` convierte en fórmula lo que empieza por `=` (probado). El nombre puede venir de WhatsApp o
+Instagram. Escribir los textos como texto en esa clase; los que arma la app no se revisaron con esta prueba.
+
+### 7.4 Fase C — Endurecer
+
+- **S17. Mínimo necesario:** `/proveedores`, `/reserva/inventario`, `/reserva/resumen`, `/inventario/desglose-variantes`,
+  `/garantias/opciones`, `/camiones` (correo del conductor) y `/produccion/trabajadores` (calificaciones) contestan a
+  cualquier sesión. El asistente de IA le muestra la caja de su tienda, órdenes y clientes a un vendedor sin mirar si tiene
+  esos módulos: que `PermisosAsistente` use los mismos permisos de las pantallas.
+- **S18. Límites:** correos de cotización (`reenviar-cotizacion`, `/cotizaciones/{id}/enviar`), `/upload/foto`,
+  `/upload/firma-video` y tope diario de gasto en IA. `/errores-front` es público: bajar el cupo sin sesión.
+- **S19. Errores:** `reenviarCotizacion`, `CotizacionController::enviar`, `UploadController`, `DespachoController` (Cloudinary)
+  y `SolicitudCambio` devuelven el mensaje interno. Contestar algo claro y dejar el detalle en el log.
+- **S20. Despliegue:** fijar versiones de `php:8.4-apache` y `composer`; Reverb, cola y programador con un usuario sin
+  privilegios; quitar `count())`, `get()`, `pluck(…` y `C:Users…configuracion_export.sql`; `.env.example` con
+  `APP_DEBUG=false`.
+- `Usuario::$hidden` solo esconde `password`: agregar `google_id` y lo de nómina, por si una consulta nueva carga a la
+  persona completa. `guardarPerfilesAlternos` no debería contestar el correo de cualquiera.
+- CORS deja entrar a cualquier vista previa de Vercel del proyecto: solo la dirección fija en producción.
+- Cambiar una pieza del taller: un vendedor puede marcar "listo" una de sus órdenes sin pasar por los pasos. *Decisión (7.6).*
+
+### 7.5 Fase D — Que siga seguro
+
+- Prueba automática que recorra **todas** las rutas con cada rol y falle si una nueva contesta sin tener permiso declarado
+  (es la clase de error de S8, S9 y S11).
+- Dependencias: revisión semanal; altas y críticas en menos de 7 días.
+- Alertas: Sentry, y aviso al super admin por muchos fallos de entrada, correo cambiado, permisos delicados y descargas
+  grandes de clientes.
+- Guardar los secretos en un gestor y cambiarlos una vez al año o cuando alguien se va: Aiven, Cloudinary, OpenAI, Alegra,
+  correo, `AGENT_TOKEN`, VAPID, Reverb, `APP_KEY` (ojo: cambiarla invalida lo cifrado con ella).
+- Segundo paso en GitHub, Render, Vercel, Aiven, Cloudinary, OpenAI, Alegra, el correo y la cuenta de Google.
+- Salida de un trabajador: desactivar el mismo día (ya cierra sus sesiones) y revisar perfiles alternos.
+- Qué hacer si pasa algo (una hoja): a quién llamar, cómo cerrar todas las sesiones, qué claves cambiar, qué respaldo usar.
+- **Datos personales (Ley 1581):** no se encontró en el código una política ni la autorización del cliente, y se guardan
+  cédulas, direcciones y firmas; parte pasa por OpenAI. Consultarlo con un abogado.
+- Antes de vender SODEGE a otra empresa (Fase 5): separación por `empresa_id` probada en cada tabla y una prueba de
+  intrusión hecha por alguien de afuera.
+
+### 7.6 Lo que decide el dueño
+
+1. S7: ¿segundo paso obligatorio para supervisores, o solo para super admin y quien maneja plata?
+2. S11: ¿el vendedor puede ver el costo y el margen de una consulta, o solo el precio final?
+3. S14: ¿cambiar una firma o un anexo de una orden entregada pide aprobación?
+4. El vendedor que pidió un costo puede bajar ese precio hasta 99 % sin aprobación (`ajustarPrecio`): ¿se deja, se pone un
+   tope o pasa por solicitud?
+5. ¿Puede el vendedor marcar "listo" una pieza del taller?
+
+### 7.7 Lo que se revisó y está bien
+
+- Consultas a la base con parámetros: no se encontró inyección SQL. Ningún modelo acepta cualquier campo.
+- Tiempo real por canales privados; cuentas desactivadas no entran aunque tengan sesión.
+- Google: se revisa para qué aplicación es el token y que el correo esté verificado. Bots: token comparado sin fugas.
+- Firma a distancia: enlace de 48 caracteres al azar, vence, no se firma dos veces y se frena si la orden cambió.
+- Avisos, citas, visitas, chat de la orden, cotizaciones, conciliación, facturación, saldos a favor, reglas y pagos de
+  bonificaciones revisan quién pregunta. Nómina y Finanzas completas tras su permiso.
+- El servidor solo descarga fotos por https, sin seguir redirecciones. Lo que escribe la IA se limpia antes de mostrarlo y
+  sus herramientas solo leen.
+- No se encontraron llaves de Aiven, OpenAI, Brevo, Google ni Cloudinary en el código ni en el historial (se buscaron por
+  su forma conocida).
+
+### 7.8 Lo que esta auditoría NO cubrió
+
+- Producción y los paneles (Render, Vercel, Aiven, Cloudinary, GitHub): no se entró. Si el repositorio es público, S2 pasa
+  a crítica.
+- El repo de los agentes (`Desktop/Agentes`), que lee la misma base: merece su propia revisión.
+- Nómina, Finanzas y Costos: se revisó quién entra, no cada cálculo. `OrdenController` y `ComisionController` se leyeron
+  por partes.
+- Prueba de intrusión contra el sistema vivo. El XSS se probó solo en Chrome, no en Safari ni Firefox.

@@ -3,6 +3,39 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+/*
+ * TLS con la base (auditoría de seguridad, 2026-12-24).
+ *
+ * Trampa: `SSL_VERIFY_SERVER_CERT => false` a secas NO cifra. PHP solo pide TLS
+ * si además va un certificado o una lista de cifrados, así que los datos iban
+ * en claro entre Render y Aiven (comprobado contra un servidor de prueba).
+ *
+ * - Con MYSQL_ATTR_SSL_CA (la ruta del certificado de Aiven; en Render, un
+ *   Secret File: /etc/secrets/aiven-ca.pem): cifra y comprueba que quien
+ *   contesta es de verdad la base. Antes de ponerla:
+ *   `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem`. Con una
+ *   ruta mala la aplicación no conecta.
+ * - Sin ella, y con la base en otro equipo: cifra sin comprobar quién es.
+ * - DB_TLS=false vuelve a lo de antes (sin cifrar) sin tocar código. Con la
+ *   base en el mismo equipo no se pide.
+ *
+ * Las opciones llevan llaves numéricas: se juntan con `+`, nunca con `...`
+ * (las volvería a numerar y PDO las ignoraría).
+ */
+$hostBase = (string) (env('DB_URL') ? parse_url((string) env('DB_URL'), PHP_URL_HOST) : env('DB_HOST', '127.0.0.1'));
+$tlsMysql = match (true) {
+    ! extension_loaded('pdo_mysql') => [],
+    (bool) env('MYSQL_ATTR_SSL_CA') => [
+        PDO::MYSQL_ATTR_SSL_CA                 => env('MYSQL_ATTR_SSL_CA'),
+        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => true,
+    ],
+    (bool) env('DB_TLS', ! in_array($hostBase, ['127.0.0.1', 'localhost', '::1', ''], true)) => [
+        PDO::MYSQL_ATTR_SSL_CIPHER             => 'DEFAULT',
+        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+    ],
+    default => [PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false],
+};
+
 return [
 
     /*
@@ -76,12 +109,11 @@ return [
             //   y clave: varios viajes). Apagada: cada proceso de Apache deja una
             //   abierta y hay que mirar antes el máximo del plan de Aiven
             //   (ver docs/PLAN.md §1). Se prende con DB_PERSISTENTE=true.
-            'options' => extension_loaded('pdo_mysql') ? [
-                PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+            'options' => $tlsMysql + (extension_loaded('pdo_mysql') ? [
                 PDO::ATTR_EMULATE_PREPARES => (bool) env('DB_EMULAR_PREPARES', true),
                 PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
                 PDO::ATTR_PERSISTENT => (bool) env('DB_PERSISTENTE', false),
-            ] : [],
+            ] : []),
         ],
 
         'mariadb' => [
@@ -100,9 +132,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? [
-                PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
-            ] : [],
+            'options' => $tlsMysql,
         ],
 
         'pgsql' => [

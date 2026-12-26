@@ -228,6 +228,29 @@ class Usuario extends Authenticatable
             ->withPivot('posicion', 'autorizado_at')->orderBy('perfiles_alternos.posicion');
     }
 
+    /**
+     * Cierra lo que tenga abierto con sus credenciales de antes (auditoría de
+     * seguridad, 2026-12-24): las sesiones de todos sus aparatos y el permiso
+     * que dio para que otra cuenta le abriera la sesión sola. Con correo nuevo
+     * se suelta además la cuenta de Google enlazada, que era la del correo
+     * viejo: si no, la persona no podría entrar con el nuevo.
+     *
+     * `$menosEsta`: la sesión desde la que lo está cambiando ella misma.
+     */
+    public function cortarAccesos(mixed $menosEsta = null, bool $correoNuevo = false): void
+    {
+        $sesion = $menosEsta instanceof \Laravel\Sanctum\PersonalAccessToken ? $menosEsta->getKey() : null;
+        $this->tokens()->when($sesion, fn ($q) => $q->whereKeyNot($sesion))->delete();
+
+        if (\App\Support\Esquema::tabla('perfiles_alternos')
+            && \App\Support\Esquema::columna('perfiles_alternos', 'autorizado_at')) {
+            \DB::table('perfiles_alternos')->where('alterno_id', $this->id)->update(['autorizado_at' => null]);
+        }
+        if ($correoNuevo && \App\Support\Esquema::columna('usuarios', 'google_id')) {
+            $this->forceFill(['google_id' => null])->save();
+        }
+    }
+
     public function tiendaDefault()
     {
         return $this->belongsTo(Tienda::class, 'tienda_default_id');

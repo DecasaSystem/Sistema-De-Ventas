@@ -2455,6 +2455,14 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   La migración `2026_11_20_000002_modulos_de_venta_en_usuarios` los prendió a todos los que no
   son conductor ni despachador. Un trabajador nuevo arranca con los 7 si es vendedor o
   supervisor (los predeterminados del Vendedor por rol vienen en la fase 3).
+- **La cuenta de otro** (2026-12-26): el correo, la contraseña y "no usa el programa" llevan el mismo rango que
+  los permisos (antes un supervisor le cambiaba el correo al super admin y entraba como él con Google). Los
+  demás datos de un supervisor los sigue editando otro supervisor. Cambiar correo o contraseña pasa por
+  `Usuario::cortarAccesos`: cierra las sesiones (menos la propia, si es ella misma), retira el permiso a los
+  perfiles alternos y, con correo nuevo, suelta la cuenta de Google. A la persona le llega el aviso urgente
+  `cuenta_cambiada`. Un super admin no se marca "no usa el programa" sin quitarle antes la marca.
+  `UsuariosSeeder` no corre en producción ni trae contraseña (`SEED_PASSWORD` o una al azar). Tests en
+  `CuentasSegurasTest`.
 - **Super admin y rangos** (2026-11-19, `App\Support\RangoDeUsuarios`). `usuarios.es_super_admin`
   es una marca encima del rol (el super admin sigue siendo supervisor y vendiendo). El primero
   se pone **solo desde la consola**: `php artisan usuarios:super-admin <correo>`. Con al menos
@@ -2649,9 +2657,13 @@ Estados importantes:
 - **Tiempo real solo desde la app** (2026-12-21): `config/reverb.php` acepta conexiones solo
   desde los hosts de `REVERB_ALLOWED_ORIGINS` o, sin ella, los de `CORS_ALLOWED_ORIGINS` +
   localhost (antes `*`). `REVERB_ALLOWED_ORIGINS=*` vuelve a lo de antes.
+- **Conexión con la base** (2026-12-26, `config/database.php`): con la base en otro equipo va siempre
+  cifrada. Antes no: `SSL_VERIFY_SERVER_CERT => false` a secas no pide TLS. Con `MYSQL_ATTR_SSL_CA` (el
+  certificado de Aiven como Secret File) además comprueba que sea la base. `base:probar-certificado` dice
+  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes.
 - **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
-  va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). Sin la variable,
-  sale como antes. Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
+  va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). **Sin la variable no
+  sale** (2026-12-26): llega el correo de "FALLÓ la copia de seguridad". Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
   claro creyendo que va cifrado).
 - **Frontend → Vercel** (`decasa-app/vercel.json`): reescribe `/api/*` y
   `/storage/*` al backend; el resto a `index.html` (SPA). Despliega por push a

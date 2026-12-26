@@ -649,7 +649,8 @@ onMounted(async () => {
             <!-- Rangos: si quien mira no puede cambiarle permisos, se dice aquí
                  (el servidor lo frena igual). -->
             <p v-if="usuario.no_lo_puedes_cambiar" class="text-xs font-medium text-amber-700 border border-amber-300 rounded-xl px-3 py-2">
-              {{ usuario.no_lo_puedes_cambiar }} Puedes cambiar sus datos, no sus permisos.
+              {{ usuario.no_lo_puedes_cambiar }}
+              {{ usuario.id === authStore.usuario?.id ? 'Tus demás datos sí.' : 'Puedes cambiar sus datos, no sus permisos, su correo ni su contraseña.' }}
             </p>
             <label v-if="authStore.usuario?.es_super_admin" class="flex items-start gap-3 py-2 px-3 border border-gray-200 rounded-xl cursor-pointer">
               <input type="checkbox" v-model="editForm.es_super_admin" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
