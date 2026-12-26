@@ -39,6 +39,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // En un GET, la misma pregunta a la base se hace una sola vez.
         $middleware->appendToGroup('api', \App\Http\Middleware\RecordarLecturas::class);
 
+        // Los enlaces de fotos y archivos, solo los subidos desde la app.
+        $middleware->appendToGroup('api', \App\Http\Middleware\SoloArchivosNuestros::class);
+
         // La orden a medio hacer se guarda tal cual estaba en la pantalla. Con
 
         // '' convertido en null (y los textos recortados), al seguirla en otro

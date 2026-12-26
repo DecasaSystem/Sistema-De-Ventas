@@ -140,6 +140,9 @@ class RevisionSeguridadTest extends TestCase
     public function test_el_pdf_solo_descarga_fotos_de_cloudinary_o_s3(): void
     {
         $this->assertTrue(UrlsPermitidas::esFoto('https://res.cloudinary.com/decasa/image/upload/x.jpg'));
+        // De S3, solo nuestro balde: amazonaws.com es de cualquiera.
+        $this->assertFalse(UrlsPermitidas::esFoto('https://bucket.s3.amazonaws.com/x.png'));
+        config(['filesystems.disks.s3.bucket' => 'bucket']);
         $this->assertTrue(UrlsPermitidas::esFoto('https://bucket.s3.amazonaws.com/x.png'));
 
         $this->assertFalse(UrlsPermitidas::esFoto('https://s3.ataque.com/x.png'));

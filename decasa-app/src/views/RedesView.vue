@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useRouter } from 'vue-router'
 import api from '@/api'
+import { abrirEnlace } from '@/utils/enlaceSeguro'
 import RedesHerramientas from '@/components/RedesHerramientas.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { useTextosNegocio, rellenar, datosEmpresa } from '@/utils/textosNegocio'
@@ -220,7 +221,7 @@ async function abrirContacto(conv) {
       toast.info('Abriendo Instagram...')
     }
   }
-  window.open(url, '_blank', 'noopener')
+  if (!abrirEnlace(url)) toast.error('Ese enlace no se puede abrir.')
 }
 
 // Abre Nueva orden con el cliente y el carrito del chat a la vista. No crea nada:

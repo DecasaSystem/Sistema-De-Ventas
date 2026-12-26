@@ -39,13 +39,9 @@ class VideosCloudinary
     public static function esVideoSubido(mixed $url): bool
     {
         if (! is_string($url) || strlen($url) > 500) return false;
-        if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') return false;
-        if (strtolower((string) parse_url($url, PHP_URL_HOST)) !== 'res.cloudinary.com') return false;
 
-        $ruta  = (string) parse_url($url, PHP_URL_PATH);
-        $nube  = (string) config('services.cloudinary.cloud_name');
-        return str_contains($ruta, '/video/upload/')
-            && ($nube === '' || str_starts_with($ruta, "/{$nube}/"));
+        return UrlDeArchivo::esNuestro($url)
+            && preg_match('#^https://res\.cloudinary\.com/[^/]+/video/upload/.#', $url) === 1;
     }
 
     /** ¿El enlace es un video de Cloudinary (o un archivo de video)? */

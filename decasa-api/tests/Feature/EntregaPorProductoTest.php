@@ -1052,9 +1052,9 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_video_vale_como_la_foto_del_producto(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v = $this->vendedora();
         [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
             'firma_omitida_motivo' => 'prueba', 'monto' => 0,
@@ -1071,9 +1071,9 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_enlace_que_no_es_un_video_nuestro_no_cuenta(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v = $this->vendedora();
         [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         foreach (['https://otro-sitio.com/video.mp4', 'https://res.cloudinary.com/otra-cuenta/video/upload/v1/x.mp4',
                   'https://res.cloudinary.com/decasa/image/upload/v1/x.jpg'] as $enlace) {
@@ -1089,11 +1089,11 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_video_vale_como_comprobante_de_su_pago(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v     = $this->vendedora();
         $orden = $this->ordenLista($v);
         $entregaId = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
             ->assertStatus(201)->json('despacho_item_id');
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
             'firma_omitida_motivo' => 'prueba',

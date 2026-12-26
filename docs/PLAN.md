@@ -324,7 +324,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8, S9, S10, S13 y casi todo S7** (ver `PROYECTO.md` §7); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8, S9, S10, S12, S13, S16 y casi todo S7** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -344,10 +344,8 @@ enterarse rápido.
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
 | S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
 | S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
-| S12 | Media | Enlaces de fotos, firmas y comprobantes sin revisar de dónde son | Vendedor | Leído |
 | S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
 | S15 | Media | Faltan cabeceras del navegador (CSP, HSTS, Permissions-Policy) | — | Leído |
-| S16 | Media | Excel que ejecuta fórmulas escritas en el nombre de un cliente | Un cliente por redes | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
 | S18 | Baja | Envíos y subidas sin límite propio; registro de errores público | Internet / con sesión | Leído |
 | S19 | Baja | Mensajes de error con detalles internos | Con sesión | Leído |
@@ -392,24 +390,12 @@ Quedó pendiente de código:
 Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el `desglose` y el margen en
 `/consultas-costo` para quien solo preguntó. *Decisión del dueño (7.6).*
 
-**S12. Enlaces.** Firma, anexo, declaración, bocetos, comprobantes, soportes y fotos de variantes se guardan como texto
-libre. Se probó si un enlace `javascript:` robaba la sesión: en Chrome **no**, porque todos abren en otra pestaña; basta un
-enlace nuevo sin eso para que sí. Hoy ya sirve para mandar a un supervisor a una página falsa o cambiar una foto después de
-aprobada.
-- Una sola regla `UrlDeArchivo` (https y **nuestra** cuenta de Cloudinary) en todos los `*_url` y `*_fotos`. Los datos
-  viejos no se tocan.
-- `UrlsPermitidas::esFoto` acepta cualquier `amazonaws.com` y cualquier cuenta de Cloudinary: limitarla igual.
-- En la app, un `enlaceSeguro()` para todo `:href` que venga de datos.
-
 **S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
 y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
 
 **S15. Cabeceras** en `decasa-app/vercel.json`: `Strict-Transport-Security`, `Permissions-Policy` (cámara solo propia) y
 `Content-Security-Policy`, primero en modo aviso (`Report-Only`) una semana. Hay que permitir Google, Cloudinary, el tiempo
 real y el script corto de `index.html`. Es lo que más limita el daño si algún día se cuela código en una página.
-
-**S16. Excel.** `ReporteExport` convierte en fórmula lo que empieza por `=` (probado). El nombre puede venir de WhatsApp o
-Instagram. Escribir los textos como texto en esa clase; los que arma la app no se revisaron con esta prueba.
 
 ### 7.4 Fase C — Endurecer
 

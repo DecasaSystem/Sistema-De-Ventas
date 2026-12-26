@@ -2333,7 +2333,7 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   comprimir (pasarlo a JPG le pondría fondo negro a un PNG transparente). Al guardar, la versión nueva lo
   pasa a `empresas.logo`, igual que el nombre.
 - Solo vale vacío (sin logo), el que ya tenía (el de Decasa es el archivo `img/logo.avif` del servidor) o
-  una foto https de Cloudinary/S3 (`UrlsPermitidas::esFoto`): el servidor la descarga para los PDF.
+  una foto subida a nuestra cuenta (`UrlDeArchivo::esNuestro`): el servidor la descarga para los PDF.
 - Lo leen todos los PDF (`EmpresaActual::logoParaPdf`, que pide el de Cloudinary en PNG y a 600 px con
   `comoPng`, porque DomPDF no pinta WEBP ni HEIC), el catálogo público (`logo_url`) y la sesión. El logo
   de la barra de la app y de la entrada es el de SODEGE (es del programa) y no cambia.
@@ -2491,6 +2491,21 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
     ese aparato (`push_subscriptions.sesion_id`).
   - *Perfiles alternos*: al abrir la app, la principal mantiene al día la sesión de quien autorizó; la de quien no, vencida,
     sale del aparato y se le pide la contraseña.
+- **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
+  - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
+    cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál
+    fue. Lo mira `SoloArchivosNuestros` por el **nombre del campo**, no ruta por ruta: un campo nuevo queda cubierto solo.
+    Un enlace de verdad a otro sitio (mapa, chat) va en `SON_ENLACES`. La regla está en `App\Support\UrlDeArchivo`.
+  - Un enlace de otro sitio que **ya estaba guardado** en algún registro se deja volver a mandar (editar una orden vieja).
+  - No pasan por ahí el respaldo de la orden a medio hacer, el chat del asistente ni lo que mandan los agentes con su token.
+  - Lo rechazado queda en el log de Render como `[archivo-ajeno]`. `ARCHIVOS_SOLO_NUESTROS=false` lo suelta sin tocar código
+    (sigue frenando `javascript:` y `data:`).
+  - Para los PDF, el servidor solo descarga de Cloudinary (no por `/fetch/`) y, si hay `AWS_BUCKET`, de ese balde de S3.
+  - En la app, `utils/enlaceSeguro.js` frena en un solo punto el toque en cualquier enlace que no sea http(s), blob, tel,
+    correo o WhatsApp. Para abrir desde código un enlace que viene de datos: `abrirEnlace(url)`, no `window.open`.
+- **Excel sin fórmulas ajenas** (misma auditoría): `ReporteExport` escribe como texto lo que empieza por `=` (el nombre de un
+  cliente puede venir de WhatsApp). Los que arma la app con exceljs ya lo hacían: ahí una fórmula solo sale de `{ formula }`,
+  y nunca se le mete un texto escrito por alguien.
 - **Cada quien en lo suyo** (auditoría de seguridad, 2026-12-26):
   - *Stock:* meter y sacar (`/inventario/entrada` y `/salida`) pasan por `QuienMueveStock::exigir`, igual que las
     variantes. Antes un vendedor podía subirle unidades a otra tienda. Test `StockSoloEnSuTiendaTest`.

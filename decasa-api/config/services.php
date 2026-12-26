@@ -57,6 +57,9 @@ return [
         'cloud_name' => env('CLOUDINARY_CLOUD_NAME'),
         'api_key'    => env('CLOUDINARY_API_KEY'),
         'api_secret' => env('CLOUDINARY_API_SECRET'),
+        // Aceptar solo archivos de esta cuenta (App\Support\UrlDeArchivo). En
+        // false acepta cualquier https: es la salida de emergencia.
+        'solo_nuestra' => (bool) env('ARCHIVOS_SOLO_NUESTROS', true),
     ],
 
 ];

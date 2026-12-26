@@ -154,6 +154,7 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
 - **Archivos/fotos:** se suben a Cloudinary vía `POST /upload/foto`
   (`UploadController`, lista blanca de carpetas). Varias fotos = columna JSON
   (`factura_fotos`, `comprobante_fotos`) + la primera en la columna vieja por compatibilidad.
+  Un campo que guarde un archivo se llama `*_url`, `*_fotos`…: así lo revisa solo `SoloArchivosNuestros` (S12).
 - **Tiempo real:** eventos en `app/Events` → Reverb. Si Reverb falla, el flujo
   sigue (try/catch). La app tiene polling de respaldo.
 - **PDFs:** DomPDF con vistas en `resources/views/pdf`. Imágenes remotas se

@@ -2186,7 +2186,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   **Entrada y sesiones (S6 y S7) hechas el mismo día, subidas a `develop`**, no a `main`, trae **migración** `2026_12_31_000002_sesion_en_push_subscriptions`
   (solo agrega la columna); cómo quedó en `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): 5 fallos y esperas de
   1, 5, 15 y 30 minutos; la sesión se cierra a los 14 días sin uso, 7 para supervisores y quien maneja plata; el segundo paso
-  no se hizo (espera decisión). Al subir, a quien lleve más de esos días sin entrar se le pide la contraseña. Falta el resto
+  no se hizo (espera decisión). Al subir, a quien lleve más de esos días sin entrar se le pide la contraseña.
+  **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
+  probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
+  normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).
+  **Trampa:** `parse_url` y el navegador no leen igual `https://otro.com\@res.cloudinary.com/…`: un enlace se compara entero,
+  no por su dominio. En las pruebas, `cloud_name` vacío acepta cualquier https. Falta el resto
   de la B, la C, la D y los pasos de los paneles. **Antes de subirla a `main` tiene que estar `RESPALDO_CLAVE` en Render, o deja de salir el respaldo.**
   Por defecto mío (**falta confirmar**): un supervisor sigue editando nombre, sueldo y tienda de otro supervisor (lo del
   sueldo es S10, fase B); el aviso de "te cambiaron la cuenta" se puede apagar como cualquier otro. Decisiones que faltan

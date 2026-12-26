@@ -1,3 +1,5 @@
+import { abrirEnlace } from '@/utils/enlaceSeguro'
+
 /**
  * Descargar y compartir fotos del sistema como JPG normal.
  *
@@ -113,7 +115,7 @@ export async function descargarFoto(url, nombre) {
     setTimeout(() => URL.revokeObjectURL(enlace), 10_000)
   } catch {
     // Si el navegador no deja bajarla (sin internet, CORS), al menos se abre la original.
-    window.open(urlJpg(url), '_blank', 'noopener')
+    abrirEnlace(urlJpg(url))
   }
 }
 

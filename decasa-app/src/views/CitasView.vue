@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useVisitasStore } from '@/stores/visitas'
 import api from '@/api'
+import { abrirEnlace } from '@/utils/enlaceSeguro'
 import { getVisitas, cerrarVisita, cancelarVisita } from '@/api/visitas'
 import VisitaTarjeta from '@/components/citas/VisitaTarjeta.vue'
 import VisitaFormulario from '@/components/citas/VisitaFormulario.vue'
@@ -240,7 +241,7 @@ async function abrirContacto(cita) {
       toast.info('Abriendo Instagram...')
     }
   }
-  window.open(cita.contacto_url, '_blank', 'noopener')
+  if (!abrirEnlace(cita.contacto_url)) toast.error('Ese enlace no se puede abrir.')
 }
 
 function formatFecha(iso) {
