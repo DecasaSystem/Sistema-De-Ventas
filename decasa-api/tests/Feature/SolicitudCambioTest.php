@@ -788,4 +788,115 @@ class SolicitudCambioTest extends TestCase
         $this->pedirCancelar($orden)->assertStatus(422);
         $this->assertSame(0, SolicitudCambio::count());
     }
+
+    // ── Bajar el precio que respondió fábrica (2026-12-26) ───────────────────
+
+    /** Un sofá a medida: fábrica respondió $1.000.000 y el cliente todavía no acepta. */
+    private function conPrecioDeFabrica(string $estado = 'pendiente_cotizacion'): array
+    {
+        [$orden] = $this->orden($estado);
+        Schema::create('consultas_costo', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('asignado_a_id');
+            $t->unsignedBigInteger('solicitado_por_id'); $t->string('estado'); $t->timestamps();
+        });
+        Schema::create('consulta_costo_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('consulta_id'); $t->unsignedBigInteger('orden_item_id');
+            $t->decimal('precio_base', 15, 2)->nullable(); $t->integer('margen_ganancia_pct')->nullable();
+            $t->decimal('precio_final', 15, 2)->nullable(); $t->string('estado')->default('calculado'); $t->timestamps();
+        });
+        Schema::create('configuracion', function (Blueprint $t) { $t->id(); $t->string('clave'); $t->text('valor')->nullable(); });
+
+        $sofa = OrdenItem::create(['orden_id' => $orden->id, 'nombre_custom' => 'Sofá a medida', 'es_personalizado' => true,
+                                   'cantidad' => 1, 'precio_unitario' => 1000000]);
+        $consulta = DB::table('consultas_costo')->insertGetId(['orden_id' => $orden->id, 'asignado_a_id' => $this->jefa->id,
+            'solicitado_por_id' => $this->paola->id, 'estado' => 'respondida']);
+        $ci = DB::table('consulta_costo_items')->insertGetId(['consulta_id' => $consulta, 'orden_item_id' => $sofa->id,
+            'precio_base' => 500000, 'margen_ganancia_pct' => 100, 'precio_final' => 1000000]);
+
+        return [$orden, $sofa, $consulta, $ci];
+    }
+
+    private function bajar(Usuario $u, int $consulta, array $datos)
+    {
+        return $this->actingAs($u)->patchJson("/api/consultas-costo/{$consulta}/ajustar-precio", $datos);
+    }
+
+    public function test_el_vendedor_baja_solo_hasta_el_tope(): void
+    {
+        [, $sofa, $consulta, $ci] = $this->conPrecioDeFabrica();
+
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 5])->assertOk();
+        $this->assertEquals(950000, $sofa->fresh()->precio_unitario);
+
+        // Otro 5 % no se suma: se cuenta sobre lo que respondió fábrica.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 902500]]])
+            ->assertStatus(403)->assertJsonPath('requiere_aprobacion', true);
+        // Ni con el precio exacto en $0, que antes pasaba.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 0]]])->assertStatus(403);
+        $this->assertEquals(950000, $sofa->fresh()->precio_unitario);
+
+        // Volverlo a subir no lo aprueba nadie; el supervisor baja sin tope.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 1000000]]])->assertOk();
+        $this->bajar($this->jefa, $consulta, ['descuento_pct' => 30])->assertOk();
+        $this->assertEquals(700000, $sofa->fresh()->precio_unitario);
+    }
+
+    public function test_el_tope_se_cambia_en_gestion(): void
+    {
+        [, , $consulta] = $this->conPrecioDeFabrica();
+        $cambiar = fn (Usuario $u, $pct) => $this->actingAs($u)->patchJson('/api/ajustes-sistema', ['tope_rebaja_consulta' => $pct]);
+
+        $cambiar($this->paola, 90)->assertStatus(403);
+        $cambiar($this->jefa, 101)->assertStatus(422);
+        $cambiar($this->jefa, 10)->assertOk()->assertJsonPath('tope_rebaja_consulta', 10);
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 10])->assertOk();
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 11])->assertStatus(403);
+
+        // En 0, toda rebaja se pide (y ya no vuelve a valer la de fábrica).
+        $cambiar($this->jefa, 0)->assertOk()->assertJsonPath('tope_rebaja_consulta', 0);
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 12])->assertStatus(403);
+    }
+
+    public function test_mas_que_el_tope_lo_aprueba_un_supervisor_y_la_orden_sigue_esperando_al_cliente(): void
+    {
+        [$orden, $sofa, $consulta] = $this->conPrecioDeFabrica();
+
+        // Lo que devuelve el freno es lo que manda la hoja de solicitud, tal cual.
+        $freno = $this->bajar($this->paola, $consulta, ['descuento_pct' => 20])->assertStatus(403);
+        $this->assertStringContainsString('20 % menos', $freno->json('cambios.0.label'));
+
+        $id = $this->pedir($orden, $freno->json('pedido'))->assertCreated()
+            ->assertJsonPath('resumen.0.despues', 800000)->json('id');
+        $this->assertEquals(1000000, $sofa->fresh()->precio_unitario, 'sin aprobar no cambia');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+        $this->assertEquals(800000, $sofa->fresh()->precio_unitario);
+        // Aprobar el precio no confirma la venta: falta que el cliente acepte y firme.
+        $this->assertSame('pendiente_cotizacion', $orden->fresh()->estado);
+
+        // Y con lo aprobado puesto, guardar sin moverlo no vuelve a pedir permiso.
+        $ci = DB::table('consulta_costo_items')->value('id');
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 800000]]])->assertOk();
+    }
+
+    public function test_confirmada_la_venta_ese_camino_se_cierra(): void
+    {
+        [$orden, $sofa, $consulta] = $this->conPrecioDeFabrica('pendiente_anticipo');
+
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 2])->assertStatus(422);
+        $this->assertEquals(1000000, $sofa->fresh()->precio_unitario);
+        $this->pedir($orden, ['cambios_orden' => ['precio_consulta' => ['consulta_id' => $consulta,
+            'items' => [['consulta_item_id' => 1, 'precio_ajustado' => 1]]]]])->assertStatus(422);
+        $this->bajar($this->jefa, $consulta, ['descuento_pct' => 2])->assertOk();
+    }
+
+    public function test_no_se_pide_sobre_la_consulta_de_otra_orden(): void
+    {
+        [$orden, , $consulta, $ci] = $this->conPrecioDeFabrica();
+        $otra = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $this->paola->id, 'estado' => 'pendiente_cotizacion', 'valor_total' => 1]);
+        DB::table('consultas_costo')->where('id', $consulta)->update(['orden_id' => $otra->id]);
+
+        $this->pedir($orden, ['cambios_orden' => ['precio_consulta' => ['consulta_id' => $consulta,
+            'items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 1]]]]])->assertStatus(404);
+    }
 }

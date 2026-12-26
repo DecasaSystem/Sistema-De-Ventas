@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ConsultaCosto;
 use App\Models\Orden;
 use App\Models\OrdenEdicion;
 use App\Models\Pago;
@@ -9,6 +10,7 @@ use App\Models\SolicitudCambio;
 use App\Models\Usuario;
 use App\Services\CambiosDePlata;
 use App\Services\NotificacionService;
+use App\Services\RebajaDeConsulta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -273,6 +275,16 @@ class SolicitudCambioController extends Controller
                         ['estado' => 'cancelado'],
                         $supervisor,
                     );
+                } elseif ($ajuste = $solicitud->cambios_orden['precio_consulta'] ?? null) {
+                    // El precio de una consulta de costo va por su propio camino: por
+                    // Editar orden, la orden que espera la respuesta del cliente
+                    // quedaría confirmada sin firma ni anticipo.
+                    $this->aplicar(
+                        fn (Request $r) => app(ConsultaCostoController::class)->ajustarPrecio($r, (int) $ajuste['consulta_id']),
+                        "/api/consultas-costo/{$ajuste['consulta_id']}/ajustar-precio",
+                        ['items' => $ajuste['items']],
+                        $supervisor,
+                    );
                 } elseif ($solicitud->cambios_orden) {
                     $this->aplicar(
                         fn (Request $r) => app(OrdenController::class)->update($r, (int) $solicitud->orden_id),
@@ -430,7 +442,9 @@ class SolicitudCambioController extends Controller
         ]);
 
         // Solo lo de plata: lo demás no necesita a nadie.
-        $cambiosOrden = CambiosDePlata::soloPlata((array) $request->input('cambios_orden', []));
+        $cambiosOrden = $request->filled('cambios_orden.precio_consulta')
+            ? $this->leerRebajaDeConsulta($request, $orden)
+            : CambiosDePlata::soloPlata((array) $request->input('cambios_orden', []));
 
         $pago = null;
         $cambioPago = [];
@@ -466,8 +480,41 @@ class SolicitudCambioController extends Controller
         return [$cambiosOrden, $cambioPago, $pago];
     }
 
+    /**
+     * Bajar más del tope el precio que respondió fábrica. Solo sobre una consulta de
+     * esta orden, y la pide quien la podría ajustar.
+     */
+    private function leerRebajaDeConsulta(Request $request, Orden $orden): array
+    {
+        $data = $request->validate([
+            'cambios_orden.precio_consulta.consulta_id'              => 'required|integer',
+            'cambios_orden.precio_consulta.items'                    => 'required|array|min:1',
+            'cambios_orden.precio_consulta.items.*.consulta_item_id' => 'required|integer',
+            'cambios_orden.precio_consulta.items.*.precio_ajustado'  => 'required|numeric|min:0',
+        ])['cambios_orden']['precio_consulta'];
+
+        $consulta = ConsultaCosto::with('items.ordenItem')->where('orden_id', $orden->id)->findOrFail((int) $data['consulta_id']);
+        $falla = match (true) {
+            (int) $consulta->solicitado_por_id !== (int) $request->user()->id => 'Solo quien preguntó el costo puede pedir que le bajen el precio.',
+            $consulta->estado !== 'respondida' => 'Esta consulta todavía no tiene respuesta.',
+            ! in_array($orden->estado, ['cotizacion', 'pendiente_cotizacion'], true) => 'El cliente ya aceptó este precio: pide el cambio desde Editar orden.',
+            default => null,
+        };
+        if ($falla) throw ValidationException::withMessages(['cambios_orden' => [$falla]]);
+
+        $precios = RebajaDeConsulta::precios($consulta, ['items' => $data['items']]);
+
+        return $precios ? RebajaDeConsulta::pedido($consulta, $precios) : [];
+    }
+
     private function resumen(Orden $orden, array $cambiosOrden, ?Pago $pago, array $cambioPago): array
     {
+        if ($ajuste = $cambiosOrden['precio_consulta'] ?? null) {
+            $consulta = ConsultaCosto::with('items.ordenItem')->findOrFail((int) $ajuste['consulta_id']);
+
+            return RebajaDeConsulta::filas($consulta, collect($ajuste['items'])->pluck('precio_ajustado', 'consulta_item_id')->all());
+        }
+
         return array_merge(
             $pago ? CambiosDePlata::dePago($pago, $cambioPago) : [],
             $cambiosOrden ? CambiosDePlata::deOrden($orden, $cambiosOrden) : [],

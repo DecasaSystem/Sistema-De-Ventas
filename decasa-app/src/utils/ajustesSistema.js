@@ -8,7 +8,7 @@ import { getAjustesSistema } from '@/api/ajustes'
 import { aplicarOpcionesFabricacion } from '@/constants/specsConfig'
 
 // Lo de fábrica mientras se cargan (igual que AjustesSistema::DEFINICION).
-const ajustes = ref({ tela_por_definir: true })
+const ajustes = ref({ tela_por_definir: true, tope_rebaja_consulta: 5 })
 let cargados = null
 
 // Las listas de fabricación (material, patas…) que se escogen en Gestión: se

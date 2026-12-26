@@ -434,12 +434,10 @@ estar en producción:
 
 1. S7: ¿segundo paso obligatorio para supervisores, o solo para super admin y quien maneja plata?
 2. S14: ¿cambiar una firma o un anexo de una orden entregada pide aprobación?
-3. El vendedor que pidió un costo puede bajar ese precio hasta 99 % sin aprobación (`ajustarPrecio`): ¿se deja, se pone un
-   tope o pasa por solicitud?
-4. ¿Puede el vendedor marcar "listo" una pieza del taller?
-5. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
+3. ¿Puede el vendedor marcar "listo" una pieza del taller?
+4. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
    adelanto, y subir el valor de un sueldo que también es el suyo: ¿lo hace otra persona, o basta un aviso?
-6. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
+5. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
    ¿hay algún caso real (ej. un independiente que recibe en otra tienda) que haya que dejar pasar?
 
 ### 7.7 Lo que se revisó y está bien

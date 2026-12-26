@@ -506,7 +506,11 @@ escribiendo precios (Fase 1b).
   Pereira) se dejó así a pedido del usuario; revisada en producción: no se cuenta dos veces.
   Tests al final de `ReasignarVendedorTest`.
 - Un vendedor no cambia plata solo: lo pide (`SolicitudCambio`) y un supervisor
-  aprueba.
+  aprueba. **Excepción: el precio que respondió fábrica en una consulta de costo** (usuario, 2026-12-26, **subido a `develop`** ese día, no a `main`, sin
+  migración): lo baja solo hasta un **tope de 5 %**, que se cambia en Gestión → Ajustes; más que eso lo aprueba un supervisor
+  (`PROYECTO.md` §6.11). Por defecto mío (**falta confirmar**): el tope lo cambia cualquier supervisor; subir el precio no pide
+  permiso; el tope es solo para consultas: el descuento de una venta nueva o de una cotización que se arma en Nueva orden
+  sigue libre, como siempre.
 - **Reasignar el vendedor se lleva la tienda** (dueño, 2026-10-16, caso R-1093:
   la subió Flabio y era de Gladys, de El Edén). Si el vendedor nuevo tiene tienda,
   la orden pasa a esa tienda (también entregada) y la comisión se rehace ahí: en

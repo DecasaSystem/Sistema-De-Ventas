@@ -1546,6 +1546,12 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Consultas de costo**: el vendedor pregunta el precio de un personalizado al
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
   Quien preguntó recibe el precio; el desglose y la ganancia, solo quien ve costos (§7).
+  **Bajar ese precio** (usuario, 2026-12-26), en `Services/RebajaDeConsulta`: mientras el cliente no acepta, quien preguntó lo
+  baja solo hasta un tope (Gestión → Ajustes → Ventas, `tope_rebaja_consulta`, 5 % de fábrica; 0 = siempre con aprobación).
+  Se cuenta sobre lo que respondió fábrica: varias rebajas no se suman. Más que eso va por `SolicitudCambio`
+  (`cambios_orden.precio_consulta`) y al aprobarla se aplica con `ajustarPrecio`, no con Editar orden, que confirmaría la
+  venta sin firma ni anticipo. Aceptado el precio, quien no es supervisor lo pide desde Editar orden. Antes se podía bajar
+  hasta 99 %, o a $0 con el precio exacto, sin que nadie supiera. Pruebas al final de `SolicitudCambioTest`.
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
 - Benchmark: `php artisan cotizador:benchmark`.
 - **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,

@@ -10,6 +10,8 @@ use App\Models\ConsultaCostoMensaje;
 use App\Models\OrdenItem;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
+use App\Services\RebajaDeConsulta;
+use App\Support\AjustesSistema;
 use App\Support\CostosVisibles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -516,7 +518,8 @@ class ConsultaCostoController extends Controller
     /**
      * PATCH /api/consultas-costo/{id}/ajustar-precio
      * El vendedor que solicitó la cotización puede aplicar un descuento
-     * o fijar precios manuales por ítem sobre los precios respondidos.
+     * o fijar precios manuales por ítem sobre los precios respondidos, hasta el
+     * tope de Gestión → Ajustes; más abajo lo aprueba un supervisor (RebajaDeConsulta).
      * Actualiza precio_unitario en orden_items y recalcula valor_total.
      */
     public function ajustarPrecio(Request $request, int $id)
@@ -549,32 +552,40 @@ class ConsultaCostoController extends Controller
             return response()->json(['message' => 'Envía descuento_pct o una lista de precios ajustados por ítem.'], 422);
         }
 
+        $precios = RebajaDeConsulta::precios($consulta, $data);
+
+        // Quien no aprueba cambios de plata baja solo hasta el tope de Gestión → Ajustes
+        // y antes de que el cliente acepte. Confirmada, ya es una venta: su precio se
+        // cambia como el de cualquier otra, con aprobación.
+        if ($precios && ! $usuario->puede('cambios_plata.aprobar') && $consulta->orden->estado === 'pendiente_anticipo') {
+            return response()->json(['message' => 'El cliente ya aceptó este precio. Para cambiarlo, pídelo desde Editar orden y lo aprueba un supervisor.'], 422);
+        }
+        if (RebajaDeConsulta::requiereAprobacion($usuario, $consulta, $precios)) {
+            $tope = str_replace('.', ',', (string) AjustesSistema::topeRebajaConsulta());
+
+            return response()->json([
+                'message'             => $tope === '0'
+                    ? 'Bajar el precio que respondió fábrica lo aprueba un supervisor: pídelo con el motivo y un soporte.'
+                    : "Tú puedes bajar hasta el {$tope} % de lo que respondió fábrica. Más que eso lo aprueba un supervisor: pídelo con el motivo y un soporte.",
+                'requiere_aprobacion' => true,
+                'cambios'             => RebajaDeConsulta::filas($consulta, $precios),
+                'pedido'              => ['cambios_orden' => RebajaDeConsulta::pedido($consulta, $precios)],
+            ], 403);
+        }
+
         $cambios = [];
 
-        DB::transaction(function () use ($consulta, $data, &$cambios) {
+        DB::transaction(function () use ($consulta, $precios, &$cambios) {
             foreach ($consulta->items as $ci) {
-                if (! $ci->ordenItem) continue;
-
-                $precioOriginal = (float) $ci->precio_final;
-
-                if (! empty($data['items'])) {
-                    $match = collect($data['items'])->firstWhere('consulta_item_id', $ci->id);
-                    if (! $match) continue;
-                    $precioNuevo = round((float) $match['precio_ajustado'], 2);
-                } else {
-                    $pct = (float) ($data['descuento_pct'] ?? 0);
-                    $precioNuevo = round($precioOriginal * (1 - $pct / 100), 2);
-                }
-
-                if ($precioNuevo === (float) $ci->ordenItem->precio_unitario) continue;
+                if (! array_key_exists($ci->id, $precios)) continue;
 
                 $cambios[] = [
                     'item'    => $ci->ordenItem->nombre_custom ?? "Ítem #{$ci->orden_item_id}",
                     'antes'   => $ci->ordenItem->precio_unitario,
-                    'despues' => $precioNuevo,
+                    'despues' => $precios[$ci->id],
                 ];
 
-                $ci->ordenItem->update(['precio_unitario' => $precioNuevo]);
+                $ci->ordenItem->update(['precio_unitario' => $precios[$ci->id]]);
             }
 
             // Mismo total que en `enviar`: con descuentos y sin lo devuelto
