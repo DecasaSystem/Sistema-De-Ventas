@@ -2196,7 +2196,12 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   política de contenido está **solo en aviso**; pasarla a bloquear una semana después de llegar a `main` (`PLAN.md` §7.3).
   Probada en Chrome **bloqueando**: todas las pantallas (menos Mis pasos) con respuestas vacías, foto de Cloudinary,
   Google, letras, workers y PDF, sin nada bloqueado de lo nuestro. **Trampa:** la mudanza del backend (`mudanza a Virginia`)
-  tiene que cambiar también la política de `vercel.json`; si no, `vite build` falla a propósito. Falta el resto
+  tiene que cambiar también la política de `vercel.json`; si no, `vite build` falla a propósito. **Costos (S11) hecho el mismo día, subido a `develop`**, no a `main`, sin migración (`PROYECTO.md` §7). Decidido por el dueño: quien no tiene
+  Costos ve **solo el precio de venta** (cotizador, chat y consultas; ya no sale "Usar fabricación"), y **todos los
+  supervisores ven los costos** ahí aunque no tengan el módulo. Por defecto mío (**falta confirmar**): el ebanista también los
+  ve; el cotizador es de quien tiene Nueva orden, Órdenes, Cotizaciones o Costos. Queda así a propósito: en un cambio sobre un
+  producto del catálogo, el sugerido es catálogo + costo del cambio, y restando se saca ese costo. Subir backend y front
+  juntos: con la app vieja abierta, al vendedor no le sale el resultado del cotizador hasta recargar. Falta el resto
   de la B, la C, la D y los pasos de los paneles. **Antes de subirla a `main` tiene que estar `RESPALDO_CLAVE` en Render, o deja de salir el respaldo.**
   Por defecto mío (**falta confirmar**): un supervisor sigue editando nombre, sueldo y tienda de otro supervisor (lo del
   sueldo es S10, fase B); el aviso de "te cambiaron la cuenta" se puede apagar como cualquier otro. Decisiones que faltan

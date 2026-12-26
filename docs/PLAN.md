@@ -324,7 +324,7 @@ Hasta que contesten, el sistema sigue con el valor de hoy. Al contestar: quitar 
 
 ## 7. Plan de seguridad (auditoría del 2026-12-24)
 
-Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8, S9, S10, S12, S13, S16 y casi todo S7** (ver `PROYECTO.md` §7); faltan
+Auditoría de `develop` (`c7f8b31a`). **Fase A hecha en el código el 2026-12-26** (S1 a S5) **y, de la fase B, S6, S8 a S13, S16 y casi todo S7** (ver `PROYECTO.md` §7); faltan
 los pasos de los paneles (7.2) y las fases B a D. Al arreglar un punto se borra de aquí y se
 cuenta en `PROYECTO.md` y `MEMORY.md`. Esta sección dice por dónde se puede entrar: que el repositorio sea privado.
 
@@ -343,7 +343,6 @@ enterarse rápido.
 | S2 | **Alta** | Contraseñas de 8 usuarios que estuvieron en el repo: falta cambiarlas | Quien lea el historial | Probado |
 | S5 | **Alta** | Base de datos abierta a todo internet; falta poner su certificado | Internet, con la clave | Leído |
 | S7 | Media | Sin segundo paso para quien mueve plata o permisos | Quien robe un celular o una sesión | Probado |
-| S11 | Media | Costos de fabricación visibles sin permiso de Costos | Cualquier usuario | Leído |
 | S14 | Media | En una orden entregada se cambian firma, anexo y comprobantes sin guardar los de antes | Vendedor | Leído |
 | S15 | Media | La política de contenido del navegador solo avisa: falta que bloquee | — | Probado |
 | S17 | Baja | Listas abiertas a cualquier sesión | Cualquier usuario | Leído |
@@ -386,10 +385,6 @@ Quedó pendiente de código:
 - Mirar en producción qué cabeceras llegan para saber la dirección real de quien entra (`X-Forwarded-For` se falsifica
   llamando directo a Render); hoy no se usa.
 
-**S11. Costos.** `/calcular-precio-item` solo pide sesión y contesta precios de materiales y costo. Pedir Nueva orden,
-Cotizaciones o Costos, y mandar el desglose solo a quien tiene Costos. Igual el `desglose` y el margen en
-`/consultas-costo` para quien solo preguntó. *Decisión del dueño (7.6).*
-
 **S14. Evidencia.** Cambiar firma, anexo o comprobante de una orden ya entregada: guardar el enlace anterior en el historial
 y que lo haga un supervisor o pase por solicitud. *Decisión del dueño (7.6).*
 
@@ -421,7 +416,7 @@ estar en producción:
 ### 7.5 Fase D — Que siga seguro
 
 - Prueba automática que recorra **todas** las rutas con cada rol y falle si una nueva contesta sin tener permiso declarado
-  (es la clase de error de S11 y de los ya cerrados S8 y S9).
+  (es la clase de error de los ya cerrados S8, S9 y S11).
 - Dependencias: revisión semanal; altas y críticas en menos de 7 días.
 - Alertas: Sentry, y aviso al super admin por muchos fallos de entrada, correo cambiado, permisos delicados y descargas
   grandes de clientes.
@@ -438,14 +433,13 @@ estar en producción:
 ### 7.6 Lo que decide el dueño
 
 1. S7: ¿segundo paso obligatorio para supervisores, o solo para super admin y quien maneja plata?
-2. S11: ¿el vendedor puede ver el costo y el margen de una consulta, o solo el precio final?
-3. S14: ¿cambiar una firma o un anexo de una orden entregada pide aprobación?
-4. El vendedor que pidió un costo puede bajar ese precio hasta 99 % sin aprobación (`ajustarPrecio`): ¿se deja, se pone un
+2. S14: ¿cambiar una firma o un anexo de una orden entregada pide aprobación?
+3. El vendedor que pidió un costo puede bajar ese precio hasta 99 % sin aprobación (`ajustarPrecio`): ¿se deja, se pone un
    tope o pasa por solicitud?
-5. ¿Puede el vendedor marcar "listo" una pieza del taller?
-6. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
+4. ¿Puede el vendedor marcar "listo" una pieza del taller?
+5. Quien tiene Nómina ya no se cambia su sueldo, pero todavía puede anotarse a sí mismo una bonificación, horas extra o un
    adelanto, y subir el valor de un sueldo que también es el suyo: ¿lo hace otra persona, o basta un aviso?
-7. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
+6. Un vendedor ya no puede anotar un pago en la caja de una tienda que no es la de la orden, la compartida ni la suya:
    ¿hay algún caso real (ej. un independiente que recibe en otra tienda) que haya que dejar pasar?
 
 ### 7.7 Lo que se revisó y está bien

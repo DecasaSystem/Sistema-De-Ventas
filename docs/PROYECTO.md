@@ -1545,6 +1545,7 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   correcciones del ebanista en `estimados_ia`).
 - **Consultas de costo**: el vendedor pregunta el precio de un personalizado al
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
+  Quien preguntó recibe el precio; el desglose y la ganancia, solo quien ve costos (§7).
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
 - Benchmark: `php artisan cotizador:benchmark`.
 - **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,
@@ -2506,6 +2507,13 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
 - **Excel sin fórmulas ajenas** (misma auditoría): `ReporteExport` escribe como texto lo que empieza por `=` (el nombre de un
   cliente puede venir de WhatsApp). Los que arma la app con exceljs ya lo hacían: ahí una fórmula solo sale de `{ formula }`,
   y nunca se le mete un texto escrito por alguien.
+- **Quién ve lo que cuesta fabricar** (auditoría de seguridad, S11, 2026-12-26), en `App\Support\CostosVisibles`. Lo ven el
+  supervisor, quien tiene Costos y el ebanista (`costos.ver`), y quien respondió la consulta. Los demás reciben solo el
+  precio de venta en los tres sitios por donde se escapaba: `POST /calcular-precio-item`, el cotizador del chat y
+  `/consultas-costo` (lista, detalle y ajustar precio). La respuesta se arma con lo que **sí** se manda; las notas de la IA
+  que traen un precio y los motivos de revisión con cifras tampoco van. El cotizador pide `cotizador.usar` (Nueva orden,
+  Órdenes, Cotizaciones o ver costos). La app pinta el costo solo si llega. Una respuesta nueva con costos pasa por aquí.
+  Pruebas en `CostosSoloQuienLosVeTest`.
 - **Cabeceras del navegador** (auditoría de seguridad, 2026-12-26), en `decasa-app/vercel.json`.
   - *Política de contenido* (CSP): de dónde puede cargar cosas la app. Scripts, solo los propios, el corto de `index.html` (por
     su huella) y el de Google para entrar; fotos y videos, de Cloudinary y del servidor; conexiones, a esos y al tiempo

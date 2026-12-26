@@ -91,6 +91,10 @@ class PermisosTest extends TestCase
             'reportes.ver'                => $u->veReportes(),
             // Ciclo de compras (2026-12-22): aprobar es de supervisor; el precio en recetas, como en Compras.
             'compras.aprobar'             => $u->rol === 'supervisor',
+            // Costos (2026-12-26): permisos nuevos; antes el cotizador solo pedía sesión.
+            'costos.ver'                  => $u->rol === 'supervisor' || $u->acceso_costos || $u->rol === 'ebanista',
+            'cotizador.usar'              => $u->rol === 'supervisor' || $u->acceso_costos || $u->rol === 'ebanista'
+                                              || $u->tienePermiso('acceso_nueva_orden') || $u->tienePermiso('acceso_cotizaciones') || $u->tienePermiso('acceso_ordenes'),
             'compras.precio_en_recetas'   => $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
             // Orden de producción (2026-12-22): lo gastado lo dice quien ve el taller; el costo, Costos.
             'produccion.consumo'          => $u->rol === 'supervisor' || $u->veProduccion() || $u->gestionaProduccion(),

@@ -10,6 +10,7 @@ use App\Models\ConsultaCostoMensaje;
 use App\Models\OrdenItem;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
+use App\Support\CostosVisibles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -66,6 +67,7 @@ class ConsultaCostoController extends Controller
         $consultas = $query->orderByRaw("FIELD(estado, 'pendiente', 'respondida')")
             ->orderByDesc('created_at')
             ->get();
+        $consultas->each(fn ($c) => CostosVisibles::enConsulta($c, $usuario));
 
         return response()->json($consultas);
     }
@@ -218,7 +220,8 @@ class ConsultaCostoController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        return response()->json($consulta);
+        // Quien preguntó recibe el precio; el desglose y la ganancia, solo quien ve costos.
+        return response()->json(CostosVisibles::enConsulta($consulta, $usuario));
     }
 
     /**
@@ -598,7 +601,7 @@ class ConsultaCostoController extends Controller
 
         return response()->json([
             'message' => 'Precios ajustados correctamente.',
-            'consulta' => $consulta,
+            'consulta' => CostosVisibles::enConsulta($consulta, $usuario),
             'orden_valor_total' => $consulta->orden->valor_total,
         ]);
     }
