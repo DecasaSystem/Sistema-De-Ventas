@@ -1320,4 +1320,95 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $this->assertSame('mitad', \App\Support\ReglasComision::valor('restauracion_compartida_persona', '2026-10'));
         $this->assertStringContainsString('Ya había', $salida);
     }
+
+    // ─────────── Lo del equipo que todavía no cuenta ───────────
+
+    /*
+     * Cada persona ve lo del equipo que todavía no cuenta y cuánto le va a
+     * sumar. La #4440 de Gladys, sin la mitad pagada, no le salía a Sebastián
+     * aunque les sube la bonificación a los dos (2026-12-26).
+     */
+
+    private function venta(int $vendedor, float $valor, float $pagado, ?int $abonaA = null, ?int $tienda = self::EDEN): int
+    {
+        $orden = \App\Models\Orden::create([
+            'tienda_id' => $tienda, 'vendedor_id' => $vendedor, 'estado' => 'pendiente_anticipo',
+            'valor_total' => $valor, 'tienda_abonada_id' => $abonaA,
+        ]);
+        DB::table('ordenes')->where('id', $orden->id)->update(['created_at' => self::MES . '-15 15:00:00']);
+        DB::table('orden_items')->insert(['orden_id' => $orden->id, 'es_restauracion' => false, 'precio_unitario' => $valor]);
+        if ($pagado > 0) {
+            DB::table('pagos')->insert(['orden_id' => $orden->id, 'monto' => $pagado, 'metodo' => 'efectivo', 'created_at' => now()]);
+        }
+        ComisionController::crearParaOrden($orden->fresh());
+        ComisionController::sincronizarValorOrden($orden->fresh());
+
+        return $orden->id;
+    }
+
+    private function tarjeta(int $vendedor, int $tienda = self::EDEN): array
+    {
+        return app(ComisionController::class)->resumenDelMes(self::MES)
+            ->first(fn ($t) => $t['vendedor_id'] === $vendedor && $t['tienda_id'] === $tienda);
+    }
+
+    public function test_el_companero_ve_la_venta_que_todavia_no_cuenta_y_cuanto_le_suma(): void
+    {
+        $this->venta(self::SEBASTIAN, 30_000_000, 30_000_000);
+        // Le faltan $60.000 para la mitad.
+        $falta = $this->venta(self::GLADYS, 3_280_000, 1_580_000);
+
+        $sebastian = $this->tarjeta(self::SEBASTIAN);
+        $this->assertCount(1, $sebastian['ordenes_equipo']);
+        $this->assertSame($falta, (int) $sebastian['ordenes_equipo'][0]['orden_id']);
+        $this->assertSame('Gladys', $sebastian['ordenes_equipo'][0]['vendedor_nombre']);
+        // 3.280.000 ÷ 1,19 × 5 % entre los dos.
+        $this->assertSame(68_908, $sebastian['ordenes_equipo'][0]['le_suma']);
+        $this->assertSame(68_908, $sebastian['falta_por_entrar']['le_suma']);
+
+        // A Gladys le sale como suya, con la misma cifra y sin repetirse.
+        $gladys = $this->tarjeta(self::GLADYS);
+        $this->assertSame([], $gladys['ordenes_equipo']);
+        $this->assertSame(68_908, collect($gladys['ordenes'])->firstWhere('orden_id', $falta)['le_suma']);
+    }
+
+    public function test_lo_que_dice_que_suma_es_lo_que_suma_cuando_paga_la_mitad(): void
+    {
+        $this->venta(self::SEBASTIAN, 30_000_000, 30_000_000);
+        $falta = $this->venta(self::GLADYS, 3_280_000, 1_580_000);
+
+        $total = fn () => collect($this->tarjeta(self::SEBASTIAN)['ordenes'])->sum('monto_comision');
+        $antes   = $total();
+        $anuncia = $this->tarjeta(self::SEBASTIAN)['falta_por_entrar']['le_suma'];
+
+        DB::table('pagos')->insert(['orden_id' => $falta, 'monto' => 60_000, 'metodo' => 'efectivo', 'created_at' => now()]);
+
+        $this->assertEqualsWithDelta($antes + $anuncia, $total(), 2);
+        $this->assertArrayNotHasKey('ordenes_equipo', $this->tarjeta(self::SEBASTIAN));
+    }
+
+    public function test_sin_llegar_a_la_meta_dos_juntas_si_alcanzan(): void
+    {
+        $this->venta(self::SEBASTIAN, 18_000_000, 18_000_000);
+        $this->venta(self::GLADYS, 1_500_000, 0);
+        $this->venta(self::GLADYS, 1_500_000, 0);
+
+        $sebastian = $this->tarjeta(self::SEBASTIAN);
+        // Ninguna sola llega a los $20 M; con las dos, el pool es de $1 M.
+        $this->assertSame([0, 0], array_column($sebastian['ordenes_equipo'], 'le_suma'));
+        $this->assertSame((int) round(1_000_000 / 1.19 * 0.05 / 2), $sebastian['falta_por_entrar']['le_suma']);
+        $this->assertSame(0, $sebastian['falta_por_entrar']['falta_meta']);
+    }
+
+    public function test_tambien_sale_lo_que_compartieron_con_la_tienda(): void
+    {
+        $this->venta(self::SEBASTIAN, 30_000_000, 30_000_000);
+        $compartida = $this->venta(self::PAOLA, 4_000_000, 0, self::EDEN, self::NORTE);
+
+        $sebastian = $this->tarjeta(self::SEBASTIAN);
+        $fila = collect($sebastian['ordenes_equipo'])->firstWhere('orden_id', $compartida);
+        $this->assertTrue($fila['compartida']);
+        $this->assertEquals(2_000_000, $fila['suma_a_ventas']);
+        $this->assertSame((int) round(2_000_000 / 1.19 * 0.05 / 2), $fila['le_suma']);
+    }
 }

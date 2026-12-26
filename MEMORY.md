@@ -1051,6 +1051,15 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   lo cubrió 18–22), Manuela $11.033 (ya se le pagaron $32.277); igual que Listas. Por defecto mío
   (**falta que el dueño confirme**): cada hoja de persona trae sus anticipos y abonos, y el
   archivo es uno solo para todo el equipo (cada uno ve lo de los compañeros, como en la tienda).
+- **Cada uno ve lo del equipo que todavía no cuenta** (usuario, 2026-12-26, **subido a `develop`**
+  ese día, no a `main`, sin migración). Caso: la #4440 de Gladys (El Edén, faltaban $60.000 para la mitad) no le salía a
+  Sebastián y a Gladys le salía en $0: "¿cómo voy a sumar a mano si no me aparece lo que en un
+  futuro va a contar?". En Listas y Resumen, bloque "Del equipo · todavía no cuentan" (también lo
+  compartido con la tienda), "+$" en cada orden y cuánto sube si entran todas. Solo informa: no
+  cambia ninguna cifra ni regla. Detalle en `docs/PROYECTO.md` §6.10. Por defecto mío (**falta
+  confirmar**): solo en la pantalla (los Excel y el comprobante no cambiaron); en una trimestral van
+  sin cifra. Trampa al revisar capturas: en un pool los compañeros tienen los mismos totales; la
+  tarjeta se reconoce por sus órdenes.
 - **Listas explica cada pago y por qué una tienda no comisiona** (2026-11-04, **sin subir**,
   sin migración). Pedido del dueño con el caso de Génesis (Unicentro, agosto $58.991 "por estar
   unos pocos días"; trimestral): que Listas, no solo el Excel, diga de dónde sale lo que se

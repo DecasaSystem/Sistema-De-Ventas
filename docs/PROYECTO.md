@@ -1462,6 +1462,14 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   llega a la meta. Reglas `formula_pool`, `tramos_pool`, `bono_meta`; cálculo en
   `ComisionController::poolDe` / `desglosePool`. Las trimestrales no: su deuda se guarda en
   pesos de pool.
+- **Lo del equipo que todavía no cuenta** (2026-12-26, sin migración): cada tarjeta muestra solo
+  las ventas de esa persona, así que `ComisionController::conLoQueFaltaPorEntrar` le agrega a
+  quien reparte pool `ordenes_equipo` (ventas de los compañeros sin la mitad pagada, y las que
+  alguien compartió con la tienda, `ComisionIndependientes::abonadoPorEntrar`), `le_suma` en cada
+  una y en las propias, y `falta_por_entrar` (cuánto sube si entran todas: se calcula junto,
+  porque sin meta una sola puede no alcanzar). Lo pintan Listas y Resumen con
+  `components/comisiones/PorEntrarDelEquipo.vue`. Solo informa: no cambia ningún monto. En una
+  trimestral van sin cifra.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,
