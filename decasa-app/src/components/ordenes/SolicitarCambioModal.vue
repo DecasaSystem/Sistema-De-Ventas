@@ -15,6 +15,7 @@ import { comprimirImagen } from '@/utils/comprimirImagen'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
 import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
+import ProductoPedido from '@/components/ordenes/ProductoPedido.vue'
 import { ShieldCheckIcon, PhotoIcon, XMarkIcon, ArrowRightIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -29,6 +30,8 @@ const props = defineProps({
   // Pedir que se cancele la orden: el soporte no es obligatorio (muchas veces
   // el cliente solo llamó a decir que ya no la quiere).
   cancelacion: { type: Boolean, default: false },
+  // Solo pide agregar productos (PedirProductosModal).
+  productos: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'enviada'])
 const toast = useToast()
@@ -134,10 +137,12 @@ async function enviar() {
               <ShieldCheckIcon class="w-5 h-5" />
             </div>
             <div class="min-w-0 flex-1">
-              <h3 class="text-base font-bold text-gray-800">{{ cancelacion ? 'Pedir que se cancele la orden' : 'Este cambio necesita aprobación' }}</h3>
+              <h3 class="text-base font-bold text-gray-800">{{ cancelacion ? 'Pedir que se cancele la orden' : productos ? '¿Quién lo aprueba?' : 'Este cambio necesita aprobación' }}</h3>
               <p class="text-xs text-gray-500 mt-0.5">
                 {{ cancelacion
                   ? 'Cancelar le quita la venta y la bonificación: lo aprueba un supervisor. Hasta entonces la orden sigue como estaba.'
+                  : productos
+                    ? 'Al aprobarlo, el producto entra solo a la orden. Hasta entonces la orden sigue como estaba y no se aparta nada del inventario.'
                   : soloPapeles
                     ? 'La orden ya salió: cambiar su firma, anexo o comprobante lo aprueba un supervisor. Hasta entonces queda el de antes.'
                     : 'Los cambios de dinero los aprueba un supervisor. Hasta entonces la orden sigue como estaba.' }}
@@ -153,11 +158,12 @@ async function enviar() {
 
             <!-- Qué cambia -->
             <div>
-              <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lo que se va a cambiar</p>
+              <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{{ productos ? 'Lo que se va a agregar' : 'Lo que se va a cambiar' }}</p>
               <ul class="rounded-xl border border-gray-200 divide-y divide-gray-100">
                 <li v-for="(c, i) in cambios" :key="i" class="px-3 py-2.5">
-                  <p class="text-sm font-medium text-gray-800">{{ c.label }}</p>
-                  <PapelAntesDespues v-if="c.tipo === 'papel'" :cambio="c" class="mt-1.5" />
+                  <p :class="c.producto ? 'text-xs text-gray-500 mb-0.5' : 'text-sm font-medium text-gray-800'">{{ c.label }}</p>
+                  <ProductoPedido v-if="c.producto" :producto="c.producto" />
+                  <PapelAntesDespues v-else-if="c.tipo === 'papel'" :cambio="c" class="mt-1.5" />
                   <p v-else class="flex items-center gap-2 text-sm mt-0.5">
                     <span class="text-gray-400 line-through">{{ valor(c.antes, c) }}</span>
                     <ArrowRightIcon class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
@@ -195,6 +201,7 @@ async function enviar() {
                 maxlength="1000"
                 :placeholder="cancelacion
                   ? 'Ej: el cliente llamó y ya no quiere el mueble; hay que devolverle el anticipo…'
+                  : productos ? 'Ej: el cliente quiere una silla más, igual a las que ya compró…'
                   : soloPapeles ? 'Ej: la foto del anexo salió borrosa y el cliente mandó una clara…'
                   : 'Ej: el cliente pagó por transferencia y quedó marcado como efectivo; se le dio el descuento de la promoción…'"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"

@@ -520,6 +520,12 @@ escribiendo precios (Fase 1b).
   (`PROYECTO.md` §6.11). Por defecto mío (**falta confirmar**): el tope lo cambia cualquier supervisor; subir el precio no pide
   permiso; el tope es solo para consultas: el descuento de una venta nueva o de una cotización que se arma en Nueva orden
   sigue libre, como siempre.
+- **El vendedor agrega productos a su orden pidiéndolo, sin límite de días** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin
+  migración): "el cliente quiere una silla más y eso no lo puedo estar haciendo yo". Lo que no puede hacer pasados los días
+  sigue igual (editar); agregar va aparte, en el detalle de la orden, y lo aprueba quien escoja (`PROYECTO.md` §6.1). Por
+  defecto mío (**falta confirmar**): motivo y foto de soporte obligatorios, como en los demás cambios; también con la orden
+  lista para entregar; en una ya entregada no (va en una orden nueva); una petición a la vez por orden; al supervisor no le
+  sale el botón (los agrega en Editar); una restauración no se agrega a una venta.
 - **La firma, el anexo y los comprobantes de una orden que ya salió no los cambia solo el vendedor** (usuario, 2026-12-26,
   **subido a `develop`** ese día, no a `main`, sin migración): lista para entregar, en camino o entregada, reemplazarlos o quitarlos lo aprueba un
   supervisor; agregar uno que falta sigue libre, y el papel anterior queda siempre en el historial (`PROYECTO.md` §6.1).

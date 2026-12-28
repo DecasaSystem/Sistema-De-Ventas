@@ -1937,6 +1937,8 @@ class OrdenController extends Controller
         $orden->edicion_vencida = \App\Services\CambiosDePlata::edicionVencida($usuario, $orden);
         $orden->editable_hasta  = \App\Services\CambiosDePlata::editableHasta($orden)?->toIso8601String();
         $orden->dias_para_editar = \App\Services\CambiosDePlata::diasParaEditar($orden);
+        // Pedir que le agreguen productos, sin límite de días (lo aprueba un supervisor).
+        $orden->puede_pedir_productos = \App\Services\PedirProductosNuevos::puede($usuario, $orden);
 
         // Cómo va la entrega, por producto y en total. Es lo que deja ver que
         // el reloj ya se lo llevaron y el mueble no.
@@ -2285,6 +2287,10 @@ class OrdenController extends Controller
         // resto del camino (total, comisiones sin pagar, historial) es el de
         // cualquier edición.
         $corrigePrecios = $cerrada && $usuario->rol === 'supervisor';
+        // Y salvo lo que un vendedor pidió agregar a una orden lista para entregar
+        // y un supervisor ya aprobó: todavía no ha salido (PedirProductosNuevos).
+        $productosAprobados = $orden->estado === 'listo_entrega'
+            && $request->attributes->get(\App\Services\PedirProductosNuevos::MARCA) === true;
 
         if ($cerrada) {
             $prohibidos = array_values(array_intersect(
@@ -2294,7 +2300,7 @@ class OrdenController extends Controller
                     : self::CAMPOS_QUE_MUEVEN_PLATA
             ));
 
-            if (! empty($data['items_nuevos']))  $prohibidos[] = 'items_nuevos';
+            if (! empty($data['items_nuevos']) && ! $productosAprobados) $prohibidos[] = 'items_nuevos';
             if (! empty($data['items_eliminar'])) $prohibidos[] = 'items_eliminar';
 
             foreach ($data['items'] ?? [] as $item) {
@@ -2400,7 +2406,7 @@ class OrdenController extends Controller
 
         $cambios = [];
 
-        DB::transaction(function () use ($data, $orden, $usuario, &$cambios, $reasignando, $ajustandoAbono, $cambiaSinIva) {
+        DB::transaction(function () use ($data, $orden, $usuario, &$cambios, $reasignando, $ajustandoAbono, $cambiaSinIva, $productosAprobados) {
             $updateOrden = [];
             // La tienda cambió solo porque cambió el vendedor (ver abajo).
             $soloLaVenta = false;
@@ -3154,6 +3160,12 @@ class OrdenController extends Controller
                 ]);
             }
 
+            // Estaba lista y ahora espera algo del taller: vuelve a "en
+            // producción" hasta que lo terminen. Si lo nuevo ya está hecho, no.
+            if ($productosAprobados && collect($agregados['items'] ?? [])->contains(fn ($i) => $i->vaAlTaller())) {
+                \App\Services\GarantiaService::ponerOrdenAlDia($orden);
+            }
+
             // La tela apartada sigue a los ítems: otra tela, otra cantidad, un
             // ítem nuevo para fabricar. Sin estricto: una edición no se cae
             // porque falten metros, se aparta igual y en Telas se ve que falta.
@@ -3193,6 +3205,7 @@ class OrdenController extends Controller
 
         $ordenFresh->total_pagado    = $ordenFresh->totalPagado();
         $ordenFresh->saldo_pendiente = $ordenFresh->saldoPendiente();
+        $ordenFresh->puede_pedir_productos = \App\Services\PedirProductosNuevos::puede($usuario, $ordenFresh);
 
         if (! empty($cambios)) {
             NotificacionService::crear(

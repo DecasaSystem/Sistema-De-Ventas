@@ -68,7 +68,7 @@ class CambioDeProducto
         $reemplazo = $data['reemplazo'] ?? null;
         $lista     = array_values($data['items_nuevos'] ?? []);
         $tipo      = $lista ? 'items' : ($reemplazo['tipo'] ?? null);
-        self::revisarLista($orden, $lista);
+        AgregarItemsALaOrden::revisar($orden, $lista);
 
         // Sin reemplazo, la orden queda abierta para editarla: eso solo tiene
         // sentido si ya estaba entregada (si no, sacarla de "en producción" o
@@ -467,28 +467,6 @@ class CambioDeProducto
     }
 
     // ── El reemplazo ─────────────────────────────────────────────────────────
-
-    /** Lo que no se puede poner de reemplazo, antes de mover nada. */
-    private static function revisarLista(Orden $orden, array $lista): void
-    {
-        $soloRestauracion = $lista ? $orden->esSoloRestauracion() : false;
-
-        foreach ($lista as $i) {
-            $nombre = trim((string) ($i['nombre_custom'] ?? ''))
-                ?: (Producto::find($i['producto_id'] ?? 0)?->nombre ?? 'el producto nuevo');
-
-            // Ventas y restauraciones van en órdenes separadas.
-            if (! empty($i['es_restauracion']) && ! $soloRestauracion) {
-                self::fallar("Esta orden es una venta: la restauración de \"{$nombre}\" va en una orden aparte.");
-            }
-            // Con $0 lo que se fabrica queda "esperando cotización" y la orden
-            // se traba; un obsequio sí va en $0.
-            $vaAlTaller = empty($i['producto_unico']) && (empty($i['producto_id']) || ! empty($i['es_personalizado']));
-            if ($vaAlTaller && empty($i['es_regalo']) && (float) $i['precio_unitario'] <= 0) {
-                self::fallar("Ponle precio a \"{$nombre}\": con $0 la orden quedaría esperando cotización.");
-            }
-        }
-    }
 
     /**
      * Los renglones nuevos, por la misma puerta de Editar orden.

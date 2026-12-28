@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Orden;
 use App\Models\OrdenItem;
 use App\Models\Produccion;
+use App\Models\SolicitudCambio;
 use App\Models\Usuario;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -304,5 +305,190 @@ class AgregarProductoAlEditarTest extends TestCase
 
         // Antes bajaba 2 y le quitaba el apartado a la otra orden.
         $this->assertSame(1, (int) DB::table('inventario')->where('producto_id', self::MESAS)->value('cantidad_reservada'));
+    }
+
+    // ── "Agregar producto" en el detalle: el vendedor lo pide (2026-12-28) ──
+    // Lo arma, sale como solicitud al supervisor que escoja y, al aprobarla,
+    // entra a la orden. También pasados los días para editar y con la orden
+    // lista para entregar.
+
+    private ?Usuario $jefa = null;
+    private ?Usuario $paola = null;
+
+    private function conQuienPide(): void
+    {
+        if ($this->jefa) return;
+
+        Schema::create('solicitudes_cambio', function ($t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('solicitante_id'); $t->unsignedBigInteger('supervisor_id')->nullable();
+            $t->string('estado', 15)->default('pendiente'); $t->json('cambios_orden')->nullable();
+            $t->json('cambio_pago')->nullable(); $t->json('resumen'); $t->text('motivo'); $t->json('soportes');
+            $t->unsignedBigInteger('revisado_por_id')->nullable(); $t->timestamp('revisado_at')->nullable();
+            $t->text('respuesta')->nullable(); $t->timestamps();
+        });
+        $this->jefa  = Usuario::create(['nombre' => 'Carmen', 'email' => 'c@d.com', 'password' => 'x', 'rol' => 'supervisor', 'created_at' => now()]);
+        $this->paola = Usuario::create(['nombre' => 'Paola', 'email' => 'p@d.com', 'password' => 'x', 'rol' => 'vendedor', 'tienda_default_id' => 1, 'created_at' => now()]);
+    }
+
+    /** Una venta de Paola de hace 20 días: ya no la puede editar. */
+    private function venta(string $estado = 'en_produccion'): Orden
+    {
+        $this->conQuienPide();
+        $orden = Orden::create([
+            'cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $this->paola->id, 'canal' => 'fisica',
+            'estado' => $estado, 'valor_total' => 900000, 'numero_orden' => 4300,
+        ]);
+        OrdenItem::create(['orden_id' => $orden->id, 'producto_id' => 7, 'tienda_origen_id' => 2, 'cantidad' => 1, 'precio_unitario' => 900000]);
+        DB::table('ordenes')->where('id', $orden->id)->update(['created_at' => now()->subDays(20)]);
+
+        return $orden->fresh();
+    }
+
+    private const PIDE_MESAS = ['producto_id' => 8, 'venta_juego' => 'juego', 'cantidad' => 2, 'precio_unitario' => 400000,
+        'descuento_unitario' => 50000];
+    private const PIDE_REPISA = ['nombre_custom' => 'Repisa a medida', 'es_personalizado' => true, 'cantidad' => 1, 'precio_unitario' => 300000,
+        'specs_personalizacion' => ['notas' => 'En cedro']];
+
+    private function pedir(Orden $orden, array $items, array $extra = [])
+    {
+        return $this->actingAs($this->paola)->postJson("/api/ordenes/{$orden->id}/solicitudes-cambio", array_merge([
+            'cambios_orden' => ['items_nuevos' => $items],
+            'motivo' => 'El cliente quiere otras mesas.', 'soportes' => ['https://x.example/chat.jpg'],
+            'supervisor_id' => $this->jefa->id,
+        ], $extra));
+    }
+
+    private function aprobar(int $id)
+    {
+        return $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar");
+    }
+
+    private function mesasApartadas(): int
+    {
+        return (int) DB::table('inventario')->where('producto_id', 8)->value('cantidad_reservada');
+    }
+
+    public function test_pide_con_la_orden_vencida_y_no_se_agrega_hasta_que_la_aprueben(): void
+    {
+        $orden = $this->venta();
+        // Editar directo no puede, ni por los días ni por ser plata.
+        $this->actingAs($this->paola)->patchJson("/api/ordenes/{$orden->id}", ['items_nuevos' => [self::PIDE_MESAS]])->assertStatus(403);
+
+        $r = $this->pedir($orden, [self::PIDE_MESAS])->assertCreated();
+        $this->assertSame(1, $orden->items()->count());
+        $this->assertSame(0, $this->mesasApartadas());
+
+        // Quien aprueba ve el producto completo y en cuánto queda la orden.
+        $producto = $r->json('resumen.0.producto');
+        $this->assertSame('MESA DE NOCHE NILO', $producto['nombre']);
+        $this->assertSame('Del catálogo', $producto['como_va']);
+        $this->assertSame('Decasa Norte', $producto['sale_de']);
+        $this->assertEquals(50000, $producto['descuento']);
+        $this->assertEquals(1700000, $r->json('resumen.1.despues'));
+
+        // Solo le llega a quien escogió.
+        $avisos = DB::table('notificaciones')->where('tipo', 'solicitud_cambio')->get();
+        $this->assertCount(1, $avisos);
+        $this->assertSame($this->jefa->id, (int) $avisos[0]->usuario_id);
+        $this->assertStringContainsString('producto nuevo', $avisos[0]->titulo);
+        $this->assertStringContainsString('MESA DE NOCHE NILO', $avisos[0]->mensaje);
+
+        $this->aprobar($r->json('id'))->assertOk();
+        $this->assertSame(2, $orden->items()->count());
+        $this->assertSame(2, $this->mesasApartadas());
+        $this->assertEquals(1700000, (float) $orden->fresh()->valor_total);
+        $this->assertSame('en_produccion', $orden->fresh()->estado);
+    }
+
+    public function test_rechazarla_no_agrega_nada(): void
+    {
+        $orden = $this->venta();
+        $id = $this->pedir($orden, [self::PIDE_MESAS])->json('id');
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/rechazar", ['respuesta' => 'Sin descuento'])->assertOk();
+
+        $this->assertSame(1, $orden->items()->count());
+        $this->assertEquals(900000, (float) $orden->fresh()->valor_total);
+        $this->assertSame(0, $this->mesasApartadas());
+    }
+
+    public function test_un_obsequio_entra_sin_subir_el_total(): void
+    {
+        $orden = $this->venta();
+        $r = $this->pedir($orden, [['es_regalo' => true, 'precio_unitario' => 0] + self::PIDE_REPISA])->assertCreated();
+        $this->assertTrue($r->json('resumen.0.producto.obsequio'));
+
+        $this->aprobar($r->json('id'))->assertOk();
+        $item = OrdenItem::where('nombre_custom', 'Repisa a medida')->first();
+        $this->assertTrue((bool) $item->es_regalo);
+        $this->assertEquals(900000, (float) $orden->fresh()->valor_total);
+    }
+
+    public function test_lista_para_entregar_sigue_lista_si_lo_nuevo_ya_esta_hecho(): void
+    {
+        $orden = $this->venta('listo_entrega');
+        $this->aprobar($this->pedir($orden, [self::PIDE_MESAS])->assertCreated()->json('id'))->assertOk();
+
+        $this->assertSame('listo_entrega', $orden->fresh()->estado);
+        $this->assertSame(2, $this->mesasApartadas());
+    }
+
+    public function test_lista_para_entregar_vuelve_a_produccion_si_hay_que_fabricarlo(): void
+    {
+        $orden = $this->venta('listo_entrega');
+        $this->aprobar($this->pedir($orden, [self::PIDE_REPISA])->assertCreated()->json('id'))->assertOk();
+
+        $this->assertSame('en_produccion', $orden->fresh()->estado);
+        $item = OrdenItem::where('nombre_custom', 'Repisa a medida')->first();
+        $this->assertSame(1, Produccion::where('orden_item_id', $item->id)->count());
+    }
+
+    public function test_editar_una_orden_lista_sigue_sin_dejar_agregar_productos(): void
+    {
+        $orden = $this->venta('listo_entrega');
+        // La marca no se puede mandar desde afuera.
+        $this->actingAs($this->jefa)->patchJson("/api/ordenes/{$orden->id}", [
+            'items_nuevos' => [self::PIDE_MESAS], 'productos_nuevos_aprobados' => true,
+        ])->assertStatus(422);
+        $this->assertSame(1, $orden->items()->count());
+    }
+
+    public function test_donde_no_se_puede_se_dice_al_pedirlo(): void
+    {
+        foreach (['entregado', 'en_camino', 'cancelado', 'pendiente_cotizacion', 'borrador'] as $estado) {
+            $orden = $this->venta($estado);
+            $this->pedir($orden, [self::PIDE_MESAS])->assertStatus(422);
+        }
+        $orden = $this->venta();
+        $this->pedir($orden, [['es_restauracion' => true] + self::PIDE_REPISA])->assertStatus(422);          // va en orden aparte
+        $this->pedir($orden, [['precio_unitario' => 0] + self::PIDE_REPISA])->assertStatus(422);             // quedaría esperando cotización
+        $this->pedir($orden, [['fecha_entrega_prom' => '2020-01-01'] + self::PIDE_REPISA])->assertStatus(422);
+        $this->pedir($orden, [['producto_id' => 8, 'cantidad' => 0, 'precio_unitario' => 1]])->assertStatus(422);
+        $this->pedir($orden, [self::PIDE_MESAS], ['supervisor_id' => null])->assertStatus(422);
+        $this->assertSame(0, SolicitudCambio::count());
+    }
+
+    public function test_si_la_entregan_mientras_espera_ya_no_se_aplica(): void
+    {
+        $orden = $this->venta('listo_entrega');
+        $id = $this->pedir($orden, [self::PIDE_MESAS])->json('id');
+        $orden->update(['estado' => 'entregado']);
+
+        $this->aprobar($id)->assertStatus(422);
+        $this->assertSame('pendiente', SolicitudCambio::find($id)->estado);
+        $this->assertSame(1, $orden->items()->count());
+        $this->assertSame(0, $this->mesasApartadas());
+    }
+
+    public function test_a_quien_se_le_ofrece_el_boton(): void
+    {
+        $puede = fn (Usuario $u, Orden $o) => \App\Services\PedirProductosNuevos::puede($u, $o);
+        $ajeno = Usuario::create(['nombre' => 'Otro', 'email' => 'o@d.com', 'password' => 'x', 'rol' => 'vendedor', 'tienda_default_id' => 2, 'created_at' => now()]);
+        $orden = $this->venta();
+
+        $this->assertTrue($puede($this->paola, $orden));
+        $this->assertFalse($puede($this->jefa, $orden), 'el supervisor los agrega en Editar orden');
+        $this->assertFalse($puede($ajeno, $orden));
+        $this->assertFalse($puede($this->paola, $this->venta('entregado')));
+        $this->actingAs($ajeno)->postJson("/api/ordenes/{$orden->id}/solicitudes-cambio", ['cambios_orden' => ['items_nuevos' => [self::PIDE_MESAS]]])->assertStatus(403);
     }
 }

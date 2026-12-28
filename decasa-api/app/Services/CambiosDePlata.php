@@ -152,7 +152,9 @@ class CambiosDePlata
             $nombre = ! empty($nuevo['producto_id'])
                 ? (Producto::whereKey($nuevo['producto_id'])->value('nombre') ?? "Producto #{$nuevo['producto_id']}")
                 : ($nuevo['nombre_custom'] ?? 'Producto');
-            $filas[] = self::fila('Se agrega', '—', $nombre . ' × ' . (int) ($nuevo['cantidad'] ?? 1) . ' @ ' . self::pesos($nuevo['precio_unitario'] ?? 0));
+            $filas[] = self::fila('Se agrega', '—', $nombre . ' × ' . (int) ($nuevo['cantidad'] ?? 1) . ' @ ' . self::pesos($nuevo['precio_unitario'] ?? 0), 'producto')
+                // Completo, para que quien aprueba vea qué se vendió.
+                + ['producto' => PedirProductosNuevos::detalle($orden, $nuevo)];
         }
 
         return array_merge($filas, array_values(PapelesDeLaOrden::protegidos($orden, $payload)));

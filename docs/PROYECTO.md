@@ -279,6 +279,15 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
   historial el archivo anterior y el nuevo (`fotos_antes` / `fotos_despues`, `PapelAntesDespues.vue`); los de antes de ese
   día no los tienen ahí. La foto del anexo que se toma al entregar no pisa la que ya había. Pruebas al final de
   `SolicitudCambioTest`.
+- **Agregar producto, pedido por el vendedor** (`Services/PedirProductosNuevos`, `PedirProductosModal.vue`): botón al
+  final de los ítems en el detalle, **sin límite de días** (también cuando Editar ya venció). Se arma con
+  `FormularioProducto` y sale como `SolicitudCambio` con solo `items_nuevos`; se escoge a qué supervisor, con motivo y
+  soporte. Quien aprueba ve cada producto completo (tela, tienda, descuento, obsequio, fecha, fotos) y en cuánto queda
+  la orden. Al aprobar entra por `OrdenController::update`, como cualquier edición; hasta entonces no se aparta nada.
+  En espera, en producción o lista para entregar (sin ruta en curso). Una lista vuelve a "en producción" solo si lo
+  nuevo pasa por el taller. En Editar orden, una lista sigue sin aceptar productos: la excepción es la marca interna
+  `PedirProductosNuevos::MARCA`, que solo pone quien aprueba. El servidor manda `puede_pedir_productos`. Pruebas al
+  final de `AgregarProductoAlEditarTest`.
 - **Estados** (`updateEstado`), **cancelar/anular**, **eliminar** (supervisor,
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,
