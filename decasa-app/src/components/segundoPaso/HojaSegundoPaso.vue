@@ -6,6 +6,7 @@
 import { ref } from 'vue'
 import { XMarkIcon, ShieldCheckIcon } from '@heroicons/vue/24/outline'
 import ActivarCodigo from './ActivarCodigo.vue'
+import ComoSeActiva from './ComoSeActiva.vue'
 
 const props = defineProps({
   obligada: { type: Boolean, default: false },
@@ -44,6 +45,7 @@ function empezar() {
           </p>
           <p v-else class="text-sm font-semibold text-gray-800">Se acabó el plazo: actívalo para seguir.</p>
           <button type="button" @click="empezar" class="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold">Activar ahora</button>
+          <ComoSeActiva />
           <button v-if="!obligada" type="button" @click="emit('cerrar')" class="w-full py-2 text-sm font-semibold text-gray-600">Después</button>
         </template>
         <ActivarCodigo v-else @respaldos="conRespaldos = true" @listo="emit('listo')" />

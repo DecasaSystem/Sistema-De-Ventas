@@ -2537,6 +2537,9 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - *Plazo:* 7 días desde la primera vez que el servidor ve a la persona cuando ya le toca (`usuarios.dos_pasos_plazo`); la
     app lo recuerda una vez al día con "Después". Vencido, el middleware `segundo.paso` contesta 403 `falta_segundo_paso` a
     todo menos activarlo, ver quién es, sus sesiones y salir, y la app muestra solo eso (`PlazoSegundoPaso.vue`).
+  - *"¿Cómo lo hago?"* (usuario, 2026-12-28, para quien nunca ha usado una app de códigos): botón junto a Activar, en el
+    recordatorio y al lado del QR; abre los pasos encima, sin borrar lo que se lleva (`ComoSeActiva.vue`), distintos en el celular
+    y en el computador, y qué hacer si algo no sale. Si cambia un botón de la activación, cambiar también ese texto.
   - *Entrar:* si toca, `/auth/login` y `/auth/google` contestan 409 con un `reto` cifrado (10 minutos, se cae al cambiar la
     contraseña) y sin sesión; `POST /auth/segundo-paso` recibe el código. Cada código sirve una vez, y tiene el freno de 5
     fallos con su aviso.

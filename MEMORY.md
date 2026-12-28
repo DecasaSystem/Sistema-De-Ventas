@@ -2233,6 +2233,8 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   a quien ya lo activó le sale "Recarga la página". No probado con un celular real ni con Google Authenticator (los códigos
   sí cuadran con los de la norma RFC 6238). Trampa: una hoja que depende de la sesión se cierra sola cuando `fetchMe` la
   refresca al volver a la app (se perdían los códigos de respaldo a la vista): lo que se está usando se deja fijo.
+  **"¿Cómo lo hago?" al activar el código** (usuario, 2026-12-28, "para que Margarita sepa cómo hacerlo", **subido a `develop`** ese día, no a `main`, sin migración, solo
+  front): `docs/PROYECTO.md` §7. Los nombres de los botones de Google Authenticator van escritos a mano y no se vieron en un celular real.
   **Contraseña otra vez para lo grave (cierra S7) hecho el mismo día, subido a `develop`**, no a `main`, sin migración; cómo quedó en
   `docs/PROYECTO.md` §7. Pedido del usuario: roles, pagar nómina y cambiar correos. Por defecto mío (**falta confirmar**): vale
   15 minutos; "roles" incluye los permisos y la contraseña de otro, crear cuentas y quitarle a otro el código para entrar;
