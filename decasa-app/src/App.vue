@@ -109,7 +109,9 @@ const { conectar: conectarSurtidos } = useSurtidosSocket()
 
 // El catálogo público es una página para el cliente: no lleva el menú del
 // programa aunque quien la abra tenga sesión iniciada.
-const SIN_MENU = ['login', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion', 'que-es-sodege', 'privacidad']
+const SIN_MENU = ['login', 'olvide-clave', 'nueva-clave', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion', 'que-es-sodege', 'privacidad']
+// Las de antes de entrar ocupan justo la pantalla: sin el espacio de la barra de abajo.
+const esLaEntrada = computed(() => ['login', 'olvide-clave', 'nueva-clave', 'invitacion'].includes(route.name))
 // Se le acabó el plazo para activar el código para entrar: el servidor no le
 // contesta nada, así que no se monta ninguna pantalla (PlazoSegundoPaso).
 const frenada       = computed(() => auth.isAuthenticated && !!auth.usuario?.segundo_paso?.vencido)
@@ -117,7 +119,7 @@ const showNav       = computed(() => auth.isAuthenticated && !SIN_MENU.includes(
 // Las páginas que se le mandan al cliente (catálogos, firma). Ahí no se ofrece
 // instalar el programa: el cliente quedaba con un ícono "SODEGE" que abre el
 // inicio de sesión. En el login sí, para que el personal lo instale.
-const PAGINAS_DEL_CLIENTE = ['catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion', 'que-es-sodege', 'privacidad']
+const PAGINAS_DEL_CLIENTE = ['nueva-clave', 'catalogo-publico', 'catalogos-portada', 'catalogo-visor', 'firmar-anexo', 'invitacion', 'que-es-sodege', 'privacidad']
 const esPaginaDelCliente  = computed(() => PAGINAS_DEL_CLIENTE.includes(route.name))
 const abrirNotif    = ref(false)
 // El resumen del día desplegado en la campana ("5 órdenes atrasadas" → la lista)
@@ -751,7 +753,7 @@ function destinoNotificacion(tipo, datos) {
   if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
-  if (tipo === 'aparato_nuevo_equipo') return { name: 'usuario-detalle', params: { id: datos.usuario_id } }
+  if (tipo === 'aparato_nuevo_equipo' || tipo === 'olvido_clave_equipo') return { name: 'usuario-detalle', params: { id: datos.usuario_id } }
   if (tipo === 'intentos_de_entrada' || tipo === 'aparato_nuevo') return { name: 'perfil', query: { seccion: 'seguridad' } }
   // Alguien va a cubrir o a apoyar en otra tienda: a Órdenes, que es lo
   // primero que cambia para quien va (las de esa tienda y las suyas).
@@ -1087,7 +1089,7 @@ function formatFecha(iso) {
     </header>
 
     <!-- Page content -->
-    <main class="flex-1 pb-20 relative">
+    <main :class="['flex-1 relative', esLaEntrada ? '' : 'pb-20']">
       <!-- Hoy cubre o apoya en otra tienda: se dice arriba de cada pantalla. -->
       <AvisoReemplazo v-if="showNav" />
       <RouterView v-slot="{ Component, route }">

@@ -2245,6 +2245,10 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   **Invitar por WhatsApp** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): por lo anterior y porque a los mayores se les hace más fácil. Por
   defecto mío (**falta confirmar**): con contraseña en vez de Google el correo queda "sin confirmar"; al crear un usuario nuevo sigue siendo por
   correo y el enlace de WhatsApp se saca después desde su ficha. Google funciona en producción y su app está publicada desde ese día.
+  **Todo lo anterior de los correos y WhatsApp está en `main` desde el 2026-12-28** (PR #23) y `MAIL_REPLY_TO` / `MAIL_FROM_ADDRESS` están puestas en Render; falta el certificado de la base.
+  **Entrada nueva y "Olvidé mi contraseña"** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): `docs/PROYECTO.md` §7. Por defecto mío (**falta
+  confirmar**): solo a correos confirmados, porque muchos son inventados (por los demás se avisa al super admin); 60 minutos; el botón dice
+  "Entrar" (antes "Ingresar"). No probado con un correo real. Una pantalla nueva de antes de entrar va en `MarcoEntrada` y en `esLaEntrada` de App.vue.
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

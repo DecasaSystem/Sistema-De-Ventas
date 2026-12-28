@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Jobs\AvisarAparatoNuevo;
 use App\Jobs\AvisarIntentosDeEntrada;
+use App\Jobs\EnviarRecuperarClave;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
 use App\Services\InvitarCuenta;
+use App\Services\RecuperarClave;
 use App\Services\SegundoPaso;
 use App\Support\ClaveReciente;
 use App\Support\CuentaDeGoogle;
@@ -42,11 +44,7 @@ class AuthController extends Controller
      */
     private function quienesPuedenEntrar()
     {
-        return Usuario::query()
-            ->whereNotNull('email')
-            ->whereNotNull('password')
-            ->where('no_usa_programa', false)
-            ->where('activo', true);
+        return Usuario::query()->puedeEntrar();
     }
 
     public function login(Request $request)
@@ -280,6 +278,54 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Este enlace ya no sirve: se usó, se venció o te mandaron otro. Si ya aceptaste, entra como siempre; si no, pide que te inviten de nuevo.',
         ], 410);
+    }
+
+    /**
+     * POST /api/auth/olvide-clave { email } — le manda el enlace para crear otra.
+     * Contesta siempre lo mismo: si no, serviría para saber qué correos tienen cuenta.
+     */
+    public function olvideClave(Request $request)
+    {
+        $data = $request->validate(['email' => 'required|email|max:200'], [
+            'email.required' => 'Escribe tu correo.', 'email.email' => 'Ese correo no está bien escrito.',
+        ]);
+        EnviarRecuperarClave::dispatch(trim($data['email']));
+
+        return response()->json(['message' => 'Si ese correo tiene cuenta, en unos minutos le llega el enlace.', 'minutos' => RecuperarClave::MINUTOS]);
+    }
+
+    /** POST /api/auth/nueva-clave/ver { llave } — de quién es. En el cuerpo y no en la dirección: esa queda en los registros. */
+    public function verNuevaClave(Request $request)
+    {
+        $u = RecuperarClave::deQuien($request->validate(['llave' => 'required|string|max:200'])['llave']);
+
+        return $u ? response()->json(['nombre' => $u->nombre, 'correo' => $u->email]) : $this->enlaceDeClaveQueNoSirve();
+    }
+
+    /** POST /api/auth/nueva-clave { llave, password, password_confirmation } — la cambia y entra. */
+    public function nuevaClave(Request $request)
+    {
+        $data = $request->validate([
+            'llave' => 'required|string|max:200', 'password' => 'required|string|min:8|max:200|confirmed',
+        ], [
+            'password.required'  => 'Escribe tu contraseña nueva.',
+            'password.min'       => 'La contraseña debe tener al menos 8 caracteres.',
+            'password.confirmed' => 'Las contraseñas no coinciden.',
+        ]);
+        $u = RecuperarClave::cambiar($data['llave'], $data['password']);
+        if (! $u) return $this->enlaceDeClaveQueNoSirve();
+
+        NotificacionService::crear('cuenta_cambiada', 'Cambiaste tu contraseña',
+            'Se cambió con el enlace que llegó a tu correo y se cerraron tus demás sesiones. Si no fuiste tú, cámbiala ya en Configuración → Seguridad y revisa quién entra a ese correo.',
+            [], $u->id, true);
+
+        // La misma puerta de siempre: a quien tiene el código activado se le pide.
+        return $this->entrar($u, $request);
+    }
+
+    private function enlaceDeClaveQueNoSirve()
+    {
+        return response()->json(['message' => 'Este enlace ya no sirve: se usó, se venció o tu contraseña cambió después. Pide otro.'], 410);
     }
 
     /**

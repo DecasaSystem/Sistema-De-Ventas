@@ -107,12 +107,14 @@ class AppServiceProvider extends ServiceProvider
          * esto sino FrenoDeEntrada. No se confía en X-Forwarded-For: se
          * falsifica llamando directo a Render.
          */
-        RateLimiter::for('entrar', function (Request $request) {
+        // Con cupo aparte para "olvidé mi contraseña": quien la pida muchas veces no
+        // le gasta el cupo de entrar a los demás.
+        foreach (['entrar', 'recuperar'] as $puerta) RateLimiter::for($puerta, function (Request $request) {
             $pase = \App\Support\PaseDeAparato::deLaPeticion($request);
 
             return ($pase ? Limit::perMinute(10)->by('pase:' . $pase) : Limit::perMinute(30)->by('nuevo:' . $request->ip()))
                 ->response(fn ($r, array $cabeceras) => response()->json([
-                    'message' => 'Hay muchos intentos de entrar en este momento. Espera un minuto y vuelve a intentar.',
+                    'message' => 'Hay muchos intentos en este momento. Espera un minuto y vuelve a intentar.',
                 ], 429, $cabeceras));
         });
     }

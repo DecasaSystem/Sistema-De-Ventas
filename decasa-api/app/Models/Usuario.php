@@ -733,6 +733,12 @@ class Usuario extends Authenticatable
         return $query->where('apto_produccion', true);
     }
 
+    /** Con correo, contraseña, activa y con programa: el candado de todas las puertas (AuthController, RecuperarClave). */
+    public function scopePuedeEntrar($query)
+    {
+        return $query->whereNotNull('email')->whereNotNull('password')->where('no_usa_programa', false)->where('activo', true);
+    }
+
     public function scopeUsaElPrograma($query)
     {
         return $query->where('no_usa_programa', false);
