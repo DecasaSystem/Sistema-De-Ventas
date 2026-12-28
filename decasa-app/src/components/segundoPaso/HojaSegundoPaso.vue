@@ -36,7 +36,7 @@ function empezar() {
 
         <template v-if="!activando">
           <p class="text-sm text-gray-600">
-            Tu cuenta mueve dinero o permisos. Con esto, aunque alguien sepa tu contraseña, no puede entrar sin tu celular.
+            Eres super admin: tu cuenta puede cambiarlo todo. Con esto, aunque alguien sepa tu contraseña, no puede entrar sin tu celular.
           </p>
           <p class="text-sm text-gray-600">Se hace una vez y toma unos dos minutos. En tus aparatos se pide cada 30 días.</p>
           <p v-if="!obligada" class="text-sm font-semibold text-gray-800">

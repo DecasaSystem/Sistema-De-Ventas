@@ -25,12 +25,21 @@ export function guardarPase(correo, pase, { siFalta = false } = {}) {
   } catch { /* sin almacenamiento: se entra igual, sin el pase */ }
 }
 
+/**
+ * Todos los pases de aquí: con ellos el servidor sabe si la persona ya había
+ * entrado en este aparato, o si hay que avisar que es uno nuevo.
+ */
+export function cabeceraDeAparatos() {
+  const todos = Object.values(leer()).join(',')
+  return todos ? { 'X-Aparatos': todos } : {}
+}
+
 /** Cabeceras para entrar: el pase de ese correo o, si no hay, el último usado aquí. */
 export function cabecerasDeEntrada(correo) {
   const pases = leer()
   const pase = pases[limpio(correo)] ?? Object.values(pases).at(-1)
   const confianzas = Object.values(leerConfianzas()).join(',')
-  return { ...(pase ? { 'X-Aparato': pase } : {}), ...(confianzas ? { 'X-Confianza': confianzas } : {}) }
+  return { ...cabeceraDeAparatos(), ...(pase ? { 'X-Aparato': pase } : {}), ...(confianzas ? { 'X-Confianza': confianzas } : {}) }
 }
 
 /**

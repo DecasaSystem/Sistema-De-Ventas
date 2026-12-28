@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import api from '@/api'
-import { guardarPase, guardarConfianza } from '@/utils/paseAparato'
+import { guardarPase, guardarConfianza, cabeceraDeAparatos } from '@/utils/paseAparato'
 import { entrarConCodigo as apiEntrarConCodigo } from '@/api/segundoPaso'
 import { login as apiLogin, loginGoogle as apiLoginGoogle, aceptarInvitacion as apiAceptarInvitacion, logout as apiLogout } from '@/api/auth'
 
@@ -298,7 +298,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Entrar con Google. Del lado de acá la sesión que llega es la misma. */
   async function loginConGoogle(credential) {
-    _abrirSesion(await apiLoginGoogle(credential))
+    const res = await apiLoginGoogle(credential)
+    guardarPase(res.data.email, res.data.pase)
+    _abrirSesion(res)
   }
 
   /** Aceptó la invitación que le llegó al correo: queda adentro como cualquier entrada. */
@@ -337,7 +339,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function _conToken(tokenDe, metodo, ruta, cuerpo) {
     const res = await fetch(`/api${ruta}`, {
       method: metodo,
-      headers: { Authorization: `Bearer ${tokenDe}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${tokenDe}`, 'Content-Type': 'application/json', Accept: 'application/json', ...cabeceraDeAparatos() },
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)

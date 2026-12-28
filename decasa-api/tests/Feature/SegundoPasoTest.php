@@ -225,7 +225,7 @@ class SegundoPasoTest extends TestCase
 
     public function test_siete_dias_de_plazo_y_despues_no_sigue_sin_activarlo(): void
     {
-        $sofia = $this->persona('Sofia', ['rol' => 'supervisor']);
+        $sofia = $this->persona('Sofia', ['rol' => 'supervisor', 'es_super_admin' => true]);
         // El plazo arranca cuando entra, no el día que se subió.
         $this->travel(20)->days();
         $token = $this->entrar('Sofia')->assertOk()->assertJsonPath('segundo_paso.dias', 7)->json('token');
@@ -247,12 +247,91 @@ class SegundoPasoTest extends TestCase
         $this->llamar('PATCH', '/auth/mis-perfiles-alternos', ['usuario_ids' => []], $token)->assertOk();
     }
 
-    public function test_a_quien_le_dan_nomina_tambien_le_dan_sus_siete_dias(): void
+    public function test_solo_es_obligatorio_para_el_super_admin(): void
+    {
+        // Usuario, 2026-12-28: a los demás supervisores se les hace muy difícil.
+        $pedro = $this->persona('Pedro', ['rol' => 'supervisor', 'acceso_nomina' => true]);
+        // Alcanzó a correrle el plazo con la regla de antes.
+        DB::table('usuarios')->where('id', $pedro->id)->update(['dos_pasos_plazo' => now()->subDay()]);
+        $token = $this->entrar('Pedro')->assertOk()->assertJsonPath('segundo_paso.obligatorio', false)
+            ->assertJsonPath('segundo_paso.vencido', false)->assertJsonPath('segundo_paso.dias', null)->json('token');
+        $this->llamar('PATCH', '/auth/mis-perfiles-alternos', ['usuario_ids' => []], $token)->assertOk();
+    }
+
+    public function test_a_quien_nombran_super_admin_tambien_le_dan_sus_siete_dias(): void
     {
         $ana = $this->persona('Ana');
         $token = $this->entrar('Ana')->json('token');
-        DB::table('usuarios')->where('id', $ana->id)->update(['acceso_nomina' => true]);
+        DB::table('usuarios')->where('id', $ana->id)->update(['es_super_admin' => true]);
         $this->llamar('GET', '/auth/me', [], $token)->assertJsonPath('segundo_paso.obligatorio', true)->assertJsonPath('segundo_paso.dias', 7);
+    }
+
+    // ── Entrar desde un aparato nuevo ────────────────────────────────────────
+
+    /** @return string[] a quién y qué tipo de aviso de aparato nuevo hay */
+    private function avisosDeAparato(): array
+    {
+        return DB::table('notificaciones')->where('tipo', 'like', 'aparato_nuevo%')->orderBy('id')->get()
+            ->map(fn ($n) => $n->usuario_id . ':' . $n->tipo)->all();
+    }
+
+    public function test_entrar_en_un_aparato_nuevo_le_avisa_a_la_persona_y_a_los_super_admin(): void
+    {
+        $jefe  = $this->persona('Jefe', ['rol' => 'supervisor', 'es_super_admin' => true]);
+        $pedro = $this->persona('Pedro', ['rol' => 'supervisor']);
+        $ana   = $this->persona('Ana');
+        RangoDeUsuarios::olvidar();
+
+        // La vendedora no: comparten el computador de la tienda y no maneja plata.
+        $deAna = $this->entrar('Ana')->assertOk()->json('pase');
+        $this->assertSame([], $this->avisosDeAparato());
+
+        $pase = $this->entrar('Pedro', ['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0) Chrome/143.0 Safari/537.36'])->assertOk()->json('pase');
+        $this->assertSame(["{$pedro->id}:aparato_nuevo", "{$jefe->id}:aparato_nuevo_equipo"], $this->avisosDeAparato());
+        $n = DB::table('notificaciones')->where('tipo', 'aparato_nuevo_equipo')->first();
+        $this->assertStringContainsString('Pedro', $n->titulo);
+        $this->assertStringContainsString('computador Windows', $n->mensaje);
+        $this->assertStringContainsString('04/01/2027 10:00 am', $n->mensaje); // la hora de aquí, no UTC
+        $this->assertSame($pedro->id, json_decode($n->datos, true)['usuario_id']);
+
+        // Donde ya entró, no: ni con el pase suyo, ni revuelto con los de otros.
+        $this->entrar('Pedro', ['X-Aparato' => $pase])->assertOk();
+        $this->entrar('Pedro', ['X-Aparato' => $deAna, 'X-Aparatos' => "{$pase},{$deAna}"])->assertOk();
+        $this->assertCount(2, $this->avisosDeAparato());
+        // El de otra persona o uno inventado no sirven para que no se avise.
+        $this->entrar('Pedro', ['X-Aparatos' => $deAna . ',' . $pedro->id . '.' . str_repeat('a', 24) . '.' . str_repeat('0', 64)])->assertOk();
+        $this->assertCount(4, $this->avisosDeAparato());
+    }
+
+    public function test_equivocarse_de_contrasena_no_es_entrar(): void
+    {
+        $this->persona('Pedro', ['rol' => 'supervisor']);
+        $this->llamar('POST', '/auth/login', ['email' => 'pedro@x.co', 'password' => 'mala'])->assertStatus(422);
+        $this->assertSame([], $this->avisosDeAparato());
+    }
+
+    public function test_tambien_avisa_si_otra_cuenta_le_abre_la_sesion(): void
+    {
+        $ana   = $this->persona('Ana');
+        $pedro = $this->persona('Pedro', ['rol' => 'supervisor']);
+        DB::table('perfiles_alternos')->insert(['usuario_id' => $ana->id, 'alterno_id' => $pedro->id, 'autorizado_at' => now()]);
+        $token = $this->entrar('Ana')->json('token');
+
+        $pase = $this->llamar('POST', '/auth/perfiles-alternos/sesiones', [], $token)->assertOk()->json('sesiones.0.pase');
+        $this->assertSame(["{$pedro->id}:aparato_nuevo"], $this->avisosDeAparato());
+        $this->llamar('POST', '/auth/perfiles-alternos/sesiones', [], $token, ['X-Aparatos' => $pase])->assertOk()->assertJsonCount(1, 'sesiones');
+        $this->assertCount(1, $this->avisosDeAparato());
+    }
+
+    public function test_el_super_admin_se_entera_cuando_pone_el_codigo_y_no_antes(): void
+    {
+        $jefe = $this->persona('Jefe', ['rol' => 'supervisor', 'es_super_admin' => true]);
+        [$secreto] = $this->activar('Jefe');
+        DB::table('notificaciones')->delete();
+        $reto = $this->entrar('Jefe')->assertStatus(409)->json('reto');
+        $this->assertSame([], $this->avisosDeAparato());
+        $this->llamar('POST', '/auth/segundo-paso', ['reto' => $reto, 'codigo' => $this->codigo($secreto)])->assertOk();
+        $this->assertSame(["{$jefe->id}:aparato_nuevo"], $this->avisosDeAparato());
     }
 
     public function test_con_la_sesion_abierta_no_se_cambia_de_celular_sin_un_codigo(): void
@@ -283,8 +362,8 @@ class SegundoPasoTest extends TestCase
 
     public function test_lo_quita_quien_no_lo_necesita_y_a_quien_le_toca_no(): void
     {
-        $this->persona('Sofia', ['rol' => 'supervisor']);
-        $this->persona('Ana');
+        $this->persona('Sofia', ['rol' => 'supervisor', 'es_super_admin' => true]);
+        $this->persona('Ana', ['rol' => 'supervisor']);
         [$s, $t] = $this->activar('Sofia');
         $this->llamar('DELETE', '/auth/dos-pasos', ['codigo' => $this->codigo($s)], $t)->assertStatus(422);
         [$s, $t] = $this->activar('Ana');
@@ -297,7 +376,7 @@ class SegundoPasoTest extends TestCase
     {
         $this->persona('Jefe', ['rol' => 'supervisor', 'es_super_admin' => true]);
         $this->persona('Otro', ['rol' => 'supervisor']);
-        $sofia = $this->persona('Sofia', ['rol' => 'supervisor']);
+        $sofia = $this->persona('Sofia', ['rol' => 'supervisor', 'es_super_admin' => true]);
         RangoDeUsuarios::olvidar();
         [, $suya] = $this->activar('Sofia');
         $jefe = $this->entrar('Jefe')->json('token');
@@ -310,6 +389,17 @@ class SegundoPasoTest extends TestCase
         $token = $this->entrar('Sofia')->assertOk()->assertJsonPath('segundo_paso.vencido', true)->json('token');
         $this->llamar('PATCH', '/auth/mis-perfiles-alternos', ['usuario_ids' => []], $token)->assertStatus(403);
         $this->assertSame(1, DB::table('permisos_bitacora')->where('usuario_id', $sofia->id)->whereNotNull('actor_id')->where('cambios', 'like', '%true,false%')->count());
+    }
+
+    public function test_a_un_supervisor_se_le_quita_y_sigue_trabajando(): void
+    {
+        $this->persona('Jefe', ['rol' => 'supervisor', 'es_super_admin' => true]);
+        $pedro = $this->persona('Pedro', ['rol' => 'supervisor']);
+        RangoDeUsuarios::olvidar();
+        $this->activar('Pedro');
+        $this->llamar('DELETE', "/usuarios/{$pedro->id}/dos-pasos", [], $this->entrar('Jefe')->json('token'))->assertOk();
+        $token = $this->entrar('Pedro')->assertOk()->assertJsonPath('segundo_paso.vencido', false)->json('token');
+        $this->llamar('PATCH', '/auth/mis-perfiles-alternos', ['usuario_ids' => []], $token)->assertOk();
     }
 
     public function test_la_consola_saca_al_unico_super_admin(): void

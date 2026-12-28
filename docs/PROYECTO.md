@@ -2514,9 +2514,15 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
     sale del aparato y se le pide la contraseña.
 - **Código para entrar** (segundo paso; auditoría S7, 2026-12-26). Reglas en `App\Services\SegundoPaso`, test `SegundoPasoTest`.
   - *Qué es:* además de la contraseña (o de Google), 6 números de una app como Google Authenticator (`CodigoDeApp`, TOTP
-    estándar, sin librería ni servicio externo; el QR se dibuja en el aparato). **Obligatorio** para las mismas cuentas de
-    `SesionesAbiertas::esDelicada`: super admin, supervisores, Nómina, Finanzas, facturación y "También las paga". A los
-    demás se les ofrece en Configuración → Seguridad.
+    estándar, sin librería ni servicio externo; el QR se dibuja en el aparato). **Obligatorio solo para los
+    super admin** (usuario, 2026-12-28; antes también supervisores y quien maneja plata). A los demás se les ofrece en
+    Configuración → Seguridad.
+  - *Aviso de aparato nuevo* (a cambio de no obligar a los demás): si una cuenta de `SesionesAbiertas::esDelicada`
+    (supervisores, Nómina, Finanzas, facturación, "También las paga", super admin) entra donde nunca había entrado, le llega
+    un aviso urgente a la persona y otro a cada super admin (`AvisarAparatoNuevo`, por la cola). Avisa, no frena. Un aparato
+    es conocido si trae un pase de esa persona (`PaseDeAparato::conocido`, cabecera `X-Aparatos`); borrar los datos del
+    navegador o entrar en privado lo vuelve nuevo. Cuenta también la sesión que abre sola otra cuenta; al aceptar una
+    invitación no.
   - *Plazo:* 7 días desde la primera vez que el servidor ve a la persona cuando ya le toca (`usuarios.dos_pasos_plazo`); la
     app lo recuerda una vez al día con "Después". Vencido, el middleware `segundo.paso` contesta 403 `falta_segundo_paso` a
     todo menos activarlo, ver quién es, sus sesiones y salir, y la app muestra solo eso (`PlazoSegundoPaso.vue`).

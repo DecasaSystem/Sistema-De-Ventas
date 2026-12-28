@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\AvisarAparatoNuevo;
 use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
 use App\Services\NotificacionService;
@@ -92,7 +93,7 @@ class AuthController extends Controller
     }
 
     /** Contraseña o Google correctos: la sesión, o el pedido del código si le toca. */
-    private function entrar(Usuario $usuario, Request $request)
+    private function entrar(Usuario $usuario, Request $request, bool $avisar = true)
     {
         if (SegundoPaso::loPide($usuario, $request)) {
             // 409 y no 200: una app vieja abierta tomaría esto por una sesión.
@@ -104,7 +105,8 @@ class AuthController extends Controller
             ], 409);
         }
 
-        return response()->json($this->sesionIniciada($usuario));
+        // El correo, para guardar el pase del aparato bajo esa cuenta también con Google.
+        return response()->json($this->sesionIniciada($usuario, avisar: $avisar) + ['email' => $usuario->email]);
     }
 
     /**
@@ -268,8 +270,9 @@ class AuthController extends Controller
                 "Ya entra con {$usuario->email}.", [], $inv->invitado_por_id);
         }
 
-        // La misma puerta de siempre: si tiene el código activado, se lo pide.
-        return $this->entrar($usuario, $request);
+        // La misma puerta de siempre: si tiene el código activado, se lo pide. Sin
+        // avisar del aparato nuevo: es su primera entrada y quien invitó ya se enteró.
+        return $this->entrar($usuario, $request, avisar: false);
     }
 
     private function invitacionQueNoSirve()
@@ -284,8 +287,10 @@ class AuthController extends Controller
      * nombre del token es cómo se reconoce el aparato en Mis sesiones;
      * `$desde`, la cuenta que la abrió sola (perfiles alternos).
      */
-    private function sesionIniciada(Usuario $usuario, ?string $desde = null): array
+    private function sesionIniciada(Usuario $usuario, ?string $desde = null, bool $avisar = true): array
     {
+        if ($avisar) $this->avisarSiEsNuevo($usuario);
+
         $aparato = SesionesAbiertas::nombreDelAparato(request()->userAgent())
             . ($desde ? ClaveReciente::ABIERTA_DESDE . $desde : '');
 
@@ -296,6 +301,24 @@ class AuthController extends Controller
             ],
             $this->datosDeSesion($usuario)
         );
+    }
+
+    /**
+     * Quien maneja plata o permisos entró donde nunca había entrado: se le avisa
+     * a la persona y a los super admin. Aquí y no en cada puerta, para que
+     * cuente también la sesión que abre sola otra cuenta (perfiles alternos).
+     * Por la cola, y si algo falla se entra igual.
+     */
+    private function avisarSiEsNuevo(Usuario $usuario): void
+    {
+        if (! SesionesAbiertas::esDelicada($usuario) || PaseDeAparato::conocido($usuario, request())) return;
+
+        try {
+            AvisarAparatoNuevo::dispatch($usuario->id, SesionesAbiertas::nombreDelAparato(request()->userAgent()),
+                now('America/Bogota')->format('d/m/Y g:i a'));
+        } catch (\Throwable $e) {
+            \Log::warning('[seguridad] No se pudo avisar el aparato nuevo', ['usuario' => $usuario->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /**

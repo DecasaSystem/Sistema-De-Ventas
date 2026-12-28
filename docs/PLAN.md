@@ -369,8 +369,8 @@ que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace
    correo real: al aceptar, la vieja muere) y desactivar `admin@`, `vendedor@` y
    `conductor@decasa.com` si existen. Siguen en el historial de git: lo que protege es cambiarlas. Si el usuario de base
    `decasa_app` se creó con la clave del script, cambiarla también.
-6. **Avisar a la gente:** supervisores y quien maneja plata tienen 7 días para activar el código (con Google Authenticator u
-   otra); a quien lleve 14 días sin entrar (7 si maneja plata) se le pide la contraseña; quien entra con Google y paga nómina o
+6. **Avisar a la gente:** solo los super admin tienen que activar el código (con Google Authenticator u otra, 7 días); a los
+   demás supervisores no se les pide nada nuevo. A quien lleve 14 días sin entrar (7 si maneja plata) se le pide la contraseña; quien entra con Google y paga nómina o
    cambia permisos necesita saber la suya.
 7. En Vercel, que el último despliegue de `develop` diga **Ready**: la compilación se frena a propósito si
    `VITE_REVERB_HOST` no es el servidor que está en la política de `vercel.json`. En GitHub, que el CI esté en verde.

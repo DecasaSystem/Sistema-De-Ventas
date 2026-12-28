@@ -15,16 +15,17 @@ use Illuminate\Support\Str;
 /**
  * El código de una app además de la contraseña (auditoría de seguridad, S7).
  *
- * Decisiones del usuario (2026-12-26): es obligatorio para super admin,
- * supervisores y quien maneja nómina, finanzas, facturación o paga
- * bonificaciones (las mismas cuentas cuya sesión se cierra antes, ver
- * SesionesAbiertas::esDelicada); sale de una app de códigos; en un aparato en
- * el que se confía se vuelve a pedir a los 30 días; y hay 7 días de plazo para
- * activarlo. A los demás se les ofrece en Configuración → Seguridad.
+ * Decisiones del usuario: es obligatorio solo para los super admin (2026-12-28;
+ * dos días antes también lo era para supervisores y quien maneja plata, pero es
+ * gente a la que instalar una app de códigos se le hace muy difícil: a esas
+ * cuentas se les avisa cuando entran desde un aparato nuevo, ver
+ * AvisarAparatoNuevo); sale de una app de códigos; en un aparato en el que se
+ * confía se vuelve a pedir a los 30 días; y hay 7 días de plazo para activarlo.
+ * A los demás se les ofrece en Configuración → Seguridad.
  *
  * El plazo arranca la primera vez que el servidor ve a esa persona después de
  * que le toque, no el día que se subió: quien estaba de vacaciones no vuelve a
- * una cuenta cerrada, y quien asciende a supervisor también tiene sus 7 días.
+ * una cuenta cerrada, y a quien nombran super admin también le dan sus 7 días.
  *
  * SEGUNDO_PASO=false en Render lo apaga entero sin tocar código, por si un día
  * nadie puede entrar.
@@ -52,7 +53,7 @@ final class SegundoPaso
 
     public static function obligatorio(Usuario $u): bool
     {
-        return self::prendido() && SesionesAbiertas::esDelicada($u);
+        return self::prendido() && ! empty($u->getAttributes()['es_super_admin']);
     }
 
     /** Le toca, no lo ha activado y ya se le acabó el plazo. */
@@ -221,7 +222,8 @@ final class SegundoPaso
     {
         DB::table('usuarios')->where('id', $u->id)->update([
             'dos_pasos_secreto' => null, 'dos_pasos_codigos' => null, 'dos_pasos_ultimo' => null, 'dos_pasos_desde' => null,
-            'dos_pasos_plazo'   => $sinPlazo ? now()->subMinute() : null,
+            // A quien no le toca, nada: si un día lo nombran super admin, estrena su plazo.
+            'dos_pasos_plazo'   => $sinPlazo && self::obligatorio($u) ? now()->subMinute() : null,
         ]);
         self::olvidarAparatos($u);
         $u->refresh();

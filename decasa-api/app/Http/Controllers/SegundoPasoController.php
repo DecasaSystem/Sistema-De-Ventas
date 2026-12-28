@@ -91,7 +91,7 @@ class SegundoPasoController extends Controller
     {
         $yo = $request->user();
         abort_unless(SegundoPaso::activo($yo), 422, 'No lo tienes activado.');
-        abort_if(SegundoPaso::obligatorio($yo), 422, 'Tu cuenta mueve dinero o permisos: el código es obligatorio. Si cambiaste de celular, usa "Cambiar de celular".');
+        abort_if(SegundoPaso::obligatorio($yo), 422, 'Eres super admin: el código es obligatorio. Si cambiaste de celular, usa "Cambiar de celular".');
         $this->exigirCodigo($yo, (string) $request->input('codigo'));
         SegundoPaso::quitar($yo);
 

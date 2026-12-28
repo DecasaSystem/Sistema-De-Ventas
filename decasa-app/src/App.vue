@@ -751,7 +751,8 @@ function destinoNotificacion(tipo, datos) {
   if (datos.orden_compra_id)  return { name: 'compras', query: { oc: String(datos.orden_compra_id) } }
   if (datos.consulta_id)      return { name: 'consulta-detalle', params: { id: datos.consulta_id } }
   if (tipo === 'ruta_atrasada') return { name: 'despacho' }
-  if (tipo === 'intentos_de_entrada') return { name: 'perfil', query: { seccion: 'seguridad' } }
+  if (tipo === 'aparato_nuevo_equipo') return { name: 'usuario-detalle', params: { id: datos.usuario_id } }
+  if (tipo === 'intentos_de_entrada' || tipo === 'aparato_nuevo') return { name: 'perfil', query: { seccion: 'seguridad' } }
   // Alguien va a cubrir o a apoyar en otra tienda: a Órdenes, que es lo
   // primero que cambia para quien va (las de esa tienda y las suyas).
   if (tipo === 'reemplazo_asignado') return { name: 'ordenes' }

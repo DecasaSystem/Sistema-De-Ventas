@@ -21,6 +21,8 @@ use Illuminate\Support\Str;
 class PaseDeAparato
 {
     public const CABECERA = 'X-Aparato';
+    /** Los de todas las cuentas que han entrado ahí, separados por coma. */
+    public const TODOS = 'X-Aparatos';
 
     public static function crear(Usuario $u): string
     {
@@ -44,6 +46,19 @@ class PaseDeAparato
         $pase = $r->header(self::CABECERA);
 
         return is_string($pase) && self::dueno($pase) !== null ? $pase : null;
+    }
+
+    /**
+     * ¿Esta persona ya había entrado en este aparato? Mira todos los pases que
+     * tiene guardados el navegador (X-Aparatos) y no solo el del correo escrito:
+     * con Google no se sabe quién es hasta que Google contesta, y en un
+     * computador compartido el último pase puede ser de otro.
+     */
+    public static function conocido(Usuario $u, Request $r): bool
+    {
+        return collect(explode(',', (string) $r->header(self::TODOS)))->take(10)
+            ->push((string) $r->header(self::CABECERA))
+            ->contains(fn ($p) => self::dueno(trim($p)) === (int) $u->id);
     }
 
     private static function firma(string $base): string

@@ -2207,8 +2207,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   a quien lleve más de esos días sin entrar se le pide la contraseña.
   **Código para entrar (segundo paso, S7) hecho el mismo día, subido a `develop`**, no a `main`, trae **migración**
   `2026_12_31_000003_segundo_paso_al_entrar` (agrega 5 columnas a `usuarios` y crea `aparatos_confiables`); cómo quedó en
-  `docs/PROYECTO.md` §7. Decidido por el dueño: obligatorio para super admin, supervisores y quien tenga Nómina, Finanzas,
-  Facturación o pague bonificaciones; con una app de códigos y códigos de respaldo; se vuelve a pedir cada 30 días en un
+  `docs/PROYECTO.md` §7. **Obligatorio solo para los super admin** (dueño, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración: los demás supervisores son
+  personas mayores a las que instalar una app de códigos les queda muy difícil; no volver a proponérselo como obligatorio. El 26 había dicho
+  supervisores y quien maneja plata). A cambio, cuando un supervisor o quien maneja plata entra desde un aparato nuevo les llega
+  aviso a esa persona y a los super admin. Por defecto mío (**falta confirmar**): a los vendedores no se les avisa. Los primeros
+  días saldrá un aviso por cada aparato donde vuelvan a entrar, porque ninguno es conocido todavía. Decidido el 26: con una app de códigos y códigos de respaldo; se vuelve a pedir cada 30 días en un
   aparato de confianza; 7 días de plazo y después no siguen sin activarlo. Por defecto mío (**falta confirmar**): con Google
   también se pide; los demás lo pueden activar si quieren; a quien se lo quitan por perder el celular no se le da otro plazo;
   una cuenta sin código ya no abre sola la de un supervisor que sí lo tiene. **Subir backend y front juntos**: con la app vieja,
