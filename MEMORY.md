@@ -2236,6 +2236,13 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   Causa confirmada: el Secret File solo lo lee root y quien conecta es www-data (`Permission denied`). Arreglo **subido a `develop`** ese día, no a `main`, sin migración: si el archivo falta o no se puede leer, conecta
   cifrado sin comprobar, y `DB_TLS=false` le gana al certificado. **No volver a poner `MYSQL_ATTR_SSL_CA` hasta que esto esté en `main`.**
   Trampa: `base:probar-certificado` en el Shell corre como root: decía "Bien" con la API caída.
+  **Los correos del sistema rebotan en Gmail** (visto el 2026-12-28 en Brevo: "Soft bounce", salen como
+  `…@11383885.brevosend.com`): el remitente es un `@gmail.com` y Brevo lo cambia por una dirección suya. Les puede pasar a
+  **todos** los correos (cotizaciones, órdenes, anexos), no solo a las invitaciones. Se arregla con un dominio propio autenticado en Brevo
+  y `MAIL_FROM_ADDRESS` de ese dominio (no es código). Falta que el usuario diga si tienen dominio.
+  **Invitar por WhatsApp** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): por lo anterior y porque a los mayores se les hace más fácil. Por
+  defecto mío (**falta confirmar**): con contraseña en vez de Google el correo queda "sin confirmar"; al crear un usuario nuevo sigue siendo por
+  correo y el enlace de WhatsApp se saca después desde su ficha. Google funciona en producción y su app está publicada desde ese día.
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

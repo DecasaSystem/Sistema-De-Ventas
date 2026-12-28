@@ -263,7 +263,7 @@ class AuthController extends Controller
             $google = CuentaDeGoogle::de($data['credential']);
             if (! $google) return response()->json(['message' => 'No se pudo verificar tu cuenta de Google. Intenta de nuevo.'], 422);
         }
-        $usuario = InvitarCuenta::aceptar($inv, $google, $data['password'] ?? null);
+        $usuario = InvitarCuenta::aceptar($inv, $google, $data['password'] ?? null, InvitarCuenta::fuePorCorreo($llave));
 
         if ($inv->invitado_por_id && $inv->invitado_por_id !== $usuario->id) {
             NotificacionService::crear('cuenta_cambiada', "{$usuario->nombre} aceptó la invitación",

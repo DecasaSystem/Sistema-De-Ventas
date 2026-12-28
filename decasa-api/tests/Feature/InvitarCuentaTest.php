@@ -151,6 +151,47 @@ class InvitarCuentaTest extends TestCase
         $this->postJson('/api/auth/login', ['email' => 'ana@correo.com', 'password' => 'la-mia-propia'])->assertOk();
     }
 
+    /** La hace para WhatsApp y devuelve la llave del enlace. */
+    private function porWhatsapp(string $correo): string
+    {
+        $r = $this->actingAs($this->jefe, 'sanctum')->postJson("/api/usuarios/{$this->ana->id}/invitacion", ['correo' => $correo, 'por' => 'whatsapp'])
+            ->assertOk()->assertJson(['invitacion' => ['correo' => $correo]]);
+        $this->app['auth']->forgetGuards();
+        $this->assertStringStartsWith('https://app.prueba.test/invitacion/', $r->json('enlace'));
+
+        return basename($r->json('enlace'));
+    }
+
+    public function test_por_whatsapp_no_manda_correo_y_con_google_queda_confirmado(): void
+    {
+        $llave = $this->porWhatsapp('ana.real@gmail.com');
+        Mail::assertNothingSent();
+        $this->assertDatabaseMissing('invitaciones_cuenta', ['huella' => $llave]);
+        // Tampoco queda en el log, y la de antes muere al hacer otra.
+        $this->assertSame('api/auth/invitaciones/…', \App\Support\RutaParaElLog::limpia("api/auth/invitaciones/{$llave}"));
+        $otra = $this->porWhatsapp('ana.real@gmail.com');
+        $this->getJson("/api/auth/invitaciones/{$llave}")->assertStatus(410);
+
+        // Quien no es de ese correo no entra con su Google aunque tenga el enlace.
+        $this->google('intruso@gmail.com');
+        $this->postJson("/api/auth/invitaciones/{$otra}", ['credential' => 'x'])->assertStatus(422);
+        $this->google('ana.real@gmail.com');
+        $this->postJson("/api/auth/invitaciones/{$otra}", ['credential' => 'x'])->assertOk()->assertJson(['id' => $this->ana->id]);
+        $this->assertNotNull($this->ana->fresh()->correo_confirmado_at);
+    }
+
+    public function test_por_whatsapp_con_contrasena_el_correo_queda_sin_confirmar(): void
+    {
+        $llave = $this->porWhatsapp('ana@correo.com');
+        $this->postJson("/api/auth/invitaciones/{$llave}", ['password' => 'la-mia-propia', 'password_confirmation' => 'la-mia-propia'])->assertOk();
+        $this->postJson('/api/auth/login', ['email' => 'ana@correo.com', 'password' => 'la-mia-propia'])->assertOk();
+        $this->assertNull($this->ana->fresh()->correo_confirmado_at);
+        // Por correo sí: abrirla prueba que el buzón es suyo.
+        $llave = $this->invitar($this->ana->fresh(), 'ana.dos@correo.com');
+        $this->postJson("/api/auth/invitaciones/{$llave}", ['password' => 'la-mia-propia', 'password_confirmation' => 'la-mia-propia'])->assertOk();
+        $this->assertNotNull($this->ana->fresh()->correo_confirmado_at);
+    }
+
     public function test_con_otra_cuenta_de_google_no_entra(): void
     {
         $llave = $this->invitar($this->ana, 'ana.real@gmail.com');
