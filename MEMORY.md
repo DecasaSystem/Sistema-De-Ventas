@@ -430,6 +430,15 @@ escribiendo precios (Fase 1b).
   "Mis tiendas" (lo vendido por toda la tienda). `/inicio/indicadores` responde vacío para la app vieja. **No volver a poner
   cifras de la tienda o de la empresa en el Inicio ni en Mis estadísticas.** Por defecto mío (**falta confirmar**): la lista
   de lo que le deben (cartera) sigue en Mis estadísticas del vendedor, porque son las órdenes que él cobra.
+  **Cambiado en parte el 2026-12-28** (usuario: "no se les muestra cuánto lleva la tienda a la que perteneces", **subido a `develop`** ese día, no a `main`,
+  sin migración): en Mis estadísticas la meta de **su** tienda vuelve a salir **en pesos** (cuenta, meta, falta y lo sin la
+  mitad pagada). Las tarjetas de "Mis tiendas" (vendido, caja, cartera) siguen solo para quien ve Reportes y el Inicio sin
+  cifras. Por defecto mío (**falta confirmar**): solo la meta, no toda la tarjeta (se le preguntó y pidió subirlo tal como quedó); una
+  tienda sin meta no muestra nada; el independiente no ve la de ninguna.
+- **Ni Ayuda ni asistente nombran personas** (usuario, 2026-12-28: "no hay que dar nombre, solo cómo se calcula la suya y en
+  general", **subido a `develop`** ese día, no a `main`). `/comisiones/ayuda` explica la regla general con ejemplos de letras (A, B, C) y, de las reglas
+  distintas, solo las de quien lee o su tienda. **Un ejemplo nuevo no lleva nombres de personas ni de tiendas.** La lista de
+  excepciones que recibe el asistente de IA (quien tiene Bonificaciones) sí sigue con nombres: no se tocó.
 - **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
   `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
   `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no

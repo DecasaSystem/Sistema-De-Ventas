@@ -3465,7 +3465,7 @@ BONIFICACIONES — para cifras usa SIEMPRE consultar_comisiones. Nunca calcules 
 - Trimestrales (Pereira): se suman los tres meses antes de comparar con la meta; los abonos que completan la mitad cuentan hasta el día en que se paga el trimestre; {$deuda}.
 - Anticipos de bonificación: se restan al pagar; lo que no alcance se descuenta del siguiente pago. Un "abono" es una parte de una bonificación ya lista que se dio antes de pagarla toda. Si se juntan meses atrasados se pagan del más viejo al más nuevo.
 - Si una orden se cancela, su bonificación desaparece y deja de contar a la meta.
-INDEPENDIENTES (Flabio, Henry): sin tienda ni meta. Venta: {$indepVenta} de lo suyo ({$ivaVenta}). Restauraciones: se juntan TODAS las del mes en un bolsón y {$bolson}. Si comparten con un almacén, el independiente cobra lo suyo igual y el almacén cobra su propio {$almacen}, partido entre su equipo; a la meta del almacén le suma el {$almacenMeta} de la venta (si es venta, no restauración).
+INDEPENDIENTES: sin tienda ni meta. Venta: {$indepVenta} de lo suyo ({$ivaVenta}). Restauraciones: se juntan TODAS las del mes en un bolsón y {$bolson}. Si comparten con un almacén, el independiente cobra lo suyo igual y el almacén cobra su propio {$almacen}, partido entre su equipo; a la meta del almacén le suma el {$almacenMeta} de la venta (si es venta, no restauración).
 EOT;
 
         return $texto . $this->excepcionesDeComisiones($mes);

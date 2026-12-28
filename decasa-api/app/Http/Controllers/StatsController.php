@@ -1299,14 +1299,12 @@ class StatsController extends Controller
         // sus cotizaciones por vencer, sus atrasadas, lo suyo de esta semana.
         $data['pendientes'] = (new \App\Services\TableroDireccion($user))->pendientesDe($user);
 
-        // "Los vendedores no pueden ver el total de la tienda" (usuario,
-        // 2026-12-23): quien no ve Reportes ve cuánto va la meta en %, sin los
-        // pesos de la tienda. Lo general está en Reportes → Tablero.
-        if (! $user->puede('reportes.ver') && isset($data['meta_mes'])) {
-            $data['meta_mes'] = array_merge($data['meta_mes'], [
-                'meta' => null, 'total_tienda' => null, 'sin_mitad' => null, 'solo_pct' => true,
-            ]);
-        }
+        // Cuánto lleva SU tienda para la meta, en pesos (usuario, 2026-12-28:
+        // "no se les muestra cuánto lleva la tienda a la que perteneces").
+        // Del 23 al 28 de diciembre salía solo el %. La caja, la cartera y lo
+        // demás de la tienda siguen siendo de Reportes (ver misTiendas). El
+        // independiente no pertenece a ninguna: sin meta de tienda.
+        if ($user->independiente) unset($data['meta_mes']);
 
         return response()->json($data);
     }

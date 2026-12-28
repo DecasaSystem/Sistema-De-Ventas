@@ -1409,7 +1409,8 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Ayuda** (`/comisiones/ayuda`, `AyudaComisionesView`, 2026-10-15): explica el módulo
   en todos los casos (pool, individual, compartida, restauraciones, independientes,
   almacén, tarjeta, FV2, trimestrales, reemplazos, cuándo queda lista, pago, atrasados,
-  anticipos, preguntas). Solo reglas y ejemplos, sin datos: la abre cualquiera con
+  anticipos, preguntas). Solo reglas y ejemplos, sin datos ni nombres
+  (2026-12-28; de las reglas distintas, solo las propias o de su tienda): la abre cualquiera con
   sesión (botón Ayuda en Comisiones y enlace en las estadísticas del vendedor).
   **Si cambia una regla de comisiones, cambiar también la ayuda.**
 - Datáfono: lo pagado con tarjeta/Addi descuenta la franquicia del comisionable.
@@ -2091,10 +2092,11 @@ Cada tarjeta trae `ayuda` (cómo se calcula) del diccionario `TableroDireccion::
 abre con "?". **Un número nuevo lleva su ayuda** (`TableroDireccionTest` lo revisa) y sale de la cuenta
 que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (para la app vieja).
 
-**Mis estadísticas sin el total de la tienda** (2026-12-23). `GET /stats/vendedores/me` trae
+**Mis estadísticas y la tienda** (2026-12-23, cambiado el 2026-12-28). `GET /stats/vendedores/me` trae
 `pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
-atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Quien no ve Reportes
-recibe la meta de su tienda **solo en %** (`meta`, `total_tienda` y `sin_mitad` en null, `solo_pct`) y
+atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Todos reciben cuánto
+lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna). Quien no
+ve Reportes no ve más de la tienda:
 `/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
 viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
 

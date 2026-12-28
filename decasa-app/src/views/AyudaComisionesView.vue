@@ -2,8 +2,9 @@
 // Ayuda de Comisiones: cómo funciona el módulo en todos los casos, en
 // palabras sencillas y con ejemplos con cifras.
 //
-// No trae datos de nadie: son las reglas y ejemplos inventados, así que la
-// puede abrir cualquiera que haya iniciado sesión (los vendedores también
+// No trae datos ni NOMBRES de nadie (usuario, 2026-12-28): son las reglas
+// generales, las que sean distintas para quien la lee, y ejemplos inventados
+// con letras. Un ejemplo nuevo no nombra personas ni tiendas. La puede abrir cualquiera que haya iniciado sesión (los vendedores también
 // quieren entender por qué les salió lo que les salió). Las reglas salen de
 // ComisionController::enriquecer(), libroDelPool(), ComisionIndependientes y
 // AnticiposComision: si cambia la forma de una regla allá, hay que cambiarla aquí.
@@ -14,6 +15,7 @@
 // habría explicado una cuenta que ya no es. Sin conexión, las de siempre.
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import {
   DEFECTO, cargarReglasVigentes, num, divisor, cuentaVenta, cuandoSePaga, laParte, partePagada, mediosConFranquicia,
   poolDeSiempre, cuentaPool, bonoTexto,
@@ -30,8 +32,15 @@ import {
 const vigentes = ref(null)
 onMounted(async () => { vigentes.value = await cargarReglasVigentes() })
 const r = computed(() => ({ ...DEFECTO, ...(vigentes.value?.general ?? {}) }))
-// Solo le llegan a quien tiene Comisiones (quién cobra distinto no es de todos).
-const excepciones = computed(() => vigentes.value?.excepciones ?? [])
+// De las reglas distintas, solo las de quien lee (la suya o la de su tienda):
+// salían las de todos con nombre y apellido. Las demás se ven en Reglas.
+const auth = useAuthStore()
+const excepciones = computed(() => {
+  const yo = auth.usuario
+  const misTiendas = [yo?.tienda_default_id, yo?.tienda_ficha_id].filter(Boolean).map(Number)
+  return (vigentes.value?.excepciones ?? []).filter(e =>
+    e.alcance === 'tienda' ? misTiendas.includes(Number(e.alcance_id)) : Number(e.alcance_id) === Number(yo?.id))
+})
 
 const cop = (v) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
 const pct = (clave) => `${num(r.value[clave])} %`
@@ -106,7 +115,7 @@ const ej = computed(() => {
     compCompCom: sinIva(10_000_000 * (1 - parteVend)) * R.pct_individual,
     rest2M,
     restAutor: rest2M * R.parte_autor_restauracion, restOtro: rest2M * (1 - R.parte_autor_restauracion),
-    indep10M, bolson, bolsonCU, totalHenry: indep10M + bolsonCU,
+    indep10M, bolson, bolsonCU, totalIndep: indep10M + bolsonCU,
     almacen, almacenCU: almacen / 3, indepMitad, almacenMeta: 10_000_000 * R.almacen_fraccion_meta,
     franquicia, baseTarjeta, tarjetaCom: sinIva(baseTarjeta) * R.pct_individual,
     fv2: 10_000_000 * R.pct_individual,
@@ -206,11 +215,11 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
          regla general, y sin esto alguien de esa tienda leería una cuenta que
          no es la suya. Solo le llegan a quien tiene Bonificaciones. -->
     <div v-if="excepciones.length" class="bg-white rounded-xl shadow-sm p-4 space-y-1.5">
-      <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Este mes hay reglas distintas para</p>
+      <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Este mes, para ti es distinto</p>
       <p v-for="(e, i) in excepciones" :key="i" class="text-[12px] text-gray-600">
-        <b class="text-gray-800">{{ e.alcance_nombre }}</b> · {{ e.regla }}: <b class="text-gray-800">{{ e.valor_texto }}</b>
+        <b class="text-gray-800">{{ e.alcance === 'tienda' ? 'En tu tienda' : 'En tu caso' }}</b> · {{ e.regla }}: <b class="text-gray-800">{{ e.valor_texto }}</b>
       </p>
-      <p class="nota">Lo de abajo es la regla general. Se cambian en Bonificaciones → Reglas.</p>
+      <p class="nota">Lo de abajo es la regla general.</p>
     </div>
 
     <!-- Índice -->
@@ -273,7 +282,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <div class="space-y-2">
             <button v-for="c in [
                 { caso: 'Trabajo en una tienda con meta y equipo (comparten)', como: porDias ? 'Parte de la bonificación de la tienda, igual para todos (por días)' : 'Parte de la bonificación de la tienda, en partes iguales', ir: 'meta' },
-                { caso: 'Mi tienda no tiene meta o no comparte, o soy supervisor de Tienda Virtual / Vía Jardines', como: `${pct('pct_individual')} de lo mío${conIva ? ', sin IVA' : ''}`, ir: 'individual' },
+                { caso: 'Mi tienda no tiene meta o no comparte, o vendo sin estar en un equipo', como: `${pct('pct_individual')} de lo mío${conIva ? ', sin IVA' : ''}`, ir: 'individual' },
                 { caso: 'Vendí con un compañero', como: ej.parteVend === 0.5 ? 'Cada uno sobre la mitad' : 'Cada uno sobre su parte', ir: 'compartida' },
                 { caso: 'Hice una restauración', como: `${pct('pct_restauracion')} del valor${r.iva_en_restauracion ? ', sin IVA' : ', sin quitar IVA'}`, ir: 'restauracion' },
                 { caso: 'Soy independiente', como: `${pct('indep_pct_venta')} de mis ventas + el bolsón de restauraciones`, ir: 'independiente' },
@@ -308,8 +317,8 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <p><b>Todos cobran lo mismo</b> ({{ porDias ? 'según los días que estuvieron' : 'en partes iguales, sin mirar los días' }}), venda cada uno mucho, poco o nada. Quien no vendió nada ese mes también cobra su parte: sale en un renglón "parte del equipo".</p>
           <p><b>Lo pagado se mira en la tienda, no en cada persona.</b> Para la meta y para la bonificación de la tienda solo cuentan las ventas cuyo cliente ya pagó {{ mitadMeta }}, las venda quien las venda.</p>
           <div v-if="r.meta_req_pagado_pct === 0.5" class="ejemplo">
-            <p class="ej-titulo">Ejemplo real</p>
-            <p>El Edén, agosto: vendió $49,5 millones, pero con el 50 % pagado solo $39,6 millones. La meta era $40 millones: <b>no llegó y la bonificación de la tienda es $0</b>, aunque "vendió más que la meta".</p>
+            <p class="ej-titulo">Ejemplo</p>
+            <p>Una tienda vendió $49 millones, pero con el 50 % pagado solo $39 millones. La meta era $40 millones: <b>no llegó y la bonificación de la tienda es $0</b>, aunque "vendió más que la meta".</p>
             <p>Si después un cliente paga la mitad y la tienda pasa la meta, la bonificación de la tienda aparece. Si alguien ya había cobrado, solo sale <b>la diferencia</b>.</p>
           </div>
           <p>Si la tienda no llega a la meta ese mes, la bonificación de la tienda es <b>$0</b> y no hay nada que repartir (en las mensuales no se arrastra deuda; en las trimestrales sí, ver <a @click.prevent="ir('trimestral')" href="#">Tiendas trimestrales</a>).</p>
@@ -321,7 +330,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
         <template v-else-if="s.id === 'individual'">
           <p>Cada quien cobra sobre lo que vendió, sin bonificación de la tienda ni reparto, cuando:</p>
           <ul>
-            <li>Su tienda <b>no tiene meta</b> ese mes (por ejemplo, Tienda Virtual o Vía Jardines, donde casi todos son supervisores).</li>
+            <li>Su tienda <b>no tiene meta</b> ese mes.</li>
             <li>Su tienda está marcada para que <b>cada quien cobre lo suyo</b> (no comparte), aunque tenga meta.</li>
             <li>Vende en una tienda con meta sin ser de su equipo ni estar cubriendo a nadie.</li>
           </ul>
@@ -385,19 +394,19 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <p>Los independientes no tienen meta ni pool. Cobran un porcentaje fijo:</p>
           <ul>
             <li><b>Sus ventas:</b> {{ pct('indep_pct_venta') }} de lo suyo<template v-if="conIva">, sin IVA</template>, solo para quien vendió.</li>
-            <li v-if="r.bolson_modo === 'se_reparte'"><b>Restauraciones (bolsón):</b> se suman todas las restauraciones del mes, de cualquier independiente<template v-if="r.bolson_incluye_almacenes"> y también las de los almacenes</template>. El {{ pct('indep_pct_bolson') }} de ese bolsón <b>se reparte en partes iguales</b> entre los independientes que entran.</li>
-            <li v-else><b>Restauraciones (bolsón):</b> se suman todas las restauraciones del mes, de cualquier independiente<template v-if="r.bolson_incluye_almacenes"> y también las de los almacenes</template>. <b>Cada</b> independiente cobra el {{ pct('indep_pct_bolson') }} de ese bolsón <b>completo</b> (no la mitad).</li>
+            <li v-if="r.bolson_modo === 'se_reparte'"><b>Restauraciones (bolsón):</b> se suman todas las restauraciones del mes, de cualquier independiente<template v-if="r.bolson_incluye_almacenes"> y también las de los almacenes</template>. El {{ pct('indep_pct_bolson') }} de ese bolsón <b>se reparte en partes iguales</b> entre los independientes que entran al bolsón.</li>
+            <li v-else><b>Restauraciones (bolsón):</b> se suman todas las restauraciones del mes, de cualquier independiente<template v-if="r.bolson_incluye_almacenes"> y también las de los almacenes</template>. <b>Cada</b> independiente del bolsón cobra el {{ pct('indep_pct_bolson') }} de ese bolsón <b>completo</b> (no la mitad).</li>
           </ul>
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
-            <p>Henry vendió $10.000.000 → cobra <b>{{ cop(ej.indep10M) }}</b> de sus ventas.</p>
-            <p v-if="r.bolson_modo === 'se_reparte'">En el mes hubo $6.000.000 en restauraciones (de todos) → bolsón al {{ pct('indep_pct_bolson') }} = {{ cop(ej.bolson) }}, entre dos: Henry cobra <b>{{ cop(ej.bolsonCU) }}</b> y el otro independiente también.</p>
-            <p v-else>En el mes hubo $6.000.000 en restauraciones (de todos) → bolsón al {{ pct('indep_pct_bolson') }} = {{ cop(ej.bolson) }}. Henry cobra <b>{{ cop(ej.bolsonCU) }}</b> y el otro independiente también {{ cop(ej.bolsonCU) }}.</p>
-            <p>Total de Henry: {{ cop(ej.totalHenry) }}.</p>
+            <p>Un independiente vendió $10.000.000 → cobra <b>{{ cop(ej.indep10M) }}</b> de sus ventas.</p>
+            <p v-if="r.bolson_modo === 'se_reparte'">En el mes hubo $6.000.000 en restauraciones (de todos) → bolsón al {{ pct('indep_pct_bolson') }} = {{ cop(ej.bolson) }}, entre dos: cada uno cobra <b>{{ cop(ej.bolsonCU) }}</b>.</p>
+            <p v-else>En el mes hubo $6.000.000 en restauraciones (de todos) → bolsón al {{ pct('indep_pct_bolson') }} = {{ cop(ej.bolson) }}. Cada independiente del bolsón cobra <b>{{ cop(ej.bolsonCU) }}</b>.</p>
+            <p>Total de quien hizo la venta: {{ cop(ej.totalIndep) }}.</p>
           </div>
           <p>Se pagan <b>el mes completo desde su tarjeta</b>, no orden por orden. Las ventas y las restauraciones esperan {{ pagadaCobro }} y el día {{ dia }}. Al bolsón solo entran las restauraciones con {{ pagadaCobro }}.</p>
           <p class="nota">Si comparte la venta con una tienda, desde el 12 de noviembre de 2026 el independiente cobra el {{ pct('indep_pct_venta') }} sobre <b>su mitad</b> y la tienda sobre la otra (siguiente tema). Lo vendido antes de esa fecha sigue como se vendió: el {{ pct('indep_pct_venta') }} sobre la venta entera.</p>
-          <p v-if="r.restauracion_compartida_persona === 'cinco_cada_uno'" class="nota">Si comparte una <b>restauración con otra persona</b> (un vendedor o un supervisor, no una tienda), la restauración entra <b>entera</b> al bolsón y esa persona cobra su propio {{ pct('pct_restauracion_compartida_persona') }} de la restauración entera, solo para ella: no se reparte con su tienda ni le suma a la meta. Ejemplo: restauración de $2.000.000 de Henry compartida con un supervisor → Henry {{ cop(2000000 * r.indep_pct_bolson) }}, Flabio {{ cop(2000000 * r.indep_pct_bolson) }} y el supervisor {{ cop(2000000 * r.pct_restauracion_compartida_persona) }}. Si la comparte con otro independiente que ya cobra del bolsón, no se le paga dos veces.</p>
+          <p v-if="r.restauracion_compartida_persona === 'cinco_cada_uno'" class="nota">Si comparte una <b>restauración con otra persona</b> (un vendedor o un supervisor, no una tienda), la restauración entra <b>entera</b> al bolsón y esa persona cobra su propio {{ pct('pct_restauracion_compartida_persona') }} de la restauración entera, solo para ella: no se reparte con su tienda ni le suma a la meta. Ejemplo: un independiente comparte una restauración de $2.000.000 con un supervisor → cada independiente del bolsón cobra {{ cop(2000000 * r.indep_pct_bolson) }} y el supervisor {{ cop(2000000 * r.pct_restauracion_compartida_persona) }}. Si la comparte con otro independiente que ya cobra del bolsón, no se le paga dos veces.</p>
           <p v-else class="nota">Si comparte una <b>restauración con otra persona</b> (no con una tienda), se parte por la mitad como una venta: al bolsón entra la mitad y la otra persona cobra sobre la otra mitad.</p>
           <p class="nota">A un independiente se le puede sacar del bolsón, o darle otro porcentaje, en Bonificaciones → Reglas.</p>
         </template>
@@ -409,12 +418,12 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <li>A la <b>meta y a las ventas de la otra tienda le suma {{ laParte(r.almacen_fraccion_meta, { espacio: true }) }}</b> de la venta. Si la tienda tiene meta, esa mitad la paga su bonificación de la tienda, como cualquier venta suya.</li>
             <li>Si la tienda no tiene meta, o es una <b>restauración</b> (que no suma a la meta) de alguien de tienda, la tienda cobra el {{ pct('almacen_pct') }} sobre su mitad<template v-if="conIva"> (a la venta se le quita el IVA; a la restauración {{ r.iva_en_restauracion ? 'también' : 'no' }})</template>, repartido entre el equipo de ese día.</li>
             <li>Quien vendió cobra sobre <b>la otra mitad</b>: el independiente con su {{ pct('indep_pct_venta') }}; el de tienda, en su tienda como cualquier venta suya.</li>
-            <li><b>Restauración de un independiente: caso aparte, no va 50/50.</b> Entra entera al bolsón (cada independiente cobra su {{ pct('indep_pct_bolson') }} del bolsón, por ejemplo Henry y Flavio) y el almacén cobra su {{ pct('almacen_pct') }} de la restauración entera, repartido entre su equipo.</li>
+            <li><b>Restauración de un independiente: caso aparte, no va 50/50.</b> Entra entera al bolsón (cada independiente cobra su {{ pct('indep_pct_bolson') }} del bolsón) y el almacén cobra su {{ pct('almacen_pct') }} de la restauración entera, repartido entre su equipo.</li>
           </ul>
           <div class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
-            <p>Henry vende 0.000.000 compartido con Norte.</p>
-            <p>A la meta y a las ventas de Norte le suman {{ cop(ej.almacenMeta) }}: los paga su bonificación de la tienda si pasa la meta. Henry: {{ pct('indep_pct_venta') }} de su mitad<template v-if="conIva"> ÷ {{ div }}</template> = <b>{{ cop(ej.indepMitad) }}</b>.</p>
+            <p>Un independiente vende $10.000.000 compartido con una tienda.</p>
+            <p>A la meta y a las ventas de esa tienda le suman {{ cop(ej.almacenMeta) }}: los paga su bonificación de la tienda si pasa la meta. El independiente: {{ pct('indep_pct_venta') }} de su mitad<template v-if="conIva"> ÷ {{ div }}</template> = <b>{{ cop(ej.indepMitad) }}</b>.</p>
           </div>
           <p class="nota">Lo que un independiente compartió antes del 12 de noviembre de 2026 sigue con la regla de entonces: el almacén cobraba su {{ pct('almacen_pct') }} sobre la venta entera (en el ejemplo, {{ cop(ej.almacen) }}) además de la mitad en la meta, y el independiente su {{ pct('indep_pct_venta') }} sobre la venta entera.</p>
         </template>
@@ -459,7 +468,6 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
         <!-- ── Trimestral ───────────────────────────────────────────────── -->
         <template v-else-if="s.id === 'trimestral'">
           <p>Algunas tiendas no se miden cada mes sino cada <b>trimestre</b>: ene–mar, abr–jun, jul–sep, oct–dic. Se marca en Metas → "Se liquida" o, con fecha, en Reglas → "Cada cuánto se liquida" (solo puede empezar el primer mes de un trimestre, para que ninguno quede partido).</p>
-          <p class="nota">Ejemplo: Unicentro Pereira era trimestral y desde julio de 2026 va cada mes (meta de $50 M en septiembre y $60 M desde octubre). Lo de julio, agosto y septiembre se mide mes por mes: nada se cuenta dos veces.</p>
           <ul>
             <li>La meta es la misma cada mes y hay que cumplir <b>los 3 meses</b>.</li>
             <li>Lo que le sobra a un mes paga lo que le falta a otro del mismo trimestre.</li>
@@ -497,22 +505,22 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
             <p>El cubierto pierde esos días y su parte se reparte entre los que sí estaban.</p>
             <div class="ejemplo">
               <p class="ej-titulo">Ejemplo</p>
-              <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre y vende {{ cop(10000000) }} esos días.</p>
-              <p v-if="porDias">Días: Marta 30, NN 30, Paola 15 (total 75). Marta y NN: <b>{{ cop(ej.pool5M * 30 / 75) }}</b> cada una; Paola: <b>{{ cop(ej.pool5M * 15 / 75) }}</b>.</p>
-              <p v-else>Son 3 en el reparto: <b>{{ cop(ej.pool5M / 3) }}</b> cada una.</p>
-              <p>Manuela: {{ cop(10000000) }} {{ pasos(10000000, 'pct_reemplazo') }} <b>{{ cop(sinIva(10000000) * r.pct_reemplazo) }}</b>.</p>
+              <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en una tienda. Equipo: A, B y C. D cubre a C del 16 al 30 de septiembre y vende {{ cop(10000000) }} esos días.</p>
+              <p v-if="porDias">Días: A 30, B 30, C 15 (total 75). A y B: <b>{{ cop(ej.pool5M * 30 / 75) }}</b> cada uno; C: <b>{{ cop(ej.pool5M * 15 / 75) }}</b>.</p>
+              <p v-else>Son 3 en el reparto: <b>{{ cop(ej.pool5M / 3) }}</b> cada uno.</p>
+              <p>D: {{ cop(10000000) }} {{ pasos(10000000, 'pct_reemplazo') }} <b>{{ cop(sinIva(10000000) * r.pct_reemplazo) }}</b>.</p>
             </div>
           </template>
           <p v-else-if="porDias"><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega ocupa su puesto. La bonificación de la tienda se reparte por días: el que cubre pesa los días que cubrió y el cubierto pierde esos mismos días.</p>
           <p v-else><b>Reemplazos:</b> cuando alguien se va unos días (vacaciones, incapacidad) y otro lo cubre, el que llega entra al reparto. La bonificación de la tienda va en partes iguales: cada uno de los que estuvieron ese mes se lleva lo mismo, sin mirar los días.</p>
           <div v-if="!porVentas" class="ejemplo">
             <p class="ej-titulo">Ejemplo</p>
-            <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en Norte. Equipo: Marta, NN y Paola. Manuela cubre a Paola del 16 al 30 de septiembre.</p>
+            <p>Bonificación de la tienda de {{ cop(ej.pool5M) }} en una tienda. Equipo: A, B y C. D cubre a C del 16 al 30 de septiembre.</p>
             <template v-if="porDias">
-              <p>Días: Marta 30, NN 30, Paola 15, Manuela 15 (total 90).</p>
-              <p>Marta y NN: <b>{{ cop(ej.pool5M * 30 / 90) }}</b> cada una. Paola y Manuela: <b>{{ cop(ej.pool5M * 15 / 90) }}</b> cada una.</p>
+              <p>Días: A 30, B 30, C 15, D 15 (total 90).</p>
+              <p>A y B: <b>{{ cop(ej.pool5M * 30 / 90) }}</b> cada uno. C y D: <b>{{ cop(ej.pool5M * 15 / 90) }}</b> cada uno.</p>
             </template>
-            <p v-else>Son 4 en el mes: <b>{{ cop(ej.pool5M / 4) }}</b> cada una.</p>
+            <p v-else>Son 4 en el mes: <b>{{ cop(ej.pool5M / 4) }}</b> cada uno.</p>
           </div>
           <p><b>Traslados:</b> si alguien se cambia de tienda para quedarse, no cubre a nadie: desde ese día es uno más del equipo nuevo. Se hace solo al cambiarle la tienda en Usuarios. Para cubrir unos días no se cambia la tienda del perfil: se registra el reemplazo.</p>
           <p><b>Ventas digitales:</b> lo que se cierra por WhatsApp, Instagram, Facebook o la página cuenta para la tienda <b>de quien la cerró</b>. Lo del mostrador cuenta para la tienda de la orden.</p>

@@ -454,8 +454,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dos-columnas">
-      <!-- Barra de meta mensual. Quien no ve Reportes la ve solo en % (usuario,
-           2026-12-23: el vendedor no ve el total de su tienda). -->
+      <!-- Barra de meta mensual: cuánto lleva SU tienda (usuario, 2026-12-28).
+           Lo demás de la tienda (caja, cartera) es de quien ve Reportes. -->
       <div v-if="stats.meta_mes?.pct != null" class="bg-white rounded-xl shadow-sm p-4">
         <div class="flex items-center justify-between mb-1">
           <div>
@@ -482,10 +482,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Montos -->
-        <p v-if="stats.meta_mes.solo_pct" class="text-xs text-gray-500">
-          Tu tienda va en el {{ formatPct(stats.meta_mes.pct) }} % de la meta del mes.
-        </p>
-        <div v-else class="flex items-center justify-between text-xs text-gray-500">
+        <div class="flex items-center justify-between text-xs text-gray-500">
           <span>
             Cuenta para la meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.total_tienda) }}</span>
           </span>
