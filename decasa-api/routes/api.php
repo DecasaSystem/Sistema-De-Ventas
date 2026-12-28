@@ -102,6 +102,9 @@ Route::get('/catalogo/{seccion}', [CatalogoPublicoController::class, 'seccion'])
 
 // Catálogos visuales: el material de diseño maquetado hoja por hoja. La
 // portada lista las categorías; cada slug es un catálogo. También público.
+// La política de privacidad: la enlazan la entrada y la pantalla de Google.
+Route::get('/public/privacidad', \App\Http\Controllers\PrivacidadController::class)->middleware('throttle:60,1');
+
 // Anexo de garantías: la página donde el cliente lo lee y firma, sin sesión.
 // La llave es el token del enlace.
 Route::get('/public/anexos/{token}', [\App\Http\Controllers\AnexoGarantiaController::class, 'publico'])

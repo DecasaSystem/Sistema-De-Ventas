@@ -2226,6 +2226,10 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   (**falta confirmar**): también se acepta creando contraseña, sin Google; el enlace vence a los 7 días; quien maneja plata crea
   contraseña aunque entre con Google; invitar viene escogido al crear. **Google no estaba configurado en producción** ese día (ni la
   variable de Render ni la de Vercel): sin eso, la invitación sirve con contraseña. No probado con un correo ni un Google reales.
+  **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
+  "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
+  ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda
+  "En prueba": solo entran los correos anotados como usuarios de prueba (máximo 100).
   **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
   probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
   normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).

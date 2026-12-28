@@ -376,7 +376,7 @@ que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace
    `VITE_REVERB_HOST` no es el servidor que está en la política de `vercel.json`. En GitHub, que el CI esté en verde.
 8. Que haya llegado el respaldo de ese día.
 9. **Entrar con Google** (hoy no está configurado; sin esto la invitación pide crear contraseña). En Google Cloud → APIs y
-   servicios: configurar la pantalla de consentimiento (externa y **publicada**, no "en prueba") y crear un ID de cliente de
+   servicios: configurar la pantalla de consentimiento (externa, "en prueba", con los correos de la gente en Usuarios de prueba) y crear un ID de cliente de
    OAuth tipo *Aplicación web* con origen autorizado `https://sistema-de-ventas-olive.vercel.app`. El ID va igual en Render
    (`GOOGLE_CLIENT_ID`) y en Vercel (`VITE_GOOGLE_CLIENT_ID`, que toma efecto en el siguiente despliegue). El secreto no se usa.
 
@@ -393,7 +393,11 @@ misma subida; el orden en que terminen no importa, pero con la app vieja abierta
 5. Activar el código con un celular de verdad en las dos cuentas de super admin y guardar los códigos de respaldo.
 6. **Invitarse uno mismo primero** (Trabajadores → su ficha) o a una cuenta de prueba, y ver que el correo llega y abre. Después,
    invitar a los demás: los que tienen correo inventado salen con "Correo sin confirmar".
-7. Subir una foto y registrar un pago de verdad. Buscar en los logs `[archivo-ajeno]` y `[front]`, ese día y los siguientes.
+7. **Publicar la app de Google:** llenar razón social y correo en Gestión → Documentos → Política de privacidad y que la revise un
+   abogado o el contador. Después, en Google Cloud → Marca: página principal `https://sistema-de-ventas-olive.vercel.app/sodege`,
+   política `https://sistema-de-ventas-olive.vercel.app/privacidad`, dominio autorizado `sistema-de-ventas-olive.vercel.app`; y en
+   Público, Publicar. Desde ahí ya no hay que anotar a nadie.
+8. Subir una foto y registrar un pago de verdad. Buscar en los logs `[archivo-ajeno]` y `[front]`, ese día y los siguientes.
 
 **Si algo sale mal** (variables de Render, sin tocar código):
 

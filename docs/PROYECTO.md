@@ -2560,6 +2560,11 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - *"Sin confirmar"* en la lista y la ficha: `usuarios.correo_confirmado_at` vacío. Se llena al aceptar o al entrar con Google.
   - Google solo aparece con `GOOGLE_CLIENT_ID` en Render y `VITE_GOOGLE_CLIENT_ID` en Vercel (el mismo valor). El botón es uno
     solo, `utils/botonGoogle.js`. Quien solo usa Google y quiera una contraseña: se la ponen en su ficha o lo invitan otra vez.
+- **Páginas públicas que pide Google** (2026-12-28): `/sodege` (qué es el programa, `QueEsSodegeView`) y `/privacidad`
+  (`PrivacidadView`, `GET /public/privacidad`), enlazadas desde la entrada. La política es el documento `politica_privacidad` de
+  Gestión → Documentos: se edita ahí, con razón social y correo para datos personales; NIT, dirección y teléfono salen de
+  Datos de la empresa. "Vigente desde" es el día en que se guardó (el texto de fábrica no trae fecha). Si el programa empieza
+  a usar algo más de la cuenta de Google, o un dato personal nuevo, hay que decirlo ahí.
 - **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
   - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
     cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál

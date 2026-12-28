@@ -154,6 +154,11 @@ onMounted(async () => { googleListo.value = await ponerBotonGoogle(botonGoogle.v
           </p>
         </div>
       </form>
+
+      <p class="mt-6 flex justify-center gap-5 text-xs text-gray-500">
+        <RouterLink :to="{ name: 'que-es-sodege' }" class="py-1 hover:text-blue-600">Qué es SODEGE</RouterLink>
+        <RouterLink :to="{ name: 'privacidad' }" class="py-1 hover:text-blue-600">Política de privacidad</RouterLink>
+      </p>
     </div>
   </div>
 </template>

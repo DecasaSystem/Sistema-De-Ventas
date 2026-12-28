@@ -31,12 +31,15 @@ final class EsquemasPlantillas
      */
     public const DECLARACION = 'declaracion_especiales';
 
+    /** La política de privacidad que se lee sin sesión en /privacidad (PrivacidadController). */
+    public const PRIVACIDAD = 'politica_privacidad';
+
     /** Los datos de los mensajes de WhatsApp, iguales en todos. */
     private const DATOS_MENSAJE = ['cliente', 'asesor', 'empresa', 'empresa_completo', 'referencia', 'enlace'];
 
     public static function claves(): array
     {
-        return [self::ACTA, self::COTIZACION, self::DECLARACION, self::EMPRESA, self::PLAZOS, self::MENSAJES];
+        return [self::ACTA, self::COTIZACION, self::DECLARACION, self::EMPRESA, self::PLAZOS, self::MENSAJES, self::PRIVACIDAD];
     }
 
     public static function tiene(string $clave): bool
@@ -140,6 +143,40 @@ final class EsquemasPlantillas
                     self::campo('aprobacion', 'texto', 'Botón para aprobar cada producto', 'Revisé este diseño y lo apruebo', max: 120, requerido: true,
                         ayuda: 'El cliente lo toca en cada producto antes de poder firmar.'),
                     self::campo('cierre', 'texto', 'Antes de la firma', 'Cordialmente,', max: 120),
+                ],
+            ],
+            self::PRIVACIDAD => [
+                'nombre'      => 'Política de privacidad',
+                'descripcion' => 'Qué datos de clientes y trabajadores se guardan y para qué. La lee cualquiera en /privacidad; Google la pide para poder entrar con sus cuentas.',
+                'grupo'       => 'negocio',
+                'datos'       => ['empresa'],
+                'aviso'       => 'Es un texto legal: que lo revise un abogado o el contador. El NIT, la dirección y el teléfono salen de Datos de la empresa.',
+                'campos'      => [
+                    self::campo('responsable', 'texto', 'Razón social', '', max: 160,
+                        ayuda: 'Quién responde por los datos. Vacía, sale el nombre completo de la empresa.'),
+                    self::campo('correo', 'texto', 'Correo para temas de datos personales', '', max: 120,
+                        ayuda: 'A donde escribe quien quiera ver, corregir o borrar sus datos. Vacío, sale el correo de la empresa.'),
+                    self::campo('trabajadores', 'multilinea', 'Datos de los trabajadores',
+                        "De quienes trabajan con {empresa} y usan el programa se guarda:\n- Nombre, documento, teléfono, correo y tienda o área.\n- Lo que hacen en el programa: ventas, entregas, pasos del taller, mensajes y cambios.\n- Lo de su contrato y su pago: sueldo, novedades, préstamos, afiliaciones y bonificaciones.\n- Desde qué aparatos entran, para proteger su cuenta.",
+                        max: 3000, requerido: true),
+                    self::campo('clientes', 'multilinea', 'Datos de los clientes',
+                        "De quienes compran, cotizan o preguntan se guarda:\n- Nombre, documento, teléfono, correo y dirección de entrega.\n- Sus cotizaciones, órdenes, pagos, comprobantes, garantías y visitas.\n- Su firma y las fotos o videos de la entrega o del daño reportado.\n- Las conversaciones por WhatsApp o Instagram con los canales de atención, que pueden ser contestadas por un asistente automático.",
+                        max: 3000, requerido: true),
+                    self::campo('google', 'multilinea', 'Entrar con Google',
+                        "Los trabajadores pueden entrar con su cuenta de Google. De esa cuenta el programa solo usa el correo y el identificador de la cuenta, para saber quién es la persona y dejarla entrar.\n- No lee correos, contactos, archivos ni calendario, ni recibe la contraseña de Google.\n- No vende esos datos, no los comparte para publicidad y no los usa para nada distinto de entrar.\n- El acceso se puede quitar cuando se quiera desde la cuenta de Google, en Seguridad.",
+                        max: 3000, requerido: true),
+                    self::campo('uso', 'multilinea', 'Para qué se usan',
+                        "- Atender, cotizar, vender, fabricar, entregar y responder garantías.\n- Cobrar, facturar y cumplir con las obligaciones contables, tributarias y laborales.\n- Pagar la nómina y las bonificaciones.\n- Comunicarse con la persona sobre su pedido, su cita o su trabajo.\n- Cuidar la seguridad del programa y revisar quién hizo cada cambio.",
+                        max: 3000, requerido: true),
+                    self::campo('terceros', 'multilinea', 'Con quién se comparten',
+                        "Los datos no se venden. Los tratan, solo para prestar su servicio, las empresas de tecnología con las que funciona el programa: alojamiento, base de datos, archivos, correo, mensajería, inteligencia artificial y facturación electrónica. Algunas guardan la información fuera de Colombia.\n\nTambién se entregan a las autoridades cuando la ley lo ordena.",
+                        max: 3000, requerido: true),
+                    self::campo('seguridad', 'multilinea', 'Cuánto tiempo y cómo se cuidan',
+                        "Se guardan mientras exista la relación con la persona y después el tiempo que piden las normas contables, tributarias y laborales.\n\nCada trabajador entra con su propia cuenta, ve solo lo que su trabajo necesita y la conexión va cifrada.",
+                        max: 3000, requerido: true),
+                    self::campo('derechos', 'multilinea', 'Los derechos de cada persona',
+                        "Según la Ley 1581 de 2012, cada persona puede:\n- Conocer, actualizar y corregir sus datos.\n- Pedir prueba de la autorización que dio y saber para qué se han usado.\n- Pedir que se borren o retirar la autorización, si ninguna ley obliga a conservarlos.\n- Quejarse ante la Superintendencia de Industria y Comercio, después de haber reclamado a {empresa}.\n\nPara hacerlo, escribe al correo de contacto con tu nombre y lo que necesitas. Las consultas se responden en máximo 10 días hábiles y los reclamos en máximo 15.",
+                        max: 3000, requerido: true),
                 ],
             ],
             self::MENSAJES => [
