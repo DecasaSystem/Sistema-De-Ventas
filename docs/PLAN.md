@@ -25,6 +25,10 @@ de git (`git log --all -- docs/plan-cotizador-ia.md`, `docs/auditoria-erp-2026-1
 
 Lo hace el usuario o el contador.
 
+- **Correos que rebotan (2026-12-28):** el sistema manda por Brevo con remitente `@gmail.com` y Gmail los rebota.
+  `decasa.com.co` ya está autenticado en Brevo (DNS en Hostinger; no tiene buzones). Falta, **con el cambio de `MAIL_REPLY_TO` ya en
+  `main`**, poner en Render las dos a la vez: `MAIL_REPLY_TO` = un buzón que alguien lea y `MAIL_FROM_ADDRESS=ventas@decasa.com.co`.
+  Después, en el Shell, `php artisan respaldo:base` y ver que llegue.
 - **Mudanza de Render a Virginia** (Aiven está en NYC y Render en Oregón: ~200 ms por consulta).
   Es lo que más acelera todo el programa sin tocar código. Después, cambiar `decasa-app/vercel.json`
   si cambia la URL del backend.
@@ -403,7 +407,7 @@ misma subida; el orden en que terminen no importa, pero con la app vieja abierta
 
 | Qué pasa | Qué poner |
 |---|---|
-| El programa no conecta con la base | `DB_TLS=false` (y quitar `MYSQL_ATTR_SSL_CA` si ya estaba) |
+| El programa no conecta con la base | `DB_TLS=false` **y** quitar `MYSQL_ATTR_SSL_CA` si estaba (en `main` todavía hacen falta las dos) |
 | Nadie puede entrar por el código | `SEGUNDO_PASO=false` |
 | No deja guardar fotos o papeles | `ARCHIVOS_SOLO_NUESTROS=false` |
 | Otra cosa grave | Volver a la versión anterior en Render y en Vercel: la base sirve para las dos |

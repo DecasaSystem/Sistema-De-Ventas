@@ -75,7 +75,7 @@ class RespaldarBaseDatos extends Command
             return self::SUCCESS;
         }
 
-        $destino = $this->option('a') ?: config('mail.from.address');
+        $destino = $this->option('a') ?: config('mail.respaldo_a');
 
         // Por correo va en .zip, no en .gz: Brevo (por donde salen los correos)
         // rechaza los .gz con "Unsupported file format: gz" y la copia dejó de
@@ -289,7 +289,7 @@ class RespaldarBaseDatos extends Command
                 . "Motivo: {$motivo}\n"
                 . 'Fecha: ' . now()->format('d/m/Y H:i') . "\n\n"
                 . "Hay que revisarlo: mientras tanto no se está guardando nada.",
-                fn (Message $m) => $m->to(config('mail.from.address'))
+                fn (Message $m) => $m->to(config('mail.respaldo_a'))
                     ->subject('⚠️ FALLÓ la copia de seguridad')
             );
         } catch (\Throwable $e) {

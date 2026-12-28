@@ -24,12 +24,19 @@ use Illuminate\Validation\ValidationException;
  * con lo de antes. Al aceptar, el correo y la contraseña viejos dejan de servir
  * y se cierran las sesiones que hubiera (Usuario::cortarAccesos).
  *
+ * También se le puede pasar el enlace por WhatsApp (usuario, 2026-12-28: los
+ * correos no llegaban y a los mayores se les hace más fácil). Ahí nadie probó
+ * que el correo sea suyo: queda confirmado solo si entra con esa cuenta de
+ * Google; con contraseña, sin confirmar.
+ *
  * El enlace sirve una vez, vence, y solo hay uno vivo por persona. Cambiarle el
  * correo o la contraseña por otro lado lo anula.
  */
 final class InvitarCuenta
 {
     public const DIAS = 7;
+    /** Cómo empieza la llave que se pasó a mano. Str::random no usa guiones: no se confunde. */
+    private const A_MANO = 'wa-';
 
     public static function disponible(): bool
     {
@@ -39,23 +46,43 @@ final class InvitarCuenta
     /** Lanza si no se pudo mandar el correo: la invitación no queda viva. */
     public static function invitar(Usuario $a, string $correo, Usuario $quien, string $app): InvitacionCuenta
     {
-        abort_unless(self::disponible(), 422, 'Las invitaciones no están disponibles todavía.');
-        self::anular($a);
-
-        $llave = Str::random(48);
-        $inv = InvitacionCuenta::create([
-            'usuario_id' => $a->id, 'correo' => trim($correo), 'huella' => self::huella($llave),
-            'invitado_por_id' => $quien->id, 'vence_at' => now()->addDays(self::DIAS),
-        ]);
+        [$inv, $enlace] = self::nueva($a, $correo, $quien, $app, Str::random(48));
 
         try {
-            Mail::to($inv->correo)->send(new InvitacionCuentaMail($a->nombre, $quien->nombre, "{$app}/invitacion/{$llave}"));
+            Mail::to($inv->correo)->send(new InvitacionCuentaMail($a->nombre, $quien->nombre, $enlace));
         } catch (\Throwable $e) {
             $inv->delete();
             throw $e;
         }
 
         return $inv;
+    }
+
+    /**
+     * La misma invitación sin mandar el correo: devuelve el enlace para pasárselo
+     * por WhatsApp. Se ve una sola vez; en la base queda su huella.
+     */
+    public static function enlace(Usuario $a, string $correo, Usuario $quien, string $app): string
+    {
+        return self::nueva($a, $correo, $quien, $app, self::A_MANO . Str::random(48))[1];
+    }
+
+    /** ¿Le llegó a su buzón? Entonces abrirla prueba que el correo es suyo. */
+    public static function fuePorCorreo(string $llave): bool
+    {
+        return ! str_starts_with($llave, self::A_MANO);
+    }
+
+    /** @return array{0: InvitacionCuenta, 1: string} */
+    private static function nueva(Usuario $a, string $correo, Usuario $quien, string $app, string $llave): array
+    {
+        abort_unless(self::disponible(), 422, 'Las invitaciones no están disponibles todavía.');
+        self::anular($a);
+
+        return [InvitacionCuenta::create([
+            'usuario_id' => $a->id, 'correo' => trim($correo), 'huella' => self::huella($llave),
+            'invitado_por_id' => $quien->id, 'vence_at' => now()->addDays(self::DIAS),
+        ]), "{$app}/invitacion/{$llave}"];
     }
 
     /** Las que no se han aceptado dejan de servir. */
@@ -83,7 +110,7 @@ final class InvitarCuenta
      *
      * @param array{email:string, sub:string}|null $google
      */
-    public static function aceptar(InvitacionCuenta $inv, ?array $google, ?string $clave): Usuario
+    public static function aceptar(InvitacionCuenta $inv, ?array $google, ?string $clave, bool $porCorreo = true): Usuario
     {
         if ($google && ! CuentaDeGoogle::mismoCorreo($google['email'], $inv->correo)) {
             throw ValidationException::withMessages(['credential' => [
@@ -94,7 +121,7 @@ final class InvitarCuenta
         // Como la escribe Google: es la que va a llegar cada vez que entre.
         $correo = $google['email'] ?? $inv->correo;
 
-        return DB::transaction(function () use ($inv, $google, $clave, $correo) {
+        return DB::transaction(function () use ($inv, $google, $clave, $correo, $porCorreo) {
             // Con la fila bloqueada: dos toques seguidos no la aceptan dos veces.
             $viva = InvitacionCuenta::whereKey($inv->id)->whereNull('aceptada_at')->lockForUpdate()->first();
             abort_unless((bool) $viva, 410, 'Esta invitación ya se usó. Entra como siempre.');
@@ -108,7 +135,7 @@ final class InvitarCuenta
             $u->forceFill([
                 'email'                => $correo,
                 'password'             => Hash::make($clave ?? Str::random(40)),
-                'correo_confirmado_at' => now(),
+                'correo_confirmado_at' => $google || $porCorreo ? now() : null,
             ])->save();
             $u->cortarAccesos(null, true);
             if ($google) $u->forceFill(['google_id' => $google['sub']])->save();

@@ -240,26 +240,43 @@ class CuentasSegurasTest extends TestCase
             return (require config_path('database.php'))['connections']['mysql']['options'];
         };
 
+        $pem = tempnam(sys_get_temp_dir(), 'ca');
+        file_put_contents($pem, "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n");
+        $otro = tempnam(sys_get_temp_dir(), 'ca');
+        $log  = ini_set('error_log', tempnam(sys_get_temp_dir(), 'log'));
+
         try {
             // Con el certificado: cifra y comprueba quién contesta.
-            $con = $opciones(['DB_HOST' => 'mysql.example.com', 'MYSQL_ATTR_SSL_CA' => '/etc/secrets/aiven-ca.pem']);
+            $con = $opciones(['DB_HOST' => 'mysql.example.com', 'MYSQL_ATTR_SSL_CA' => $pem]);
             $this->assertTrue($con[\PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT]);
-            $this->assertSame('/etc/secrets/aiven-ca.pem', $con[\PDO::MYSQL_ATTR_SSL_CA]);
+            $this->assertSame($pem, $con[\PDO::MYSQL_ATTR_SSL_CA]);
             // Las demás opciones no se pierden al juntarlas (llaves numéricas).
             $this->assertTrue($con[\PDO::ATTR_EMULATE_PREPARES]);
             $this->assertFalse($con[\PDO::MYSQL_ATTR_MULTI_STATEMENTS]);
 
-            // Sin él: cifra igual. SSL_VERIFY en false, a secas, no cifraba.
-            foreach ([['DB_HOST' => 'mysql.example.com'], ['DB_URL' => 'mysql://u:p@mysql.example.com:1234/x']] as $v) {
+            // Sin él: cifra igual. SSL_VERIFY en false, a secas, no cifraba. Y lo mismo si
+            // el archivo no está o no es un certificado: antes tumbaba la API entera (2026-12-28).
+            foreach ([['DB_HOST' => 'mysql.example.com'],
+                      ['DB_HOST' => 'mysql.example.com', 'MYSQL_ATTR_SSL_CA' => '/no/existe.pem'],
+                      ['DB_HOST' => 'mysql.example.com', 'MYSQL_ATTR_SSL_CA' => sys_get_temp_dir()],
+                      ['DB_HOST' => 'mysql.example.com', 'MYSQL_ATTR_SSL_CA' => $otro],
+                       ['DB_URL' => 'mysql://u:p@mysql.example.com:1234/x']] as $v) {
                 $sin = $opciones($v);
                 $this->assertSame('DEFAULT', $sin[\PDO::MYSQL_ATTR_SSL_CIPHER]);
                 $this->assertFalse($sin[\PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT]);
+                $this->assertArrayNotHasKey(\PDO::MYSQL_ATTR_SSL_CA, $sin);
             }
+            $this->assertSame(3, substr_count((string) file_get_contents(ini_get('error_log')), '[base-tls]'));
 
             // La salida de emergencia, y la base en el mismo equipo.
             $this->assertArrayNotHasKey(\PDO::MYSQL_ATTR_SSL_CIPHER, $opciones(['DB_HOST' => 'mysql.example.com', 'DB_TLS' => 'false']));
             $this->assertArrayNotHasKey(\PDO::MYSQL_ATTR_SSL_CIPHER, $opciones(['DB_HOST' => '127.0.0.1']));
+            // La salida de emergencia sirve aunque el certificado siga puesto.
+            $this->assertArrayNotHasKey(\PDO::MYSQL_ATTR_SSL_CA, $opciones(['DB_HOST' => 'mysql.example.com', 'DB_TLS' => 'false', 'MYSQL_ATTR_SSL_CA' => $pem]));
         } finally {
+            $deAhora = ini_get('error_log');
+            ini_set('error_log', (string) $log);
+            array_map('unlink', [$pem, $otro, $deAhora]);
             $_SERVER = $antes;
         }
     }

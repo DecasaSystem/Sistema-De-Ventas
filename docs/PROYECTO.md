@@ -2554,14 +2554,17 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - *Quien ya existe:* Trabajadores → ficha → "Invitar con su correo real". Le llega un enlace a ese correo; al aceptarlo es la
     **misma persona** (mismo renglón de `usuarios`): solo cambia con qué entra. Hasta que acepte sigue entrando como hoy. Al
     aceptar mueren el correo y la contraseña viejos y se cierran sus sesiones; a quien invitó le llega un aviso.
+  - *Por WhatsApp* (2026-12-28, en la misma hoja, es lo primero que se ofrece): no sale correo, el programa hace el enlace y
+    abre WhatsApp con el mensaje, o se copia. Se ve una sola vez. Con Google el correo queda confirmado; con contraseña no,
+    porque nadie probó que el buzón sea suyo (la llave empieza por `wa-`).
   - *Uno nuevo:* Crear usuario → "Invitar por correo" (viene escogido; "Ponerle contraseña" sigue estando). También al darle
     cuenta a quien no usaba el programa. Si el correo no sale, la persona queda creada y se reenvía desde su ficha.
   - *Aceptar:* `/invitacion/:llave` (pública, `InvitacionView`). Con Google basta un toque, y tiene que ser la cuenta invitada
     (en Gmail no importan los puntos ni lo que va después de "+"). Sin Google crea su contraseña. Quien maneja plata o
     permisos crea contraseña **aunque entre con Google**, porque se le vuelve a pedir para lo grave. Si tiene el código
     para entrar, se le pide igual.
-  - *El enlace:* vence en 7 días, sirve una vez y solo hay uno vivo por persona. Se guarda su huella, no el enlace, y nunca
-    sale por la API ni queda en el log (`RutaParaElLog`). Cambiarle el correo o la contraseña por otro lado lo anula.
+  - *El enlace:* vence en 7 días, sirve una vez y solo hay uno vivo por persona. Se guarda su huella, no el enlace; solo
+    sale por la API al hacerlo para WhatsApp, y no queda en el log (`RutaParaElLog`). Cambiarle el correo o la contraseña por otro lado lo anula.
   - *Quién invita:* quien le puede cambiar el correo (`RangoDeUsuarios`), con la contraseña otra vez.
   - *"Sin confirmar"* en la lista y la ficha: `usuarios.correo_confirmado_at` vacío. Se llena al aceptar o al entrar con Google.
   - Google solo aparece con `GOOGLE_CLIENT_ID` en Render y `VITE_GOOGLE_CLIENT_ID` en Vercel (el mismo valor). El botón es uno
@@ -2814,7 +2817,11 @@ Estados importantes:
 - **Conexión con la base** (2026-12-26, `config/database.php`): con la base en otro equipo va siempre
   cifrada. Antes no: `SSL_VERIFY_SERVER_CERT => false` a secas no pide TLS. Con `MYSQL_ATTR_SSL_CA` (el
   certificado de Aiven como Secret File) además comprueba que sea la base. `base:probar-certificado` dice
-  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes.
+  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes, aunque haya certificado. Si el archivo falta o no se
+  puede leer, conecta cifrado sin comprobar y deja `[base-tls]` en el log (2026-12-28: la variable puesta dejó la API sin
+  base). `entrypoint.sh` copia el certificado a donde lo lea Apache. Uno que no es el de la base sí la frena, a propósito.
+- **Correos** (2026-12-28, `config/mail.php`): el remitente (`MAIL_FROM_ADDRESS`) es del dominio propio, autenticado en Brevo, y
+  puede no tener buzón. `MAIL_REPLY_TO` es el que alguien lee: ahí llegan las respuestas y el respaldo (o a `RESPALDO_CORREO`).
 - **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
   va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). **Sin la variable no
   sale** (2026-12-26): llega el correo de "FALLÓ la copia de seguridad". Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en

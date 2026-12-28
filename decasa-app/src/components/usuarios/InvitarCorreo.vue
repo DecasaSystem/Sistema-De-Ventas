@@ -16,7 +16,8 @@ const toast = useToast()
 const abierta  = ref(false)
 const correo   = ref('')
 const error    = ref('')
-const enviando = ref(false)
+const enviando = ref('')   // 'correo' | 'whatsapp' mientras se hace
+const enlace   = ref('')   // el que se pasa por WhatsApp: solo se ve aquí, una vez
 
 const inv = computed(() => props.usuario.invitacion)
 const puede = computed(() => props.usuario.activo && props.usuario.correo_confirmado !== null
@@ -26,6 +27,7 @@ const dia = (f) => new Date(f).toLocaleDateString('es-CO', { day: 'numeric', mon
 function abrir() {
   correo.value = inv.value?.correo ?? ''
   error.value = ''
+  enlace.value = ''
   abierta.value = true
 }
 
@@ -34,25 +36,39 @@ function poner(d) {
   props.usuario.correo_confirmado = d.correo_confirmado
 }
 
-async function invitar() {
+async function invitar(por) {
   if (enviando.value) return
   error.value = ''
-  enviando.value = true
+  enviando.value = por
   try {
-    const { data } = await invitarUsuario(props.usuario.id, correo.value.trim())
+    const { data } = await invitarUsuario(props.usuario.id, correo.value.trim(), por)
     poner(data)
+    if (data.enlace) { enlace.value = data.enlace; return }
     abierta.value = false
     toast.success(data.message)
   } catch (e) {
     const d = e.response?.data
     error.value = Object.values(d?.errors ?? {})[0]?.[0] ?? d?.message ?? 'No se pudo enviar. Intenta de nuevo.'
   } finally {
-    enviando.value = false
+    enviando.value = ''
+  }
+}
+
+// Sin número: WhatsApp pregunta a quién. El programa no guarda el celular del trabajador.
+const porWhatsapp = computed(() => 'https://wa.me/?text=' + encodeURIComponent(
+  `Hola ${props.usuario.nombre}. Con este enlace entras al programa con tu correo ${correo.value.trim()}:\n${enlace.value}\n\nÁbrelo y toca Google. Es solo para ti: no se lo pases a nadie. Vence en 7 días.`))
+
+async function copiar() {
+  try {
+    await navigator.clipboard.writeText(enlace.value)
+    toast.success('Enlace copiado.')
+  } catch {
+    toast.error('No se pudo copiar. Usa el botón de WhatsApp.')
   }
 }
 
 async function anular() {
-  if (!await confirmar(`¿Anular la invitación a ${inv.value.correo}? El enlace que le llegó deja de servir. ${props.usuario.nombre} sigue entrando como hoy.`, { boton: 'Anular', tono: 'aviso' })) return
+  if (!await confirmar(`¿Anular la invitación a ${inv.value.correo}? El enlace que se le mandó deja de servir. ${props.usuario.nombre} sigue entrando como hoy.`, { boton: 'Anular', tono: 'aviso' })) return
   try {
     const { data } = await anularInvitacion(props.usuario.id)
     poner(data)
@@ -90,12 +106,29 @@ async function anular() {
     <Teleport to="body">
       <Transition name="fade">
         <div v-if="abierta" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="abierta = false">
-          <form @submit.prevent="invitar" role="dialog" aria-modal="true" aria-labelledby="invitar-titulo"
+          <!-- Ya está el enlace: se le pasa a la persona. -->
+          <div v-if="enlace" role="dialog" aria-modal="true" aria-labelledby="enlace-titulo"
+            class="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-5 space-y-4">
+            <div>
+              <h3 id="enlace-titulo" class="text-lg font-bold text-gray-800">Pásale el enlace a {{ usuario.nombre }}</h3>
+              <p class="text-sm text-gray-600 mt-1">
+                Mándaselo solo a esa persona: quien lo abra puede quedarse con la cuenta. Sirve una vez, vence en 7 días y no se vuelve a mostrar.
+              </p>
+            </div>
+            <a :href="porWhatsapp" target="_blank" rel="noopener"
+              class="block text-center bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700">Abrir WhatsApp</a>
+            <div class="flex gap-3">
+              <button type="button" @click="copiar" class="flex-1 bg-blue-50 text-blue-700 rounded-lg py-2.5 text-sm font-semibold">Copiar enlace</button>
+              <button type="button" @click="abierta = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Listo</button>
+            </div>
+          </div>
+
+          <form v-else @submit.prevent="invitar('whatsapp')" role="dialog" aria-modal="true" aria-labelledby="invitar-titulo"
             class="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-5 space-y-4">
             <div>
               <h3 id="invitar-titulo" class="text-lg font-bold text-gray-800">Invitar a {{ usuario.nombre }}</h3>
               <p class="text-sm text-gray-600 mt-1">
-                Le llega un correo para entrar con su cuenta de Google o crear su contraseña.
+                Le mandas un enlace para entrar con su cuenta de Google o crear su contraseña.
                 Es la misma persona: sus ventas, bonificaciones y permisos no se mueven.
               </p>
             </div>
@@ -108,11 +141,17 @@ async function anular() {
               </p>
             </div>
             <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-            <div class="flex gap-3">
-              <button type="button" @click="abierta = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
-              <button type="submit" :disabled="enviando || !correo.trim()" class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
-                {{ enviando ? 'Enviando…' : 'Enviar invitación' }}
+            <div class="space-y-3">
+              <button type="submit" :disabled="!!enviando || !correo.trim()" class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
+                {{ enviando === 'whatsapp' ? 'Haciendo el enlace…' : 'Mandar por WhatsApp' }}
               </button>
+              <div class="flex gap-3">
+                <button type="button" @click="abierta = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
+                <button type="button" :disabled="!!enviando || !correo.trim()" @click="$event.target.form.reportValidity() && invitar('correo')"
+                  class="flex-1 bg-blue-50 text-blue-700 rounded-lg py-2.5 text-sm font-semibold disabled:opacity-50">
+                  {{ enviando === 'correo' ? 'Enviando…' : 'Mandar por correo' }}
+                </button>
+              </div>
             </div>
           </form>
         </div>

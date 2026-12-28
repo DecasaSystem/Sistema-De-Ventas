@@ -5,6 +5,15 @@ PORT=${PORT:-80}
 sed -i "s/Listen 80/Listen ${PORT}/g" /etc/apache2/ports.conf
 sed -i "s/<VirtualHost \*:80>/<VirtualHost *:${PORT}>/" /etc/apache2/sites-available/000-default.conf
 
+# El certificado de la base se copia a donde lo pueda leer Apache. La
+# configuración se arma aquí como root, pero quien conecta es www-data: si el
+# Secret File solo lo lee root, aquí se ve bien y la API queda sin base. No es
+# un secreto (es el certificado público de la autoridad). Si no está, la
+# aplicación conecta cifrada sin comprobarlo (config/database.php).
+if [ -n "${MYSQL_ATTR_SSL_CA:-}" ] && install -m 644 "$MYSQL_ATTR_SSL_CA" /usr/local/share/base-ca.pem; then
+    export MYSQL_ATTR_SSL_CA=/usr/local/share/base-ca.pem
+fi
+
 php artisan storage:link --force 2>/dev/null || true
 php artisan migrate --force || true
 php artisan config:cache 2>/dev/null || true

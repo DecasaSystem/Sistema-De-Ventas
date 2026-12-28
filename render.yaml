@@ -81,6 +81,11 @@ services:
         sync: false   # contraseña de aplicación Gmail en panel de Render
       - key: MAIL_FROM_ADDRESS
         sync: false   # igual que MAIL_USERNAME
+      # A dónde llegan las respuestas de los clientes y el respaldo diario: un
+      # buzón que alguien lea. Ponerla ANTES de cambiar MAIL_FROM_ADDRESS por una
+      # del dominio propio. RESPALDO_CORREO, si el respaldo va a otro.
+      - key: MAIL_REPLY_TO
+        sync: false
       - key: MAIL_FROM_NAME
         value: "Decasa"
       # --- Cloudinary — definidos en el panel de Render ---

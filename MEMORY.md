@@ -2229,6 +2229,22 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   (**falta confirmar**): también se acepta creando contraseña, sin Google; el enlace vence a los 7 días; quien maneja plata crea
   contraseña aunque entre con Google; invitar viene escogido al crear. **Google no estaba configurado en producción** ese día (ni la
   variable de Render ni la de Vercel): sin eso, la invitación sirve con contraseña. No probado con un correo ni un Google reales.
+  **Todo lo de seguridad está en `main` desde el 2026-12-28** (PR #22, sin tag). Ese día la API dio 500 a todos unos minutos: en Render
+  estaba puesta `MYSQL_ATTR_SSL_CA` sin haber probado el certificado. El usuario la borró y puso `DB_TLS=false`; así quedó, o sea que
+  **la base va sin cifrar** (como antes). Para volver a cifrar: quitar `DB_TLS` a una hora sin ventas; el certificado, solo después de que
+  `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem` diga "Bien". Falta confirmar las 4 migraciones.
+  Causa confirmada: el Secret File solo lo lee root y quien conecta es www-data (`Permission denied`). Arreglo **subido a `develop`** ese día, no a `main`, sin migración: si el archivo falta o no se puede leer, conecta
+  cifrado sin comprobar, y `DB_TLS=false` le gana al certificado. **No volver a poner `MYSQL_ATTR_SSL_CA` hasta que esto esté en `main`.**
+  Trampa: `base:probar-certificado` en el Shell corre como root: decía "Bien" con la API caída.
+  **Los correos del sistema rebotan en Gmail** (visto el 2026-12-28 en Brevo: "Soft bounce", salen como
+  `…@11383885.brevosend.com`): el remitente es un `@gmail.com` y Brevo lo cambia por una dirección suya. Les puede pasar a
+  **todos** los correos (cotizaciones, órdenes, anexos), no solo a las invitaciones. Se arregla con `decasa.com.co` (en Hostinger,
+  tienda en Shopify, sin buzones), autenticado en Brevo ese día, como remitente. **Trampa:** el respaldo diario se mandaba al mismo remitente;
+  con uno sin buzón se perdía. Ahora va a `MAIL_REPLY_TO` (también las respuestas de los clientes) o a `RESPALDO_CORREO` (**subido a `develop`**
+  ese día, no a `main`, sin migración). `MAIL_FROM_ADDRESS` ya se cambió en Render ese día: hasta que esto llegue a `main`, el respaldo de las 3 a. m. se pierde.
+  **Invitar por WhatsApp** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): por lo anterior y porque a los mayores se les hace más fácil. Por
+  defecto mío (**falta confirmar**): con contraseña en vez de Google el correo queda "sin confirmar"; al crear un usuario nuevo sigue siendo por
+  correo y el enlace de WhatsApp se saca después desde su ficha. Google funciona en producción y su app está publicada desde ese día.
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

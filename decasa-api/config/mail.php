@@ -120,4 +120,18 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+     * El buzón que alguien sí lee. El remitente es una dirección del dominio
+     * propio, autenticada en Brevo (con un @gmail.com Gmail rebotaba los
+     * correos, 2026-12-28), y puede no tener buzón: sin esto, lo que responda un
+     * cliente y el respaldo diario se perderían sin que nadie se entere.
+     */
+    'reply_to' => [
+        'address' => env('MAIL_REPLY_TO') ?: null,
+        'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    /* A quién le llega el respaldo diario y el aviso de que falló. */
+    'respaldo_a' => env('RESPALDO_CORREO') ?: env('MAIL_REPLY_TO') ?: env('MAIL_FROM_ADDRESS', 'hello@example.com'),
+
 ];
