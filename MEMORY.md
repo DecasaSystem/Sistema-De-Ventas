@@ -435,6 +435,12 @@ escribiendo precios (Fase 1b).
   mitad pagada). Las tarjetas de "Mis tiendas" (vendido, caja, cartera) siguen solo para quien ve Reportes y el Inicio sin
   cifras. Por defecto mío (**falta confirmar**): solo la meta, no toda la tarjeta (se le preguntó y pidió subirlo tal como quedó); una
   tienda sin meta no muestra nada; el independiente no ve la de ninguna.
+  **Cambiado otra vez el 2026-12-28** (usuario, con las dos pantallas al lado: "tiene que mostrar el total vendido, cuánto de
+  restauración, FV2, normales, cuánto falta por cobrar… lo importante son las ventas totales", **subido a `develop`** ese día, no a `main`, sin migración):
+  el vendedor **sí ve la tarjeta completa de su tienda**, la misma de Reportes → Tiendas. Deja sin efecto, para su tienda, el
+  "los vendedores no pueden ver el total de la tienda" del 23; el Inicio sigue sin cifras. Por defecto mío (**falta
+  confirmar**): la tarjeta va completa (también caja del período y quién va primero); solo las tiendas a las que pertenece
+  (donde está hoy y la de su ficha, no una por la que entró una venta suelta); solo rol vendedor o supervisor.
 - **Ni Ayuda ni asistente nombran personas** (usuario, 2026-12-28: "no hay que dar nombre, solo cómo se calcula la suya y en
   general", **subido a `develop`** ese día, no a `main`). `/comisiones/ayuda` explica la regla general con ejemplos de letras (A, B, C) y, de las reglas
   distintas, solo las de quien lee o su tienda. **Un ejemplo nuevo no lleva nombres de personas ni de tiendas.** La lista de

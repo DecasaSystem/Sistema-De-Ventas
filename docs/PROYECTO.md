@@ -2104,10 +2104,12 @@ que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (p
 **Mis estadísticas y la tienda** (2026-12-23, cambiado el 2026-12-28). `GET /stats/vendedores/me` trae
 `pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
 atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Todos reciben cuánto
-lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna). Quien no
-ve Reportes no ve más de la tienda:
-`/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
-viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
+lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna).
+`GET /stats/mis-tiendas` le da al vendedor la tarjeta de Reportes → Tiendas de **su** tienda (donde está
+hoy y la de su ficha): vendido, cobrado y por cobrar, de qué es (ventas, restauraciones, FV2), caja, meta
+y cuánto es suyo. Quien ve Reportes además ve las otras tiendas por donde entraron sus ventas; quien no es
+vendedor ni supervisor y no ve Reportes recibe vacío; el independiente ve su propia tarjeta. En la
+pantalla, con la tarjeta a la vista no se repite la meta suelta. Tests en `MisEstadisticasVendedorTest`.
 
 **Resumen por correo** (2026-12-23). `reportes:resumen-correo semana` los lunes 7:00 (lunes a domingo de
 la semana pasada) y `reportes:resumen-correo mes` el día 1 a las 7:05 (mes anterior), con lo vendido y

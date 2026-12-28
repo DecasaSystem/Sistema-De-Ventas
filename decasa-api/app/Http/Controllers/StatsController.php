@@ -546,7 +546,8 @@ class StatsController extends Controller
      * pregunta: donde está hoy (cubriendo, trasladado o en el equipo), la de
      * su ficha y aquellas por donde entraron sus ventas del período. Un
      * vendedor no entra a Reportes, y en "Mis estadísticas" solo veía sus
-     * propios números sin saber cómo iba su tienda.
+     * propios números sin saber cómo iba su tienda. Sin Reportes, el vendedor
+     * ve solo las tiendas a las que pertenece.
      *
      * Cada tarjeta trae además `mi_parte`: cuánto de lo vendido por esa
      * tienda en el rango es de esta persona.
@@ -565,19 +566,24 @@ class StatsController extends Controller
             );
         }
 
-        // Las tarjetas de tienda traen lo que vendió toda la tienda: solo para
-        // quien ve Reportes (usuario, 2026-12-23: el vendedor no ve el total de
-        // la tienda; su parte está en su resumen).
-        if (! $user->puede('reportes.ver')) return response()->json([]);
+        // El vendedor ve lo de SU tienda completo, igual que en Reportes: total
+        // vendido, de qué es, cuánto falta por cobrar (usuario, 2026-12-28:
+        // "lo importante son las ventas totales"; el 23 se le había quitado).
+        // Sin Reportes, solo las tiendas a las que pertenece: una venta suelta
+        // que entró por otra sede no le abre las cifras de esa.
+        $conReportes = $user->puede('reportes.ver');
+        if (! $conReportes && ! in_array($user->rol, ['vendedor', 'supervisor'], true)) {
+            return response()->json([]);
+        }
 
         $mesActual = Carbon::now(self::TZ_NEGOCIO)->format('Y-m');
         $tiendaHoy = $this->tiendaParaMetaDe($user->id, $user->tienda_default_id, $mesActual)['id'];
 
-        $conVentas = DB::table('ordenes')
+        $conVentas = $conReportes ? DB::table('ordenes')
             ->whereBetween('created_at', $rango)
             ->whereNotIn('estado', Orden::ESTADOS_FUERA_DE_REPORTES)
             ->where('vendedor_id', $user->id)
-            ->distinct()->pluck('tienda_id')->filter()->all();
+            ->distinct()->pluck('tienda_id')->filter()->all() : [];
 
         $ids = array_values(array_unique(array_filter(array_merge(
             [$tiendaHoy, $user->tienda_default_id], $conVentas
@@ -1301,9 +1307,8 @@ class StatsController extends Controller
 
         // Cuánto lleva SU tienda para la meta, en pesos (usuario, 2026-12-28:
         // "no se les muestra cuánto lleva la tienda a la que perteneces").
-        // Del 23 al 28 de diciembre salía solo el %. La caja, la cartera y lo
-        // demás de la tienda siguen siendo de Reportes (ver misTiendas). El
-        // independiente no pertenece a ninguna: sin meta de tienda.
+        // Del 23 al 28 de diciembre salía solo el %. Lo demás de la tienda va
+        // en misTiendas. El independiente no pertenece a ninguna: sin meta.
         if ($user->independiente) unset($data['meta_mes']);
 
         return response()->json($data);

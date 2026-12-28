@@ -128,8 +128,8 @@ class MisEstadisticasVendedorTest extends TestCase
     }
 
     /**
-     * Sin Reportes: cuánto lleva SU tienda para la meta sí (usuario,
-     * 2026-12-28), las tarjetas de tienda con caja y cartera no.
+     * Sin Reportes: cuánto lleva SU tienda para la meta, en pesos (usuario,
+     * 2026-12-28).
      */
     public function test_sin_reportes_el_vendedor_ve_cuanto_lleva_su_tienda_para_la_meta(): void
     {
@@ -146,7 +146,6 @@ class MisEstadisticasVendedorTest extends TestCase
 
         $yo = $this->yo();
         $yo->setAttribute('acceso_reportes', false);
-        $this->actingAs($yo)->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->assertExactJson([]);
 
         $s = $this->actingAs($yo)->getJson('/api/stats/vendedores/me?periodo=mes')->assertOk()->json();
         $this->assertEquals(6_000_000, $s['total_vendido'], 'lo suyo sí');
@@ -154,6 +153,39 @@ class MisEstadisticasVendedorTest extends TestCase
         $this->assertEquals(6_000_000, $s['meta_mes']['total_tienda']);
         $this->assertEquals(4_000_000, $s['meta_mes']['sin_mitad']);
         $this->assertArrayHasKey('pendientes', $s);
+    }
+
+    /**
+     * El vendedor ve lo vendido por SU tienda (la suma de todos), de qué es y
+     * cuánto falta por cobrar, como en Reportes. De otra tienda no, aunque una
+     * venta suya haya entrado por allá.
+     */
+    public function test_sin_reportes_el_vendedor_ve_el_total_de_su_tienda_y_no_de_otra(): void
+    {
+        $esteMes = Carbon::now('America/Bogota')->startOfDay()->addHours(12)->setTimezone('UTC');
+        $mia = $this->orden($esteMes, 6_000_000, 1, 1);
+        $this->abono($mia, $esteMes, 2_000_000);
+        $this->orden($esteMes, 4_000_000, 2, 1, ['serie' => 'R']);
+        $this->orden($esteMes, 1_000_000, 2, 1, ['serie' => 'FV2']);
+        $this->orden($esteMes, 9_000_000, 1, 2);
+
+        $filas = $this->actingAs($this->yo())->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->json();
+
+        $this->assertSame([1], array_column($filas, 'tienda_id'));
+        $this->assertEquals(11_000_000, $filas[0]['total_vendido']);
+        $this->assertEquals(6_000_000, $filas[0]['vendido_por_tipo']['venta']);
+        $this->assertEquals(4_000_000, $filas[0]['vendido_por_tipo']['restauracion']);
+        $this->assertEquals(1_000_000, $filas[0]['vendido_por_tipo']['fv2']);
+        $this->assertEquals(2_000_000, $filas[0]['ingresos']);
+        $this->assertEquals(9_000_000, $filas[0]['cartera_pendiente']);
+    }
+
+    /** Quien no vende y no ve Reportes no ve las cifras de ninguna tienda. */
+    public function test_quien_no_es_vendedor_no_ve_lo_de_la_tienda(): void
+    {
+        DB::table('usuarios')->where('id', 1)->update(['rol' => 'ebanista']);
+
+        $this->actingAs($this->yo())->getJson('/api/stats/mis-tiendas?periodo=mes')->assertOk()->assertExactJson([]);
     }
 
     /** El independiente no es de ninguna tienda: no ve la meta de ninguna. */
