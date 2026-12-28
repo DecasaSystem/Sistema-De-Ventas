@@ -1,6 +1,6 @@
 // Subir este número en cada cambio del service worker: al activarse borra los
 // caches con otro nombre, y así no queda nada de la versión anterior.
-const CACHE_NAME = 'decasa-v21'
+const CACHE_NAME = 'decasa-v22'
 
 // ── Push notifications ────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
@@ -119,7 +119,16 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(request)
       const networkPromise = fetch(request)
-        .then((res) => {
+        .then(async (res) => {
+          // Un archivo que falló se vuelve a pedir saltándose el cache del
+          // navegador. Vercel contesta los 404 de /assets con la misma orden
+          // de los archivos buenos ("guárdalo un año, no cambia"): quien pidió
+          // uno en medio de un despliegue se quedaba sin esa pantalla aunque
+          // el archivo ya existiera (2026-12-28, "La pantalla no carga ni
+          // recargando").
+          if (!res.ok && url.pathname.startsWith('/assets/')) {
+            res = await fetch(request, { cache: 'reload' })
+          }
           if (esCacheableValida(request, res)) cache.put(request, res.clone())
           return res
         })

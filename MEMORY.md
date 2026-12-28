@@ -2512,6 +2512,13 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **"La pantalla no carga ni recargando" tras un despliegue** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, solo front). Los archivos
+  daban 404 en su navegador y 200 en Vercel: Vercel contesta también los **404** de `/assets/` con
+  `Cache-Control: immutable` de un año (la cabecera de `vercel.json` no distingue el estado), así que quien pidió uno en medio
+  del cambio de versión se quedaba con el error. Arreglo en `public/sw.js` (`decasa-v22`): si un archivo de `/assets/`
+  falla, lo vuelve a pedir con `cache: 'reload'`. Reproducido y probado en Chrome sin ventana (el panel de la app no admite
+  service workers). A mano, sin cerrar sesión: F12 → clic derecho en recargar → "Vaciar caché y volver a cargar".
+
 - **Órdenes volvía arriba al salir de una orden** (usuario, 2026-12-23, **subido a `develop`** ese día, sin migración, solo front). La
   restauración ya existía pero nunca corrió: `let dondeIba` estaba dentro de `<script setup>`, que nace de nuevo en cada
   montaje. **Lo que tenga que sobrevivir a la pantalla va en un `<script>` normal aparte (o en un módulo), no en el setup.**
