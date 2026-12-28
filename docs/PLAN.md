@@ -25,9 +25,10 @@ de git (`git log --all -- docs/plan-cotizador-ia.md`, `docs/auditoria-erp-2026-1
 
 Lo hace el usuario o el contador.
 
-- **Correos que rebotan (2026-12-28):** el sistema manda por Brevo con remitente `@gmail.com` y Gmail los rebota. Autenticar un
-  dominio propio en Brevo (Remitentes y dominios, 2 o 3 registros DNS) y poner `MAIL_FROM_ADDRESS` de ese dominio en Render.
-  Mientras tanto pueden no llegar cotizaciones, órdenes ni el respaldo a buzones de Gmail: mirar Brevo → Transactional → Logs.
+- **Correos que rebotan (2026-12-28):** el sistema manda por Brevo con remitente `@gmail.com` y Gmail los rebota.
+  `decasa.com.co` ya está autenticado en Brevo (DNS en Hostinger; no tiene buzones). Falta, **con el cambio de `MAIL_REPLY_TO` ya en
+  `main`**, poner en Render las dos a la vez: `MAIL_REPLY_TO` = un buzón que alguien lea y `MAIL_FROM_ADDRESS=ventas@decasa.com.co`.
+  Después, en el Shell, `php artisan respaldo:base` y ver que llegue.
 - **Mudanza de Render a Virginia** (Aiven está en NYC y Render en Oregón: ~200 ms por consulta).
   Es lo que más acelera todo el programa sin tocar código. Después, cambiar `decasa-app/vercel.json`
   si cambia la URL del backend.

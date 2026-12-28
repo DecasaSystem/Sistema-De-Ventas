@@ -2238,8 +2238,10 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   Trampa: `base:probar-certificado` en el Shell corre como root: decía "Bien" con la API caída.
   **Los correos del sistema rebotan en Gmail** (visto el 2026-12-28 en Brevo: "Soft bounce", salen como
   `…@11383885.brevosend.com`): el remitente es un `@gmail.com` y Brevo lo cambia por una dirección suya. Les puede pasar a
-  **todos** los correos (cotizaciones, órdenes, anexos), no solo a las invitaciones. Se arregla con un dominio propio autenticado en Brevo
-  y `MAIL_FROM_ADDRESS` de ese dominio (no es código). Falta que el usuario diga si tienen dominio.
+  **todos** los correos (cotizaciones, órdenes, anexos), no solo a las invitaciones. Se arregla con `decasa.com.co` (en Hostinger,
+  tienda en Shopify, sin buzones), autenticado en Brevo ese día, como remitente. **Trampa:** el respaldo diario se mandaba al mismo remitente;
+  con uno sin buzón se perdía. Ahora va a `MAIL_REPLY_TO` (también las respuestas de los clientes) o a `RESPALDO_CORREO` (**subido a `develop`**
+  ese día, no a `main`, sin migración). `MAIL_FROM_ADDRESS` ya se cambió en Render ese día: hasta que esto llegue a `main`, el respaldo de las 3 a. m. se pierde.
   **Invitar por WhatsApp** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): por lo anterior y porque a los mayores se les hace más fácil. Por
   defecto mío (**falta confirmar**): con contraseña en vez de Google el correo queda "sin confirmar"; al crear un usuario nuevo sigue siendo por
   correo y el enlace de WhatsApp se saca después desde su ficha. Google funciona en producción y su app está publicada desde ese día.

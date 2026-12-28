@@ -85,4 +85,35 @@ class RespaldoPorCorreoTest extends TestCase
         $this->assertStringContainsString('RESPALDO_CLAVE', $correo->getTextBody());
         $this->assertCount(0, $correo->getAttachments());
     }
+
+    /**
+     * El remitente del dominio propio puede no tener buzón (2026-12-28): el
+     * respaldo y las respuestas van al que alguien lee.
+     */
+    public function test_el_respaldo_y_las_respuestas_no_van_al_remitente(): void
+    {
+        $antes = $_SERVER;
+        $con   = function (array $v) use ($antes) {
+            $_SERVER = $v + array_diff_key($antes, array_flip(['MAIL_FROM_ADDRESS', 'MAIL_REPLY_TO', 'RESPALDO_CORREO']));
+
+            return require config_path('mail.php');
+        };
+        try {
+            $de = ['MAIL_FROM_ADDRESS' => 'ventas@dominio.co'];
+            // Sin nada puesto, como siempre: al mismo remitente y sin "responder a".
+            $this->assertSame(['ventas@dominio.co', null], [($c = $con($de))['respaldo_a'], $c['reply_to']['address']]);
+            $nuevo = $con($de + ['MAIL_REPLY_TO' => 'buzon@x.co']);
+            $this->assertSame(['buzon@x.co', 'buzon@x.co'], [$nuevo['respaldo_a'], $nuevo['reply_to']['address']]);
+            $this->assertSame('jefe@x.co', $con($de + ['MAIL_REPLY_TO' => 'buzon@x.co', 'RESPALDO_CORREO' => 'jefe@x.co'])['respaldo_a']);
+        } finally {
+            $_SERVER = $antes;
+        }
+
+        config(['app.respaldo_clave' => null, 'mail.default' => 'array', 'mail.from' => $nuevo['from'],
+                'mail.reply_to' => $nuevo['reply_to'], 'mail.respaldo_a' => $nuevo['respaldo_a']]);
+        $this->artisan('respaldo:base')->assertFailed();
+        $correo = app('mailer')->getSymfonyTransport()->messages()[0]->getOriginalMessage();
+        $this->assertSame(['ventas@dominio.co', 'buzon@x.co', 'buzon@x.co'],
+            [$correo->getFrom()[0]->getAddress(), $correo->getTo()[0]->getAddress(), $correo->getReplyTo()[0]->getAddress()]);
+    }
 }
