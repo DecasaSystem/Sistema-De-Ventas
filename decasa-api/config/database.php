@@ -13,20 +13,32 @@ use Pdo\Mysql;
  * - Con MYSQL_ATTR_SSL_CA (la ruta del certificado de Aiven; en Render, un
  *   Secret File: /etc/secrets/aiven-ca.pem): cifra y comprueba que quien
  *   contesta es de verdad la base. Antes de ponerla:
- *   `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem`. Con una
- *   ruta mala la aplicación no conecta.
+ *   `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem`. Con un
+ *   certificado que no es el de la base la aplicación no conecta (a propósito:
+ *   es lo que frena a quien se haga pasar por ella).
+ * - Si el archivo no está, no se puede leer o no es un certificado, se conecta
+ *   cifrado sin comprobar y queda [base-tls] en el log. El 2026-12-28 la
+ *   variable estaba puesta y la API entera quedó sin base unos minutos.
  * - Sin ella, y con la base en otro equipo: cifra sin comprobar quién es.
- * - DB_TLS=false vuelve a lo de antes (sin cifrar) sin tocar código. Con la
- *   base en el mismo equipo no se pide.
+ * - DB_TLS=false vuelve a lo de antes (sin cifrar) sin tocar código, aunque
+ *   haya certificado: es la salida de emergencia. Con la base en el mismo
+ *   equipo no se pide.
  *
  * Las opciones llevan llaves numéricas: se juntan con `+`, nunca con `...`
  * (las volvería a numerar y PDO las ignoraría).
  */
 $hostBase = (string) (env('DB_URL') ? parse_url((string) env('DB_URL'), PHP_URL_HOST) : env('DB_HOST', '127.0.0.1'));
+$certificado = (string) env('MYSQL_ATTR_SSL_CA');
+if ($certificado !== '' && ! (is_file($certificado) && is_readable($certificado)
+    && str_contains((string) file_get_contents($certificado), 'BEGIN CERTIFICATE'))) {
+    error_log("[base-tls] MYSQL_ATTR_SSL_CA apunta a {$certificado} y ahí no hay un certificado que se pueda leer: se conecta cifrado pero sin comprobar que sea la base.");
+    $certificado = '';
+}
 $tlsMysql = match (true) {
     ! extension_loaded('pdo_mysql') => [],
-    (bool) env('MYSQL_ATTR_SSL_CA') => [
-        PDO::MYSQL_ATTR_SSL_CA                 => env('MYSQL_ATTR_SSL_CA'),
+    env('DB_TLS') === false => [PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false],
+    $certificado !== '' => [
+        PDO::MYSQL_ATTR_SSL_CA                 => $certificado,
         PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => true,
     ],
     (bool) env('DB_TLS', ! in_array($hostBase, ['127.0.0.1', 'localhost', '::1', ''], true)) => [

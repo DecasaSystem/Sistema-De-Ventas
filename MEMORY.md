@@ -2229,6 +2229,13 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   (**falta confirmar**): también se acepta creando contraseña, sin Google; el enlace vence a los 7 días; quien maneja plata crea
   contraseña aunque entre con Google; invitar viene escogido al crear. **Google no estaba configurado en producción** ese día (ni la
   variable de Render ni la de Vercel): sin eso, la invitación sirve con contraseña. No probado con un correo ni un Google reales.
+  **Todo lo de seguridad está en `main` desde el 2026-12-28** (PR #22, sin tag). Ese día la API dio 500 a todos unos minutos: en Render
+  estaba puesta `MYSQL_ATTR_SSL_CA` sin haber probado el certificado. El usuario la borró y puso `DB_TLS=false`; así quedó, o sea que
+  **la base va sin cifrar** (como antes). Para volver a cifrar: quitar `DB_TLS` a una hora sin ventas; el certificado, solo después de que
+  `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem` diga "Bien". Falta confirmar las 4 migraciones.
+  Causa confirmada: el Secret File solo lo lee root y quien conecta es www-data (`Permission denied`). Arreglo **subido a `develop`** ese día, no a `main`, sin migración: si el archivo falta o no se puede leer, conecta
+  cifrado sin comprobar, y `DB_TLS=false` le gana al certificado. **No volver a poner `MYSQL_ATTR_SSL_CA` hasta que esto esté en `main`.**
+  Trampa: `base:probar-certificado` en el Shell corre como root: decía "Bien" con la API caída.
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

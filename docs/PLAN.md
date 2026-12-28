@@ -403,7 +403,7 @@ misma subida; el orden en que terminen no importa, pero con la app vieja abierta
 
 | Qué pasa | Qué poner |
 |---|---|
-| El programa no conecta con la base | `DB_TLS=false` (y quitar `MYSQL_ATTR_SSL_CA` si ya estaba) |
+| El programa no conecta con la base | `DB_TLS=false` **y** quitar `MYSQL_ATTR_SSL_CA` si estaba (en `main` todavía hacen falta las dos) |
 | Nadie puede entrar por el código | `SEGUNDO_PASO=false` |
 | No deja guardar fotos o papeles | `ARCHIVOS_SOLO_NUESTROS=false` |
 | Otra cosa grave | Volver a la versión anterior en Render y en Vercel: la base sirve para las dos |

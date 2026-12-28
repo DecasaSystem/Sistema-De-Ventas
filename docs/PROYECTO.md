@@ -2814,7 +2814,9 @@ Estados importantes:
 - **Conexión con la base** (2026-12-26, `config/database.php`): con la base en otro equipo va siempre
   cifrada. Antes no: `SSL_VERIFY_SERVER_CERT => false` a secas no pide TLS. Con `MYSQL_ATTR_SSL_CA` (el
   certificado de Aiven como Secret File) además comprueba que sea la base. `base:probar-certificado` dice
-  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes.
+  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes, aunque haya certificado. Si el archivo falta o no se
+  puede leer, conecta cifrado sin comprobar y deja `[base-tls]` en el log (2026-12-28: la variable puesta dejó la API sin
+  base). `entrypoint.sh` copia el certificado a donde lo lea Apache. Uno que no es el de la base sí la frena, a propósito.
 - **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
   va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). **Sin la variable no
   sale** (2026-12-26): llega el correo de "FALLÓ la copia de seguridad". Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
