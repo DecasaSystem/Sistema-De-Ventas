@@ -835,6 +835,41 @@ class Orden extends Model
     }
 
     /**
+     * A qué cajas puede entrar un pago que registra esta persona (ids), o null
+     * si a cualquiera (el supervisor): la de la orden, la de la tienda con la
+     * que se comparte y la de donde trabaja hoy. Antes la pantalla ofrecía
+     * todas y el servidor no miraba: un vendedor podía anotarle efectivo a la
+     * caja de otra tienda, que quedaba descuadrada (auditoría de seguridad,
+     * 2026-12-26).
+     *
+     * @return array<int, int>|null
+     */
+    public function cajasDondeCobra(Usuario $usuario): ?array
+    {
+        if ($usuario->tocaCualquierOrden()) return null;
+
+        return array_values(array_unique(array_map('intval', array_filter([
+            $this->tienda_id, $this->tienda_abonada_id, $usuario->tiendaDeTrabajo(),
+        ]))));
+    }
+
+    /**
+     * Bloquea la orden y revisa que siga en ese estado, para lo que solo se
+     * hace una vez (completar un borrador, confirmar o convertir una
+     * cotización). Va de primero dentro de la transacción: con dos toques
+     * seguidos, los dos leían el estado viejo y quedaban dos anticipos.
+     */
+    public static function bloquearSiSigue(int $id, callable $sigue, string $siNo): self
+    {
+        $orden = self::lockForUpdate()->findOrFail($id);
+        if (! $sigue($orden)) {
+            abort(response()->json(['message' => $siNo], 422));
+        }
+
+        return $orden;
+    }
+
+    /**
      * ¿Puede cobrarle a esta orden: registrar un abono, verificarlo o
      * corregirle el medio de pago?
      *

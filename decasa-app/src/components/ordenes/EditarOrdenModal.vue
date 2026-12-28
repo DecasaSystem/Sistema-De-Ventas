@@ -118,7 +118,7 @@ const esSupervisor  = computed(() => auth.usuario?.rol === 'supervisor')
 // Lo demás lo guarda directo. El borrador no: todavía no es una venta.
 // La misma regla que el servidor (App\Services\CambiosDePlata).
 const necesitaAprobacion = computed(() =>
-  auth.usuario?.rol === 'vendedor' && props.orden?.estado !== 'borrador')
+  !auth.puede('cambios_plata.aprobar', auth.isSupervisor) && props.orden?.estado !== 'borrador')
 // ── Cambiar un producto por otro más caro: cómo paga la diferencia ──────────
 const cobro = ref(null)   // PagoDiferencia
 const yaPagado = computed(() => Number(props.orden?.valor_total || 0) - Number(props.orden?.saldo_pendiente ?? 0))
@@ -136,7 +136,9 @@ const solicitud = ref(null)   // { cambios, pedido } cuando hay que pedir aproba
  * El precio que se le pone a lo que espera cotización sí va: es el paso
  * normal de esas órdenes, no una corrección.
  */
-function sinDinero(payload) {
+// `papeles`: la firma o las fotos que reemplazan una que ya estaba en una orden que
+// ya salió. También van en la solicitud (los dice el servidor).
+function sinDinero(payload, papeles = []) {
   const {
     anticipo_pct, descuento_total, descuento_condicionado_monto, costo_envio, items_eliminar, items_nuevos,
     ...resto
@@ -148,6 +150,7 @@ function sinDinero(payload) {
       return original?._esperaCosto ? { ...i, precio_unitario } : i
     })
   }
+  for (const campo of papeles) delete resto[campo]
   return resto
 }
 // En una orden que ya salió, el supervisor igual puede corregir el precio y
@@ -983,7 +986,7 @@ async function guardar() {
       if (rev.cambios?.length) {
         // Lo que no es dinero se guarda ya; lo de dinero va a la solicitud.
         // En el atajo no hay nada más que guardar: solo el producto.
-        if (!props.atajo) await editarOrden(props.orden.id, sinDinero(payload))
+        if (!props.atajo) await editarOrden(props.orden.id, sinDinero(payload, rev.papeles))
         solicitud.value = { cambios: rev.cambios, pedido }
         return
       }
@@ -1093,8 +1096,9 @@ function solicitudEnviada() {
                   aparte en el detalle de la orden.
                 </p>
                 <p v-else class="text-xs text-amber-700 mt-0.5 leading-snug">
-                  Se pueden corregir las fotos, las notas, la dirección y lo que describe
-                  cada pieza. El precio, la cantidad y los productos no: eso ya se cobró y
+                  Se pueden corregir las notas, la dirección y lo que describe cada pieza, y
+                  subir una foto que falte. Reemplazar o quitar la firma, el anexo o la
+                  factura lo aprueba un supervisor. El precio, la cantidad y los productos no: eso ya se cobró y
                   ya descontó bodega. Para cambiar un producto entregado hay un botón
                   aparte en el detalle de la orden.
                 </p>
@@ -1151,7 +1155,9 @@ function solicitudEnviada() {
               <!-- Fotos de la orden -->
               <p class="text-xs font-semibold text-gray-500 uppercase pt-1">Comprobante, anexo y firma</p>
               <p class="text-[11px] text-gray-500 -mt-1.5">
-                Se pueden cambiar todas. Toca la foto para verla en grande.
+                {{ soloPapeles && necesitaAprobacion
+                  ? 'La orden ya salió: lo que reemplaces o quites aquí lo aprueba un supervisor.'
+                  : 'Se pueden cambiar todas; la anterior queda en el historial.' }} Toca la foto para verla en grande.
               </p>
               <div class="grid grid-cols-2 gap-3">
                 <div v-for="f in [

@@ -1983,6 +1983,11 @@ async function calcularPrecioIA(item) {
   }
 }
 
+// Lo que cuesta fabricar solo le llega a quien tiene Costos o es supervisor
+// (lo decide el servidor): a los demás, solo el precio de venta.
+const veElCosto     = (calc) => calc?.precio_fabricacion != null
+const ofreceElCosto = (calc) => veElCosto(calc) && !calc.costo_es_del_cambio
+
 function aplicarPrecio(item, precio) {
   item.precio_unitario = precio
   item._mostrarCalculadora = false
@@ -5287,8 +5292,9 @@ onBeforeUnmount(() => {
                 {{ restauracionCalc.calculando ? 'Calculando...' : 'Calcular precio' }}
               </button>
 
+              <!-- El costo y el desglose solo llegan a quien ve costos (CostosVisibles en el servidor). -->
               <div v-if="restauracionCalc.resultado" class="bg-white rounded-lg border border-indigo-100 p-3 space-y-2">
-                <div class="flex justify-between items-center text-sm">
+                <div v-if="veElCosto(restauracionCalc.resultado)" class="flex justify-between items-center text-sm">
                   <span class="text-gray-500">Costo del servicio{{ restauracionCalc.resultado.cantidad > 1 ? ' (c/u)' : '' }}</span>
                   <span class="font-semibold text-gray-800">${{ (restauracionCalc.resultado.precio_fabricacion ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
@@ -5297,7 +5303,7 @@ onBeforeUnmount(() => {
                   <span class="font-bold text-green-700">${{ (restauracionCalc.resultado.precio_sugerido_venta ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
 
-                <details class="text-xs text-gray-500">
+                <details v-if="veElCosto(restauracionCalc.resultado)" class="text-xs text-gray-500">
                   <summary class="cursor-pointer hover:text-gray-700 select-none">Ver desglose</summary>
                   <div class="mt-2 space-y-2">
                     <div v-if="restauracionCalc.resultado.desglose_materiales?.length">
@@ -5326,8 +5332,8 @@ onBeforeUnmount(() => {
                      :class="['text-xs', l.includes('⚠︎') ? 'text-amber-700' : 'text-amber-600 italic']">{{ l }}</p>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                  <button type="button" @click="aplicarPrecioRestauracion(restauracionCalc.resultado.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
+                <div :class="['grid gap-2 pt-1', veElCosto(restauracionCalc.resultado) ? 'grid-cols-2' : 'grid-cols-1']">
+                  <button v-if="veElCosto(restauracionCalc.resultado)" type="button" @click="aplicarPrecioRestauracion(restauracionCalc.resultado.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
                     Usar costo
                   </button>
                   <button type="button" @click="aplicarPrecioRestauracion(restauracionCalc.resultado.precio_sugerido_venta)" class="btn-primary text-xs py-1.5">
@@ -6063,7 +6069,7 @@ onBeforeUnmount(() => {
             >
               <p class="text-xs text-gray-500">
                 {{ item._es_restauracion
-                  ? 'La IA estima el costo de restauración basada en el trabajo, la foto y las tarifas configuradas.'
+                  ? 'La IA estima el precio de la restauración con el trabajo, la foto y las tarifas configuradas.'
                   : 'El cotizador usa las especificaciones y medidas que ingresaste arriba.' }}
               </p>
 
@@ -6096,7 +6102,7 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- Resultado -->
-              <div v-else-if="item._precioCalc?.precio_fabricacion" class="bg-white rounded-lg border border-purple-100 p-3 space-y-2">
+              <div v-else-if="item._precioCalc && (item._precioCalc.precio_fabricacion || !veElCosto(item._precioCalc))" class="bg-white rounded-lg border border-purple-100 p-3 space-y-2">
                 <!-- El estimado no es plausible frente al catálogo: no se presenta como precio en firme -->
                 <div v-if="item._precioCalc.requiere_revision" class="bg-red-50 border border-red-300 rounded-lg p-2.5 space-y-1">
                   <p class="text-xs font-semibold text-red-800">Estimado poco confiable — requiere revisión de un ebanista</p>
@@ -6107,21 +6113,22 @@ onBeforeUnmount(() => {
                 <!-- Solo retapizado o solo ajuste sobre un producto del catálogo
                      (`costo_es_del_cambio`): el costo es solo el del cambio. "Usar
                      fabricación" pondría ese costo como precio de todo el mueble, por eso
-                     no se ofrece. Con precio de catálogo, el sugerido es catálogo + cambio. -->
-                <div class="flex justify-between items-center text-sm">
+                     no se ofrece. Con precio de catálogo, el sugerido es catálogo + cambio.
+                     El costo y el desglose solo llegan a quien ve costos. -->
+                <div v-if="veElCosto(item._precioCalc)" class="flex justify-between items-center text-sm">
                   <span class="text-gray-500">
                     {{ item._precioCalc.costo_es_del_cambio ? 'Costo del cambio' : 'Costo fabricación' }}{{ item._es_restauracion && item._precioCalc.cantidad > 1 ? ' (c/u)' : '' }}
                   </span>
                   <span class="font-semibold text-gray-800">${{ (item._precioCalc.precio_fabricacion ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
-                <div class="flex justify-between items-center text-sm">
+                <div v-if="item._precioCalc.precio_sugerido_venta" class="flex justify-between items-center text-sm">
                   <span class="text-gray-500">
                     {{ item._precioCalc.regla_venta === 'catalogo_mas_costo' ? 'Precio catálogo + cambio' : 'Precio venta sugerido' }}{{ item._es_restauracion && item._precioCalc.cantidad > 1 ? ' (c/u)' : '' }}
                   </span>
                   <span class="font-bold text-green-700">${{ (item._precioCalc.precio_sugerido_venta ?? 0).toLocaleString('es-CO') }}</span>
                 </div>
 
-                <details class="text-xs text-gray-500">
+                <details v-if="veElCosto(item._precioCalc)" class="text-xs text-gray-500">
                   <summary class="cursor-pointer hover:text-gray-700 select-none">Ver desglose</summary>
                   <div class="mt-2 space-y-2">
                     <div v-if="item._precioCalc.desglose_materiales?.length">
@@ -6154,8 +6161,8 @@ onBeforeUnmount(() => {
                   </template>
                 </div>
 
-                <div :class="['grid gap-2 pt-1', item._precioCalc.costo_es_del_cambio ? 'grid-cols-1' : 'grid-cols-2']">
-                  <button v-if="!item._precioCalc.costo_es_del_cambio" type="button" @click="aplicarPrecio(item, item._precioCalc.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
+                <div v-if="item._precioCalc.precio_sugerido_venta" :class="['grid gap-2 pt-1', ofreceElCosto(item._precioCalc) ? 'grid-cols-2' : 'grid-cols-1']">
+                  <button v-if="ofreceElCosto(item._precioCalc)" type="button" @click="aplicarPrecio(item, item._precioCalc.precio_fabricacion)" class="btn-secondary text-xs py-1.5">
                     {{ item._es_restauracion ? 'Usar costo' : 'Usar fabricación' }}
                   </button>
                   <button type="button" @click="aplicarPrecio(item, item._precioCalc.precio_sugerido_venta)" class="btn-primary text-xs py-1.5">

@@ -37,6 +37,7 @@ import InputPesos from '@/components/common/InputPesos.vue'
 import DesgloseComision from '@/components/comisiones/DesgloseComision.vue'
 import TotalesTienda from '@/components/comisiones/TotalesTienda.vue'
 import CuentaDeLaTienda from '@/components/comisiones/CuentaDeLaTienda.vue'
+import PorEntrarDelEquipo from '@/components/comisiones/PorEntrarDelEquipo.vue'
 import ComprobantePago from '@/components/comisiones/ComprobantePago.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { formatPct } from '@/utils/descuentos'
@@ -602,6 +603,14 @@ function porQueSale(p, b) {
  * tienda no llegó a la meta (2026-11-04).
  */
 function textoPendientes(p, b) {
+  const deEquipo = (b.ordenes_equipo ?? []).length
+  return [
+    ...textoPendientesPropias(p, b),
+    ...(deEquipo ? [`${deEquipo} del equipo ${deEquipo === 1 ? 'todavía no cuenta' : 'todavía no cuentan'}`] : []),
+  ]
+}
+
+function textoPendientesPropias(p, b) {
   const lista = b.ordenes_pendientes ?? []
   const r = reglasListasDe(b.mes, b.tienda_id, p.vendedor_id)
   const plural = (n, uno, varios) => `${n} ${n !== 1 ? varios : uno}`
@@ -2546,7 +2555,10 @@ onMounted(() => {
                 <span class="min-w-0">
                   <span class="block text-xs font-semibold text-gray-800">Órdenes</span>
                   <span class="block text-[11px] text-gray-400">
-                    {{ gruposResumen(r).map(g => `${g.items.length} ${g.items.length === 1 ? g.uno : g.varios}`).join(' · ') || 'Sin órdenes' }}
+                    {{ [
+                      ...gruposResumen(r).map(g => `${g.items.length} ${g.items.length === 1 ? g.uno : g.varios}`),
+                      ...((r.ordenes_equipo ?? []).length ? [`${r.ordenes_equipo.length} del equipo por entrar`] : []),
+                    ].join(' · ') || 'Sin órdenes' }}
                   </span>
                 </span>
                 <span class="w-7 h-7 flex items-center justify-center rounded-full bg-gray-100 text-gray-600 shrink-0">
@@ -2615,7 +2627,8 @@ onMounted(() => {
                       </p>
                     </div>
                     <div class="text-right shrink-0">
-                      <p :class="['font-semibold', o.estado === 'pendiente' ? 'text-gray-400' : 'text-green-700']">{{ cop(o.monto_comision) }}</p>
+                      <p v-if="Number(o.le_suma) > 0" class="font-semibold text-gray-500">+{{ cop(o.le_suma) }}</p>
+                      <p v-else :class="['font-semibold', o.estado === 'pendiente' ? 'text-gray-400' : 'text-green-700']">{{ cop(o.monto_comision) }}</p>
                       <p v-if="Number(o.valor_orden) > 0" class="text-[11px] text-gray-400">de {{ cop(o.valor_orden) }}</p>
                     </div>
                   </div>
@@ -2627,6 +2640,12 @@ onMounted(() => {
                   <span class="text-gray-600">Total del mes</span>
                   <span class="font-bold text-gray-800">{{ cop(r.comision_total) }}</span>
                 </div>
+                <PorEntrarDelEquipo
+                  :ordenes="r.ordenes_equipo ?? []"
+                  :falta="r.falta_por_entrar"
+                  :req-pct="reglasDe(r).req_pagado_pct"
+                  :total="r.comision_total"
+                />
               </div>
 
               <!-- Botón pagar todas las listas -->
@@ -2950,11 +2969,19 @@ onMounted(() => {
                           <span v-else class="font-semibold text-gray-600 truncate">{{ o.referencia ?? 'Orden' }}</span>
                           <span v-if="o.cliente" class="text-gray-500 min-w-0 break-words">{{ o.cliente }}</span>
                         </div>
-                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800">
-                          {{ porQueNoCuenta(p, b, o) }}
-                        </span>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            {{ porQueNoCuenta(p, b, o) }}
+                          </span>
+                          <span v-if="Number(o.le_suma) > 0" class="font-semibold text-gray-500">+{{ cop(o.le_suma) }}</span>
+                        </div>
                       </div>
                     </template>
+                    <PorEntrarDelEquipo
+                      :ordenes="b.ordenes_equipo ?? []"
+                      :falta="b.falta_por_entrar"
+                      :req-pct="reglasListasDe(b.mes, b.tienda_id, p.vendedor_id).req_pagado_pct"
+                    />
                     <p v-if="b.es_independiente && !compartidoDelBloque(p, b)" class="text-[11px] text-gray-600">
                       Además de sus órdenes cobra su parte del bolsón de restauraciones:
                       el total del mes ya lo incluye.

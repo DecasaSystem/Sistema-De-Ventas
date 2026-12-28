@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import SolicitudesCambioPanel from '@/components/ordenes/SolicitudesCambioPanel.vue'
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
+import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
 import PedirCambioDineroModal from '@/components/ordenes/PedirCambioDineroModal.vue'
 import { revisarCambiosDePlata } from '@/api/ordenes'
 import { devolverPlata as devolverPlataApi, destinosSaldoAFavor, aplicarSaldoAFavor } from '@/api/ordenes'
@@ -2284,10 +2285,25 @@ const preciosAjustados   = ref({})     // { [consulta_item_id]: number }
 
 const PRESETS_DESCUENTO = [1, 2, 3, 5]
 
+// Hasta dónde baja solo quien no es supervisor (Gestión → Ajustes). Más que eso el
+// servidor no lo guarda: devuelve lo que hay que pedir y se abre la misma hoja de
+// los demás cambios de dinero.
+const topeRebaja = computed(() => Number(ajustesSistema.value.tope_rebaja_consulta ?? 5))
+const rebajaConPermiso = computed(() => !auth.isSupervisor && (descuentoCotizPct.value ?? 0) > topeRebaja.value)
+
+function pedirRebaja(e) {
+  const r = e.response?.data
+  if (!r?.requiere_aprobacion || !r.pedido) return false
+  solicitudPago.value = { cambios: r.cambios, pedido: r.pedido }
+  return true
+}
+
 function entrarModoAjustePorItem() {
   preciosAjustados.value = {}
   for (const item of consultaActiva.value?.items ?? []) {
-    preciosAjustados.value[item.id] = item.precio_final
+    // El de hoy, no el que respondió fábrica: si ya se rebajó, guardar otro
+    // producto no puede devolver este a su precio de antes.
+    preciosAjustados.value[item.id] = item.orden_item?.precio_unitario ?? item.precio_final
   }
   modoAjustePorItem.value = true
 }
@@ -2303,7 +2319,7 @@ async function aplicarAjustePorItem() {
   try {
     const items = consultaActiva.value.items.map(ci => ({
       consulta_item_id: ci.id,
-      precio_ajustado:  Number(preciosAjustados.value[ci.id] ?? ci.precio_final),
+      precio_ajustado:  Number(preciosAjustados.value[ci.id] ?? ci.orden_item?.precio_unitario ?? ci.precio_final),
     }))
     const { data } = await ajustarPrecioApi(consultaActiva.value.id, { items })
     consultaActiva.value = data.consulta
@@ -2312,7 +2328,7 @@ async function aplicarAjustePorItem() {
     modoAjustePorItem.value = false
     preciosAjustados.value = {}
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'Error al ajustar precios.')
+    if (!pedirRebaja(e)) toast.error(e.response?.data?.message ?? 'Error al ajustar precios.')
   } finally {
     aplicandoAjuste.value = false
   }
@@ -2329,6 +2345,8 @@ function seleccionarDescuento(pct) {
 }
 
 function onCustomDescuento(e) {
+  // Sin guardarlo, al repintar el campo volvía a quedar vacío y "12" se leía 2.
+  descuentoCustom.value = e.target.value
   const v = parseFloat(e.target.value)
   descuentoCotizPct.value = (!isNaN(v) && v > 0) ? v : null
 }
@@ -2346,7 +2364,7 @@ async function aplicarAjuste() {
     descuentoCotizPct.value = null
     descuentoCustom.value   = ''
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'Error al aplicar el ajuste.')
+    if (!pedirRebaja(e)) toast.error(e.response?.data?.message ?? 'Error al aplicar el ajuste.')
   } finally {
     aplicandoAjuste.value = false
   }
@@ -3084,6 +3102,12 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                   </button>
                 </div>
 
+                <p v-if="!auth.isSupervisor" class="text-xs text-gray-500">
+                  {{ topeRebaja > 0
+                    ? `Puedes bajar hasta el ${String(topeRebaja).replace('.', ',')} % de lo que respondió fábrica. Más que eso lo aprueba un supervisor.`
+                    : 'Bajar el precio que respondió fábrica lo aprueba un supervisor.' }}
+                </p>
+
                 <!-- MODO % descuento global -->
                 <template v-if="!modoAjustePorItem">
                   <!-- Botones de descuento rápido -->
@@ -3131,7 +3155,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                     :disabled="aplicandoAjuste || descuentoCotizPct === null || descuentoCotizPct <= 0"
                     class="w-full bg-amber-600 text-white rounded-lg py-2 text-xs font-bold hover:bg-amber-700 disabled:opacity-40 transition-colors"
                   >
-                    {{ aplicandoAjuste ? 'Aplicando...' : descuentoCotizPct ? `Aplicar descuento del ${descuentoCotizPct}%` : 'Selecciona un descuento' }}
+                    {{ aplicandoAjuste ? 'Aplicando...' : descuentoCotizPct ? (rebajaConPermiso ? `Pedir aprobación para bajar ${descuentoCotizPct}%` : `Aplicar descuento del ${descuentoCotizPct}%`) : 'Selecciona un descuento' }}
                   </button>
                 </template>
 
@@ -4343,7 +4367,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                   :class="['rounded-lg border px-3 py-2.5 space-y-1.5',
                     cambio.tipo === 'aprobacion_dinero' ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200']">
                   <p :class="['text-xs font-bold', cambio.tipo === 'aprobacion_dinero' ? 'text-green-800' : 'text-red-800']">
-                    {{ cambio.tipo === 'aprobacion_dinero' ? 'Cambio de dinero aprobado' : 'Cambio de dinero rechazado' }}
+                    {{ cambio.label ?? (cambio.tipo === 'aprobacion_dinero' ? 'Cambio de dinero aprobado' : 'Cambio de dinero rechazado') }}
                     por {{ cambio.revisado_por }}
                   </p>
                   <p class="text-[11px] text-gray-600">
@@ -4356,6 +4380,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                       <span class="text-red-500 line-through ml-1">{{ formatCambioVal(c.antes) }}</span>
                       <span class="mx-1 text-gray-400">→</span>
                       <span :class="cambio.tipo === 'aprobacion_dinero' ? 'text-green-700' : 'text-gray-500'">{{ formatCambioVal(c.despues) }}</span>
+                      <PapelAntesDespues :cambio="c" chica class="my-1" />
                     </li>
                   </ul>
                   <p class="text-[11px] text-gray-700"><span class="font-semibold">Motivo:</span> {{ cambio.motivo }}</p>
@@ -4398,6 +4423,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
                 </template>
 
                 <span v-else class="text-gray-400 ml-1">— sin cambios visibles</span>
+                <PapelAntesDespues :cambio="cambio" chica class="mt-1" />
                 </template>
               </li>
             </ul>
@@ -4764,6 +4790,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :saldo-pendiente="Number(orden.saldo_pendiente)"
       :tienda-orden-id="orden.tienda_id"
       :tienda-orden-nombre="orden.tienda?.nombre ?? ''"
+      :cajas="orden.cajas_para_cobrar ?? null"
       @close="showPagoModal = false"
       @pago-registrado="onPagoRegistrado"
     />

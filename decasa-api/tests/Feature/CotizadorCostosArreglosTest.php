@@ -164,10 +164,10 @@ class CotizadorCostosArreglosTest extends TestCase
         $this->responderConDesglose($consultaId, $ciId, $ebanista, 500000, 100);
 
         $this->actingAs($vendedora)->patchJson("/api/consultas-costo/{$consultaId}/ajustar-precio", [
-            'items' => [['consulta_item_id' => $ciId, 'precio_ajustado' => 800000]],
-        ])->assertOk();
+            'items' => [['consulta_item_id' => $ciId, 'precio_ajustado' => 950000]],
+        ])->assertOk();   // 5 %: dentro del tope, lo baja sola
 
-        $this->assertEquals(1700000, (float) DB::table('ordenes')->where('id', $ordenId)->value('valor_total'));
+        $this->assertEquals(1850000, (float) DB::table('ordenes')->where('id', $ordenId)->value('valor_total'));
     }
 
     // ── 2. El aprendizaje enlaza bien y no aprende precios de venta ─────────

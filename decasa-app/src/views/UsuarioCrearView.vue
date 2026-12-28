@@ -5,10 +5,12 @@ import { useRouter } from 'vue-router'
 import { createUsuario } from '@/api/usuarios'
 import { getTiendas } from '@/api/ordenes'
 import { getRoles } from '@/api/roles'
+import { useToast } from '@/composables/useToast'
 import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
 import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosParaGuardar } from '@/utils/modulosDeVenta'
 
 const router = useRouter()
+const toast  = useToast()
 
 const tiendas  = ref([])
 const roles    = ref([])
@@ -26,6 +28,8 @@ const form = ref({
   apto_compartir_ventas: false,
   apto_produccion: false,
   email: '',
+  // Le llega un correo y entra con su Google o pone su contraseña; o se la pone quien lo crea.
+  invitar: true,
   password: '',
   password_confirmation: '',
   rol_id: '',
@@ -103,9 +107,9 @@ function validar() {
   if (!form.value.no_usa_programa) {
     if (!form.value.email.trim()) errores.value.email = 'El email es obligatorio'
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email)) errores.value.email = 'Email inválido'
-    if (!form.value.password) errores.value.password = 'La contraseña es obligatoria'
-    else if (form.value.password.length < 8) errores.value.password = 'Mínimo 8 caracteres'
-    if (form.value.password !== form.value.password_confirmation) errores.value.password_confirmation = 'Las contraseñas no coinciden'
+    if (!form.value.invitar && !form.value.password) errores.value.password = 'La contraseña es obligatoria'
+    else if (!form.value.invitar && form.value.password.length < 8) errores.value.password = 'Mínimo 8 caracteres'
+    if (!form.value.invitar && form.value.password !== form.value.password_confirmation) errores.value.password_confirmation = 'Las contraseñas no coinciden'
     if (requiereTienda.value && !form.value.tienda_default_id) errores.value.tienda_default_id = 'Selecciona una tienda'
   }
   return Object.keys(errores.value).length === 0
@@ -117,14 +121,15 @@ async function submit() {
 
   submitting.value = true
   try {
-    await createUsuario({
+    const { data } = await createUsuario({
       nombre: form.value.nombre.trim(),
       cedula: form.value.cedula.trim() || null,
       no_usa_programa: form.value.no_usa_programa,
       // Quien no usa el programa va sin credenciales y no puede comisionar.
       email: form.value.no_usa_programa ? null : form.value.email.trim(),
-      password: form.value.no_usa_programa ? null : form.value.password,
-      password_confirmation: form.value.no_usa_programa ? null : form.value.password_confirmation,
+      invitar: !form.value.no_usa_programa && form.value.invitar,
+      password: form.value.no_usa_programa || form.value.invitar ? null : form.value.password,
+      password_confirmation: form.value.no_usa_programa || form.value.invitar ? null : form.value.password_confirmation,
       apto_comisiones: !form.value.no_usa_programa && form.value.apto_comisiones,
       apto_compartir_ventas: !esDeVentas.value && !!form.value.apto_compartir_ventas,
       apto_produccion: form.value.no_usa_programa || form.value.apto_produccion,
@@ -137,6 +142,8 @@ async function submit() {
       ...modulosParaGuardar(form.value, { arquetipo: arquetipo.value }),
       tienda_default_id: mostrarTienda.value ? (form.value.tienda_default_id || null) : null,
     })
+    if (data?.invitacion_fallo) toast.error(data.invitacion_fallo)
+    else if (data?.invitacion) toast.success(`Invitación enviada a ${data.invitacion.correo}.`)
     router.push({ name: 'usuarios' })
   } catch (e) {
     const data = e.response?.data
@@ -208,14 +215,24 @@ async function submit() {
           v-model="form.email"
           type="email"
           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          placeholder="correo@decasa.com"
+          placeholder="Su correo real, ej. nombre@gmail.com"
           :class="{ 'border-red-400': errores.email }"
         />
         <p v-if="errores.email" class="text-xs text-red-600 mt-1">{{ errMsg(errores.email) }}</p>
       </div>
 
+      <!-- Cómo entra la primera vez -->
+      <div v-show="!form.no_usa_programa" class="space-y-2">
+        <div class="bg-gray-100 rounded-xl p-1 flex">
+          <button v-for="o in [[true, 'Invitar por correo'], [false, 'Ponerle contraseña']]" :key="o[1]" type="button" @click="form.invitar = o[0]"
+            :aria-pressed="form.invitar === o[0]"
+            :class="['flex-1 py-2 rounded-lg text-sm font-semibold', form.invitar === o[0] ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">{{ o[1] }}</button>
+        </div>
+        <p v-if="form.invitar" class="text-xs text-gray-500">Le llega un correo: entra con su cuenta de Google o crea su propia contraseña. Tú no la sabes.</p>
+      </div>
+
       <!-- Contraseña -->
-      <div v-show="!form.no_usa_programa" class="grid grid-cols-2 gap-3">
+      <div v-show="!form.no_usa_programa && !form.invitar" class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Contraseña *</label>
           <div class="relative">

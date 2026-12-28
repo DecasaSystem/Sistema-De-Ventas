@@ -5,11 +5,16 @@ namespace App\Http\Controllers;
 use App\Models\Rol;
 use App\Models\Tienda;
 use App\Models\Usuario;
+use App\Services\InvitarCuenta;
+use App\Services\NotificacionService;
 use App\Support\Esquema;
 use App\Support\ModulosDeVenta;
+use App\Support\QuienCambiaElSueldo;
+use App\Support\ClaveReciente;
 use App\Support\RangoDeUsuarios;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class UsuarioController extends Controller
@@ -25,6 +30,11 @@ class UsuarioController extends Controller
             // Trabajador de fábrica: sin login, sin tienda, sin permisos. Su
             // rol hace de oficio (Lijador, Laquero...) y aparece en Nómina.
             'no_usa_programa'     => (bool) $u->no_usa_programa,
+            // Entra con contraseña y código de una app (App\Services\SegundoPaso).
+            'dos_pasos'           => \App\Services\SegundoPaso::activo($u),
+            // Si el correo es suyo de verdad, y la invitación que tiene pendiente.
+            ...InvitarCuenta::estado($u),
+            'dos_pasos_obligatorio' => ! $u->no_usa_programa && \App\Services\SegundoPaso::obligatorio($u),
             'apto_comisiones'     => (bool) $u->apto_comisiones,
             'apto_compartir_ventas' => (bool) ($u->apto_compartir_ventas ?? false),
             'apto_produccion'     => (bool) $u->apto_produccion,
@@ -118,7 +128,7 @@ class UsuarioController extends Controller
     public function index(Request $request)
     {
         $query = $this->conDesempeno(
-            Usuario::with(['tiendaDefault:id,nombre,ciudad', 'rolAsignado'])
+            Usuario::with(['tiendaDefault:id,nombre,ciudad', 'rolAsignado', ...(InvitarCuenta::disponible() ? ['invitacionViva'] : [])])
         );
 
         if ($rol = $request->query('rol')) {
@@ -156,7 +166,9 @@ class UsuarioController extends Controller
             // inventarle un correo falso a cada persona de fábrica.
             'no_usa_programa'   => 'boolean',
             'email'             => 'required_if:no_usa_programa,false,0|nullable|email|unique:usuarios,email',
-            'password'          => 'required_if:no_usa_programa,false,0|nullable|string|min:8|confirmed',
+            // Invitado por correo, la contraseña la pone la persona (InvitarCuenta).
+            'invitar'           => 'boolean',
+            'password'          => [Rule::requiredIf(fn () => ! $request->boolean('no_usa_programa') && ! $request->boolean('invitar')), 'nullable', 'string', 'min:8', 'confirmed'],
             'cedula'            => 'nullable|string|max:20|unique:usuarios,cedula',
             'apto_comisiones'   => 'boolean',
             'apto_compartir_ventas' => 'boolean',
@@ -227,7 +239,9 @@ class UsuarioController extends Controller
         if (! RangoDeUsuarios::puedeDarRol($request->user(), $rolNuevo)) {
             return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
         }
-
+        if ($porQue = QuienCambiaElSueldo::porQueNo($request->user(), null, $data)) {
+            return response()->json(['message' => $porQue], 403);
+        }
 
         // Va por su cuenta quien vende: un vendedor, o un supervisor que además
         // vende (Henry lleva el taller y vende por su cuenta). Un conductor o
@@ -235,6 +249,11 @@ class UsuarioController extends Controller
         $independiente = Usuario::puedeSerIndependiente($arquetipo) && $request->boolean('independiente');
 
         $noUsaPrograma = $request->boolean('no_usa_programa');
+        // Crear a alguien que entra es darle permisos: con una sesión ajena
+        // abierta bastaba crearse una cuenta para no necesitar esa sesión.
+        if (! $noUsaPrograma) ClaveReciente::exigir($request);
+        $invitar = ! $noUsaPrograma && $request->boolean('invitar') && InvitarCuenta::disponible();
+        abort_if(! $noUsaPrograma && ! $invitar && empty($data['password']), 422, 'La contraseña es obligatoria.');
 
         $usuario = Usuario::create([
             'nombre'              => $data['nombre'],
@@ -242,7 +261,8 @@ class UsuarioController extends Controller
             // El de fábrica queda sin credenciales: el login busca por correo,
             // así que sin correo no hay forma de que entre ni por accidente.
             'email'               => $noUsaPrograma ? null : $data['email'],
-            'password'            => $noUsaPrograma ? null : Hash::make($data['password']),
+            // Invitado: una que nadie conoce, hasta que acepte.
+            'password'            => $noUsaPrograma ? null : Hash::make($invitar ? Str::random(40) : $data['password']),
             'no_usa_programa'     => $noUsaPrograma,
             // Quien no usa el programa no hace ventas: no puede ser apto.
             'apto_comisiones'     => ! $noUsaPrograma && $request->boolean('apto_comisiones'),
@@ -274,7 +294,9 @@ class UsuarioController extends Controller
         RangoDeUsuarios::anotar($request->user(), $usuario,
             $this->diferencias(array_map(fn () => null, $this->permisosDe($usuario)), array_filter($this->permisosDe($usuario))));
 
-        return response()->json($this->comoJson($usuario->load(['rolAsignado'])), 201);
+        $aviso = $invitar ? $this->mandarInvitacion($request, $usuario) : null;
+
+        return response()->json($this->comoJson($usuario->load(['rolAsignado'])) + ($aviso ? ['invitacion_fallo' => $aviso] : []), 201);
     }
 
     /**
@@ -335,6 +357,7 @@ class UsuarioController extends Controller
             // de este mismo registro.
             'no_usa_programa'   => 'sometimes|boolean',
             'password'          => 'sometimes|nullable|string|min:8|confirmed',
+            'invitar'           => 'sometimes|boolean',
             'apto_comisiones'   => 'nullable|boolean',
             'apto_compartir_ventas' => 'nullable|boolean',
             'apto_produccion'   => 'nullable|boolean',
@@ -398,7 +421,16 @@ class UsuarioController extends Controller
             ->mapWithKeys(fn ($c) => [$c => $c === 'rol_id' ? $request->input($c) : $request->boolean($c)])
             ->all();
         $cambiosDePermiso = RangoDeUsuarios::cambios($usuario, $pedidos);
-        $tocaPermisos = $cambiosDePermiso || ! empty($data['password']);
+        // El correo es con lo que se entra: cambiárselo a alguien por uno propio
+        // es entrar como él con Google. Y "no usa el programa" lo deja por
+        // fuera. Los dos pesan lo mismo que la contraseña (auditoría de
+        // seguridad, 2026-12-24: un supervisor quedaba de super admin así).
+        $correoNuevo = array_key_exists('email', $data)
+            && mb_strtolower(trim((string) $data['email'])) !== mb_strtolower(trim((string) $usuario->email));
+        $claveNueva   = ! empty($data['password']);
+        $cambiaElUso  = $request->has('no_usa_programa')
+            && $request->boolean('no_usa_programa') !== (bool) $usuario->no_usa_programa;
+        $tocaPermisos = $cambiosDePermiso || $claveNueva || $correoNuevo || $cambiaElUso;
         if ($tocaPermisos && ($porQue = RangoDeUsuarios::porQueNoPuede($quien, $usuario))) {
             return response()->json(['message' => $porQue], 403);
         }
@@ -407,6 +439,9 @@ class UsuarioController extends Controller
         }
         if (isset($cambiosDePermiso['rol_id']) && ! RangoDeUsuarios::puedeDarRol($quien, Rol::find($data['rol_id']))) {
             return response()->json(['message' => 'Un rol de tipo supervisor solo lo da el super admin.'], 403);
+        }
+        if ($porQue = QuienCambiaElSueldo::porQueNo($quien, $usuario, $data)) {
+            return response()->json(['message' => $porQue], 403);
         }
         // La marca de super admin: la pone o la quita solo un super admin, y
         // nunca se queda la empresa sin ninguno.
@@ -420,6 +455,15 @@ class UsuarioController extends Controller
             }
             $data['es_super_admin'] = $request->boolean('es_super_admin');
         }
+        // Rol, permisos, correo o contraseña: otra vez la contraseña de quien lo
+        // cambia. Los demás datos de la ficha no la piden.
+        if ($tocaPermisos) ClaveReciente::exigir($request);
+        // Un super admin que no puede entrar sería una empresa sin quien reparta
+        // los permisos: primero se le quita la marca.
+        if ($cambiaElUso && $request->boolean('no_usa_programa')
+            && ($data['es_super_admin'] ?? RangoDeUsuarios::esSuperAdmin($usuario))) {
+            return response()->json(['message' => 'Es super admin: quítale primero esa marca para dejarlo sin el programa.'], 422);
+        }
 
         if ($request->has('notif_asignar_fecha')) {
             $data['notif_asignar_fecha'] = $request->boolean('notif_asignar_fecha');
@@ -427,6 +471,8 @@ class UsuarioController extends Controller
         if ($request->has('notif_stock')) {
             $data['notif_stock'] = $request->boolean('notif_stock');
         }
+        unset($data['invitar']);
+        $invitar = false;
         // ── Pasar de "no usa el programa" a que sí lo use, y al revés ──────
         if ($request->has('no_usa_programa')) {
             $ahoraNoUsa = $request->boolean('no_usa_programa');
@@ -443,6 +489,11 @@ class UsuarioController extends Controller
                         'errors'  => ['email' => ['Escribe el correo con el que va a entrar.']],
                     ], 422);
                 }
+                // Invitado, la contraseña la pone la persona al aceptar.
+                if ($cambiaElUso && $request->boolean('invitar') && InvitarCuenta::disponible()) {
+                    $data['password'] = Str::random(40);
+                    $invitar = true;
+                }
                 if (empty($data['password']) && ! $usuario->password) {
                     return response()->json([
                         'message' => 'Para que use el programa hay que ponerle una contraseña.',
@@ -455,7 +506,6 @@ class UsuarioController extends Controller
                 // otro— y se le cierran las sesiones abiertas. La contraseña se
                 // deja como está; sin correo no hay por dónde entrar.
                 $data['email'] = null;
-                $usuario->tokens()->delete();
             }
         }
 
@@ -565,7 +615,18 @@ class UsuarioController extends Controller
         $sedeAntes = $usuario->tienda_default_id ? (int) $usuario->tienda_default_id : null;
 
         $permisosAntes = $this->permisosDe($usuario);
+        $yaEntraba     = filled($usuario->email);
         $usuario->update($data);
+        // Correo o contraseña nuevos, o ya no usa el programa: lo que estuviera
+        // abierto con lo de antes se cierra (menos la sesión de quien se lo
+        // cambia a sí mismo).
+        if ($correoNuevo || $claveNueva || ($cambiaElUso && $data['no_usa_programa'])) {
+            $usuario->cortarAccesos($quien->id === $usuario->id ? $quien->currentAccessToken() : null, $correoNuevo);
+            // Si apenas se le está dando cuenta, no hay nada que advertirle.
+            if ($yaEntraba) {
+                $this->avisarCuentaCambiada($quien, $usuario, $correoNuevo, $claveNueva);
+            }
+        }
         RangoDeUsuarios::anotar($quien, $usuario, $this->diferencias($permisosAntes, $this->permisosDe($usuario->fresh())));
         RangoDeUsuarios::olvidar();
 
@@ -588,12 +649,54 @@ class UsuarioController extends Controller
 
         $usuario->load(['tiendaDefault:id,nombre,ciudad', 'rolAsignado']);
 
-        $json = $this->comoJson($usuario);
+        $fallo = $invitar ? $this->mandarInvitacion($request, $usuario) : null;
+        $json  = $this->comoJson($usuario);
+        if ($fallo) $json['invitacion_fallo'] = $fallo;
         if ($traslado) {
             $json['traslado_comisiones'] = $traslado;
         }
 
         return response()->json($json);
+    }
+
+    /**
+     * Le manda la invitación a quien se le acaba de dar cuenta. Si el correo no
+     * sale, la persona ya quedó creada: se dice por qué y se reenvía en su ficha.
+     */
+    private function mandarInvitacion(Request $request, Usuario $a): ?string
+    {
+        try {
+            InvitarCuenta::invitar($a, $a->email, $request->user(), AnexoGarantiaController::baseApp($request));
+
+            return null;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return "{$a->nombre} quedó guardado, pero no salió el correo a {$a->email}. Revísalo y reenvíale la invitación desde su ficha.";
+        }
+    }
+
+    /**
+     * Le avisa a la persona que otro le cambió con qué entra. Si no fue de
+     * acuerdo con ella, que se entere en el celular ese mismo momento.
+     */
+    private function avisarCuentaCambiada(Usuario $quien, Usuario $a, bool $correo, bool $clave): void
+    {
+        if ($quien->id === $a->id || $a->no_usa_programa || ! ($correo || $clave)) return;
+
+        $que = $correo && $clave ? 'el correo y la contraseña' : ($correo ? 'el correo' : 'la contraseña');
+        try {
+            NotificacionService::crear(
+                'cuenta_cambiada',
+                'Cambiaron con qué entras al programa',
+                "{$quien->nombre} te cambió {$que}. Si no lo sabías, avísale al super admin.",
+                [],
+                $a->id,
+                true,
+            );
+        } catch (\Throwable $e) {
+            \Log::warning('[seguridad] No se pudo avisar el cambio de cuenta', ['usuario' => $a->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /** Lo que la ficha le dice a quien mira si no puede cambiar los permisos. */
@@ -650,7 +753,7 @@ class UsuarioController extends Controller
         // Desactivado: se le cierran las sesiones abiertas en todos sus
         // aparatos (antes seguían sirviendo hasta 60 días).
         if (! $usuario->activo) {
-            $usuario->tokens()->delete();
+            \App\Support\SesionesAbiertas::cerrarTodas($usuario);
         }
 
         return response()->json([
@@ -680,8 +783,11 @@ class UsuarioController extends Controller
         ]);
 
         // Si se le cambia la contraseña porque alguien más la sabía, la
-        // sesión de ese otro tiene que caer también: se cierran todas.
-        $usuario->tokens()->delete();
+        // sesión de ese otro tiene que caer también: se cierran todas, y se
+        // retira el permiso de abrirla desde otro perfil.
+        $yo = $request->user();
+        $usuario->cortarAccesos($yo->id === $usuario->id ? $yo->currentAccessToken() : null);
+        $this->avisarCuentaCambiada($yo, $usuario, false, true);
 
         return response()->json(['message' => 'Contraseña actualizada. Se cerraron sus sesiones abiertas.']);
     }

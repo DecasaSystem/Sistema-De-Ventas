@@ -18,6 +18,7 @@ import { registrarPago, getTiendas } from '@/api/ordenes'
 import { comprimirAlTomar, esPdf } from '@/utils/comprimirImagen'
 import { subirFoto } from '@/utils/subirFoto'
 import { miniatura } from '@/utils/video'
+import { nuevaClaveEnvio, tiendasDondeCobra } from '@/utils/claveEnvio'
 import InputPesos from '@/components/common/InputPesos.vue'
 import IconoS from '@/components/common/IconoS.vue'
 import TarjetaPdf from '@/components/common/TarjetaPdf.vue'
@@ -40,13 +41,14 @@ const plata = (v) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
 // debiendo porque nadie miró esta parte.
 const modo  = ref(null)          // null | 'ahora' | 'debe'
 const pagos = ref([])            // { monto, metodo, referencia, fotos: [{file, preview, url}] }
-const tiendas  = ref([])
+const todas    = ref([])
+const tiendas  = computed(() => tiendasDondeCobra(todas.value, props.orden.cajas_para_cobrar))
 const tiendaId = ref(props.orden.tienda_id ?? null)
 const procesando = ref(false)
 let clave = 0
 
 onMounted(async () => {
-  try { tiendas.value = (await getTiendas()).data ?? [] } catch { tiendas.value = [] }
+  try { todas.value = (await getTiendas()).data ?? [] } catch { todas.value = [] }
 })
 
 // Con tarjeta, Addi u otro se pierde el descuento por efectivo y el saldo sube.
@@ -63,7 +65,7 @@ const pagando = computed(() => modo.value === 'ahora' ? pagos.value.reduce((s, p
 const queda   = computed(() => debe.value - pagando.value)
 
 function nuevoPago() {
-  pagos.value.push({ clave: ++clave, monto: '', metodo: 'efectivo', referencia: '', fotos: [] })
+  pagos.value.push({ clave: ++clave, monto: '', metodo: 'efectivo', referencia: '', fotos: [], claveEnvio: nuevaClaveEnvio() })
 }
 function escoger(m) {
   modo.value = m
@@ -140,7 +142,7 @@ function preparar() {
     pagos: pagos.value.map((p, i) => ({
       monto: Math.round((montoDe(p) + (completo && i === ultimo ? queda.value : 0)) * 100) / 100, metodo: p.metodo, referencia: p.referencia || undefined,
       comprobante_fotos: p.fotos.map(f => f.url), tienda_id: tiendaId.value || undefined,
-      notas: 'Diferencia por cambio de producto',
+      notas: 'Diferencia por cambio de producto', clave_envio: p.claveEnvio,
       ...(pierdeDescuento.value ? { aceptar_perdida_descuento: true } : {}),
     })),
   }

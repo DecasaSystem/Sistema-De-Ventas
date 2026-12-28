@@ -30,6 +30,8 @@ class AjustesSistemaController extends Controller
             'declaracion_personalizados'     => 'sometimes|boolean',
             'tela_por_definir'               => 'sometimes|boolean',
             'caja_conductor'                 => 'sometimes|boolean',
+            // Hasta qué % baja solo el vendedor el precio de una consulta de costo.
+            'tope_rebaja_consulta'           => 'sometimes|numeric|min:0|max:100',
             // Vacío vale: no avisar con anticipación (el "Entrega hoy" sigue).
             'avisar_entrega_dias_antes'      => 'sometimes|array',
             'avisar_entrega_dias_antes.*'    => 'integer|in:' . implode(',', AjustesSistema::DIAS_AVISO_POSIBLES),
@@ -62,6 +64,9 @@ class AjustesSistemaController extends Controller
 
         if (array_key_exists('avisar_entrega_dias_antes', $data)) {
             AjustesSistema::definirDiasAvisoEntrega($data['avisar_entrega_dias_antes'] ?? []);
+        }
+        if (array_key_exists('tope_rebaja_consulta', $data)) {
+            AjustesSistema::definirTopeRebajaConsulta((float) $data['tope_rebaja_consulta']);
         }
         if (array_key_exists('plantillas_taller', $data)) {
             \App\Support\PlantillasTaller::definir($data['plantillas_taller'] ?? []);

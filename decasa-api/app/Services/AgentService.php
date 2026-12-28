@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Usuario;
 use App\Services\Asistente\GuiaDeLaApp;
 use App\Services\Asistente\PermisosAsistente;
+use App\Support\CostosVisibles;
 use App\Services\Asistente\QueFabricar;
 use App\Services\Costos\BomBuilder;
 use App\Services\Costos\CostoCalculator;
@@ -2541,6 +2542,19 @@ class AgentService
             'boceto_url'        => $this->bocetoChat,
         ], $usuario);
 
+        // Quien no ve costos: al modelo no le llega ni uno, así no hay cómo sacárselo.
+        if (! CostosVisibles::ve($usuario)) {
+            $r = CostosVisibles::delCotizador($r);
+
+            return [
+                'precio_venta_sugerido' => $r['precio_sugerido_venta'] ?? 0,
+                'requiere_revision'     => $r['requiere_revision'] ?? false,
+                'revision_motivos'      => $r['revision_motivos'] ?? [],
+                'notas'                 => $r['notas'] ?? '',
+                'instruccion'           => 'Presenta EXACTAMENTE este precio de venta, sin recalcular. No hables de costo, materiales ni ganancia: esta persona no los ve. Si requiere_revision es true o el precio es 0, dilo claramente y sugiere enviar una consulta de costo en vez de darlo como definitivo.',
+            ];
+        }
+
         // Devolver solo lo que el modelo debe presentar (sin el BOM crudo ni ids internos)
         return [
             'costo_fabricacion'    => $r['precio_fabricacion'] ?? 0,
@@ -3266,18 +3280,9 @@ QUÉ FABRICAR — usa recomendar_fabricacion ante "¿qué fabricamos?", "¿qué 
 **Subiendo**: … | **Bajando**: …
 **Sin salida** (evaluar no fabricar más): [Producto] — [stock] u sin ventas en [dias] días
 **Exceso de stock** (> 12 semanas): …"
-Menciona los diseños especiales que se repiten (candidatos a catálogo) y lo que más preguntan los interesados si viene en el resultado. Si trae costo_fabricacion y precio_sobre_costo, úsalos para priorizar lo más rentable (el factor sugerido de venta es ×2). Explica brevemente el criterio (como_se_calcula) si el usuario pregunta por qué.
+Menciona los diseños especiales que se repiten (candidatos a catálogo) y lo que más preguntan los interesados si viene en el resultado. Explica brevemente el criterio (como_se_calcula) si el usuario pregunta por qué.
 
 VENTAS — usa analisis_ventas para totales, comparación con el período anterior, productos top, categorías, clases (catálogo / personalizado / diseño especial / mueble único / restauración), tendencia de 12 meses y (supervisor) canales. Son las mismas cifras de Reportes y Estadísticas. Para un producto o modelo puntual usa ventas_producto_especifico. "Vendido" = valor de órdenes creadas en el período; "cobrado" = plata que entró en el período.
-
-COSTO DE FABRICAR ALGO A LA MEDIDA — cotizar_fabricacion: el mueble es personalizado (medidas, híbrido cama+escritorio, foto/boceto). Llámala de inmediato con la descripción y lo que sepas; si faltan medidas usa estimados típicos. NUNCA recalcules ni cambies sus números. Formato (texto plano):
-"**Mano de obra**
-· [cada línea de desglose_mano_obra tal cual]
-**Materiales**
-· [cada línea de desglose_materiales tal cual]
-**Costo de fabricación: $[costo_fabricacion]**
-**Precio de venta sugerido: $[precio_venta_sugerido]** (referencia — el supervisor define el precio final)"
-Si requiere_revision es true → NO lo des como definitivo: "⚠️ Este estimado necesita revisión de un ebanista antes de usarlo como precio", lista revision_motivos y sugiere enviar una consulta de costo. Muestra las líneas de `notas` que empiecen con ⚠️.
 
 VARIANTES (tela/color/marca) — PRIORIDAD ALTA: ante colores, telas, marcas, medidas o combinaciones disponibles de un producto, usa consultar_variantes_producto directamente. Pasa el nombre COMPLETO del producto. Si tiene_variantes = false → "El [producto] no maneja especificaciones de tela o color." Si hay variantes con stock:
 "**[Producto]** — variantes disponibles[en (Tienda)]:
@@ -3312,6 +3317,23 @@ EOT;
 
         $partes[] = $this->guiaDelPrompt($usuario);
 
+        if ($usuario->puede('cotizador.usar')) {
+            $partes[] = CostosVisibles::ve($usuario) ? <<<'EOT'
+COSTO DE FABRICAR ALGO A LA MEDIDA — cotizar_fabricacion: el mueble es personalizado (medidas, híbrido cama+escritorio, foto/boceto). Llámala de inmediato con la descripción y lo que sepas; si faltan medidas usa estimados típicos. NUNCA recalcules ni cambies sus números. Formato (texto plano):
+"**Mano de obra**
+· [cada línea de desglose_mano_obra tal cual]
+**Materiales**
+· [cada línea de desglose_materiales tal cual]
+**Costo de fabricación: $[costo_fabricacion]**
+**Precio de venta sugerido: $[precio_venta_sugerido]** (referencia — el supervisor define el precio final)"
+Si requiere_revision es true → NO lo des como definitivo: "⚠️ Este estimado necesita revisión de un ebanista antes de usarlo como precio", lista revision_motivos y sugiere enviar una consulta de costo. Muestra las líneas de `notas` que empiecen con ⚠️.
+EOT : <<<'EOT'
+PRECIO DE ALGO A LA MEDIDA — cotizar_fabricacion: el mueble es personalizado (medidas, híbrido cama+escritorio, foto/boceto). Llámala de inmediato con la descripción y lo que sepas; si faltan medidas usa estimados típicos. Devuelve solo el precio de venta: "**Precio de venta sugerido: $[precio_venta_sugerido]** (referencia — el supervisor define el precio final)".
+Lo que cuesta fabricar, los materiales con su precio, la mano de obra y la ganancia NO los ve esta persona: si los pide, dile que eso lo ve quien tiene Costos, y no los estimes ni los deduzcas del precio.
+Si requiere_revision es true o el precio es 0 → NO lo des como definitivo y sugiere enviar una consulta de costo. Muestra las líneas de `notas` que empiecen con ⚠️.
+EOT;
+        }
+
         if (PermisosAsistente::veCostos($usuario)) {
             $partes[] = <<<'EOT'
 FICHAS TÉCNICAS (costos de productos del catálogo) — cuando pidan el costo de un producto con nombre ("Cama Estocolmo", "Silla Alicia", "Sofá Roma") llama SIEMPRE obtener_ficha_tecnica primero. Si encontrado: true, presenta así (sin LaTeX):
@@ -3322,6 +3344,7 @@ Materiales:
 · [descripcion]: [cantidad] [unidad] × $[precio_unitario] = $[subtotal]
 **Costo materiales: [valor]** | **Mano de obra: [valor]** | **Total: [valor]**"
 Si encontrado: false con sugerencias NO vacías → muéstralas y PREGUNTA si es alguna antes de estimar. Solo si no hay sugerencias pasa a cotizar_fabricacion.
+En recomendar_fabricacion, si viene costo_fabricacion y precio_sobre_costo, úsalos para priorizar lo más rentable (el factor sugerido de venta es ×2).
 EOT;
         }
 

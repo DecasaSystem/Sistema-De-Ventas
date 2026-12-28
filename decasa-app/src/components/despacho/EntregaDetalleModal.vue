@@ -18,6 +18,7 @@ import { comprimirImagen, esPdf } from '@/utils/comprimirImagen'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
 import { confirmar } from '@/composables/useConfirmar'
 import { miniatura } from '@/utils/video'
+import { nuevaClaveEnvio } from '@/utils/claveEnvio'
 
 // Antes había aquí una copia propia que cargaba la foto ENTERA de la cámara
 // en memoria y, si la foto no abría, se quedaba esperando para siempre: en
@@ -601,11 +602,16 @@ async function onFotoNovedad(e) {
   await agregarFotoNovedad(archivos)
 }
 
+// Una por formulario: si se guardó pero no llegó la respuesta (o falló el paso
+// de "entregado"), volver a tocar no cobra otra vez.
+const claveEnvio = nuevaClaveEnvio()
+
 async function guardarPagoYEntregar() {
   if (!puedeEntregar.value) return
   registrando.value = true
   try {
     const fd = new FormData()
+    fd.append('clave_envio', claveEnvio)
     // Las fotos de cada producto que va hoy, con el producto al que son.
     for (const oi of itemsQueVan.value) {
       fotosDe(oi).forEach((f, i) => f.url

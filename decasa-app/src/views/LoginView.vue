@@ -2,6 +2,8 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { ponerBotonGoogle } from '@/utils/botonGoogle'
+import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
 
 const router = useRouter()
 const auth   = useAuthStore()
@@ -12,6 +14,26 @@ const error       = ref('')
 const loading     = ref(false)
 const mostrarPass = ref(false)
 
+// Llegó aquí porque la sesión ya no servía (la app lo anota antes de traerlo).
+const sesionCerrada = ref(sessionStorage.getItem('sesionCerrada') === '1')
+sessionStorage.removeItem('sesionCerrada')
+sessionStorage.removeItem('saliendo')
+
+// La cuenta pide además el código de la app: { reto, dias }.
+const pideCodigo = ref(null)
+function noEntro(e, siNo) {
+  if (e.response?.data?.segundo_paso) pideCodigo.value = e.response.data
+  else error.value = e.response?.data?.message ?? siNo
+}
+async function conCodigo(datos) {
+  await auth.loginConCodigo(datos)
+  router.push({ name: 'dashboard' })
+}
+function volver() {
+  pideCodigo.value = null
+  password.value = ''
+}
+
 async function submit() {
   error.value   = ''
   loading.value = true
@@ -19,76 +41,34 @@ async function submit() {
     await auth.login(email.value, password.value)
     router.push({ name: 'dashboard' })
   } catch (e) {
-    error.value = e.response?.data?.message ?? 'Credenciales incorrectas'
+    noEntro(e, 'Credenciales incorrectas')
   } finally {
     loading.value = false
   }
 }
 
 // ── Entrar con Google ────────────────────────────────────────────────────────
-//
-// El botón lo dibuja Google, no nosotros: es el que la gente reconoce y el
-// único que se puede usar según sus reglas de marca. Sin la clave configurada
-// no aparece nada, y se entra con la contraseña de siempre.
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
-const botonGoogle      = ref(null)
-const googleListo      = ref(false)
+// Sin la clave configurada, o si Google no carga, no aparece nada y se entra
+// con la contraseña de siempre (utils/botonGoogle.js).
+const botonGoogle = ref(null)
+const googleListo = ref(false)
 
-function cargarScriptGoogle() {
-  return new Promise((resolve, reject) => {
-    if (window.google?.accounts?.id) return resolve()
-    const existente = document.getElementById('gsi-client')
-    if (existente) {
-      existente.addEventListener('load', () => resolve())
-      existente.addEventListener('error', reject)
-      return
-    }
-    const s = document.createElement('script')
-    s.id     = 'gsi-client'
-    s.src    = 'https://accounts.google.com/gsi/client'
-    s.async  = true
-    s.defer  = true
-    s.onload  = () => resolve()
-    s.onerror = reject
-    document.head.appendChild(s)
-  })
-}
-
-async function entrarConGoogle(respuesta) {
+async function entrarConGoogle(credencial) {
   error.value   = ''
   loading.value = true
   try {
-    await auth.loginConGoogle(respuesta.credential)
+    await auth.loginConGoogle(credencial)
     router.push({ name: 'dashboard' })
   } catch (e) {
     // El servidor dice exactamente qué pasó —correo sin cuenta, cuenta
     // inactiva—, y eso es más útil que un "no se pudo" genérico.
-    error.value = e.response?.data?.message ?? 'No se pudo entrar con Google.'
+    noEntro(e, 'No se pudo entrar con Google.')
   } finally {
     loading.value = false
   }
 }
 
-onMounted(async () => {
-  if (!GOOGLE_CLIENT_ID) return
-  try {
-    await cargarScriptGoogle()
-    window.google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
-      callback:  entrarConGoogle,
-    })
-    window.google.accounts.id.renderButton(botonGoogle.value, {
-      theme: 'outline', size: 'large', width: 320,
-      text: 'signin_with', shape: 'pill', locale: 'es',
-    })
-    googleListo.value = true
-  } catch {
-    // Sin internet hacia Google o con el script bloqueado: no se muestra el
-    // botón y la contraseña sigue funcionando. Entrar nunca puede depender
-    // de que un tercero responda.
-    googleListo.value = false
-  }
-})
+onMounted(async () => { googleListo.value = await ponerBotonGoogle(botonGoogle.value, entrarConGoogle) })
 </script>
 
 <template>
@@ -100,7 +80,17 @@ onMounted(async () => {
         <p class="mt-1 text-sm text-gray-500">Software De Gestion Empresarial</p>
       </div>
 
-      <form @submit.prevent="submit" class="bg-white rounded-2xl shadow p-6 space-y-4">
+      <p v-if="sesionCerrada" class="mb-4 rounded-xl bg-white shadow-sm px-4 py-3 text-sm text-gray-600">
+        <span class="font-semibold text-gray-800">Tu sesión se cerró.</span>
+        Pasa cuando llevas varios días sin entrar, si cambió tu contraseña o si se cerró desde otro aparato. Vuelve a entrar.
+      </p>
+
+      <div v-if="pideCodigo" class="bg-white rounded-2xl shadow p-6">
+        <PedirCodigo :key="pideCodigo.reto" :reto="pideCodigo.reto" :dias="pideCodigo.dias" :al-enviar="conCodigo" @volver="volver" />
+      </div>
+
+      <!-- v-show: el botón de Google ya está dibujado adentro. -->
+      <form v-show="!pideCodigo" @submit.prevent="submit" class="bg-white rounded-2xl shadow p-6 space-y-4">
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Correo</label>
           <input
@@ -164,6 +154,11 @@ onMounted(async () => {
           </p>
         </div>
       </form>
+
+      <p class="mt-6 flex justify-center gap-5 text-xs text-gray-500">
+        <RouterLink :to="{ name: 'que-es-sodege' }" class="py-1 hover:text-blue-600">Qué es SODEGE</RouterLink>
+        <RouterLink :to="{ name: 'privacidad' }" class="py-1 hover:text-blue-600">Política de privacidad</RouterLink>
+      </p>
     </div>
   </div>
 </template>

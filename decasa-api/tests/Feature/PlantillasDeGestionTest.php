@@ -68,8 +68,24 @@ class PlantillasDeGestionTest extends TestCase
         $doc = $this->actingAs($jefa)->getJson('/api/plantillas-documento/empresa')->assertOk();
         $this->assertSame('nombre', $doc->json('campos.0.campo'));
         $this->assertSame('negocio', $doc->json('grupo'));
-        // 9: con la declaración de diseños especiales (2026-10-21) y el anexo de restauraciones (2026-11-17).
-        $this->assertCount(9, $this->actingAs($jefa)->getJson('/api/plantillas-documento')->json());
+        // 10: con la declaración de diseños especiales (2026-10-21), el anexo de restauraciones (2026-11-17) y la privacidad (2026-12-28).
+        $this->assertCount(10, $this->actingAs($jefa)->getJson('/api/plantillas-documento')->json());
+    }
+
+    public function test_la_politica_de_privacidad_se_lee_sin_sesion_y_se_cambia_en_gestion(): void
+    {
+        $this->getJson('/api/public/privacidad')->assertOk()->assertJsonPath('desde', null)
+            ->assertJsonPath('responsable', PlantillasDocumento::empresa()['nombre_completo'])
+            ->assertDontSee('{empresa}', false)->assertJsonFragment(['titulo' => 'Entrar con Google']);
+
+        $texto = PlantillasDocumento::vigente('politica_privacidad')['contenido'];
+        $texto['responsable'] = 'Muebles de Prueba S.A.S.';
+        $texto['correo'] = 'datos@prueba.test';
+        $this->actingAs($this->usuario('supervisor'))->putJson('/api/plantillas-documento/politica_privacidad', ['contenido' => $texto])->assertOk();
+
+        $r = $this->getJson('/api/public/privacidad')->assertOk()
+            ->assertJson(['responsable' => 'Muebles de Prueba S.A.S.', 'correo' => 'datos@prueba.test', 'desde' => now('America/Bogota')->format('Y-m-d')]);
+        $this->assertStringContainsString('De quienes trabajan con Muebles de Prueba S.A.S.', $r->json('secciones.0.texto'));
     }
 
     public function test_el_mensaje_para_firmar_tiene_que_llevar_el_enlace(): void

@@ -961,4 +961,35 @@ class DevolucionTest extends TestCase
         ob_start(); $migracion->up(); ob_end_clean();
         $this->assertSame(1, \App\Models\CajaBitacora::count());
     }
+
+    /**
+     * Traen el cliente y la plata: antes le salían todas a cualquier sesión,
+     * también a un conductor sin permisos (auditoría de seguridad, 2026-12-24).
+     */
+    public function test_cada_quien_ve_las_devoluciones_de_sus_ordenes(): void
+    {
+        // Se mira si alguien lleva un paso del taller: eso también deja abrir órdenes.
+        Schema::create('tipos_proceso', function (Blueprint $t) { $t->id(); $t->string('clave')->nullable(); $t->string('linea')->nullable(); });
+        Schema::create('proceso_trabajadores', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('tipo_proceso_id'); $t->unsignedBigInteger('usuario_id'); $t->string('linea')->nullable();
+        });
+        [$orden, $cama] = $this->ordenConTresCosas();
+        $quien = fn (string $rol, array $mas = []) => Usuario::create($mas + [
+            'nombre' => $rol, 'email' => uniqid() . '@d.com', 'password' => 'x', 'rol' => $rol, 'created_at' => now()]);
+
+        $duena = $quien('vendedor');
+        $orden->update(['vendedor_id' => $duena->id]);
+        $this->devolver($orden, $cama);
+        $ve = fn (Usuario $u, string $filtro = '') => count($this->actingAs($u)->getJson('/api/devoluciones' . $filtro)->assertOk()->json());
+
+        $this->assertSame(1, $ve($duena), 'quien la vendió');
+        $this->assertSame(1, $ve($duena, "?orden_id={$orden->id}"), 'en el detalle de su orden');
+        $this->assertSame(1, $ve($this->jefa()));
+        $this->assertSame(1, $ve($quien('conductor', ['acceso_despacho' => true])), 'quien despacha');
+
+        $otra = $quien('vendedor');
+        $this->assertSame(0, $ve($otra));
+        $this->assertSame(0, $ve($otra, "?orden_id={$orden->id}"), 'tampoco pidiéndola por su número');
+        $this->assertSame(0, $ve($quien('conductor')));
+    }
 }

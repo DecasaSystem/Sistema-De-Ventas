@@ -72,6 +72,18 @@ return [
     |
     */
 
+    /*
+     * Días sin uso para que una sesión se cierre sola (2026-12-26). La delicada
+     * es la de supervisores y de quien maneja nómina, finanzas, facturación o
+     * paga bonificaciones. Ver App\Support\SesionesAbiertas.
+     */
+    'dias_sin_uso' => (int) env('SESION_DIAS_SIN_USO', 14),
+    'dias_sin_uso_delicada' => (int) env('SESION_DIAS_SIN_USO_DELICADA', 7),
+
+    // El código de una app además de la contraseña (App\Services\SegundoPaso).
+    // SEGUNDO_PASO=false lo apaga entero: la salida si un día nadie puede entrar.
+    'segundo_paso' => (bool) env('SEGUNDO_PASO', true),
+
     'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
 
     /*

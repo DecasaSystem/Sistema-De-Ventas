@@ -99,6 +99,10 @@ async function crearReceta(item) {
   }
 }
 
+// El desglose y la ganancia los manda el servidor solo a quien ve costos o la
+// respondió (`ve_costos`); quien preguntó recibe el precio.
+const veCostos = computed(() => consulta.value?.ve_costos !== false)
+
 const esReceptor = computed(() =>
   consulta.value && consulta.value.asignado_a_id === authStore.usuario?.id
 )
@@ -684,6 +688,7 @@ watch(() => consulta.value?.estado, (estado) => {
         <!-- Vista de solo lectura cuando ya está calculado -->
         <template v-else-if="item.estado === 'calculado'">
           <div class="border-t border-gray-100 pt-3 space-y-1.5">
+            <template v-if="veCostos">
             <p class="text-xs font-semibold text-gray-500 uppercase">Desglose calculado</p>
             <div class="space-y-1">
               <div
@@ -707,6 +712,7 @@ watch(() => consulta.value?.estado, (estado) => {
               <span class="text-gray-500">Ganancia ({{ item.margen_ganancia_pct }}%)</span>
               <span class="font-medium">{{ formatMoney(Number(item.precio_final) - Number(item.precio_base)) }}</span>
             </div>
+            </template>
             <div class="flex justify-between text-sm font-bold">
               <span>Precio final</span>
               <span class="text-violet-700">{{ formatMoney(Number(item.precio_final)) }}</span>

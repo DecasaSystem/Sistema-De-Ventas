@@ -10,9 +10,13 @@ class ExportarCostos extends Command
     protected $signature   = 'db:exportar-costos {--output=costos_seed.sql}';
     protected $description = 'Exporta las tablas de costos/catálogo a un archivo SQL listo para importar en producción';
 
+    /**
+     * Sin `usuarios` a propósito: este archivo se versiona y llevaba los
+     * correos y las contraseñas (cifradas) de la gente (auditoría de
+     * seguridad, 2026-12-24).
+     */
     private array $tablas = [
         'tiendas',
-        'usuarios',
         'salarios_cargo',
         'tarifas_proceso',
         'materiales',

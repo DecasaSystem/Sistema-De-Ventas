@@ -14,19 +14,28 @@ namespace App\Support;
  */
 class UrlsPermitidas
 {
-    private const DOMINIOS_DE_FOTOS = ['cloudinary.com', 'amazonaws.com'];
-
-    /** Solo https y solo de donde se guardan las fotos (Cloudinary, S3). */
+    /**
+     * Solo https y solo de donde se guardan las fotos: Cloudinary y, si se
+     * configura (AWS_BUCKET), nuestro balde de S3. Antes valía cualquier
+     * amazonaws.com, que es de cualquiera (S12, 2026-12-26).
+     *
+     * De Cloudinary vale cualquier cuenta a propósito: es para PINTAR lo que ya
+     * está guardado, y una foto vieja de otra cuenta desaparecería del PDF. Lo
+     * que se guarda de aquí en adelante lo cuida UrlDeArchivo::esNuestro.
+     */
     public static function esFoto(string $url): bool
     {
+        if (preg_match('/[\x00-\x20\\\\]/', $url) || parse_url($url, PHP_URL_USER) !== null) return false;
         if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') return false;
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        if ($host === '') return false;
 
-        foreach (self::DOMINIOS_DE_FOTOS as $dominio) {
-            if ($host === $dominio || str_ends_with($host, '.' . $dominio)) return true;
+        if ($host === 'res.cloudinary.com') {
+            // "fetch" trae la imagen de otro sitio: eso no es una foto subida.
+            return ! preg_match('#^/[^/]+/[^/]+/fetch/#', (string) parse_url($url, PHP_URL_PATH));
         }
-        return false;
+
+        $balde = strtolower((string) config('filesystems.disks.s3.bucket'));
+        return $balde !== '' && preg_match('#^' . preg_quote($balde, '#') . '\.s3([.-][a-z0-9-]+)?\.amazonaws\.com$#', $host) === 1;
     }
 
     /**

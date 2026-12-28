@@ -76,8 +76,10 @@ export async function registrarPush() {
 export async function cancelarPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
   try {
-    const registro     = await navigator.serviceWorker.ready
-    const suscripcion  = await registro.pushManager.getSubscription()
+    // No `ready`: si el service worker no se pudo registrar, esa promesa no
+    // termina nunca y "Cerrar sesión" se quedaba sin hacer nada (2026-12-26).
+    const registro     = await navigator.serviceWorker.getRegistration()
+    const suscripcion  = await registro?.pushManager.getSubscription()
     if (!suscripcion) return
     await api.delete('/push/subscribe', { data: { endpoint: suscripcion.endpoint } })
     await suscripcion.unsubscribe()

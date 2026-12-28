@@ -44,6 +44,7 @@ async function cargar() {
   try {
     const { data } = await getAjustesSistema()
     ajustes.value = data
+    topeRebaja.value = data.tope_rebaja_consulta ?? 5
   } catch {
     toast.error('No se pudieron cargar los ajustes.')
   } finally {
@@ -81,6 +82,30 @@ async function cambiarDiaAviso(dia) {
   try {
     const { data } = await guardarAjustesSistema({ avisar_entrega_dias_antes: nuevos })
     ajustes.value = data
+    toast.success('Guardado.')
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo guardar.')
+  } finally {
+    guardando.value = ''
+  }
+}
+
+// Hasta qué % baja solo el vendedor el precio de una consulta de costo.
+const topeRebaja = ref('')
+
+async function guardarTope() {
+  const pct = Number(String(topeRebaja.value ?? '').replace(',', '.'))
+  if (String(topeRebaja.value ?? '').trim() === '' || !(pct >= 0 && pct <= 100)) {
+    toast.error('Escribe un porcentaje entre 0 y 100.')
+    return
+  }
+  if (guardando.value) return
+  guardando.value = 'tope_rebaja_consulta'
+  try {
+    const { data } = await guardarAjustesSistema({ tope_rebaja_consulta: pct })
+    ajustes.value = data
+    topeRebaja.value = data.tope_rebaja_consulta
+    useAjustesSistema().value = { ...useAjustesSistema().value, ...data }
     toast.success('Guardado.')
   } catch (e) {
     toast.error(e.response?.data?.message ?? 'No se pudo guardar.')
@@ -236,6 +261,24 @@ onMounted(cargar)
             </span>
           </span>
         </label>
+
+        <!-- Usuario, 2026-12-26: antes el vendedor lo bajaba hasta 99 % sin avisar. -->
+        <form class="pt-3 border-t border-gray-100 space-y-2" @submit.prevent="guardarTope">
+          <label for="tope-rebaja" class="block text-sm text-gray-700">
+            Cuánto puede bajar solo el vendedor en una consulta de costo
+            <span class="block text-xs text-gray-400 mt-0.5">
+              Se cuenta sobre el precio que respondió fábrica. Más que eso lo pide con motivo y soporte, y lo
+              aprueba un supervisor. En 0, toda rebaja necesita aprobación.
+            </span>
+          </label>
+          <div class="flex items-center gap-2">
+            <input id="tope-rebaja" v-model="topeRebaja" v-numero="'decimal'"
+              class="w-20 rounded-lg border border-gray-300 px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <span class="text-sm text-gray-500">%</span>
+            <button type="submit" :disabled="guardando === 'tope_rebaja_consulta'"
+              class="px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">Guardar</button>
+          </div>
+        </form>
       </div>
 
       <!-- Los trabajos que se marcan al agregar una restauración en Nueva

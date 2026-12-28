@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\RutaParaElLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -68,6 +69,6 @@ class ErrorFrontController extends Controller
     /** Sin "?…": ahí pueden ir búsquedas con nombres o teléfonos de clientes. */
     private function sinQuery($ruta): string
     {
-        return $this->texto(strtok((string) (is_scalar($ruta) ? $ruta : ''), '?') ?: '', 200);
+        return $this->texto(RutaParaElLog::limpia(strtok((string) (is_scalar($ruta) ? $ruta : ''), '?') ?: ''), 200);
     }
 }

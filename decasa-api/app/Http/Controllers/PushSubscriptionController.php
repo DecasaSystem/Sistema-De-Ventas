@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PushSubscription;
+use App\Support\SesionesAbiertas;
 use Illuminate\Http\Request;
 
 class PushSubscriptionController extends Controller
@@ -22,9 +23,14 @@ class PushSubscriptionController extends Controller
             return response()->json(['message' => 'Dirección de avisos no válida.'], 422);
         }
 
+        $token  = $request->user()->currentAccessToken();
+        $sesion = $token instanceof \Laravel\Sanctum\PersonalAccessToken ? $token->getKey() : null;
+
         PushSubscription::updateOrCreate(
             ['usuario_id' => $request->user()->id, 'endpoint' => $data['endpoint']],
             ['p256dh' => $data['p256dh'], 'auth_token' => $data['auth_token']]
+                // De qué sesión es: al cerrarla dejan de llegarle avisos.
+                + ($sesion && SesionesAbiertas::hayAvisosPorSesion() ? ['sesion_id' => $sesion] : [])
         );
 
         return response()->json(['ok' => true]);

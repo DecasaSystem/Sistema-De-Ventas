@@ -45,8 +45,6 @@ class PermisosAsistente
         'consultar_promociones',
         // Son públicos: son lo que se le manda al cliente.
         'consultar_catalogos',
-        // El cotizador de Nueva orden está abierto a todos (calcular-precio-item).
-        'cotizar_fabricacion',
         'consultar_ordenes',
         'estado_produccion',
         'reporte_retrasos',
@@ -79,6 +77,11 @@ class PermisosAsistente
 
         $lista = self::BASICAS;
 
+        // El mismo permiso del cotizador de Nueva orden. Qué cifras trae lo decide
+        // CostosVisibles: sin Costos, solo el precio de venta.
+        if ($usuario->puede('cotizador.usar')) {
+            $lista[] = 'cotizar_fabricacion';
+        }
         if ($usuario->veReportes()) {
             $lista = array_merge($lista, self::DE_REPORTES);
         }

@@ -86,6 +86,14 @@ class AjustesSistema
     public const MOTIVOS_FABRICA = ['Precio', 'Tiempo de entrega', 'Compró en otro lado', 'No respondió', 'Lo pensó mejor', 'No había lo que buscaba', 'Otro'];
     public const CAJA_CONDUCTOR_DESDE = 'caja_conductor_desde';
 
+    /**
+     * Hasta qué % baja solo el vendedor el precio que respondió fábrica en una
+     * consulta de costo (usuario, 2026-12-26). Más que eso lo aprueba un
+     * supervisor (App\Services\RebajaDeConsulta). 0 = siempre con aprobación.
+     */
+    public const TOPE_REBAJA_CONSULTA = 'tope_rebaja_consulta';
+    private const TOPE_REBAJA_FABRICA = 5.0;
+
     private const TRABAJOS_FABRICA = [
         'Tapizado', 'Laca', 'Lijado', 'Pintura', 'Reparación de estructura',
         'Cambio de espuma', 'Cambio de resortes', 'Limpieza',
@@ -159,7 +167,25 @@ class AjustesSistema
     private static function clavesJuntas(): array
     {
         return [...array_keys(self::DEFINICION), self::DIAS_AVISO_ENTREGA, self::TRABAJOS_RESTAURACION, self::ORIGENES_CLIENTE, self::MOTIVOS_PERDIDA,
-                SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION, PlantillasTaller::CLAVE];
+                SedesYHorario::CLAVE_HORARIO, self::OPCIONES_FABRICACION, PlantillasTaller::CLAVE, self::TOPE_REBAJA_CONSULTA];
+    }
+
+    public static function topeRebajaConsulta(): float
+    {
+        if (! Esquema::tabla('configuracion')) return self::TOPE_REBAJA_FABRICA;
+        $valor = Configuracion::valor(self::TOPE_REBAJA_CONSULTA, self::clavesJuntas());
+
+        // Algo raro escrito en la tabla no abre la puerta: vale el de fábrica.
+        return is_numeric($valor) && $valor >= 0 && $valor <= 100 ? (float) $valor : self::TOPE_REBAJA_FABRICA;
+    }
+
+    public static function definirTopeRebajaConsulta(float $pct): void
+    {
+        DB::table('configuracion')->updateOrInsert(
+            ['clave' => self::TOPE_REBAJA_CONSULTA],
+            ['valor' => (string) round(max(0, min(100, $pct)), 1)],
+        );
+        Configuracion::olvidar();
     }
 
     /** @return string[] en el orden en que se guardaron */
@@ -295,6 +321,7 @@ class AjustesSistema
             'avisar_entrega_dias_antes'      => self::diasAvisoEntrega(),
             'tela_por_definir'               => self::pideTela(),
             'caja_conductor'                 => self::cajaConductor(),
+            'tope_rebaja_consulta'           => self::topeRebajaConsulta(),
             'trabajos_restauracion'          => self::trabajosRestauracion(),
             'origenes_cliente'               => self::lista(self::ORIGENES_CLIENTE),
             'motivos_perdida'                => self::lista(self::MOTIVOS_PERDIDA),

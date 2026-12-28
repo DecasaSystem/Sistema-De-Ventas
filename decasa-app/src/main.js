@@ -9,10 +9,13 @@ import AppSpinner from '@/components/common/AppSpinner.vue'
 
 import { instalarRegistroErrores } from '@/utils/registroErrores'
 import { instalarClicSinArrastre } from '@/utils/clicSinArrastre'
+import { instalarEnlacesSeguros } from '@/utils/enlaceSeguro'
 import { vNumero } from '@/utils/soloNumeros'
 
 // Seleccionar texto en un modal y soltar el mouse afuera ya no lo cierra.
 instalarClicSinArrastre()
+// Un enlace guardado con javascript: o data: no se abre (utils/enlaceSeguro.js).
+instalarEnlacesSeguros()
 
 const app = createApp(App)
 

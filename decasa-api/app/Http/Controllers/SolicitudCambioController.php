@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ConsultaCosto;
 use App\Models\Orden;
 use App\Models\OrdenEdicion;
 use App\Models\Pago;
@@ -9,6 +10,8 @@ use App\Models\SolicitudCambio;
 use App\Models\Usuario;
 use App\Services\CambiosDePlata;
 use App\Services\NotificacionService;
+use App\Services\PapelesDeLaOrden;
+use App\Services\RebajaDeConsulta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +27,9 @@ use Illuminate\Validation\ValidationException;
  * aprobarla, el cambio se aplica por el mismo camino que una edición normal
  * —PATCH /ordenes/{id} y PATCH /pagos/{id}—, así que mueve inventario,
  * comisiones y avisa a facturación igual que siempre.
+ *
+ * Por aquí va también reemplazar o quitar la firma, el anexo o el comprobante
+ * de una orden que ya salió (PapelesDeLaOrden).
  */
 class SolicitudCambioController extends Controller
 {
@@ -44,6 +50,8 @@ class SolicitudCambioController extends Controller
         return response()->json([
             'requiere_aprobacion' => CambiosDePlata::requiereAprobacion($request->user(), $orden),
             'cambios'             => $this->resumen($orden, $cambiosOrden, $pago, $cambioPago),
+            // Cuáles papeles van en la solicitud: la pantalla no los guarda directo.
+            'papeles'             => array_keys(PapelesDeLaOrden::protegidos($orden, $cambiosOrden)),
         ]);
     }
 
@@ -104,7 +112,7 @@ class SolicitudCambioController extends Controller
         [$cambiosOrden, $cambioPago, $pago] = $this->leerPedido($request, $orden);
         $resumen = $this->resumen($orden, $cambiosOrden, $pago, $cambioPago);
         if (! $resumen) {
-            return response()->json(['message' => 'No hay cambios de dinero que aprobar.'], 422);
+            return response()->json(['message' => 'No hay nada que un supervisor tenga que aprobar.'], 422);
         }
 
         $solicitud = SolicitudCambio::create([
@@ -126,8 +134,8 @@ class SolicitudCambioController extends Controller
         // esperando con el cliente. Va a la campana y al celular.
         NotificacionService::crear(
             'solicitud_cambio',
-            "Aprobar cambio de dinero en {$ref}",
-            "{$usuario->nombre} pide {$cuantos} cambio" . ($cuantos === 1 ? '' : 's') . " de dinero: " . mb_strimwidth(trim($data['motivo']), 0, 120, '…'),
+            'Aprobar ' . self::queCambia($solicitud) . " en {$ref}",
+            "{$usuario->nombre} pide {$cuantos} cambio" . ($cuantos === 1 ? '' : 's') . (self::esSoloPapeles($solicitud) ? ' en los papeles: ' : ' de dinero: ') . mb_strimwidth(trim($data['motivo']), 0, 120, '…'),
             ['orden_id' => $orden->id, 'solicitud_id' => $solicitud->id],
             $solicitud->supervisor_id,
             true,
@@ -224,6 +232,19 @@ class SolicitudCambioController extends Controller
         return ! empty(($s->cambios_orden ?? [])['cancelar']);
     }
 
+    /** Solo toca la firma, el anexo o el comprobante: no se le dice "de dinero". */
+    private static function esSoloPapeles(SolicitudCambio $s): bool
+    {
+        $filas = $s->resumen ?? [];
+
+        return $filas && collect($filas)->every(fn ($f) => ($f['tipo'] ?? null) === 'papel');
+    }
+
+    private static function queCambia(SolicitudCambio $s): string
+    {
+        return self::esSoloPapeles($s) ? 'cambio de papeles' : 'cambio de dinero';
+    }
+
     /** GET /api/solicitudes-cambio/supervisores — a quién se le puede pedir. */
     public function supervisores(): JsonResponse
     {
@@ -273,6 +294,16 @@ class SolicitudCambioController extends Controller
                         ['estado' => 'cancelado'],
                         $supervisor,
                     );
+                } elseif ($ajuste = $solicitud->cambios_orden['precio_consulta'] ?? null) {
+                    // El precio de una consulta de costo va por su propio camino: por
+                    // Editar orden, la orden que espera la respuesta del cliente
+                    // quedaría confirmada sin firma ni anticipo.
+                    $this->aplicar(
+                        fn (Request $r) => app(ConsultaCostoController::class)->ajustarPrecio($r, (int) $ajuste['consulta_id']),
+                        "/api/consultas-costo/{$ajuste['consulta_id']}/ajustar-precio",
+                        ['items' => $ajuste['items']],
+                        $supervisor,
+                    );
                 } elseif ($solicitud->cambios_orden) {
                     $this->aplicar(
                         fn (Request $r) => app(OrdenController::class)->update($r, (int) $solicitud->orden_id),
@@ -314,7 +345,7 @@ class SolicitudCambioController extends Controller
         $cancelacion = self::esCancelacion($solicitud);
         NotificacionService::crear(
             'solicitud_cambio_respuesta',
-            $cancelacion ? 'Cancelación aprobada' : 'Cambio de dinero aprobado',
+            $cancelacion ? 'Cancelación aprobada' : ucfirst(self::queCambia($solicitud)) . ' aprobado',
             $cancelacion
                 ? "{$supervisor->nombre} aprobó cancelar {$solicitud->orden->referencia}. Ya quedó cancelada."
                 : "{$supervisor->nombre} aprobó tu cambio en {$solicitud->orden->referencia}. Ya quedó aplicado.",
@@ -359,7 +390,7 @@ class SolicitudCambioController extends Controller
 
         NotificacionService::crear(
             'solicitud_cambio_respuesta',
-            self::esCancelacion($solicitud) ? 'Cancelación rechazada' : 'Cambio de dinero rechazado',
+            self::esCancelacion($solicitud) ? 'Cancelación rechazada' : ucfirst(self::queCambia($solicitud)) . ' rechazado',
             "{$supervisor->nombre} no aprobó " . (self::esCancelacion($solicitud) ? 'cancelar' : 'tu cambio en') . " {$solicitud->orden->referencia}: " . mb_strimwidth(trim($data['respuesta']), 0, 140, '…'),
             ['orden_id' => $solicitud->orden_id, 'solicitud_id' => $solicitud->id],
             $solicitud->solicitante_id,
@@ -401,7 +432,7 @@ class SolicitudCambioController extends Controller
             'tipo'           => $tipo,
             'label'          => self::esCancelacion($s)
                 ? ($aprobada ? 'Cancelación aprobada' : 'Cancelación rechazada')
-                : ($aprobada ? 'Cambio de dinero aprobado' : 'Cambio de dinero rechazado'),
+                : ucfirst(self::queCambia($s)) . ($aprobada ? ' aprobado' : ' rechazado'),
             'revisado_por'   => $supervisor->nombre,
             'solicitado_por' => $s->solicitante?->nombre ?? 'Vendedor',
             'solicitado_at'  => $s->created_at?->toIso8601String(),
@@ -430,7 +461,9 @@ class SolicitudCambioController extends Controller
         ]);
 
         // Solo lo de plata: lo demás no necesita a nadie.
-        $cambiosOrden = CambiosDePlata::soloPlata((array) $request->input('cambios_orden', []));
+        $cambiosOrden = $request->filled('cambios_orden.precio_consulta')
+            ? $this->leerRebajaDeConsulta($request, $orden)
+            : CambiosDePlata::soloPlata($orden, (array) $request->input('cambios_orden', []));
 
         $pago = null;
         $cambioPago = [];
@@ -466,8 +499,41 @@ class SolicitudCambioController extends Controller
         return [$cambiosOrden, $cambioPago, $pago];
     }
 
+    /**
+     * Bajar más del tope el precio que respondió fábrica. Solo sobre una consulta de
+     * esta orden, y la pide quien la podría ajustar.
+     */
+    private function leerRebajaDeConsulta(Request $request, Orden $orden): array
+    {
+        $data = $request->validate([
+            'cambios_orden.precio_consulta.consulta_id'              => 'required|integer',
+            'cambios_orden.precio_consulta.items'                    => 'required|array|min:1',
+            'cambios_orden.precio_consulta.items.*.consulta_item_id' => 'required|integer',
+            'cambios_orden.precio_consulta.items.*.precio_ajustado'  => 'required|numeric|min:0',
+        ])['cambios_orden']['precio_consulta'];
+
+        $consulta = ConsultaCosto::with('items.ordenItem')->where('orden_id', $orden->id)->findOrFail((int) $data['consulta_id']);
+        $falla = match (true) {
+            (int) $consulta->solicitado_por_id !== (int) $request->user()->id => 'Solo quien preguntó el costo puede pedir que le bajen el precio.',
+            $consulta->estado !== 'respondida' => 'Esta consulta todavía no tiene respuesta.',
+            ! in_array($orden->estado, ['cotizacion', 'pendiente_cotizacion'], true) => 'El cliente ya aceptó este precio: pide el cambio desde Editar orden.',
+            default => null,
+        };
+        if ($falla) throw ValidationException::withMessages(['cambios_orden' => [$falla]]);
+
+        $precios = RebajaDeConsulta::precios($consulta, ['items' => $data['items']]);
+
+        return $precios ? RebajaDeConsulta::pedido($consulta, $precios) : [];
+    }
+
     private function resumen(Orden $orden, array $cambiosOrden, ?Pago $pago, array $cambioPago): array
     {
+        if ($ajuste = $cambiosOrden['precio_consulta'] ?? null) {
+            $consulta = ConsultaCosto::with('items.ordenItem')->findOrFail((int) $ajuste['consulta_id']);
+
+            return RebajaDeConsulta::filas($consulta, collect($ajuste['items'])->pluck('precio_ajustado', 'consulta_item_id')->all());
+        }
+
         return array_merge(
             $pago ? CambiosDePlata::dePago($pago, $cambioPago) : [],
             $cambiosOrden ? CambiosDePlata::deOrden($orden, $cambiosOrden) : [],

@@ -575,15 +575,58 @@ class ComisionIndependientes
     {
         // El mes de cada orden en hora de Colombia, y las reglas de cada
         // almacén y mes dentro del SQL (ReglasComision::sql).
-        $mesSql = "DATE_FORMAT(CONVERT_TZ(ordenes.created_at,'+00:00','" . self::DESFASE_COLOMBIA . "'),'%Y-%m')";
+        $mesSql = self::mesDeLaOrdenSql();
 
-        return DB::table('ordenes')
-            ->whereNotNull('tienda_abonada_id')
+        return self::ordenesAbonadas()
             // Para el pool: una venta cuenta cuando el cliente ya pagó la
             // mitad, igual que las de la propia tienda.
             ->when($soloConLaMitadPagada, fn ($q) => $q->whereRaw(
                 ComisionController::sqlCuentaParaMeta('ordenes', 'ordenes.tienda_abonada_id', $mesSql)
             ))
+            ->selectRaw(
+                // La parte va DENTRO del SUM, fila por fila: con una regla por
+                // almacén y mes es un CASE que mira `created_at`, y afuera del
+                // SUM MySQL (ONLY_FULL_GROUP_BY) lo rechazaría. Da lo mismo:
+                // con la mitad, SUM(x × 0,5) = SUM(x) × 0,5 exacto.
+                "tienda_abonada_id, {$mesSql} as mes, SUM(" . self::parteDelAlmacenSql() . ') as total'
+            )
+            ->groupBy('tienda_abonada_id', 'mes')
+            ->get()
+            ->mapWithKeys(fn ($r) => [$r->tienda_abonada_id . '_' . $r->mes => (float) $r->total])
+            ->all();
+    }
+
+    /**
+     * Las ventas compartidas con una tienda que todavía no le suman a su meta
+     * porque el cliente no ha pagado la mitad, una por una: lo que el equipo
+     * de esa tienda va a ver entrar después. Mismas órdenes y misma cuenta que
+     * abonadoParaMeta().
+     *
+     * @return \Illuminate\Support\Collection filas {id, tienda_abonada_id, parte}
+     */
+    public static function abonadoPorEntrar(string $mes): \Illuminate\Support\Collection
+    {
+        $mesSql = self::mesDeLaOrdenSql();
+
+        return self::ordenesAbonadas()
+            ->whereRaw("{$mesSql} = ?", [$mes])
+            ->whereRaw('NOT (' . ComisionController::sqlCuentaParaMeta('ordenes', 'ordenes.tienda_abonada_id', $mesSql) . ')')
+            ->selectRaw('ordenes.id, ordenes.tienda_abonada_id, ' . self::parteDelAlmacenSql() . ' as parte')
+            ->orderBy('ordenes.id')
+            ->get();
+    }
+
+    /** El mes de una orden en hora de Colombia, para las consultas de abonos. */
+    private static function mesDeLaOrdenSql(): string
+    {
+        return "DATE_FORMAT(CONVERT_TZ(ordenes.created_at,'+00:00','" . self::DESFASE_COLOMBIA . "'),'%Y-%m')";
+    }
+
+    /** Las ventas que le suman a la meta de la tienda con la que se compartieron. */
+    private static function ordenesAbonadas(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('ordenes')
+            ->whereNotNull('tienda_abonada_id')
             ->whereNotIn('estado', array_merge(['cancelado'], Orden::ESTADOS_NO_COMERCIALES))
             ->tap(fn ($q) => Orden::sinLasFueraDelPool($q, 'ordenes'))
             // Fuera las que son íntegramente restauración
@@ -591,32 +634,30 @@ class ComisionIndependientes
                 $q->from('orden_items')->select('orden_id')
                   ->groupBy('orden_id')
                   ->havingRaw('COUNT(*) = SUM(es_restauracion)');
-            })
-            ->selectRaw(
-                "tienda_abonada_id, DATE_FORMAT(CONVERT_TZ(created_at,'+00:00','" . self::DESFASE_COLOMBIA . "'),'%Y-%m') as mes, " .
-                // Sin lo que se llevó el datáfono, igual que las ventas propias
-                // de la tienda: lo que suman las comisiones ya viene neto, y si
-                // esto entrara bruto la meta se movería según quién vendió.
-                // Los medios con franquicia salen de la misma lista que usa el
-                // resto del módulo: escritos aquí a mano, uno nuevo (como pasó
-                // con Addi) movía la comisión pero no la meta.
-                // La lista y el porcentaje son los de la regla de comisiones
-                // (franquicia_metodos, franquicia_pct), y lo que le suma al
-                // almacén, su parte (almacen_fraccion_meta, la mitad hoy).
-                // La parte va DENTRO del SUM, fila por fila: con una regla por
-                // almacén y mes es un CASE que mira `created_at`, y afuera del
-                // SUM MySQL (ONLY_FULL_GROUP_BY) lo rechazaría. Da lo mismo:
-                // con la mitad, SUM(x × 0,5) = SUM(x) × 0,5 exacto.
-                'SUM((' . Orden::sqlValorSinEnvio('ordenes') . ' - ROUND(COALESCE(' .
-                '  (SELECT SUM(p.monto) FROM pagos p' .
-                '   WHERE p.orden_id = ordenes.id AND ' . ReglasComision::sqlEnLista('franquicia_metodos', 'p.metodo', $mesSql) . '), 0) * ' .
-                ReglasComision::sql('franquicia_pct', 'ordenes.tienda_abonada_id', $mesSql) . ')) * ' .
-                ReglasComision::sql('almacen_fraccion_meta', 'ordenes.tienda_abonada_id', $mesSql) . ') as total'
-            )
-            ->groupBy('tienda_abonada_id', 'mes')
-            ->get()
-            ->mapWithKeys(fn ($r) => [$r->tienda_abonada_id . '_' . $r->mes => (float) $r->total])
-            ->all();
+            });
+    }
+
+    /**
+     * Lo que una de esas ventas le suma a la tienda.
+     *
+     * Sin lo que se llevó el datáfono, igual que las ventas propias de la
+     * tienda: lo que suman las comisiones ya viene neto, y si esto entrara
+     * bruto la meta se movería según quién vendió. Los medios con franquicia
+     * salen de la misma lista que usa el resto del módulo: escritos aquí a
+     * mano, uno nuevo (como pasó con Addi) movía la comisión pero no la meta.
+     * La lista y el porcentaje son los de la regla de comisiones
+     * (franquicia_metodos, franquicia_pct), y lo que le suma al almacén, su
+     * parte (almacen_fraccion_meta, la mitad hoy).
+     */
+    private static function parteDelAlmacenSql(): string
+    {
+        $mesSql = self::mesDeLaOrdenSql();
+
+        return '(' . Orden::sqlValorSinEnvio('ordenes') . ' - ROUND(COALESCE(' .
+            '  (SELECT SUM(p.monto) FROM pagos p' .
+            '   WHERE p.orden_id = ordenes.id AND ' . ReglasComision::sqlEnLista('franquicia_metodos', 'p.metodo', $mesSql) . '), 0) * ' .
+            ReglasComision::sql('franquicia_pct', 'ordenes.tienda_abonada_id', $mesSql) . ')) * ' .
+            ReglasComision::sql('almacen_fraccion_meta', 'ordenes.tienda_abonada_id', $mesSql);
     }
 
     /** Órdenes cuyos ítems son todos restauración. */

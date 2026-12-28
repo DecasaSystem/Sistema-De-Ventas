@@ -273,6 +273,12 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
 - **Editar** (`update`): lo que mueve plata lo pide el vendedor como
   `SolicitudCambio` (con motivo y foto) y lo aprueba un supervisor. Avisa al
   taller (`AvisoProduccion`) y a facturación (`AvisoFacturacion`).
+- **Firma, anexo y comprobantes** (`Services/PapelesDeLaOrden`, usuario 2026-12-26): en una orden lista para entregar, en
+  camino o entregada, quien no es supervisor no los reemplaza ni los quita solo: va por la misma `SolicitudCambio` y quien
+  aprueba ve el de antes y el nuevo. Agregar uno que falta es libre. Cualquier cambio, en cualquier estado, guarda en el
+  historial el archivo anterior y el nuevo (`fotos_antes` / `fotos_despues`, `PapelAntesDespues.vue`); los de antes de ese
+  día no los tienen ahí. La foto del anexo que se toma al entregar no pisa la que ya había. Pruebas al final de
+  `SolicitudCambioTest`.
 - **Estados** (`updateEstado`), **cancelar/anular**, **eliminar** (supervisor,
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,
@@ -587,6 +593,17 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     Bancos, Ítems, Impuestos, Almacenes y Centros de costos) en `ALEGRA_TOKEN` de Render (el clásico
     va con `ALEGRA_EMAIL`); en Ajustes escoger numeración, IVA, productos, cajas, bodegas; arrancar en
     "Solo borrador" y pasar a "Mandar a la DIAN" cuando cuadre con lo hecho a mano.
+
+**Un pago a la vez** (auditoría de seguridad, 2026-12-26). Registrar pago, el anticipo, corregir un pago y el cobro de la
+entrega bloquean la orden (`lockForUpdate`) y **dentro** revisan estado, saldo y descuento: antes dos personas cobrando a la
+vez leían el mismo saldo y entre las dos se pasaban del total. El descuento por efectivo se quita solo si el pago sí entra.
+- *El mismo envío no se guarda dos veces:* la pantalla manda una `clave_envio` por formulario (`utils/claveEnvio.js`,
+  `pagos.clave_envio`, única). Si se cayó la señal y se toca otra vez, contesta el pago que ya quedó; con otra cifra, 422.
+  En la entrega va `{clave}:{renglón}` y cubre también cuando falló el paso de "entregado". Sin clave (app vieja) sigue igual.
+- *A qué caja entra* (`Orden::cajasDondeCobra`): la de la tienda de la orden, la compartida o la de donde trabaja hoy; el
+  supervisor, cualquiera. La orden trae `cajas_para_cobrar` y la pantalla solo ofrece esas.
+- Completar un borrador, confirmar y convertir una cotización revisan otra vez con la orden bloqueada
+  (`Orden::bloquearSiSigue`): con dos toques quedaban dos anticipos.
 
 ### 6.5 Inventario y variantes
 `InventarioController`, `VarianteController`, `ProductoVarianteConfigController`,
@@ -1445,6 +1462,14 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   llega a la meta. Reglas `formula_pool`, `tramos_pool`, `bono_meta`; cálculo en
   `ComisionController::poolDe` / `desglosePool`. Las trimestrales no: su deuda se guarda en
   pesos de pool.
+- **Lo del equipo que todavía no cuenta** (2026-12-26, sin migración): cada tarjeta muestra solo
+  las ventas de esa persona, así que `ComisionController::conLoQueFaltaPorEntrar` le agrega a
+  quien reparte pool `ordenes_equipo` (ventas de los compañeros sin la mitad pagada, y las que
+  alguien compartió con la tienda, `ComisionIndependientes::abonadoPorEntrar`), `le_suma` en cada
+  una y en las propias, y `falta_por_entrar` (cuánto sube si entran todas: se calcula junto,
+  porque sin meta una sola puede no alcanzar). Lo pintan Listas y Resumen con
+  `components/comisiones/PorEntrarDelEquipo.vue`. Solo informa: no cambia ningún monto. En una
+  trimestral van sin cifra.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,
@@ -1534,6 +1559,13 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   correcciones del ebanista en `estimados_ia`).
 - **Consultas de costo**: el vendedor pregunta el precio de un personalizado al
   ebanista/supervisor (chat + desglose + margen); la respuesta alimenta el aprendizaje.
+  Quien preguntó recibe el precio; el desglose y la ganancia, solo quien ve costos (§7).
+  **Bajar ese precio** (usuario, 2026-12-26), en `Services/RebajaDeConsulta`: mientras el cliente no acepta, quien preguntó lo
+  baja solo hasta un tope (Gestión → Ajustes → Ventas, `tope_rebaja_consulta`, 5 % de fábrica; 0 = siempre con aprobación).
+  Se cuenta sobre lo que respondió fábrica: varias rebajas no se suman. Más que eso va por `SolicitudCambio`
+  (`cambios_orden.precio_consulta`) y al aprobarla se aplica con `ajustarPrecio`, no con Editar orden, que confirmaría la
+  venta sin firma ni anticipo. Aceptado el precio, quien no es supervisor lo pide desde Editar orden. Antes se podía bajar
+  hasta 99 %, o a $0 con el precio exacto, sin que nadie supiera. Pruebas al final de `SolicitudCambioTest`.
 - **Precisión IA** (pestaña en Costos): error medio, sesgo y % dentro de ±10 %.
 - Benchmark: `php artisan cotizador:benchmark`.
 - **Las 13 mejoras** (usuario, 2026-12-04; migración `2026_12_05_000001_mejoras_del_modulo_de_costos`,
@@ -2322,7 +2354,7 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   comprimir (pasarlo a JPG le pondría fondo negro a un PNG transparente). Al guardar, la versión nueva lo
   pasa a `empresas.logo`, igual que el nombre.
 - Solo vale vacío (sin logo), el que ya tenía (el de Decasa es el archivo `img/logo.avif` del servidor) o
-  una foto https de Cloudinary/S3 (`UrlsPermitidas::esFoto`): el servidor la descarga para los PDF.
+  una foto subida a nuestra cuenta (`UrlDeArchivo::esNuestro`): el servidor la descarga para los PDF.
 - Lo leen todos los PDF (`EmpresaActual::logoParaPdf`, que pide el de Cloudinary en PNG y a 600 px con
   `comoPng`, porque DomPDF no pinta WEBP ni HEIC), el catálogo público (`logo_url`) y la sesión. El logo
   de la barra de la app y de la entrada es el de SODEGE (es del programa) y no cambia.
@@ -2455,6 +2487,136 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   La migración `2026_11_20_000002_modulos_de_venta_en_usuarios` los prendió a todos los que no
   son conductor ni despachador. Un trabajador nuevo arranca con los 7 si es vendedor o
   supervisor (los predeterminados del Vendedor por rol vienen en la fase 3).
+- **La cuenta de otro** (2026-12-26): el correo, la contraseña y "no usa el programa" llevan el mismo rango que
+  los permisos (antes un supervisor le cambiaba el correo al super admin y entraba como él con Google). Los
+  demás datos de un supervisor los sigue editando otro supervisor. Cambiar correo o contraseña pasa por
+  `Usuario::cortarAccesos`: cierra las sesiones (menos la propia, si es ella misma), retira el permiso a los
+  perfiles alternos y, con correo nuevo, suelta la cuenta de Google. A la persona le llega el aviso urgente
+  `cuenta_cambiada`. Un super admin no se marca "no usa el programa" sin quitarle antes la marca.
+  `UsuariosSeeder` no corre en producción ni trae contraseña (`SEED_PASSWORD` o una al azar). Tests en
+  `CuentasSegurasTest`.
+- **Entrar y sesiones abiertas** (auditoría de seguridad, 2026-12-26). Test `EntradaYSesionesTest`.
+  - *Freno por cuenta* (`App\Support\FrenoDeEntrada`): a los 5 fallos seguidos hay que esperar 1 minuto, y cada fallo más
+    alarga la espera (5, 15 y 30). Ni con la contraseña buena se entra mientras tanto. Se olvida al acertar, a las 24 h o
+    si le cambian la contraseña. Al quinto fallo le llega a la persona el aviso urgente `intentos_de_entrada` (uno cada
+    12 h). Lo mismo al escribir la contraseña actual en Configuración. Un correo sin cuenta se comporta igual. Google no
+    tiene este freno.
+  - *Pase del aparato* (`PaseDeAparato`, cabecera `X-Aparato`, `utils/paseAparato.js`): el aparato donde la persona ya
+    entró lleva su propia cuenta de fallos y su propio cupo (10 por minuto); los demás comparten 30 por minuto (`throttle:entrar`).
+    Así nadie la deja por fuera fallando a propósito. No abre nada sin la contraseña.
+  - *Falta de uso* (`SesionesAbiertas`): se cierra a los **14 días** sin uso, o **7** si es supervisor, super admin o tiene
+    Nómina, Finanzas, facturación o "También las paga". Máximo 60 días aunque se use a diario. Se cambian con
+    `SESION_DIAS_SIN_USO` y `SESION_DIAS_SIN_USO_DELICADA`. `sesiones:limpiar` (4:10 a. m.) borra las que ya no sirven.
+  - *Mis sesiones* (Configuración → Seguridad, `MisSesiones.vue`, `SesionesController`): los aparatos propios, cerrar uno o
+    las demás, y quitarle el permiso a una cuenta que abre la sesión sola. Cerrar una sesión también le quita los avisos a
+    ese aparato (`push_subscriptions.sesion_id`).
+  - *Perfiles alternos*: al abrir la app, la principal mantiene al día la sesión de quien autorizó; la de quien no, vencida,
+    sale del aparato y se le pide la contraseña.
+- **Código para entrar** (segundo paso; auditoría S7, 2026-12-26). Reglas en `App\Services\SegundoPaso`, test `SegundoPasoTest`.
+  - *Qué es:* además de la contraseña (o de Google), 6 números de una app como Google Authenticator (`CodigoDeApp`, TOTP
+    estándar, sin librería ni servicio externo; el QR se dibuja en el aparato). **Obligatorio solo para los
+    super admin** (usuario, 2026-12-28; antes también supervisores y quien maneja plata). A los demás se les ofrece en
+    Configuración → Seguridad.
+  - *Aviso de aparato nuevo* (a cambio de no obligar a los demás): si una cuenta de `SesionesAbiertas::esDelicada`
+    (supervisores, Nómina, Finanzas, facturación, "También las paga", super admin) entra donde nunca había entrado, le llega
+    un aviso urgente a la persona y otro a cada super admin (`AvisarAparatoNuevo`, por la cola). Avisa, no frena. Un aparato
+    es conocido si trae un pase de esa persona (`PaseDeAparato::conocido`, cabecera `X-Aparatos`); borrar los datos del
+    navegador o entrar en privado lo vuelve nuevo. Cuenta también la sesión que abre sola otra cuenta; al aceptar una
+    invitación no.
+  - *Plazo:* 7 días desde la primera vez que el servidor ve a la persona cuando ya le toca (`usuarios.dos_pasos_plazo`); la
+    app lo recuerda una vez al día con "Después". Vencido, el middleware `segundo.paso` contesta 403 `falta_segundo_paso` a
+    todo menos activarlo, ver quién es, sus sesiones y salir, y la app muestra solo eso (`PlazoSegundoPaso.vue`).
+  - *Entrar:* si toca, `/auth/login` y `/auth/google` contestan 409 con un `reto` cifrado (10 minutos, se cae al cambiar la
+    contraseña) y sin sesión; `POST /auth/segundo-paso` recibe el código. Cada código sirve una vez, y tiene el freno de 5
+    fallos con su aviso.
+  - *Confiar en este aparato:* 30 días sin pedir el código ahí (la contraseña, siempre). Tabla `aparatos_confiables`, que
+    guarda solo la huella; cabecera `X-Confianza`. Se olvida al cambiar la contraseña o el correo, o con "Pedirlo en todos".
+  - *Perdió el celular:* 8 códigos de respaldo de un solo uso (se ven una vez; entrar con uno avisa). Sin ellos, quien le
+    puede cambiar la contraseña se lo quita en Trabajadores → ficha: se le cierran las sesiones y al entrar lo activa de
+    nuevo, sin plazo. Al único super admin, en el Shell de Render: `php artisan usuarios:quitar-segundo-paso correo`.
+  - *Perfiles alternos:* una cuenta sin código no abre sola la de quien sí lo tiene: queda "por activar" y se entra con código.
+  - Activarlo pide la contraseña (salvo recién entrado, 15 minutos) y cambiar de celular pide un código del de ahora. El
+    secreto va cifrado con `APP_KEY`: **cambiarla obliga a todos a activarlo otra vez** (antes hay que quitárselo a cada uno).
+  - `SEGUNDO_PASO=false` en Render lo apaga entero, por si un día nadie puede entrar.
+- **Contraseña otra vez para lo grave** (S7, 2026-12-26). `App\Support\ClaveReciente`, test `ClaveParaLoGraveTest`. Con un
+  celular ajeno abierto en la mano se mira, pero no se saca plata ni se queda uno con una cuenta.
+  - *Qué la pide:* crear, cambiar o borrar un rol; en la ficha de alguien, el rol, los permisos, el correo, la contraseña o si
+    usa el programa (el nombre, la tienda y lo demás no); crear a alguien que entra; quitarle a otro el código para entrar;
+    y en Nómina, pagar (uno o todos), prestaciones, vacaciones, liquidaciones, adelantos y préstamos nuevos. Deshacer un
+    pago no la pide.
+  - *Cuánto vale:* 15 minutos en esa sesión. Recién entrado no se pide, salvo si la sesión la abrió sola otra cuenta. Se cae
+    al cambiar la contraseña. Los fallos cuentan en el mismo freno de Configuración (5 y a esperar).
+  - *Cómo va:* el servidor contesta 409 `pide_clave` **antes de guardar nada**; `api/index.js` abre `HojaClave.vue` y repite la
+    petición. Ninguna pantalla hace nada. Una ruta nueva grave: `->middleware('clave')`; si depende de qué se cambia,
+    `ClaveReciente::exigir($request)` en el controlador, antes de escribir.
+- **Invitar con el correo real** (usuario, 2026-12-26: había cuentas con correos inventados y contraseñas que puso otro).
+  Reglas en `App\Services\InvitarCuenta`, test `InvitarCuentaTest`.
+  - *Quien ya existe:* Trabajadores → ficha → "Invitar con su correo real". Le llega un enlace a ese correo; al aceptarlo es la
+    **misma persona** (mismo renglón de `usuarios`): solo cambia con qué entra. Hasta que acepte sigue entrando como hoy. Al
+    aceptar mueren el correo y la contraseña viejos y se cierran sus sesiones; a quien invitó le llega un aviso.
+  - *Uno nuevo:* Crear usuario → "Invitar por correo" (viene escogido; "Ponerle contraseña" sigue estando). También al darle
+    cuenta a quien no usaba el programa. Si el correo no sale, la persona queda creada y se reenvía desde su ficha.
+  - *Aceptar:* `/invitacion/:llave` (pública, `InvitacionView`). Con Google basta un toque, y tiene que ser la cuenta invitada
+    (en Gmail no importan los puntos ni lo que va después de "+"). Sin Google crea su contraseña. Quien maneja plata o
+    permisos crea contraseña **aunque entre con Google**, porque se le vuelve a pedir para lo grave. Si tiene el código
+    para entrar, se le pide igual.
+  - *El enlace:* vence en 7 días, sirve una vez y solo hay uno vivo por persona. Se guarda su huella, no el enlace, y nunca
+    sale por la API ni queda en el log (`RutaParaElLog`). Cambiarle el correo o la contraseña por otro lado lo anula.
+  - *Quién invita:* quien le puede cambiar el correo (`RangoDeUsuarios`), con la contraseña otra vez.
+  - *"Sin confirmar"* en la lista y la ficha: `usuarios.correo_confirmado_at` vacío. Se llena al aceptar o al entrar con Google.
+  - Google solo aparece con `GOOGLE_CLIENT_ID` en Render y `VITE_GOOGLE_CLIENT_ID` en Vercel (el mismo valor). El botón es uno
+    solo, `utils/botonGoogle.js`. Quien solo usa Google y quiera una contraseña: se la ponen en su ficha o lo invitan otra vez.
+- **Páginas públicas que pide Google** (2026-12-28): `/sodege` (qué es el programa, `QueEsSodegeView`) y `/privacidad`
+  (`PrivacidadView`, `GET /public/privacidad`), enlazadas desde la entrada. La política es el documento `politica_privacidad` de
+  Gestión → Documentos: se edita ahí, con razón social y correo para datos personales; NIT, dirección y teléfono salen de
+  Datos de la empresa. "Vigente desde" es el día en que se guardó (el texto de fábrica no trae fecha). Si el programa empieza
+  a usar algo más de la cuenta de Google, o un dato personal nuevo, hay que decirlo ahí.
+- **Solo archivos nuestros** (auditoría de seguridad, 2026-12-26). Test `SoloArchivosNuestrosTest`.
+  - Todo lo que llega a la API en un campo de foto o archivo (`*_url`, `*fotos`, `*bocetos`, `soportes`, `imagenes`…, a
+    cualquier profundidad) tiene que ser https y estar subido a **nuestra** cuenta de Cloudinary; si no, 422 diciendo cuál
+    fue. Lo mira `SoloArchivosNuestros` por el **nombre del campo**, no ruta por ruta: un campo nuevo queda cubierto solo.
+    Un enlace de verdad a otro sitio (mapa, chat) va en `SON_ENLACES`. La regla está en `App\Support\UrlDeArchivo`.
+  - Un enlace de otro sitio que **ya estaba guardado** en algún registro se deja volver a mandar (editar una orden vieja).
+  - No pasan por ahí el respaldo de la orden a medio hacer, el chat del asistente ni lo que mandan los agentes con su token.
+  - Lo rechazado queda en el log de Render como `[archivo-ajeno]`. `ARCHIVOS_SOLO_NUESTROS=false` lo suelta sin tocar código
+    (sigue frenando `javascript:` y `data:`).
+  - Para los PDF, el servidor solo descarga de Cloudinary (no por `/fetch/`) y, si hay `AWS_BUCKET`, de ese balde de S3.
+  - En la app, `utils/enlaceSeguro.js` frena en un solo punto el toque en cualquier enlace que no sea http(s), blob, tel,
+    correo o WhatsApp. Para abrir desde código un enlace que viene de datos: `abrirEnlace(url)`, no `window.open`.
+- **Excel sin fórmulas ajenas** (misma auditoría): `ReporteExport` escribe como texto lo que empieza por `=` (el nombre de un
+  cliente puede venir de WhatsApp). Los que arma la app con exceljs ya lo hacían: ahí una fórmula solo sale de `{ formula }`,
+  y nunca se le mete un texto escrito por alguien.
+- **Quién ve lo que cuesta fabricar** (auditoría de seguridad, S11, 2026-12-26), en `App\Support\CostosVisibles`. Lo ven el
+  supervisor, quien tiene Costos y el ebanista (`costos.ver`), y quien respondió la consulta. Los demás reciben solo el
+  precio de venta en los tres sitios por donde se escapaba: `POST /calcular-precio-item`, el cotizador del chat y
+  `/consultas-costo` (lista, detalle y ajustar precio). La respuesta se arma con lo que **sí** se manda; las notas de la IA
+  que traen un precio y los motivos de revisión con cifras tampoco van. El cotizador pide `cotizador.usar` (Nueva orden,
+  Órdenes, Cotizaciones o ver costos). La app pinta el costo solo si llega. Una respuesta nueva con costos pasa por aquí.
+  Pruebas en `CostosSoloQuienLosVeTest`.
+- **Cabeceras del navegador** (auditoría de seguridad, 2026-12-26), en `decasa-app/vercel.json`.
+  - *Política de contenido* (CSP): de dónde puede cargar cosas la app. Scripts, solo los propios, el corto de `index.html` (por
+    su huella) y el de Google para entrar; fotos y videos, de Cloudinary y del servidor; conexiones, a esos y al tiempo
+    real. **Está en modo aviso** (`Content-Security-Policy-Report-Only`): no bloquea nada.
+  - Lo que bloquearía llega al log de Render como `[front] csp` (`registrarPolitica` en `utils/registroErrores.js`): una vez
+    por sitio en cada apertura, sin la dirección completa y sin lo de las extensiones del navegador.
+  - **Un sitio externo nuevo se agrega a esa política**, también en `connect-src`: el service worker vuelve a pedir cada foto y
+    cada letra, y para él todo es una conexión. Nada de scripts sueltos en el HTML (por eso la hoja de imprimir recetas se
+    manda a imprimir desde la app).
+  - `vite build` falla si cambia el script de `index.html` sin actualizar su huella, o si el servidor de los `rewrites` (o
+    `VITE_REVERB_HOST`) no está en la política: al mudar el backend hay que cambiar los dos.
+  - *Permisos* (`Permissions-Policy`): micrófono, ubicación, pagos, USB, bluetooth y compartir pantalla, apagados; cámara, solo
+    la app. *Siempre https* (HSTS): Vercel ya lo ponía; la API en Render no lo mandaba y ahora sí (`SecurityHeaders`).
+  - Test `CabecerasDeSeguridadTest`.
+- **Cada quien en lo suyo** (auditoría de seguridad, 2026-12-26):
+  - *Stock:* meter y sacar (`/inventario/entrada` y `/salida`) pasan por `QuienMueveStock::exigir`, igual que las
+    variantes. Antes un vendedor podía subirle unidades a otra tienda. Test `StockSoloEnSuTiendaTest`.
+  - *Devoluciones:* `GET /devoluciones` las muestra todas a quien trabaja con ellas (`devoluciones.recoger`: supervisor,
+    Despacho, quien maneja Producción); a los demás, las de las órdenes que pueden abrir (`Orden::visiblesPara`).
+  - *Sueldo* (`App\Support\QuienCambiaElSueldo`): el sueldo, la bonificación, la frecuencia, desde cuándo, el auxilio y la
+    seguridad social los cambia solo quien tiene Nómina (también si van en `/usuarios`), y **nadie los suyos**, tampoco
+    desde Nómina ni metiéndose en un grupo. Excepciones para no quedar trabado: no hay otra persona con Nómina, o es el
+    único super admin. Solo frena si algo cambia de verdad. Test `NadieSeCambiaElSueldoTest`.
+  - *Pagos:* ver §6.4, "Un pago a la vez".
 - **Super admin y rangos** (2026-11-19, `App\Support\RangoDeUsuarios`). `usuarios.es_super_admin`
   es una marca encima del rol (el super admin sigue siendo supervisor y vendiendo). El primero
   se pone **solo desde la consola**: `php artisan usuarios:super-admin <correo>`. Con al menos
@@ -2649,9 +2811,13 @@ Estados importantes:
 - **Tiempo real solo desde la app** (2026-12-21): `config/reverb.php` acepta conexiones solo
   desde los hosts de `REVERB_ALLOWED_ORIGINS` o, sin ella, los de `CORS_ALLOWED_ORIGINS` +
   localhost (antes `*`). `REVERB_ALLOWED_ORIGINS=*` vuelve a lo de antes.
+- **Conexión con la base** (2026-12-26, `config/database.php`): con la base en otro equipo va siempre
+  cifrada. Antes no: `SSL_VERIFY_SERVER_CERT => false` a secas no pide TLS. Con `MYSQL_ATTR_SSL_CA` (el
+  certificado de Aiven como Secret File) además comprueba que sea la base. `base:probar-certificado` dice
+  si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes.
 - **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
-  va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). Sin la variable,
-  sale como antes. Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
+  va con AES-256 (se abre con 7-Zip o WinRAR, no con el Explorador de Windows). **Sin la variable no
+  sale** (2026-12-26): llega el correo de "FALLÓ la copia de seguridad". Si el servidor no pudiera cifrar, el respaldo falla y avisa (nunca sale en
   claro creyendo que va cifrado).
 - **Frontend → Vercel** (`decasa-app/vercel.json`): reescribe `/api/*` y
   `/storage/*` al backend; el resto a `index.html` (SPA). Despliega por push a

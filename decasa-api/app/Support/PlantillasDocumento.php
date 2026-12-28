@@ -370,7 +370,7 @@ final class PlantillasDocumento
             if ($c['tipo'] === 'imagen') {
                 $t = trim((string) $v);
                 $actual = trim((string) $c['defecto']);
-                if ($t !== '' && $t !== $actual && ! UrlsPermitidas::esFoto($t)) {
+                if ($t !== '' && $t !== $actual && ! (UrlsPermitidas::esFoto($t) && UrlDeArchivo::esNuestro($t))) {
                     self::error($campo, "\"$nombre\" tiene que ser una imagen subida desde aquí.");
                 }
                 if (mb_strlen($t) > $c['max']) self::error($campo, "\"$nombre\" es muy largo.");

@@ -49,7 +49,7 @@ class OrdenController extends Controller
      * entra a editar igual, pero sólo a lo que no mueve nada: fotos, notas,
      * datos de contacto y las specs y bocetos de lo que se fabricó.
      */
-    private const ESTADOS_SOLO_PAPELES = ['listo_entrega', 'en_camino', 'entregado'];
+    private const ESTADOS_SOLO_PAPELES = \App\Services\PapelesDeLaOrden::ESTADOS;
 
     /**
      * Lo que no se toca cuando la orden ya salió: esto ya se cobró, ya
@@ -1903,6 +1903,8 @@ class OrdenController extends Controller
         // sigue mirando la pantalla.
         $orden->puede_cobrar = $orden->laPuedeCobrar($usuario);
         $orden->puede_editar = $orden->laPuedeEditar($usuario);
+        // Las cajas a las que le puede meter un pago (null = cualquiera).
+        $orden->cajas_para_cobrar = $orden->cajasDondeCobra($usuario);
         // A qué estados se puede pedir pasar a mano desde aquí (la misma tabla
         // que revisa updateEstado). La pantalla tenía su propia copia.
         $orden->estados_a_mano = \App\Support\EstadosOrden::aMano($orden->estado) ?? [];
@@ -2063,6 +2065,9 @@ class OrdenController extends Controller
         }
 
         DB::transaction(function () use ($orden, $data, $usuario) {
+            Orden::bloquearSiSigue($orden->id, fn ($o) => $o->estado === 'pendiente_cotizacion',
+                'La orden ya no está pendiente de cotización: alguien la confirmó hace un momento.');
+
             $orden->update([
                 'firma_url'        => ($data['firma_url'] ?? null) ?: $orden->firma_url,
                 'factura_foto_url' => ($data['factura_fotos'][0] ?? null) ?: ($data['factura_foto_url'] ?? null),
@@ -2309,7 +2314,8 @@ class OrdenController extends Controller
             }
         }
 
-        // Un vendedor no cambia plata solo: lo pide y un supervisor lo aprueba
+        // Un vendedor no cambia plata solo, ni reemplaza la firma, el anexo o el
+        // comprobante de una orden que ya salió: lo pide y un supervisor lo aprueba
         // (ver App\Services\CambiosDePlata y SolicitudCambioController). La
         // pantalla ya separa lo de plata en una solicitud; esto frena a quien
         // lo intente por otro lado, o con la app vieja abierta. Va después de
@@ -2318,7 +2324,9 @@ class OrdenController extends Controller
             $dePlata = \App\Services\CambiosDePlata::deOrden($orden, $data);
             if ($dePlata) {
                 return response()->json([
-                    'message'             => 'Los cambios de dinero los aprueba un supervisor: envíalos como solicitud, con el motivo y un soporte.',
+                    'message'             => collect($dePlata)->every(fn ($f) => ($f['tipo'] ?? null) === 'papel')
+                        ? 'Esta orden ya salió: reemplazar o quitar la firma, el anexo o el comprobante lo aprueba un supervisor. Pídelo con el motivo y un soporte.'
+                        : 'Los cambios de dinero los aprueba un supervisor: envíalos como solicitud, con el motivo y un soporte.',
                     'requiere_aprobacion' => true,
                     'cambios'             => $dePlata,
                 ], 403);
@@ -2429,8 +2437,8 @@ class OrdenController extends Controller
                     }
                 }
             }
-            // Fotos de la orden. Se guarda que cambiaron, no la URL entera: en
-            // el historial una dirección de Cloudinary no le dice nada a nadie.
+            // Fotos de la orden. El texto dice qué pasó y al lado va el archivo de
+            // antes y el nuevo, para poder verlos (PapelesDeLaOrden).
             foreach ([
                 'factura_foto_url' => 'Foto de la factura',
                 'anexo_foto_url'   => 'Foto anexa',
@@ -2444,7 +2452,7 @@ class OrdenController extends Controller
                     'label'   => $label,
                     'antes'   => $orden->$campo ? 'tenía foto' : 'sin foto',
                     'despues' => $nueva ? ($orden->$campo ? 'se reemplazó' : 'se agregó') : 'se quitó',
-                ];
+                ] + \App\Services\PapelesDeLaOrden::fotos($orden->$campo, $nueva);
                 $updateOrden[$campo] = $nueva;
             }
 
@@ -2476,7 +2484,7 @@ class OrdenController extends Controller
                         'label'   => 'Fotos del comprobante',
                         'antes'   => $antes ? "{$antes} foto(s)" : 'sin foto',
                         'despues' => $lista ? count($lista) . ' foto(s)' : 'se quitaron',
-                    ];
+                    ] + \App\Services\PapelesDeLaOrden::fotos($orden->factura_fotos, $lista);
                     $updateOrden['factura_fotos']    = $lista ?: null;
                     $updateOrden['factura_foto_url'] = $lista[0] ?? null;
                 }
@@ -2493,8 +2501,8 @@ class OrdenController extends Controller
                         'campo'   => 'firma_url',
                         'label'   => 'Firma del cliente',
                         'antes'   => $orden->firma_url ? 'firmada' : 'sin firma',
-                        'despues' => 'se volvió a tomar',
-                    ];
+                        'despues' => $orden->firma_url ? 'se volvió a tomar' : 'se tomó',
+                    ] + \App\Services\PapelesDeLaOrden::fotos($orden->firma_url, $data['firma_url']);
                     $updateOrden['firma_url'] = $data['firma_url'];
                 }
             }
@@ -3536,6 +3544,9 @@ class OrdenController extends Controller
         // No se fuerza un mínimo — el vendedor puede poner cualquier monto ≥ 0
 
         DB::transaction(function () use ($orden, $data, $tieneItemsCotizacion, $usuario, $request) {
+            Orden::bloquearSiSigue($orden->id, fn ($o) => $o->estado === 'borrador',
+                'Este borrador ya se completó hace un momento.');
+
             $nuevoEstado = $tieneItemsCotizacion ? 'pendiente_cotizacion' : 'pendiente_anticipo';
 
             // Solo se tocan si vienen en la petición: un borrador que ya se

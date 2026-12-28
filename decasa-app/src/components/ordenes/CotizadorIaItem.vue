@@ -7,7 +7,7 @@
  *
  * `armar()` devuelve lo que se manda, con lo que haya escrito en ese momento.
  */
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import api from '@/api'
 import { useToast } from '@/composables/useToast'
 import InputPesos from '@/components/common/InputPesos.vue'
@@ -25,6 +25,11 @@ const abierto    = ref(false)
 const referencia = ref('')
 const calculando = ref(false)
 const calc       = ref(null)
+
+// El costo y el desglose solo le llegan a quien tiene Costos o es supervisor (lo
+// decide el servidor): a los demás, solo el precio de venta.
+const veCosto     = computed(() => calc.value?.precio_fabricacion != null)
+const ofreceCosto = computed(() => veCosto.value && !calc.value.costo_es_del_cambio)
 
 const plata = (v) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
 
@@ -59,7 +64,7 @@ function usar(precio) {
     <div v-if="abierto" class="mt-2 rounded-xl p-3 space-y-3 border border-gray-200 bg-white">
       <p class="text-xs text-gray-500">
         {{ restauracion
-          ? 'La IA estima el costo de la restauración con el trabajo, la foto y las tarifas configuradas.'
+          ? 'La IA estima el precio de la restauración con el trabajo, la foto y las tarifas configuradas.'
           : 'Usa las especificaciones y medidas que escribiste arriba.' }}
       </p>
       <div v-if="!restauracion">
@@ -79,7 +84,7 @@ function usar(precio) {
       <p v-if="calc?.ok === false" class="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700">
         {{ calc.error || 'No se pudo calcular. Agrega más detalles del trabajo.' }}
       </p>
-      <div v-else-if="calc?.precio_fabricacion" class="space-y-2 text-sm">
+      <div v-else-if="calc && (calc.precio_fabricacion || !veCosto)" class="space-y-2 text-sm">
         <div v-if="calc.requiere_revision" class="bg-red-50 border border-red-300 rounded-lg p-2.5 space-y-1 text-xs text-red-700">
           <p class="font-semibold">Estimado poco confiable: que lo revise un ebanista</p>
           <p v-for="m in (calc.revision_motivos ?? [])" :key="m">{{ m }}</p>
@@ -87,11 +92,11 @@ function usar(precio) {
         <!-- Solo retapizado o solo un ajuste de algo del catálogo
              (`costo_es_del_cambio`): ese costo es el del cambio, no el del
              mueble, y por eso no se ofrece como precio. -->
-        <div class="flex justify-between gap-2">
+        <div v-if="veCosto" class="flex justify-between gap-2">
           <span class="text-gray-500">{{ calc.costo_es_del_cambio ? 'Costo del cambio' : 'Costo fabricación' }}{{ restauracion && calc.cantidad > 1 ? ' (c/u)' : '' }}</span>
           <span class="font-semibold text-gray-800">{{ plata(calc.precio_fabricacion) }}</span>
         </div>
-        <div class="flex justify-between gap-2">
+        <div v-if="calc.precio_sugerido_venta" class="flex justify-between gap-2">
           <span class="text-gray-500">{{ calc.regla_venta === 'catalogo_mas_costo' ? 'Precio catálogo + cambio' : 'Precio venta sugerido' }}{{ restauracion && calc.cantidad > 1 ? ' (c/u)' : '' }}</span>
           <span class="font-bold text-green-700">{{ plata(calc.precio_sugerido_venta) }}</span>
         </div>
@@ -104,8 +109,8 @@ function usar(precio) {
           </div>
         </details>
         <p v-if="calc.notas" class="text-xs text-amber-700 whitespace-pre-line">{{ calc.notas }}</p>
-        <div class="flex gap-2">
-          <button v-if="!calc.costo_es_del_cambio" type="button" @click="usar(calc.precio_fabricacion)"
+        <div v-if="calc.precio_sugerido_venta" class="flex gap-2">
+          <button v-if="ofreceCosto" type="button" @click="usar(calc.precio_fabricacion)"
             class="flex-1 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700">
             {{ restauracion ? 'Usar costo' : 'Usar fabricación' }}
           </button>

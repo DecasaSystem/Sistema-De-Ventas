@@ -181,7 +181,7 @@ class DeclaracionEspecialesTest extends TestCase
         return [[
             'nombre' => 'Biblioteca a la medida', 'nombre_custom' => 'Biblioteca a la medida', 'cantidad' => 1,
             'tipo' => 'Diseño especial', 'ficha' => $ficha ?? $this->ficha(),
-            'bocetos' => ['https://res.cloudinary.com/x/boceto1.jpg', 'http://malo/x.jpg'],
+            'bocetos' => ['https://res.cloudinary.com/x/boceto1.jpg'],
         ]];
     }
 
@@ -294,7 +294,11 @@ class DeclaracionEspecialesTest extends TestCase
             ->assertJsonPath('declaracion.productos.0.nombre', 'Biblioteca a la medida')
             ->assertJsonPath('declaracion.productos.0.grupos.tipo.0.value', 'Biblioteca empotrada')
             ->assertJsonPath('declaracion.contenido.ciudad', 'Armenia, Quindío');
-        // Solo los bocetos subidos (https): el otro no se le muestra.
+        // Uno que no se subió desde la app ni siquiera entra (SoloArchivosNuestros).
+        $malos = $this->especiales();
+        $malos[0]['bocetos'][] = 'http://malo/x.jpg';
+        $this->actingAs($v)->postJson('/api/anexos', ['cliente_id' => 1, 'modo' => 'remoto', 'especiales' => $malos])
+            ->assertStatus(422)->assertJsonValidationErrors('especiales.0.bocetos.1');
         $this->assertSame(['https://res.cloudinary.com/x/boceto1.jpg'], $pub->json('declaracion.productos.0.bocetos'));
 
         // Sin aprobar el producto no se firma.

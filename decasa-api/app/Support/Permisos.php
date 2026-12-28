@@ -81,6 +81,10 @@ final class Permisos
         // ── Compras ──────────────────────────────────────────────────────────
         'compras.aprobar'            => ['Aprobar una orden de compra que pasa del tope', 'Supervisor', null],
         'compras.precio_en_recetas'  => ['Poner el precio de una factura en las recetas de Costos', 'Quien maneja Costos o el ebanista', null],
+
+        // ── Costos ───────────────────────────────────────────────────────────
+        'costos.ver'                 => ['Ver lo que cuesta fabricar (cotizador, consultas de costo)', 'Supervisor, quien tiene Costos o el ebanista', null],
+        'cotizador.usar'             => ['Calcular un precio con el cotizador de IA', 'Quien hace órdenes o cotizaciones, o ve costos', null],
     ];
 
     /** Todas las claves, también las de los módulos ("modulo.acceso_costos"…). */
@@ -196,6 +200,12 @@ final class Permisos
             'compras.aprobar'            => $sup,
             // CompraController::marcarComprado y CicloDeCompras: cambiar un precio mueve las recetas.
             'compras.precio_en_recetas'  => $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
+
+            // CostosVisibles (S11, 2026-12-26). El ebanista ya ve Materiales y las recetas.
+            'costos.ver'                 => $sup || $u->tienePermiso('acceso_costos') || $u->rol === 'ebanista',
+            // PrecioItemController y el chat: Nueva orden, Cotizaciones y Editar orden.
+            'cotizador.usar'             => self::regla($u, 'costos.ver', null) || $u->tienePermiso('acceso_nueva_orden')
+                                             || $u->tienePermiso('acceso_cotizaciones') || $u->tienePermiso('acceso_ordenes'),
 
             'facturacion.usar'           => $u->activo !== false && ($sup || (bool) $u->facturacion),
             // ConciliacionController (usuario, 2026-12-22).

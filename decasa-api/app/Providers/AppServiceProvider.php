@@ -47,7 +47,8 @@ class AppServiceProvider extends ServiceProvider
             // null = esquema de pruebas sin la columna: no se frena.
             if ($u->activo !== null && ! $u->activo) return false;
             if (! empty($u->no_usa_programa)) return false;
-            return true;
+            // Y la que lleva días sin usarse se cierra sola (S7, 2026-12-26).
+            return ! $u instanceof \App\Models\Usuario || \App\Support\SesionesAbiertas::vigente($token, $u);
         });
 
         // Cada acción de la tabla de permisos es un Gate: `$u->can('produccion.manejar')`,
@@ -95,6 +96,24 @@ class AppServiceProvider extends ServiceProvider
          * IP, toda una tienda tras el mismo router compartiría el cupo.
          */
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(300)
-            ->by($request->user()?->id ?: $request->ip()));
+            ->by($request->user()?->id ?: (\App\Support\PaseDeAparato::deLaPeticion($request) ?? $request->ip())));
+
+        /*
+         * Entrar (contraseña y Google). En Render `ip()` es la del
+         * intermediario, la misma para todos: con 10 por minuto, cualquiera
+         * dejaba a la empresa sin poder entrar. El aparato donde ya entró
+         * alguien (PaseDeAparato) tiene su propio cupo y los nuevos comparten
+         * uno más amplio. A quien adivina la clave de UNA persona no lo frena
+         * esto sino FrenoDeEntrada. No se confía en X-Forwarded-For: se
+         * falsifica llamando directo a Render.
+         */
+        RateLimiter::for('entrar', function (Request $request) {
+            $pase = \App\Support\PaseDeAparato::deLaPeticion($request);
+
+            return ($pase ? Limit::perMinute(10)->by('pase:' . $pase) : Limit::perMinute(30)->by('nuevo:' . $request->ip()))
+                ->response(fn ($r, array $cabeceras) => response()->json([
+                    'message' => 'Hay muchos intentos de entrar en este momento. Espera un minuto y vuelve a intentar.',
+                ], 429, $cabeceras));
+        });
     }
 }

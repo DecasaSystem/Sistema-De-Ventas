@@ -4,7 +4,7 @@
 -- =============================================================
 
 -- 1. Crear usuario con contraseña segura (cámbiala antes de ejecutar)
-CREATE USER IF NOT EXISTS 'decasa_app'@'127.0.0.1' IDENTIFIED BY 'D3casa_App#2026!';
+CREATE USER IF NOT EXISTS 'decasa_app'@'127.0.0.1' IDENTIFIED BY '<PON_AQUI_UNA_CLAVE_NUEVA>';
 
 -- 2. Solo permisos de lectura/escritura de datos — sin DDL
 GRANT SELECT, INSERT, UPDATE, DELETE ON decasa_system.* TO 'decasa_app'@'127.0.0.1';
@@ -18,5 +18,5 @@ FLUSH PRIVILEGES;
 -- =============================================================
 -- Después de ejecutar este script, actualiza el .env:
 --   DB_USERNAME=decasa_app
---   DB_PASSWORD=D3casa_App#2026!
+--   DB_PASSWORD=<la misma clave>
 -- =============================================================

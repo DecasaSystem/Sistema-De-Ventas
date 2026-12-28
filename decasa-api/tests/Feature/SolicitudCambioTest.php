@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Orden;
+use App\Models\OrdenEdicion;
 use App\Models\OrdenItem;
 use App\Models\Pago;
 use App\Models\SolicitudCambio;
@@ -54,7 +55,7 @@ class SolicitudCambioTest extends TestCase
             $t->string('serie')->nullable(); $t->unsignedInteger('serie_numero')->nullable();
             $t->unsignedInteger('cotizacion_numero')->nullable();
             $t->string('notas')->nullable(); $t->string('canal')->nullable();
-            $t->string('factura_foto_url')->nullable(); $t->string('anexo_foto_url')->nullable();
+            $t->string('factura_foto_url')->nullable(); $t->json('factura_fotos')->nullable(); $t->string('anexo_foto_url')->nullable();
             $t->string('firma_url')->nullable(); $t->decimal('anticipo_pct', 5, 2)->nullable();
             $t->string('departamento_envio')->nullable(); $t->string('ciudad_envio')->nullable();
             $t->string('direccion_envio')->nullable(); $t->date('fecha_sugerida_vendedor')->nullable();
@@ -787,5 +788,231 @@ class SolicitudCambioTest extends TestCase
         $orden->update(['estado' => 'entregado']);
         $this->pedirCancelar($orden)->assertStatus(422);
         $this->assertSame(0, SolicitudCambio::count());
+    }
+
+    // ── Bajar el precio que respondió fábrica (2026-12-26) ───────────────────
+
+    /** Un sofá a medida: fábrica respondió $1.000.000 y el cliente todavía no acepta. */
+    private function conPrecioDeFabrica(string $estado = 'pendiente_cotizacion'): array
+    {
+        [$orden] = $this->orden($estado);
+        Schema::create('consultas_costo', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('asignado_a_id');
+            $t->unsignedBigInteger('solicitado_por_id'); $t->string('estado'); $t->timestamps();
+        });
+        Schema::create('consulta_costo_items', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('consulta_id'); $t->unsignedBigInteger('orden_item_id');
+            $t->decimal('precio_base', 15, 2)->nullable(); $t->integer('margen_ganancia_pct')->nullable();
+            $t->decimal('precio_final', 15, 2)->nullable(); $t->string('estado')->default('calculado'); $t->timestamps();
+        });
+        Schema::create('configuracion', function (Blueprint $t) { $t->id(); $t->string('clave'); $t->text('valor')->nullable(); });
+
+        $sofa = OrdenItem::create(['orden_id' => $orden->id, 'nombre_custom' => 'Sofá a medida', 'es_personalizado' => true,
+                                   'cantidad' => 1, 'precio_unitario' => 1000000]);
+        $consulta = DB::table('consultas_costo')->insertGetId(['orden_id' => $orden->id, 'asignado_a_id' => $this->jefa->id,
+            'solicitado_por_id' => $this->paola->id, 'estado' => 'respondida']);
+        $ci = DB::table('consulta_costo_items')->insertGetId(['consulta_id' => $consulta, 'orden_item_id' => $sofa->id,
+            'precio_base' => 500000, 'margen_ganancia_pct' => 100, 'precio_final' => 1000000]);
+
+        return [$orden, $sofa, $consulta, $ci];
+    }
+
+    private function bajar(Usuario $u, int $consulta, array $datos)
+    {
+        return $this->actingAs($u)->patchJson("/api/consultas-costo/{$consulta}/ajustar-precio", $datos);
+    }
+
+    public function test_el_vendedor_baja_solo_hasta_el_tope(): void
+    {
+        [, $sofa, $consulta, $ci] = $this->conPrecioDeFabrica();
+
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 5])->assertOk();
+        $this->assertEquals(950000, $sofa->fresh()->precio_unitario);
+
+        // Otro 5 % no se suma: se cuenta sobre lo que respondió fábrica.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 902500]]])
+            ->assertStatus(403)->assertJsonPath('requiere_aprobacion', true);
+        // Ni con el precio exacto en $0, que antes pasaba.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 0]]])->assertStatus(403);
+        $this->assertEquals(950000, $sofa->fresh()->precio_unitario);
+
+        // Volverlo a subir no lo aprueba nadie; el supervisor baja sin tope.
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 1000000]]])->assertOk();
+        $this->bajar($this->jefa, $consulta, ['descuento_pct' => 30])->assertOk();
+        $this->assertEquals(700000, $sofa->fresh()->precio_unitario);
+    }
+
+    public function test_el_tope_se_cambia_en_gestion(): void
+    {
+        [, , $consulta] = $this->conPrecioDeFabrica();
+        $cambiar = fn (Usuario $u, $pct) => $this->actingAs($u)->patchJson('/api/ajustes-sistema', ['tope_rebaja_consulta' => $pct]);
+
+        $cambiar($this->paola, 90)->assertStatus(403);
+        $cambiar($this->jefa, 101)->assertStatus(422);
+        $cambiar($this->jefa, 10)->assertOk()->assertJsonPath('tope_rebaja_consulta', 10);
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 10])->assertOk();
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 11])->assertStatus(403);
+
+        // En 0, toda rebaja se pide (y ya no vuelve a valer la de fábrica).
+        $cambiar($this->jefa, 0)->assertOk()->assertJsonPath('tope_rebaja_consulta', 0);
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 12])->assertStatus(403);
+    }
+
+    public function test_mas_que_el_tope_lo_aprueba_un_supervisor_y_la_orden_sigue_esperando_al_cliente(): void
+    {
+        [$orden, $sofa, $consulta] = $this->conPrecioDeFabrica();
+
+        // Lo que devuelve el freno es lo que manda la hoja de solicitud, tal cual.
+        $freno = $this->bajar($this->paola, $consulta, ['descuento_pct' => 20])->assertStatus(403);
+        $this->assertStringContainsString('20 % menos', $freno->json('cambios.0.label'));
+
+        $id = $this->pedir($orden, $freno->json('pedido'))->assertCreated()
+            ->assertJsonPath('resumen.0.despues', 800000)->json('id');
+        $this->assertEquals(1000000, $sofa->fresh()->precio_unitario, 'sin aprobar no cambia');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+        $this->assertEquals(800000, $sofa->fresh()->precio_unitario);
+        // Aprobar el precio no confirma la venta: falta que el cliente acepte y firme.
+        $this->assertSame('pendiente_cotizacion', $orden->fresh()->estado);
+
+        // Y con lo aprobado puesto, guardar sin moverlo no vuelve a pedir permiso.
+        $ci = DB::table('consulta_costo_items')->value('id');
+        $this->bajar($this->paola, $consulta, ['items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 800000]]])->assertOk();
+    }
+
+    public function test_confirmada_la_venta_ese_camino_se_cierra(): void
+    {
+        [$orden, $sofa, $consulta] = $this->conPrecioDeFabrica('pendiente_anticipo');
+
+        $this->bajar($this->paola, $consulta, ['descuento_pct' => 2])->assertStatus(422);
+        $this->assertEquals(1000000, $sofa->fresh()->precio_unitario);
+        $this->pedir($orden, ['cambios_orden' => ['precio_consulta' => ['consulta_id' => $consulta,
+            'items' => [['consulta_item_id' => 1, 'precio_ajustado' => 1]]]]])->assertStatus(422);
+        $this->bajar($this->jefa, $consulta, ['descuento_pct' => 2])->assertOk();
+    }
+
+    public function test_no_se_pide_sobre_la_consulta_de_otra_orden(): void
+    {
+        [$orden, , $consulta, $ci] = $this->conPrecioDeFabrica();
+        $otra = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $this->paola->id, 'estado' => 'pendiente_cotizacion', 'valor_total' => 1]);
+        DB::table('consultas_costo')->where('id', $consulta)->update(['orden_id' => $otra->id]);
+
+        $this->pedir($orden, ['cambios_orden' => ['precio_consulta' => ['consulta_id' => $consulta,
+            'items' => [['consulta_item_id' => $ci, 'precio_ajustado' => 1]]]]])->assertStatus(404);
+    }
+
+    // ── Los papeles de una orden que ya salió (S14, 2026-12-26) ──────────────
+
+    private function conPapeles(string $estado = 'entregado'): Orden
+    {
+        [$orden] = $this->orden($estado);
+        DB::table('ordenes')->where('id', $orden->id)->update([
+            'firma_url' => 'https://x.example/firma.png', 'anexo_foto_url' => 'https://x.example/anexo.jpg',
+            'factura_foto_url' => 'https://x.example/f1.jpg',
+            'factura_fotos' => json_encode(['https://x.example/f1.jpg', 'https://x.example/f2.jpg']),
+        ]);
+
+        return $orden->fresh();
+    }
+
+    private function editar(Usuario $u, Orden $orden, array $datos)
+    {
+        return $this->actingAs($u)->patchJson("/api/ordenes/{$orden->id}", $datos);
+    }
+
+    public function test_el_vendedor_no_reemplaza_ni_quita_los_papeles_de_una_orden_que_ya_salio(): void
+    {
+        $orden = $this->conPapeles();
+
+        foreach ([
+            ['firma_url' => 'https://x.example/otra.png'],
+            ['anexo_foto_url' => 'https://x.example/otro.jpg'],
+            ['anexo_foto_url' => null],
+            ['factura_foto_url' => null],
+            // Quitar una de la lista, o cambiar la suelta dejando la lista igual.
+            ['factura_fotos' => ['https://x.example/f1.jpg']],
+            ['factura_fotos' => ['https://x.example/f1.jpg', 'https://x.example/f2.jpg'], 'factura_foto_url' => 'https://x.example/z.jpg'],
+        ] as $datos) {
+            foreach (['listo_entrega', 'en_camino', 'entregado'] as $estado) {
+                DB::table('ordenes')->where('id', $orden->id)->update(['estado' => $estado]);
+                $this->editar($this->paola, $orden, $datos)->assertStatus(403)->assertJsonPath('requiere_aprobacion', true);
+            }
+        }
+        $ahora = $orden->fresh();
+        $this->assertSame('https://x.example/firma.png', $ahora->firma_url);
+        $this->assertSame('https://x.example/anexo.jpg', $ahora->anexo_foto_url);
+        $this->assertCount(2, $ahora->factura_fotos);
+    }
+
+    public function test_agregar_un_papel_que_falta_sigue_libre(): void
+    {
+        $orden = $this->conPapeles();
+        DB::table('ordenes')->where('id', $orden->id)->update(['anexo_foto_url' => null]);
+
+        $this->editar($this->paola, $orden, [
+            'anexo_foto_url' => 'https://x.example/anexo.jpg',
+            'factura_fotos'  => ['https://x.example/f1.jpg', 'https://x.example/f2.jpg', 'https://x.example/f3.jpg'],
+        ])->assertOk();
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+        $this->assertCount(3, $orden->fresh()->factura_fotos);
+    }
+
+    public function test_un_supervisor_aprueba_la_firma_nueva_y_la_de_antes_queda_en_el_historial(): void
+    {
+        $orden  = $this->conPapeles();
+        $pedido = ['cambios_orden' => ['firma_url' => 'https://x.example/nueva.png', 'notas' => 'Algo']];
+
+        $this->actingAs($this->paola)->postJson("/api/ordenes/{$orden->id}/solicitudes-cambio/revisar", $pedido)
+            ->assertOk()->assertJsonPath('papeles', ['firma_url'])
+            ->assertJsonPath('cambios.0.fotos_antes', ['https://x.example/firma.png']);
+
+        $id = $this->pedir($orden, $pedido)->assertCreated()
+            ->assertJsonPath('cambios_orden', ['firma_url' => 'https://x.example/nueva.png'])->json('id');
+        $this->assertSame('https://x.example/firma.png', $orden->fresh()->firma_url, 'sin aprobar no cambia');
+        $this->assertSame("Aprobar cambio de papeles en {$orden->referencia}", DB::table('notificaciones')->where('tipo', 'solicitud_cambio')->value('titulo'));
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/aprobar")->assertOk();
+        $this->assertSame('https://x.example/nueva.png', $orden->fresh()->firma_url);
+
+        $fila = OrdenEdicion::where('orden_id', $orden->id)->latest('id')->first()->cambios[0];
+        $this->assertSame('Cambio de papeles aprobado', $fila['label']);
+        $this->assertSame(['https://x.example/firma.png'], $fila['cambios'][0]['fotos_antes']);
+        $this->assertSame(['https://x.example/nueva.png'], $fila['cambios'][0]['fotos_despues']);
+    }
+
+    public function test_rechazada_queda_el_papel_de_antes(): void
+    {
+        $orden = $this->conPapeles();
+        $id = $this->pedir($orden, ['cambios_orden' => ['anexo_foto_url' => null]])->assertCreated()->json('id');
+
+        $this->actingAs($this->jefa)->postJson("/api/solicitudes-cambio/{$id}/rechazar", ['respuesta' => 'Ese anexo está bien.'])->assertOk();
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+    }
+
+    public function test_el_cambio_directo_tambien_deja_ver_el_papel_de_antes(): void
+    {
+        // El supervisor en una entregada, y el vendedor antes de que salga.
+        $orden = $this->conPapeles();
+        $this->editar($this->jefa, $orden, ['anexo_foto_url' => null])->assertOk();
+        DB::table('ordenes')->where('id', $orden->id)->update(['estado' => 'en_produccion']);
+        $this->editar($this->paola, $orden, ['factura_fotos' => ['https://x.example/f2.jpg']])->assertOk();
+
+        $filas = OrdenEdicion::where('orden_id', $orden->id)->orderBy('id')->get()->flatMap(fn ($e) => $e->cambios)->keyBy('campo');
+        $this->assertSame(['https://x.example/anexo.jpg'], $filas['anexo_foto_url']['fotos_antes']);
+        $this->assertSame([], $filas['anexo_foto_url']['fotos_despues']);
+        $this->assertSame(['https://x.example/f1.jpg', 'https://x.example/f2.jpg'], $filas['factura_fotos']['fotos_antes']);
+    }
+
+    public function test_el_anexo_que_se_toma_al_entregar_no_pisa_el_que_habia(): void
+    {
+        $orden = $this->conPapeles('en_camino');
+        \App\Services\PapelesDeLaOrden::anexoAlEntregar($orden, 'https://x.example/camion.jpg', $this->paola);
+
+        $this->assertSame('https://x.example/anexo.jpg', $orden->fresh()->anexo_foto_url);
+        $this->assertSame(['https://x.example/camion.jpg'], OrdenEdicion::latest('id')->first()->cambios[0]['fotos_despues']);
+
+        $orden->update(['anexo_foto_url' => null]);
+        \App\Services\PapelesDeLaOrden::anexoAlEntregar($orden, 'https://x.example/camion.jpg', $this->paola);
+        $this->assertSame('https://x.example/camion.jpg', $orden->fresh()->anexo_foto_url);
     }
 }

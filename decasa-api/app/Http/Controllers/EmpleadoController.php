@@ -9,6 +9,7 @@ use App\Services\CicloNomina;
 use App\Services\CostoEmpleador;
 use Illuminate\Support\Facades\DB;
 use App\Services\NominaLiquidador;
+use App\Support\QuienCambiaElSueldo;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -159,6 +160,10 @@ class EmpleadoController extends Controller
             'conceptos_empleador.*.porcentaje'   => 'nullable|numeric|min:0|max:100',
         ]);
 
+        if ($porQue = QuienCambiaElSueldo::porQueNo($request->user(), $trabajador, $data)) {
+            return response()->json(['message' => $porQue], 403);
+        }
+
         $conceptos = $data['conceptos_empleador'] ?? null;
         unset($data['conceptos_empleador']);
 
@@ -229,6 +234,13 @@ class EmpleadoController extends Controller
             return response()->json([
                 'message' => 'No mandaste nada que cambiar: elige el sueldo, la frecuencia o la bonificación.',
             ], 422);
+        }
+
+        // En el grupo tampoco va uno mismo.
+        $quien = $request->user();
+        if (in_array((int) $quien->id, array_map('intval', $data['usuarios']), true)
+            && ($porQue = QuienCambiaElSueldo::porQueNo($quien, $quien, $cambios))) {
+            return response()->json(['message' => $porQue . ' Quítate de la selección para seguir con los demás.'], 403);
         }
 
         // Al entrar a nómina se marca desde cuándo, si no lo tenían: sin eso,

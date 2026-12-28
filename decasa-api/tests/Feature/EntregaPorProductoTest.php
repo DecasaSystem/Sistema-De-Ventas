@@ -1052,9 +1052,9 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_video_vale_como_la_foto_del_producto(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v = $this->vendedora();
         [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
             'firma_omitida_motivo' => 'prueba', 'monto' => 0,
@@ -1071,9 +1071,9 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_enlace_que_no_es_un_video_nuestro_no_cuenta(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v = $this->vendedora();
         [, $entregaId, $reloj, $lampara] = $this->relojYLamparaParaEntregar($v);
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         foreach (['https://otro-sitio.com/video.mp4', 'https://res.cloudinary.com/otra-cuenta/video/upload/v1/x.mp4',
                   'https://res.cloudinary.com/decasa/image/upload/v1/x.jpg'] as $enlace) {
@@ -1089,11 +1089,11 @@ class EntregaPorProductoTest extends TestCase
 
     public function test_un_video_vale_como_comprobante_de_su_pago(): void
     {
-        config(['services.cloudinary.cloud_name' => 'decasa']);
         $v     = $this->vendedora();
         $orden = $this->ordenLista($v);
         $entregaId = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
             ->assertStatus(201)->json('despacho_item_id');
+        config(['services.cloudinary.cloud_name' => 'decasa']);
 
         $this->actingAs($v)->post("/api/despacho/mis-entregas/{$entregaId}/pago", [
             'firma_omitida_motivo' => 'prueba',
@@ -1656,5 +1656,53 @@ class EntregaPorProductoTest extends TestCase
 
         DespachoItem::whereKey($parada['id'])->update(['estado' => 'entregado']);
         $this->actingAs($jefa)->patchJson($url, ['nota' => 'Tarde'])->assertStatus(422);
+    }
+
+    // ── El mismo cobro dos veces, y dos a la vez ─────────────────────────────
+
+    public function test_tocar_otra_vez_despues_de_que_se_cayo_la_senal_no_cobra_doble(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->venderRelojYMueble($v, relojSeLoLleva: false);
+        $id    = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
+            ->assertStatus(201)->json('despacho_item_id');
+        $mandar = fn (int $monto, string $clave) => $this->actingAs($v)->post("/api/despacho/mis-entregas/{$id}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => $monto, 'metodo' => 'efectivo', 'clave_envio' => $clave,
+            'lineas' => json_encode([['orden_item_id' => $this->reloj($orden)->id, 'cantidad' => 1]]),
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'), 'foto_pago' => UploadedFile::fake()->image('c.jpg'),
+        ], ['Accept' => 'application/json']);
+
+        // Entrega parcial: el abono cabe dos veces en el saldo, así que el tope no lo frenaba.
+        $mandar(200000, 'k1')->assertOk();
+        $mandar(200000, 'k1')->assertOk();
+        $this->assertSame(1, $orden->pagos()->count());
+
+        // Con otra cifra no es el mismo: se avisa.
+        $mandar(500000, 'k1')->assertStatus(422);
+        $this->assertEquals(200000, $orden->pagos()->sum('monto'));
+
+        $this->patchJson("/api/despacho/mis-entregas/{$id}/entregar")->assertOk();
+    }
+
+    public function test_si_alguien_cobra_mientras_se_suben_las_fotos_la_entrega_no_cobra_de_mas(): void
+    {
+        $v     = $this->vendedora();
+        $orden = $this->ordenLista($v);
+        $id    = $this->actingAs($v)->postJson('/api/despacho/entrega-directa', ['orden_id' => $orden->id])
+            ->assertStatus(201)->json('despacho_item_id');
+
+        $ya = false;
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\TransactionBeginning::class, function () use (&$ya, $orden) {
+            if ($ya) return;
+            $ya = true;
+            DB::table('pagos')->insert(['orden_id' => $orden->id, 'tipo' => 'abono', 'monto' => 1000000, 'metodo' => 'efectivo']);
+        });
+
+        $this->actingAs($v)->post("/api/despacho/mis-entregas/{$id}/pago", [
+            'firma_omitida_motivo' => 'prueba', 'monto' => 3200000, 'metodo' => 'efectivo',
+            'foto_producto' => UploadedFile::fake()->image('p.jpg'), 'foto_pago' => UploadedFile::fake()->image('c.jpg'),
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+
+        $this->assertSame(0, $orden->pagos()->whereNotNull('despacho_item_id')->count());
     }
 }

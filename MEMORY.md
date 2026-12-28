@@ -506,7 +506,16 @@ escribiendo precios (Fase 1b).
   Pereira) se dejó así a pedido del usuario; revisada en producción: no se cuenta dos veces.
   Tests al final de `ReasignarVendedorTest`.
 - Un vendedor no cambia plata solo: lo pide (`SolicitudCambio`) y un supervisor
-  aprueba.
+  aprueba. **Excepción: el precio que respondió fábrica en una consulta de costo** (usuario, 2026-12-26, **subido a `develop`** ese día, no a `main`, sin
+  migración): lo baja solo hasta un **tope de 5 %**, que se cambia en Gestión → Ajustes; más que eso lo aprueba un supervisor
+  (`PROYECTO.md` §6.11). Por defecto mío (**falta confirmar**): el tope lo cambia cualquier supervisor; subir el precio no pide
+  permiso; el tope es solo para consultas: el descuento de una venta nueva o de una cotización que se arma en Nueva orden
+  sigue libre, como siempre.
+- **La firma, el anexo y los comprobantes de una orden que ya salió no los cambia solo el vendedor** (usuario, 2026-12-26,
+  **subido a `develop`** ese día, no a `main`, sin migración): lista para entregar, en camino o entregada, reemplazarlos o quitarlos lo aprueba un
+  supervisor; agregar uno que falta sigue libre, y el papel anterior queda siempre en el historial (`PROYECTO.md` §6.1).
+  Pasados los 5 u 8 días el vendedor sigue sin poder editar: desde la app no tiene cómo pedirlo y lo cambia un supervisor
+  (**falta confirmar** si se le ofrece). Una entrega por partes que vuelve a "en producción" se edita como cualquier otra.
 - **Reasignar el vendedor se lleva la tienda** (dueño, 2026-10-16, caso R-1093:
   la subió Flabio y era de Gladys, de El Edén). Si el vendedor nuevo tiene tienda,
   la orden pasa a esa tienda (también entregada) y la comisión se rehace ahí: en
@@ -1042,6 +1051,15 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   lo cubrió 18–22), Manuela $11.033 (ya se le pagaron $32.277); igual que Listas. Por defecto mío
   (**falta que el dueño confirme**): cada hoja de persona trae sus anticipos y abonos, y el
   archivo es uno solo para todo el equipo (cada uno ve lo de los compañeros, como en la tienda).
+- **Cada uno ve lo del equipo que todavía no cuenta** (usuario, 2026-12-26, **subido a `develop`**
+  ese día, no a `main`, sin migración). Caso: la #4440 de Gladys (El Edén, faltaban $60.000 para la mitad) no le salía a
+  Sebastián y a Gladys le salía en $0: "¿cómo voy a sumar a mano si no me aparece lo que en un
+  futuro va a contar?". En Listas y Resumen, bloque "Del equipo · todavía no cuentan" (también lo
+  compartido con la tienda), "+$" en cada orden y cuánto sube si entran todas. Solo informa: no
+  cambia ninguna cifra ni regla. Detalle en `docs/PROYECTO.md` §6.10. Por defecto mío (**falta
+  confirmar**): solo en la pantalla (los Excel y el comprobante no cambiaron); en una trimestral van
+  sin cifra. Trampa al revisar capturas: en un pool los compañeros tienen los mismos totales; la
+  tarjeta se reconoce por sus órdenes.
 - **Listas explica cada pago y por qué una tienda no comisiona** (2026-11-04, **sin subir**,
   sin migración). Pedido del dueño con el caso de Génesis (Unicentro, agosto $58.991 "por estar
   unos pocos días"; trimestral): que Listas, no solo el Excel, diga de dónde sale lo que se
@@ -2175,6 +2193,75 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   parece al terminado y a veces se crea como nuevo uno que ya estaba. Detalle en `docs/PROYECTO.md` §6.6. Por defecto mío
   (**falta confirmar**): solo en los creados en Prefabricados (los que no se venden todavía); pasa todo el stock, no una parte;
   no viene marcado si se elimina o se deja (hay que escogerlo); con piezas en el taller o en Terminados solo se puede "Dejarlo".
+
+- **Auditoría de seguridad completa** (usuario, 2026-12-24: "que sea super seguro… ve apuntando en un archivo las
+  vulnerabilidades y para solucionarlas como un plan"). Plan en `docs/PLAN.md` §7. **Fase A hecha el 2026-12-26** (usuario:
+  "Fase A completa"), **subida a `develop`** ese día, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7 y §11. **De la fase B, hechos S8, S9,
+  S10 y S13 el 2026-12-26** (inventario de otra tienda, devoluciones, sueldo propio y pagos a la vez), **subidos a `develop`** ese día, no a `main`, trae
+  **migración** `2026_12_31_000001_clave_envio_en_pagos` (solo agrega la columna). Por defecto mío (**falta confirmar**): con
+  Nómina tampoco se cambia lo propio, salvo que no haya nadie más con Nómina o sea el único super admin; un vendedor solo
+  anota pagos en la caja de la orden, la compartida o la de donde trabaja hoy (antes la pantalla ofrecía todas).
+  **Entrada y sesiones (S6 y S7) hechas el mismo día, subidas a `develop`**, no a `main`, trae **migración** `2026_12_31_000002_sesion_en_push_subscriptions`
+  (solo agrega la columna); cómo quedó en `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): 5 fallos y esperas de
+  1, 5, 15 y 30 minutos; la sesión se cierra a los 14 días sin uso, 7 para supervisores y quien maneja plata. Al subir,
+  a quien lleve más de esos días sin entrar se le pide la contraseña.
+  **Código para entrar (segundo paso, S7) hecho el mismo día, subido a `develop`**, no a `main`, trae **migración**
+  `2026_12_31_000003_segundo_paso_al_entrar` (agrega 5 columnas a `usuarios` y crea `aparatos_confiables`); cómo quedó en
+  `docs/PROYECTO.md` §7. **Obligatorio solo para los super admin** (dueño, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración: los demás supervisores son
+  personas mayores a las que instalar una app de códigos les queda muy difícil; no volver a proponérselo como obligatorio. El 26 había dicho
+  supervisores y quien maneja plata). A cambio, cuando un supervisor o quien maneja plata entra desde un aparato nuevo les llega
+  aviso a esa persona y a los super admin. Por defecto mío (**falta confirmar**): a los vendedores no se les avisa. Los primeros
+  días saldrá un aviso por cada aparato donde vuelvan a entrar, porque ninguno es conocido todavía. Decidido el 26: con una app de códigos y códigos de respaldo; se vuelve a pedir cada 30 días en un
+  aparato de confianza; 7 días de plazo y después no siguen sin activarlo. Por defecto mío (**falta confirmar**): con Google
+  también se pide; los demás lo pueden activar si quieren; a quien se lo quitan por perder el celular no se le da otro plazo;
+  una cuenta sin código ya no abre sola la de un supervisor que sí lo tiene. **Subir backend y front juntos**: con la app vieja,
+  a quien ya lo activó le sale "Recarga la página". No probado con un celular real ni con Google Authenticator (los códigos
+  sí cuadran con los de la norma RFC 6238). Trampa: una hoja que depende de la sesión se cierra sola cuando `fetchMe` la
+  refresca al volver a la app (se perdían los códigos de respaldo a la vista): lo que se está usando se deja fijo.
+  **Contraseña otra vez para lo grave (cierra S7) hecho el mismo día, subido a `develop`**, no a `main`, sin migración; cómo quedó en
+  `docs/PROYECTO.md` §7. Pedido del usuario: roles, pagar nómina y cambiar correos. Por defecto mío (**falta confirmar**): vale
+  15 minutos; "roles" incluye los permisos y la contraseña de otro, crear cuentas y quitarle a otro el código para entrar;
+  "pagar nómina" incluye prestaciones, vacaciones, liquidaciones, adelantos y préstamos; pagar Bonificaciones y Finanzas
+  **no** la piden. Quien entra siempre con Google necesita saber su contraseña del programa. Subir backend y front juntos.
+  **Invitar con el correo real, hecho el mismo día, subido a `develop`**, no a `main`, trae **migración** `2026_12_31_000004_invitaciones_de_cuenta` (crea
+  `invitaciones_cuenta` y agrega `usuarios.correo_confirmado_at`); cómo quedó en `docs/PROYECTO.md` §7. Pedido del usuario: muchas
+  cuentas tienen correos inventados y quiere que cada uno entre con el suyo "sin borrar toda esa información". Por defecto mío
+  (**falta confirmar**): también se acepta creando contraseña, sin Google; el enlace vence a los 7 días; quien maneja plata crea
+  contraseña aunque entre con Google; invitar viene escogido al crear. **Google no estaba configurado en producción** ese día (ni la
+  variable de Render ni la de Vercel): sin eso, la invitación sirve con contraseña. No probado con un correo ni un Google reales.
+  **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
+  "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
+  ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda
+  "En prueba": solo entran los correos anotados como usuarios de prueba (máximo 100).
+  **Enlaces y Excel (S12 y S16) hechos el mismo día, subidos a `develop`**, no a `main`, sin migración; cómo quedó en `docs/PROYECTO.md` §7. No
+  probado con una subida real a Cloudinary: al subirlo, mirar en Render si sale `[archivo-ajeno]` con gente trabajando
+  normal (sería una pantalla que manda un enlace no contemplado; `ARCHIVOS_SOLO_NUESTROS=false` lo suelta mientras tanto).
+  **Trampa:** `parse_url` y el navegador no leen igual `https://otro.com\@res.cloudinary.com/…`: un enlace se compara entero,
+  no por su dominio. En las pruebas, `cloud_name` vacío acepta cualquier https.
+  **Cabeceras del navegador (S15) hechas el mismo día, subidas a `develop`**, no a `main`, sin migración; cómo quedaron en `docs/PROYECTO.md` §7. La
+  política de contenido está **solo en aviso**; pasarla a bloquear una semana después de llegar a `main` (`PLAN.md` §7.3).
+  Probada en Chrome **bloqueando**: todas las pantallas (menos Mis pasos) con respuestas vacías, foto de Cloudinary,
+  Google, letras, workers y PDF, sin nada bloqueado de lo nuestro. **Trampa:** la mudanza del backend (`mudanza a Virginia`)
+  tiene que cambiar también la política de `vercel.json`; si no, `vite build` falla a propósito. **Costos (S11) hecho el mismo día, subido a `develop`**, no a `main`, sin migración (`PROYECTO.md` §7). Decidido por el dueño: quien no tiene
+  Costos ve **solo el precio de venta** (cotizador, chat y consultas; ya no sale "Usar fabricación"), y **todos los
+  supervisores ven los costos** ahí aunque no tengan el módulo. Por defecto mío (**falta confirmar**): el ebanista también los
+  ve; el cotizador es de quien tiene Nueva orden, Órdenes, Cotizaciones o Costos. Queda así a propósito: en un cambio sobre un
+  producto del catálogo, el sugerido es catálogo + costo del cambio, y restando se saca ese costo. Subir backend y front
+  juntos: con la app vieja abierta, al vendedor no le sale el resultado del cotizador hasta recargar. Falta el resto
+  de la B, la C, la D y los pasos de los paneles. **Antes de subirla a `main` tiene que estar `RESPALDO_CLAVE` en Render, o deja de salir el respaldo.**
+  Por defecto mío (**falta confirmar**): un supervisor sigue editando nombre, sueldo y tienda de otro supervisor (lo del
+  sueldo es S10, fase B); el aviso de "te cambiaron la cuenta" se puede apagar como cualquier otro. Decisiones que faltan
+  del dueño: §7.6.
+  **Reglas:** una ruta nueva sin `permiso:`/`role:` tiene que revisar quién pregunta dentro del controlador (así se colaron
+  la entrada de inventario a otra tienda y la lista de devoluciones); quien cambie correo o contraseña llama
+  `Usuario::cortarAccesos`; quien cierre una sesión usa `SesionesAbiertas` (también quita sus avisos), nunca
+  `tokens()->delete()` a secas; `costos_seed.sql` no lleva `usuarios`.
+  Todo lo que crea un pago calcula el saldo **dentro** de la transacción con la orden bloqueada, nunca antes; para probarlo
+  sin dos conexiones, meter el otro pago en `TransactionBeginning` (ver `RegistrarAnticipoTest`).
+  **Trampas:** `PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false` a secas **no cifra** (la base iba en claro); las opciones de
+  PDO se juntan con `+`, no con `...` (vuelve a numerar las llaves y PDO las ignora, sin error). `request()->ip()` en Render
+  es la del intermediario, la misma para todos: no sirve para frenar a una persona. `navigator.serviceWorker.ready` no
+  termina nunca si el service worker no se registró: dejaba "Cerrar sesión" sin hacer nada (arreglado).
 
 ## 4. Entorno y pruebas
 

@@ -21,7 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
     // Va bajo /api para que Vercel lo pase al servidor como lo demás.
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
-        ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
+        ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum', 'segundo.paso']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
@@ -39,6 +39,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // En un GET, la misma pregunta a la base se hace una sola vez.
         $middleware->appendToGroup('api', \App\Http\Middleware\RecordarLecturas::class);
 
+        // Los enlaces de fotos y archivos, solo los subidos desde la app.
+        $middleware->appendToGroup('api', \App\Http\Middleware\SoloArchivosNuestros::class);
+
         // La orden a medio hacer se guarda tal cual estaba en la pantalla. Con
 
         // '' convertido en null (y los textos recortados), al seguirla en otro
@@ -51,6 +54,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role'    => CheckRole::class,
             'permiso' => CheckPermiso::class,
             'agente'  => TokenDelAgente::class,
+            'clave'   => \App\Http\Middleware\PedirClave::class,
+            'segundo.paso' => \App\Http\Middleware\PedirSegundoPaso::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

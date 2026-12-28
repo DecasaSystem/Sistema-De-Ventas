@@ -18,7 +18,10 @@ class SecurityHeaders
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
-        if ($request->secure()) {
+        // En Render la petición llega por http desde su intermediario: sin mirar
+        // X-Forwarded-Proto esta cabecera nunca salía (visto el 2026-12-26). Que
+        // alguien la falsifique no importa: por http el navegador la ignora.
+        if ($request->secure() || strtolower((string) $request->header('X-Forwarded-Proto')) === 'https') {
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
 

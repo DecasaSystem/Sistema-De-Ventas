@@ -59,6 +59,12 @@ class ElRolTraeSusModulosTest extends TestCase
             $t->json('modulos_ajustados')->nullable();
             $t->timestamp('created_at')->nullable();
         });
+        // Darle o cambiarle la contraseña a alguien cierra sus sesiones.
+        Schema::create('personal_access_tokens', function (Blueprint $t) {
+            $t->id(); $t->morphs('tokenable'); $t->string('name'); $t->string('token', 64)->unique();
+            $t->text('abilities')->nullable(); $t->timestamp('last_used_at')->nullable();
+            $t->timestamp('expires_at')->nullable(); $t->timestamps();
+        });
         Schema::create('notificaciones', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('usuario_id')->nullable(); $t->string('tipo'); $t->string('titulo');
             $t->text('mensaje')->nullable(); $t->json('datos')->nullable(); $t->boolean('leida')->default(false);

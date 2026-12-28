@@ -138,7 +138,7 @@ class Usuario extends Authenticatable
         'created_at',
     ];
 
-    protected $hidden = ['password'];
+    protected $hidden = ['password', 'dos_pasos_secreto', 'dos_pasos_codigos', 'dos_pasos_ultimo', 'dos_pasos_plazo'];
 
     protected function casts(): array
     {
@@ -226,6 +226,42 @@ class Usuario extends Authenticatable
     {
         return $this->belongsToMany(Usuario::class, 'perfiles_alternos', 'usuario_id', 'alterno_id')
             ->withPivot('posicion', 'autorizado_at')->orderBy('perfiles_alternos.posicion');
+    }
+
+    /**
+     * Cierra lo que tenga abierto con sus credenciales de antes (auditoría de
+     * seguridad, 2026-12-24): las sesiones de todos sus aparatos (con sus avisos) y el permiso
+     * que dio para que otra cuenta le abriera la sesión sola. Con correo nuevo
+     * se suelta además la cuenta de Google enlazada, que era la del correo
+     * viejo: si no, la persona no podría entrar con el nuevo.
+     *
+     * `$menosEsta`: la sesión desde la que lo está cambiando ella misma.
+     */
+    public function cortarAccesos(mixed $menosEsta = null, bool $correoNuevo = false): void
+    {
+        // Una invitación pendiente también es una forma de entrar.
+        \App\Services\InvitarCuenta::anular($this);
+        if ($correoNuevo && $this->correo_confirmado_at && ! $this->wasChanged('correo_confirmado_at')) {
+            $this->forceFill(['correo_confirmado_at' => null])->save();
+        }
+        $sesion = $menosEsta instanceof \Laravel\Sanctum\PersonalAccessToken ? $menosEsta->getKey() : null;
+        \App\Support\SesionesAbiertas::cerrarTodas($this, $sesion);
+        // Y los aparatos en los que confiaba: que vuelvan a pedir el código.
+        \App\Services\SegundoPaso::olvidarAparatos($this);
+
+        if (\App\Support\Esquema::tabla('perfiles_alternos')
+            && \App\Support\Esquema::columna('perfiles_alternos', 'autorizado_at')) {
+            \DB::table('perfiles_alternos')->where('alterno_id', $this->id)->update(['autorizado_at' => null]);
+        }
+        if ($correoNuevo && \App\Support\Esquema::columna('usuarios', 'google_id')) {
+            $this->forceFill(['google_id' => null])->save();
+        }
+    }
+
+    /** La invitación que se le mandó y no ha aceptado (App\Services\InvitarCuenta). */
+    public function invitacionViva()
+    {
+        return $this->hasOne(InvitacionCuenta::class)->whereNull('aceptada_at')->latestOfMany();
     }
 
     public function tiendaDefault()

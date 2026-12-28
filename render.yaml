@@ -44,8 +44,14 @@ services:
       - key: REVERB_ALLOWED_ORIGINS
         sync: false
       # Clave con la que va cifrado el .zip del respaldo diario por correo.
-      # Se define en el panel de Render, nunca aquí. Sin ella sale sin cifrar.
+      # Se define en el panel de Render, nunca aquí. Sin ella la copia NO sale.
       - key: RESPALDO_CLAVE
+        sync: false
+      # Certificado de la base (Aiven → CA certificate, subido a Render como
+      # Secret File). Ruta: /etc/secrets/aiven-ca.pem. Sin ella se conecta
+      # cifrado pero sin comprobar que sea la base. Si la base dejara de conectar
+      # tras el cambio, DB_TLS=false vuelve a lo de antes (config/database.php).
+      - key: MYSQL_ATTR_SSL_CA
         sync: false
       # Los logs van a stderr, que es lo que Render captura y muestra en su
       # pestaña de Logs. Con el 'stack' por defecto acababan en

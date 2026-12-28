@@ -2,12 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\AvisarAparatoNuevo;
+use App\Jobs\AvisarIntentosDeEntrada;
 use App\Models\Usuario;
+use App\Services\NotificacionService;
+use App\Services\InvitarCuenta;
+use App\Services\SegundoPaso;
+use App\Support\ClaveReciente;
+use App\Support\CuentaDeGoogle;
+use App\Support\FrenoDeEntrada;
+use App\Support\PaseDeAparato;
+use App\Support\SesionesAbiertas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use App\Models\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -48,13 +58,114 @@ class AuthController extends Controller
 
         $usuario = $this->usuarioQuePuedeEntrar($request->email);
 
-        if (! $usuario || ! Hash::check($request->password, $usuario->password)) {
-            throw ValidationException::withMessages([
-                'email' => ['Las credenciales no son correctas.'],
-            ]);
+        // Freno por cuenta. Por persona y no por lo que se escribió: MySQL toma
+        // por el mismo correo uno con tilde o mayúsculas, y cada variante
+        // habría estrenado sus cinco intentos. Un aparato donde ya entró lleva
+        // su propia cuenta (PaseDeAparato): fallar a propósito desde otro lado
+        // no lo deja por fuera.
+        $pase  = PaseDeAparato::deLaPeticion($request);
+        $llave = match (true) {
+            $usuario && $pase && PaseDeAparato::dueno($pase) === (int) $usuario->id => 'pase:' . $pase,
+            (bool) $usuario => 'usuario:' . $usuario->id,
+            default         => 'correo:' . mb_strtolower(trim($request->email)),
+        };
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con este correo.');
         }
 
-        return response()->json($this->sesionIniciada($usuario));
+        // Sin usuario se hace el mismo trabajo: si contestara más rápido, la
+        // demora diría qué correos tienen cuenta.
+        $acerto = $usuario
+            ? Hash::check($request->password, $usuario->password)
+            : (Hash::make('nadie') === '');
+        if (! $acerto) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) {
+                AvisarIntentosDeEntrada::dispatch($usuario?->id);
+            }
+            throw ValidationException::withMessages([
+                'email' => ['Las credenciales no son correctas.' . FrenoDeEntrada::loQueSigue($freno['fallos'])],
+            ]);
+        }
+        FrenoDeEntrada::soltar($llave);
+
+        return $this->entrar($usuario, $request);
+    }
+
+    /** Contraseña o Google correctos: la sesión, o el pedido del código si le toca. */
+    private function entrar(Usuario $usuario, Request $request, bool $avisar = true)
+    {
+        if (SegundoPaso::loPide($usuario, $request)) {
+            // 409 y no 200: una app vieja abierta tomaría esto por una sesión.
+            return response()->json([
+                'message'      => 'Tu cuenta pide además un código. Recarga la página para poder escribirlo.',
+                'segundo_paso' => true,
+                'reto'         => SegundoPaso::reto($usuario),
+                'dias'         => SegundoPaso::DIAS_DE_CONFIANZA,
+            ], 409);
+        }
+
+        // El correo, para guardar el pase del aparato bajo esa cuenta también con Google.
+        return response()->json($this->sesionIniciada($usuario, avisar: $avisar) + ['email' => $usuario->email]);
+    }
+
+    /**
+     * POST /api/auth/segundo-paso — el código de la app (o uno de respaldo).
+     * `reto` es lo que contestó la entrada al acertar la contraseña.
+     */
+    public function segundoPaso(Request $request)
+    {
+        $data = $request->validate([
+            'reto' => 'required|string|max:2000', 'codigo' => 'required|string|max:20', 'confiar' => 'boolean',
+        ]);
+
+        $de      = SegundoPaso::deQuien($data['reto']);
+        $usuario = $de ? $this->quienesPuedenEntrar()->find($de['id']) : null;
+        // Si mientras tanto le cambiaron la contraseña, la de antes ya no vale.
+        if (! $usuario || ! SegundoPaso::activo($usuario) || ! hash_equals(SegundoPaso::huellaDeClave($usuario), $de['huella'])) {
+            return response()->json(['message' => 'Se pasó el tiempo. Vuelve a escribir tu correo y contraseña.', 'reto_vencido' => true], 422);
+        }
+
+        // El mismo freno de la contraseña, con cupo propio para el aparato conocido.
+        $pase  = PaseDeAparato::deLaPeticion($request);
+        $llave = 'codigo:' . ($pase && PaseDeAparato::dueno($pase) === (int) $usuario->id ? "pase:{$pase}" : $usuario->id);
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con el código.');
+        }
+        $cual = SegundoPaso::revisar($usuario, $data['codigo']);
+        if (! $cual) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) AvisarIntentosDeEntrada::dispatch($usuario->id, true);
+
+            return response()->json([
+                'message' => 'Ese código no es o ya se usó. Escribe el que muestra la app en este momento.' . FrenoDeEntrada::loQueSigue($freno['fallos']),
+            ], 422);
+        }
+        FrenoDeEntrada::soltar($llave);
+
+        if ($cual === 'respaldo') {
+            $quedan = SegundoPaso::quedan($usuario);
+            NotificacionService::crear('cuenta_cambiada', 'Entraron con un código de respaldo',
+                'Entraron a tu cuenta con uno de tus códigos de respaldo' . ($quedan ? "; te quedan {$quedan}" : ' y era el último: saca otros en Configuración → Seguridad')
+                    . '. Si no fuiste tú, cambia la contraseña ya.', [], $usuario->id, true);
+        }
+
+        return response()->json($this->sesionIniciada($usuario)
+            + ['email' => $usuario->email, 'confianza' => ($data['confiar'] ?? false) ? SegundoPaso::confiar($usuario) : null]);
+    }
+
+    /** Cambia cuando cambia la contraseña: con una nueva, el freno empieza de cero. */
+    private function huella(?Usuario $u): string
+    {
+        return $u ? substr(hash('sha256', (string) $u->password), 0, 12) : '';
+    }
+
+    private function queEspere(int $segundos, string $porQue)
+    {
+        return response()->json([
+            'message' => $porQue . ' Espera ' . FrenoDeEntrada::enPalabras($segundos) . ' y vuelve a intentar.',
+            'espera'  => $segundos,
+        ], 429, ['Retry-After' => $segundos]);
     }
 
     /**
@@ -72,14 +183,13 @@ class AuthController extends Controller
     {
         $request->validate(['credential' => 'required|string']);
 
-        $clientId = config('services.google.client_id');
-        if (! $clientId) {
+        if (! CuentaDeGoogle::configurado()) {
             return response()->json([
                 'message' => 'Entrar con Google no está configurado en este servidor.',
             ], 503);
         }
 
-        $datos = $this->verificarTokenGoogle($request->input('credential'), $clientId);
+        $datos = CuentaDeGoogle::de($request->input('credential'));
         if (! $datos) {
             return response()->json([
                 'message' => 'No se pudo verificar tu cuenta de Google. Intenta de nuevo.',
@@ -104,53 +214,111 @@ class AuthController extends Controller
         if (! $usuario->google_id) {
             $usuario->update(['google_id' => $datos['sub']]);
         }
+        // Entró con esa cuenta: el correo es suyo, haya abierto la invitación o no.
+        if (InvitarCuenta::disponible() && ! $usuario->correo_confirmado_at) {
+            $usuario->forceFill(['correo_confirmado_at' => now()])->save();
+            InvitarCuenta::anular($usuario);
+        }
 
-        return response()->json($this->sesionIniciada($usuario));
+        // Con Google también: la app de códigos es aparte de cómo cuida cada
+        // quien su cuenta de Google.
+        return $this->entrar($usuario, $request);
+    }
+
+    /** GET /api/auth/invitaciones/{llave} — a quién y con qué correo invitaron. */
+    public function verInvitacion(string $llave)
+    {
+        $inv = InvitarCuenta::deLlave($llave);
+        if (! $inv) return $this->invitacionQueNoSirve();
+
+        return response()->json([
+            'nombre'  => $inv->usuario->nombre,
+            'correo'  => $inv->correo,
+            'empresa' => \App\Support\PlantillasDocumento::empresa()['nombre'],
+            'google'  => CuentaDeGoogle::configurado(),
+            // Aunque entre con Google: se le vuelve a pedir para lo grave (ClaveReciente).
+            'crea_clave' => SesionesAbiertas::esDelicada($inv->usuario),
+        ]);
+    }
+
+    /** POST /api/auth/invitaciones/{llave} { credential?, password?, password_confirmation? } — una de las dos, o ambas */
+    public function aceptarInvitacion(Request $request, string $llave)
+    {
+        $data = $request->validate([
+            'credential' => 'nullable|string|required_without:password',
+            'password'   => 'nullable|string|min:8|max:200|confirmed',
+        ], [
+            'credential.required_without' => 'Entra con Google o escribe tu contraseña.',
+            'password.min'                => 'La contraseña debe tener al menos 8 caracteres.',
+            'password.confirmed'          => 'Las contraseñas no coinciden.',
+        ]);
+        $inv = InvitarCuenta::deLlave($llave);
+        if (! $inv) return $this->invitacionQueNoSirve();
+
+        if (empty($data['password']) && SesionesAbiertas::esDelicada($inv->usuario)) {
+            throw ValidationException::withMessages(['password' => ['Crea también tu contraseña: se te pide para pagar nómina o cambiar permisos.']]);
+        }
+        $google = null;
+        if (! empty($data['credential'])) {
+            $google = CuentaDeGoogle::de($data['credential']);
+            if (! $google) return response()->json(['message' => 'No se pudo verificar tu cuenta de Google. Intenta de nuevo.'], 422);
+        }
+        $usuario = InvitarCuenta::aceptar($inv, $google, $data['password'] ?? null);
+
+        if ($inv->invitado_por_id && $inv->invitado_por_id !== $usuario->id) {
+            NotificacionService::crear('cuenta_cambiada', "{$usuario->nombre} aceptó la invitación",
+                "Ya entra con {$usuario->email}.", [], $inv->invitado_por_id);
+        }
+
+        // La misma puerta de siempre: si tiene el código activado, se lo pide. Sin
+        // avisar del aparato nuevo: es su primera entrada y quien invitó ya se enteró.
+        return $this->entrar($usuario, $request, avisar: false);
+    }
+
+    private function invitacionQueNoSirve()
+    {
+        return response()->json([
+            'message' => 'Este enlace ya no sirve: se usó, se venció o te mandaron otro. Si ya aceptaste, entra como siempre; si no, pide que te inviten de nuevo.',
+        ], 410);
     }
 
     /**
-     * Comprueba el ID token con Google y devuelve de quién es.
-     *
-     * Se le pregunta a Google en vez de validar la firma aquí para no sumar
-     * una dependencia entera por un puñado de entradas al día: Google revisa
-     * firma y vencimiento, y de este lado queda comprobar que el token sea
-     * para ESTA aplicación y que el correo esté verificado. Sin lo primero,
-     * cualquiera podría entrar con un token sacado de otra app.
+     * Sesión nueva: el token del aparato más quién es y qué puede hacer. El
+     * nombre del token es cómo se reconoce el aparato en Mis sesiones;
+     * `$desde`, la cuenta que la abrió sola (perfiles alternos).
      */
-    private function verificarTokenGoogle(string $credential, string $clientId): ?array
+    private function sesionIniciada(Usuario $usuario, ?string $desde = null, bool $avisar = true): array
     {
-        try {
-            $res = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $credential,
-            ]);
-        } catch (\Throwable) {
-            return null;
-        }
+        if ($avisar) $this->avisarSiEsNuevo($usuario);
 
-        if (! $res->successful()) {
-            return null;
-        }
+        $aparato = SesionesAbiertas::nombreDelAparato(request()->userAgent())
+            . ($desde ? ClaveReciente::ABIERTA_DESDE . $desde : '');
 
-        $datos = $res->json();
-        $verificado = $datos['email_verified'] ?? false;
-
-        if (($datos['aud'] ?? null) !== $clientId
-            || empty($datos['email'])
-            || empty($datos['sub'])
-            || ! in_array($verificado, [true, 'true'], true)) {
-            return null;
-        }
-
-        return ['email' => $datos['email'], 'sub' => $datos['sub']];
-    }
-
-    /** Sesión nueva: el token del aparato más quién es y qué puede hacer. */
-    private function sesionIniciada(Usuario $usuario): array
-    {
         return array_merge(
-            ['token' => $usuario->createToken('decasa-token')->plainTextToken],
+            [
+                'token' => $usuario->createToken($aparato)->plainTextToken,
+                'pase'  => PaseDeAparato::crear($usuario),
+            ],
             $this->datosDeSesion($usuario)
         );
+    }
+
+    /**
+     * Quien maneja plata o permisos entró donde nunca había entrado: se le avisa
+     * a la persona y a los super admin. Aquí y no en cada puerta, para que
+     * cuente también la sesión que abre sola otra cuenta (perfiles alternos).
+     * Por la cola, y si algo falla se entra igual.
+     */
+    private function avisarSiEsNuevo(Usuario $usuario): void
+    {
+        if (! SesionesAbiertas::esDelicada($usuario) || PaseDeAparato::conocido($usuario, request())) return;
+
+        try {
+            AvisarAparatoNuevo::dispatch($usuario->id, SesionesAbiertas::nombreDelAparato(request()->userAgent()),
+                now('America/Bogota')->format('d/m/Y g:i a'));
+        } catch (\Throwable $e) {
+            \Log::warning('[seguridad] No se pudo avisar el aparato nuevo', ['usuario' => $usuario->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /**
@@ -194,6 +362,8 @@ class AuthController extends Controller
             // la marca en la ficha). El servidor lo vuelve a mirar siempre.
             'es_super_admin'     => (bool) ($usuario->es_super_admin ?? false),
             'hay_super_admin'    => \App\Support\RangoDeUsuarios::activo(),
+            // Código además de la contraseña: si le toca, si lo tiene y cuánto le queda.
+            'segundo_paso'       => SegundoPaso::estado($usuario),
             // Permisos especiales (fase 6).
             'asigna_fechas'      => $usuario->tienePermiso('asigna_fechas'),
             'edita_catalogo'     => $usuario->tienePermiso('edita_catalogo'),
@@ -328,7 +498,8 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $sesion = $request->user()->currentAccessToken();
+        $sesion instanceof PersonalAccessToken ? SesionesAbiertas::cerrar($sesion) : $sesion->delete();
 
         return response()->json(['message' => 'Sesión cerrada.']);
     }
@@ -342,6 +513,8 @@ class AuthController extends Controller
         return response()->json(array_merge($this->datosDeSesion($usuario), [
             'email'          => $usuario->email,
             'tienda_default' => $usuario->tiendaDefault,
+            // Para el aparato que ya estaba adentro antes de que existiera el pase.
+            'pase'           => PaseDeAparato::crear($usuario),
         ]));
     }
 
@@ -417,6 +590,13 @@ class AuthController extends Controller
      * datos— queden listos sin volver a escribir contraseñas. `tengo` son los
      * que el aparato ya tiene: a esos no se les crea otro token.
      *
+     * `abiertas` dice además cuál es la sesión de cada uno. Desde que las
+     * sesiones se cierran por falta de uso hacía falta: la del compañero que
+     * lleva días sin entrar se vencía con la principal en uso, y al pasar a él
+     * la app botaba a todos. A quien autorizó se le mantiene al día (o se le
+     * abre otra si ya venció); de quien no, se contesta en `vencidas` para que
+     * la app le pida la contraseña.
+     *
      * Pasan los mismos candados que al entrar: a quien desactivaron o ya no
      * usa el programa no se le abre sesión.
      */
@@ -425,13 +605,20 @@ class AuthController extends Controller
         $data = $request->validate([
             'tengo'   => 'sometimes|array|max:' . Usuario::MAX_PERFILES,
             'tengo.*' => 'integer',
+            'abiertas'              => 'sometimes|array|max:' . Usuario::MAX_PERFILES,
+            'abiertas.*.usuario_id' => 'required|integer',
+            'abiertas.*.sesion_id'  => 'required|integer',
         ]);
         $tengo = array_map('intval', $data['tengo'] ?? []);
 
         $yo = $request->user()->load('perfilesAlternos:id,nombre,email');
 
+        $conCodigo = $this->pidenSuCodigo($yo);
+        [$vencidas, $porAbrir] = $this->revisarAbiertas($yo, $data['abiertas'] ?? [], $conCodigo);
+        $tengo = array_diff($tengo, $porAbrir);
+
         $faltan = $yo->perfilesAlternos
-            ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true))
+            ->filter(fn ($a) => $a->pivot->autorizado_at && ! in_array((int) $a->id, $tengo, true) && ! in_array((int) $a->id, $conCodigo, true))
             ->pluck('id');
 
         $sesiones = $faltan->isEmpty() ? collect() : $this->quienesPuedenEntrar()
@@ -439,13 +626,65 @@ class AuthController extends Controller
             ->with(['rolAsignado', 'perfilesAlternos:id,nombre,email'])
             ->get()
             ->sortBy(fn ($u) => $faltan->search($u->id))
-            ->map(fn ($u) => array_merge($this->sesionIniciada($u), ['email' => $u->email]))
+            ->map(fn ($u) => array_merge($this->sesionIniciada($u, $yo->nombre), ['email' => $u->email]))
             ->values();
 
         return response()->json([
             'perfiles_alternos' => $this->listaDeAlternos($yo),
             'sesiones'          => $sesiones,
+            'vencidas'          => $vencidas,
         ]);
+    }
+
+    /**
+     * Los perfiles que entran con código y no se abren solos desde esta cuenta:
+     * si ella no lo tiene, su contraseña sola terminaría abriendo la del
+     * supervisor. Se les pide entrar (la app los deja en "por activar").
+     *
+     * @return int[]
+     */
+    private function pidenSuCodigo(Usuario $yo): array
+    {
+        if (! SegundoPaso::prendido() || SegundoPaso::activo($yo) || $yo->perfilesAlternos->isEmpty()) return [];
+
+        return Usuario::whereIn('id', $yo->perfilesAlternos->pluck('id'))->whereNotNull('dos_pasos_desde')
+            ->pluck('id')->map(fn ($v) => (int) $v)->all();
+    }
+
+    /**
+     * Las sesiones de los demás perfiles que el aparato dice tener.
+     *
+     * @return array{0: int[], 1: int[]} [vencidas que piden contraseña, vencidas que se abren solas]
+     */
+    private function revisarAbiertas(Usuario $yo, array $abiertas, array $conCodigo = []): array
+    {
+        if (! $abiertas) return [[], []];
+
+        $autorizados = $yo->perfilesAlternos->filter(fn ($a) => $a->pivot->autorizado_at)->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $tokens = \App\Models\PersonalAccessToken::with('tokenable')->whereIn('id', array_column($abiertas, 'sesion_id'))->get()->keyBy('id');
+
+        $vencidas = $porAbrir = $alDia = [];
+        foreach ($abiertas as $a) {
+            $id = (int) $a['usuario_id'];
+            $s  = $tokens->get((int) $a['sesion_id']);
+            $sirve = $s && $s->tokenable instanceof Usuario && (int) $s->tokenable->id === $id
+                && $s->tokenable->activo && ! $s->tokenable->no_usa_programa
+                && SesionesAbiertas::vigente($s, $s->tokenable);
+            $autorizado = in_array($id, $autorizados, true);
+
+            if ($sirve) {
+                if ($autorizado && ($s->last_used_at === null || $s->last_used_at->lt(now()->subHours(12)))) $alDia[] = $s->id;
+            } elseif ($autorizado && ! in_array($id, $conCodigo, true)) {
+                $porAbrir[] = $id;
+            } else {
+                $vencidas[] = $id;
+            }
+        }
+        if ($alDia) {
+            DB::table('personal_access_tokens')->whereIn('id', $alDia)->update(['last_used_at' => now()]);
+        }
+
+        return [$vencidas, $porAbrir];
     }
 
     /** Con quiénes alterna, en orden, y si cada uno ya autorizó. */
@@ -490,6 +729,23 @@ class AuthController extends Controller
         return response()->json(['firma_url' => $data['firma_url']]);
     }
 
+    /**
+     * POST /api/auth/confirmar-clave — vuelve a escribir la contraseña para algo
+     * grave (roles, pagar nómina, correos). Vale unos minutos en esta sesión.
+     */
+    public function confirmarClave(Request $request)
+    {
+        $data = $request->validate(['password' => 'required|string|max:200'], ['password.required' => 'Escribe tu contraseña.']);
+        $yo   = $request->user();
+
+        // La misma cuenta de fallos de Configuración: no son dos sitios para adivinar.
+        FrenoDeEntrada::exigir('mi-cuenta:' . $yo->id, $yo, 'password', 'La contraseña no es correcta.',
+            fn () => Hash::check($data['password'], (string) $yo->password));
+        ClaveReciente::anotar($request);
+
+        return response()->json(['minutos' => ClaveReciente::MINUTOS]);
+    }
+
     public function actualizarCuenta(Request $request)
     {
         $usuario = $request->user();
@@ -501,14 +757,25 @@ class AuthController extends Controller
             'password_nuevo_confirmation' => 'nullable|string',
         ]);
 
+        // El mismo freno de la entrada: con un celular ajeno abierto en la mano
+        // se podía probar aquí la contraseña sin límite.
+        $llave = 'mi-cuenta:' . $usuario->id;
+        $freno = FrenoDeEntrada::apartar($llave, $this->huella($usuario));
+        if ($freno['espera'] > 0) {
+            return $this->queEspere($freno['espera'], 'Demasiados intentos con la contraseña actual.');
+        }
         if (! Hash::check($data['password_actual'], $usuario->password)) {
+            if ($freno['fallos'] === FrenoDeEntrada::INTENTOS) AvisarIntentosDeEntrada::dispatch($usuario->id);
             return response()->json([
-                'message' => 'La contraseña actual no es correcta.',
+                'message' => 'La contraseña actual no es correcta.' . FrenoDeEntrada::loQueSigue($freno['fallos']),
                 'errors'  => ['password_actual' => ['Contraseña incorrecta.']],
             ], 422);
         }
+        FrenoDeEntrada::soltar($llave);
 
         $updates = [];
+        $correoNuevo = ! empty($data['email'])
+            && mb_strtolower(trim($data['email'])) !== mb_strtolower(trim((string) $usuario->email));
         if (! empty($data['email'])) {
             $updates['email'] = $data['email'];
         }
@@ -522,11 +789,13 @@ class AuthController extends Controller
 
         $usuario->update($updates);
 
-        // Cambiar la contraseña retira el permiso que había dado para que otras
-        // cuentas le abrieran la sesión solas: si alguien la cambia es porque
-        // ya no quiere que entren por ella. Vuelve a autorizar escribiéndola.
-        if (isset($updates['password'])) {
-            DB::table('perfiles_alternos')->where('alterno_id', $usuario->id)->update(['autorizado_at' => null]);
+        // Cambiar la contraseña o el correo cierra las sesiones de los demás
+        // aparatos (esta sigue) y retira el permiso que había dado para que
+        // otras cuentas le abrieran la sesión solas: si alguien la cambia es
+        // porque ya no quiere que entren por ella. Vuelve a autorizar
+        // escribiéndola.
+        if (isset($updates['password']) || $correoNuevo) {
+            $usuario->cortarAccesos($usuario->currentAccessToken(), $correoNuevo);
         }
 
         return response()->json([

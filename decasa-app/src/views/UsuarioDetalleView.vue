@@ -3,7 +3,6 @@ import { ref, computed, onMounted, watch } from 'vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  EnvelopeIcon,
   MapPinIcon,
   CalendarIcon,
   CheckCircleIcon,
@@ -11,8 +10,10 @@ import {
   KeyIcon,
   PencilIcon,
   BanknotesIcon,
+  DevicePhoneMobileIcon,
 } from '@heroicons/vue/24/outline'
 import { getUsuario, toggleActivo, resetPassword, updateUsuario } from '@/api/usuarios'
+import { quitarSegundoPasoA } from '@/api/segundoPaso'
 import ListaDeModulos from '@/components/usuarios/ListaDeModulos.vue'
 import { CAMPOS_DE_MODULOS, modulosDeArranque, modulosDelRol, modulosParaGuardar } from '@/utils/modulosDeVenta'
 import { useAuthStore } from '@/stores/auth'
@@ -21,8 +22,10 @@ import { getRoles } from '@/api/roles'
 import EmptyState from '@/components/common/EmptyState.vue'
 import MoneyDisplay from '@/components/common/MoneyDisplay.vue'
 import NotificacionesTrabajador from '@/components/usuarios/NotificacionesTrabajador.vue'
+import InvitarCorreo from '@/components/usuarios/InvitarCorreo.vue'
 import ReemplazosTrabajador from '@/components/usuarios/ReemplazosTrabajador.vue'
 import { useToast } from '@/composables/useToast'
+import { confirmar } from '@/composables/useConfirmar'
 
 const route = useRoute()
 const toast = useToast()
@@ -102,6 +105,10 @@ const editMostrarTienda = computed(() =>
 // (incluido supervisor, donde varios son jefes sin tienda) no la necesitan.
 const editRequiereTienda = computed(() => editMostrarTienda.value && editArquetipo.value === 'vendedor')
 
+// Se le está dando cuenta a quien no usaba el programa: pone su contraseña al aceptar.
+const estrenaCuenta = computed(() => !!usuario.value?.no_usa_programa && !editForm.value.no_usa_programa)
+const seInvita = computed(() => estrenaCuenta.value && editForm.value.invitar)
+
 const rolLabel = computed(() => usuario.value?.rol_nombre ?? 'Vendedor')
 
 async function cargarUsuario() {
@@ -160,6 +167,19 @@ async function doResetPassword() {
   }
 }
 
+async function quitarCodigo() {
+  const u = usuario.value
+  const despues = u.dos_pasos_obligatorio ? ' Al entrar tendrá que activarlo de nuevo.' : ''
+  if (!await confirmar(`¿Quitarle el código para entrar a ${u.nombre}? Es para cuando perdió el celular y los códigos de respaldo: confirma primero que sí es esa persona quien lo pide. Se cierran sus sesiones.${despues}`, { boton: 'Quitar código', tono: 'peligro' })) return
+  try {
+    const { data } = await quitarSegundoPasoA(u.id)
+    u.dos_pasos = false
+    toast.success(data.message)
+  } catch (e) {
+    toast.error(e.response?.data?.message ?? 'No se pudo quitar. Intenta de nuevo.')
+  }
+}
+
 function openEditModal() {
   editForm.value = {
     nombre: usuario.value.nombre,
@@ -173,7 +193,7 @@ function openEditModal() {
     apto_produccion: usuario.value.apto_produccion ?? false,
     no_usa_programa: usuario.value.no_usa_programa ?? false,
     es_super_admin: usuario.value.es_super_admin ?? false,
-    password: '', password_confirmation: '',
+    password: '', password_confirmation: '', invitar: true,
     tienda_default_id: usuario.value.tienda_default_id,
   }
   actionError.value = ''
@@ -208,9 +228,10 @@ async function submitEdit() {
       apto_produccion: editForm.value.apto_produccion,
       no_usa_programa: editForm.value.no_usa_programa,
       // Solo viaja si se escribió: en blanco significa "déjala como está".
-      ...(editForm.value.password
+      ...(editForm.value.password && !seInvita.value
         ? { password: editForm.value.password, password_confirmation: editForm.value.password_confirmation }
         : {}),
+      ...(seInvita.value ? { invitar: true } : {}),
       // La marca de super admin solo la manda quien es super admin.
       ...(authStore.usuario?.es_super_admin ? { es_super_admin: editForm.value.es_super_admin } : {}),
       // Responder por herramientas vale también para quien no usa el programa.
@@ -228,6 +249,8 @@ async function submitEdit() {
           ? 'Cambió de tienda: quedó trasladado en Bonificaciones (este mes por días, y desde el próximo en el equipo de la nueva tienda).'
           : 'Cambió de tienda: desde el próximo mes queda en el equipo de la nueva tienda en Bonificaciones. Este mes ya tenía un traslado registrado y no se tocó.')
     }
+    if (data?.invitacion_fallo) toast.error(data.invitacion_fallo)
+    else if (seInvita.value) toast.success(`Invitación enviada a ${correo}.`)
     showEditModal.value = false
     await cargarUsuario()
   } catch (e) {
@@ -295,13 +318,7 @@ onMounted(async () => {
       <!-- Info del usuario -->
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3 text-sm">
         <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información</p>
-        <div class="flex items-center gap-3">
-          <EnvelopeIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
-          <div>
-            <p class="text-xs text-gray-400">Email</p>
-            <p class="font-medium text-gray-800">{{ usuario.email }}</p>
-          </div>
-        </div>
+        <InvitarCorreo v-if="!usuario.no_usa_programa" :usuario="usuario" />
         <div v-if="usuario.independiente" class="flex items-center gap-3">
           <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <span class="text-sm">🧭</span>
@@ -489,6 +506,13 @@ onMounted(async () => {
             <p class="font-medium text-gray-800">{{ usuario.tienda_default.nombre }}</p>
           </div>
         </div>
+        <div v-if="usuario.dos_pasos || usuario.dos_pasos_obligatorio" class="flex items-center gap-3">
+          <DevicePhoneMobileIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <div>
+            <p class="text-xs text-gray-400">Código para entrar</p>
+            <p class="font-medium" :class="usuario.dos_pasos ? 'text-gray-800' : 'text-amber-700'">{{ usuario.dos_pasos ? 'Activado' : 'Le toca y no lo ha activado' }}</p>
+          </div>
+        </div>
         <div class="flex items-center gap-3">
           <CalendarIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
           <div>
@@ -533,6 +557,16 @@ onMounted(async () => {
         >
           <KeyIcon class="w-5 h-5" />
           Resetear contraseña
+        </button>
+
+        <!-- Perdió el celular de los códigos -->
+        <button
+          v-if="usuario.dos_pasos && usuario.id !== authStore.usuario?.id" type="button"
+          @click="quitarCodigo"
+          class="w-full bg-amber-50 text-amber-700 rounded-xl py-3 text-sm font-semibold hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+        >
+          <DevicePhoneMobileIcon class="w-5 h-5" />
+          Quitarle el código para entrar
         </button>
 
         <!-- Desactivar: de último, que no se toque por error -->
@@ -649,7 +683,8 @@ onMounted(async () => {
             <!-- Rangos: si quien mira no puede cambiarle permisos, se dice aquí
                  (el servidor lo frena igual). -->
             <p v-if="usuario.no_lo_puedes_cambiar" class="text-xs font-medium text-amber-700 border border-amber-300 rounded-xl px-3 py-2">
-              {{ usuario.no_lo_puedes_cambiar }} Puedes cambiar sus datos, no sus permisos.
+              {{ usuario.no_lo_puedes_cambiar }}
+              {{ usuario.id === authStore.usuario?.id ? 'Tus demás datos sí.' : 'Puedes cambiar sus datos, no sus permisos, su correo ni su contraseña.' }}
             </p>
             <label v-if="authStore.usuario?.es_super_admin" class="flex items-start gap-3 py-2 px-3 border border-gray-200 rounded-xl cursor-pointer">
               <input type="checkbox" v-model="editForm.es_super_admin" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
@@ -686,7 +721,11 @@ onMounted(async () => {
               <input v-model="editForm.email" type="email" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
 
-            <div v-if="!editForm.no_usa_programa" class="grid grid-cols-2 gap-3">
+            <label v-if="estrenaCuenta" class="flex items-start gap-2 text-sm text-gray-700">
+              <input v-model="editForm.invitar" type="checkbox" class="mt-0.5 w-4 h-4" />
+              <span>Invitarlo por correo <span class="block text-xs text-gray-500">Entra con su Google o pone su propia contraseña.</span></span>
+            </label>
+            <div v-if="!editForm.no_usa_programa && !seInvita" class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">
                   Contraseña <span v-if="!usuario.email" class="text-red-500">*</span>

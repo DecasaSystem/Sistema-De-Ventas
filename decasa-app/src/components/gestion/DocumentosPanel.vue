@@ -26,7 +26,7 @@ import { confirmar } from '@/composables/useConfirmar'
 import { cargarTextosNegocio } from '@/utils/textosNegocio'
 import {
   DocumentTextIcon, ShieldCheckIcon, WrenchScrewdriverIcon, TruckIcon, XMarkIcon, PencilSquareIcon, EyeIcon, ClockIcon,
-  ClipboardDocumentCheckIcon, CalculatorIcon, BuildingOffice2Icon, CalendarDaysIcon, ChatBubbleLeftRightIcon,
+  ClipboardDocumentCheckIcon, CalculatorIcon, BuildingOffice2Icon, CalendarDaysIcon, ChatBubbleLeftRightIcon, LockClosedIcon,
 } from '@heroicons/vue/24/outline'
 
 const toast = useToast()
@@ -37,7 +37,7 @@ const cargando = ref(true)
 const ICONOS = {
   anexo_garantia: ShieldCheckIcon, anexo_restauracion: WrenchScrewdriverIcon, orden_entrega: TruckIcon, acta_entrega: ClipboardDocumentCheckIcon,
   cotizacion: CalculatorIcon, empresa: BuildingOffice2Icon, plazos_garantia: CalendarDaysIcon,
-  mensajes_whatsapp: ChatBubbleLeftRightIcon,
+  mensajes_whatsapp: ChatBubbleLeftRightIcon, politica_privacidad: LockClosedIcon,
 }
 
 // Los papeles que se entregan o se firman, y lo demás del negocio.

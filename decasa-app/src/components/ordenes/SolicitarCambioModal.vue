@@ -14,6 +14,7 @@ import { crearSolicitudCambio, getSupervisoresSolicitud } from '@/api/ordenes'
 import { comprimirImagen } from '@/utils/comprimirImagen'
 import { useToast } from '@/composables/useToast'
 import { cloudinaryOpt } from '@/utils/cloudinary'
+import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
 import { ShieldCheckIcon, PhotoIcon, XMarkIcon, ArrowRightIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -64,6 +65,9 @@ watch(() => props.show, (v) => {
     cargarSupervisores()
   }
 }, { immediate: true })
+
+// Reemplazar o quitar la firma, el anexo o el comprobante de una orden que ya salió.
+const soloPapeles = computed(() => props.cambios.length > 0 && props.cambios.every(c => c.tipo === 'papel'))
 
 const listo = computed(() => motivo.value.trim().length >= 5 && (props.cancelacion || soportes.value.length > 0) && !!supervisorId.value && !subiendo.value)
 
@@ -134,7 +138,9 @@ async function enviar() {
               <p class="text-xs text-gray-500 mt-0.5">
                 {{ cancelacion
                   ? 'Cancelar le quita la venta y la bonificación: lo aprueba un supervisor. Hasta entonces la orden sigue como estaba.'
-                  : 'Los cambios de dinero los aprueba un supervisor. Hasta entonces la orden sigue como estaba.' }}
+                  : soloPapeles
+                    ? 'La orden ya salió: cambiar su firma, anexo o comprobante lo aprueba un supervisor. Hasta entonces queda el de antes.'
+                    : 'Los cambios de dinero los aprueba un supervisor. Hasta entonces la orden sigue como estaba.' }}
               </p>
             </div>
             <button @click="emit('close')" aria-label="Cerrar" class="text-gray-400 text-2xl leading-none w-9 h-9 -mr-2 -mt-1">&times;</button>
@@ -142,7 +148,7 @@ async function enviar() {
 
           <div class="overflow-y-auto px-5 py-4 space-y-4 flex-1 min-h-0">
             <p v-if="seGuardoLoDemas" class="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-              Lo demás que cambiaste (fotos, notas, fechas…) ya quedó guardado.
+              Lo demás que cambiaste (notas, dirección, fechas…) ya quedó guardado.
             </p>
 
             <!-- Qué cambia -->
@@ -151,7 +157,8 @@ async function enviar() {
               <ul class="rounded-xl border border-gray-200 divide-y divide-gray-100">
                 <li v-for="(c, i) in cambios" :key="i" class="px-3 py-2.5">
                   <p class="text-sm font-medium text-gray-800">{{ c.label }}</p>
-                  <p class="flex items-center gap-2 text-sm mt-0.5">
+                  <PapelAntesDespues v-if="c.tipo === 'papel'" :cambio="c" class="mt-1.5" />
+                  <p v-else class="flex items-center gap-2 text-sm mt-0.5">
                     <span class="text-gray-400 line-through">{{ valor(c.antes, c) }}</span>
                     <ArrowRightIcon class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                     <span class="font-semibold text-gray-900">{{ valor(c.despues, c) }}</span>
@@ -188,6 +195,7 @@ async function enviar() {
                 maxlength="1000"
                 :placeholder="cancelacion
                   ? 'Ej: el cliente llamó y ya no quiere el mueble; hay que devolverle el anticipo…'
+                  : soloPapeles ? 'Ej: la foto del anexo salió borrosa y el cliente mandó una clara…'
                   : 'Ej: el cliente pagó por transferencia y quedó marcado como efectivo; se le dio el descuento de la promoción…'"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
               />
