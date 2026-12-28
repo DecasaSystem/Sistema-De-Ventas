@@ -29,15 +29,17 @@ function cargarScript() {
 /**
  * Lo pone en `caja` y llama `alEntrar(credencial)`. Devuelve false si no está
  * configurado o no cargó (sin internet hacia Google, bloqueado): la contraseña
- * tiene que seguir ahí. Entrar nunca puede depender de que un tercero responda.
+ * tiene que seguir ahí. `ancho`: el de los campos, que Google lo pide en píxeles.
+ * Entrar nunca puede depender de que un tercero responda.
  */
-export async function ponerBotonGoogle(caja, alEntrar, { texto = 'signin_with' } = {}) {
+export async function ponerBotonGoogle(caja, alEntrar, { texto = 'signin_with', ancho = 320 } = {}) {
   if (!ID) return false
   try {
     await cargarScript()
     window.google.accounts.id.initialize({ client_id: ID, callback: (r) => alEntrar(r.credential) })
     window.google.accounts.id.renderButton(caja, {
-      theme: 'outline', size: 'large', width: 320, text: texto, shape: 'pill', locale: 'es',
+      theme: 'outline', size: 'large', text: texto, shape: 'rectangular',
+      width: Math.round(Math.max(200, Math.min(400, ancho))), locale: 'es',
     })
     return true
   } catch {

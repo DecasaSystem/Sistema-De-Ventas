@@ -48,7 +48,8 @@ function contexto() {
   try { perfil = Number(localStorage.getItem('perfilActivo') ?? 0) } catch { /* nada */ }
   return {
     cuando: new Date().toISOString(),
-    ruta: (window.location.pathname || '/'),
+    // El enlace de una invitación es la llave para entrar: no va al registro.
+    ruta: (window.location.pathname || '/').replace(/^\/invitacion\/.*/, '/invitacion/…'),
     version: typeof __VERSION_APP__ !== 'undefined' ? __VERSION_APP__ : 'dev',
     instalada: instalada(),
     en_linea: navigator.onLine,
@@ -112,7 +113,7 @@ export function registrarErrorDePeticion(err) {
   // 422 (validación), 404 y 409 son respuestas normales del negocio.
   if (status && status < 500 && ![401, 403, 419, 429].includes(status)) return
   if (err?.code === 'ERR_CANCELED') return
-  const url = String(cfg.url ?? '').split('?')[0]
+  const url = String(cfg.url ?? '').split('?')[0].replace(/(\/invitaciones\/).*/, '$1…')
   registrarError({
     tipo: 'peticion',
     mensaje: err?.response?.data?.message ?? err?.message ?? 'Error de petición',

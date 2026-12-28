@@ -11,6 +11,8 @@ import api from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { hayGoogle, ponerBotonGoogle } from '@/utils/botonGoogle'
 import AppSpinner from '@/components/common/AppSpinner.vue'
+import MarcoEntrada from '@/components/entrada/MarcoEntrada.vue'
+import CampoClave from '@/components/entrada/CampoClave.vue'
 import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
 
 const route  = useRoute()
@@ -30,7 +32,6 @@ const credencial   = ref('')     // ya escogió su Google y falta la contraseña
 const conClave     = ref(false)  // prefirió contraseña sin Google
 const clave        = ref('')
 const repetida     = ref('')
-const mostrar      = ref(false)
 
 const pideClave = computed(() => conClave.value || !conGoogle.value || !!credencial.value)
 // En este aparato hay otra persona adentro: se va a cambiar por esta.
@@ -50,7 +51,7 @@ onMounted(async () => {
   cargando.value = false
   if (!invitacion.value?.google || !hayGoogle) return
   await nextTick()
-  conGoogle.value = await ponerBotonGoogle(cajaGoogle.value, escogioGoogle, { texto: 'continue_with' })
+  conGoogle.value = await ponerBotonGoogle(cajaGoogle.value, escogioGoogle, { texto: 'continue_with', ancho: cajaGoogle.value.parentElement.parentElement.offsetWidth })
 })
 
 function escogioGoogle(c) {
@@ -94,63 +95,51 @@ async function conCodigo(datos) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-6">
-    <div class="w-full max-w-sm">
-      <div class="mb-6 text-center">
-        <img src="/sodege_logo.png" alt="SODEGE" class="logo-app h-20 w-auto mx-auto mb-2 object-contain" />
-        <p v-if="invitacion" class="text-sm text-gray-500">{{ invitacion.empresa }}</p>
+  <MarcoEntrada v-if="cargando"><AppSpinner /></MarcoEntrada>
+
+  <MarcoEntrada v-else-if="noSirve" titulo="Esta invitación no sirve" :texto="noSirve">
+    <button type="button" @click="router.replace({ name: 'login' })" class="w-full rounded-xl bg-blue-600 py-3 text-base font-semibold text-white hover:bg-blue-700">Ir a la entrada</button>
+  </MarcoEntrada>
+
+  <MarcoEntrada v-else-if="pideCodigo">
+    <PedirCodigo :reto="pideCodigo.reto" :dias="pideCodigo.dias" :al-enviar="conCodigo" @volver="router.replace({ name: 'login' })" />
+  </MarcoEntrada>
+
+  <MarcoEntrada v-else :titulo="`Hola, ${invitacion.nombre}`">
+    <div class="space-y-5">
+      <div class="space-y-2">
+        <p class="text-base text-gray-600">
+          {{ invitacion.empresa }} te invitó. Desde ahora entras con <span class="font-semibold text-gray-900 break-words">{{ invitacion.correo }}</span>.
+          Si ya usabas el programa, todo lo tuyo sigue igual.
+        </p>
+        <p v-if="otraPersona" class="text-sm text-amber-700">En este aparato está abierta la cuenta de {{ otraPersona }}: se va a cambiar por la tuya.</p>
       </div>
 
-      <AppSpinner v-if="cargando" />
-
-      <div v-else-if="noSirve" class="bg-white rounded-2xl shadow p-6 space-y-4 text-center">
-        <p class="text-sm text-gray-700">{{ noSirve }}</p>
-        <button type="button" @click="router.replace({ name: 'login' })" class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold">Ir a la entrada</button>
+      <!-- v-show: el botón lo dibuja Google adentro. -->
+      <div v-show="conGoogle && !conClave && !credencial" class="space-y-2">
+        <div ref="cajaGoogle" class="flex justify-center" />
+        <p class="text-sm text-gray-500 text-center break-words">Escoge la cuenta {{ invitacion.correo }}</p>
       </div>
 
-      <div v-else-if="pideCodigo" class="bg-white rounded-2xl shadow p-6">
-        <PedirCodigo :reto="pideCodigo.reto" :dias="pideCodigo.dias" :al-enviar="conCodigo" @volver="router.replace({ name: 'login' })" />
-      </div>
-
-      <div v-else class="bg-white rounded-2xl shadow p-6 space-y-4">
-        <div>
-          <h1 class="text-lg font-bold text-gray-800">Hola, {{ invitacion.nombre }}</h1>
-          <p class="text-sm text-gray-600 mt-1">
-            Desde ahora entras con <span class="font-semibold text-gray-800 break-words">{{ invitacion.correo }}</span>.
-            Si ya usabas el programa, todo lo tuyo sigue igual.
-          </p>
-          <p v-if="otraPersona" class="text-xs text-amber-700 mt-2">En este aparato está abierta la cuenta de {{ otraPersona }}: se va a cambiar por la tuya.</p>
-        </div>
-
-        <!-- v-show: el botón lo dibuja Google adentro. -->
-        <div v-show="conGoogle && !conClave && !credencial" class="space-y-2">
-          <div ref="cajaGoogle" class="flex justify-center" />
-          <p class="text-xs text-gray-500 text-center">Escoge la cuenta {{ invitacion.correo }}</p>
-        </div>
-
-        <form v-if="pideClave && !(credencial && !invitacion.crea_clave)" @submit.prevent="aceptar" class="space-y-3">
-          <p class="text-sm text-gray-600">
-            <template v-if="credencial"><span class="font-semibold text-gray-800">Ya está tu cuenta de Google.</span> Falta tu contraseña: se te pide para pagar nómina o cambiar permisos.</template>
-            <template v-else>Crea tu contraseña. Solo la sabes tú; la de antes deja de servir.</template>
-          </p>
-          <input type="email" :value="invitacion.correo" autocomplete="username" hidden />
-          <input v-model="clave" :type="mostrar ? 'text' : 'password'" autocomplete="new-password" placeholder="Mínimo 8 caracteres" aria-label="Tu contraseña nueva"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-          <input v-model="repetida" :type="mostrar ? 'text' : 'password'" autocomplete="new-password" placeholder="Escríbela otra vez" aria-label="Repite la contraseña"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-          <label class="flex items-center gap-2 text-sm text-gray-700"><input v-model="mostrar" type="checkbox" class="w-4 h-4" /> Ver lo que escribo</label>
-          <button type="submit" :disabled="enviando" class="w-full bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
-            {{ enviando ? 'Entrando…' : 'Guardar y entrar' }}
-          </button>
-        </form>
-        <p v-else-if="enviando" class="text-sm text-gray-600 text-center">Entrando…</p>
-
-        <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-
-        <button v-if="conGoogle && !credencial" type="button" @click="conClave = !conClave; error = ''" class="w-full text-xs font-semibold text-blue-600 py-1.5">
-          {{ conClave ? 'Mejor con Google' : 'Prefiero crear una contraseña' }}
+      <form v-if="pideClave && !(credencial && !invitacion.crea_clave)" @submit.prevent="aceptar" class="space-y-5">
+        <p class="text-sm text-gray-600">
+          <template v-if="credencial"><span class="font-semibold text-gray-800">Ya está tu cuenta de Google.</span> Falta tu contraseña: se te pide para pagar nómina o cambiar permisos.</template>
+          <template v-else>Crea tu contraseña. Solo la sabes tú; la de antes deja de servir.</template>
+        </p>
+        <input type="email" :value="invitacion.correo" autocomplete="username" hidden />
+        <CampoClave v-model="clave" etiqueta="Contraseña nueva" autocompletar="new-password" ayuda="Mínimo 8 caracteres." />
+        <CampoClave v-model="repetida" etiqueta="Escríbela otra vez" autocompletar="new-password" />
+        <button type="submit" :disabled="enviando" class="w-full rounded-xl bg-blue-600 py-3 text-base font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+          {{ enviando ? 'Entrando…' : 'Guardar y entrar' }}
         </button>
-      </div>
+      </form>
+      <p v-else-if="enviando" class="text-sm text-gray-600 text-center">Entrando…</p>
+
+      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+
+      <button v-if="conGoogle && !credencial" type="button" @click="conClave = !conClave; error = ''" class="w-full py-2 text-sm font-semibold text-blue-600">
+        {{ conClave ? 'Mejor con Google' : 'Prefiero crear una contraseña' }}
+      </button>
     </div>
-  </div>
+  </MarcoEntrada>
 </template>

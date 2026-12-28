@@ -13,6 +13,9 @@ export const ENTRA_A_PLANTILLA = {
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { guest: true } },
+  // Olvidé mi contraseña: pedir el enlace, y donde se crea la nueva (llega al correo).
+  { path: '/olvide-clave', name: 'olvide-clave', component: () => import('@/views/OlvideClaveView.vue'), meta: { guest: true } },
+  { path: '/nueva-clave', name: 'nueva-clave', component: () => import('@/views/NuevaClaveView.vue') },
   // Catálogo público: el link que se le manda a un cliente. Sin `requiresAuth`
   // ni `guest`, porque lo abre cualquiera —tenga o no sesión abierta—.
   { path: '/catalogo/:seccion', name: 'catalogo-publico', component: () => import('@/views/CatalogoPublicoView.vue') },

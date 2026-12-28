@@ -82,6 +82,10 @@ Route::post('/auth/segundo-paso', [AuthController::class, 'segundoPaso'])->middl
 // La invitación que le llegó por correo (App\Services\InvitarCuenta): la llave es el enlace.
 Route::get('/auth/invitaciones/{llave}',  [AuthController::class, 'verInvitacion'])->middleware('throttle:60,1');
 Route::post('/auth/invitaciones/{llave}', [AuthController::class, 'aceptarInvitacion'])->middleware('throttle:entrar');
+// Olvidé mi contraseña: el enlace llega al correo y sirve una vez (App\Services\RecuperarClave).
+Route::post('/auth/olvide-clave',    [AuthController::class, 'olvideClave'])->middleware('throttle:recuperar');
+Route::post('/auth/nueva-clave/ver', [AuthController::class, 'verNuevaClave'])->middleware('throttle:recuperar');
+Route::post('/auth/nueva-clave',     [AuthController::class, 'nuevaClave'])->middleware('throttle:recuperar');
 
 // ── Agentes de WhatsApp e Instagram (sin usuario, con token: TokenDelAgente) ──
 // Ver docs/contrato-agentes.md.

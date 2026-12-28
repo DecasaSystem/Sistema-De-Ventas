@@ -13,6 +13,11 @@ export const loginGoogle = (credential) =>
 export const aceptarInvitacion = (llave, datos) =>
   api.post(`/auth/invitaciones/${llave}`, datos, { headers: cabecerasDeEntrada() })
 
+// Olvidé mi contraseña: pide el enlace, mira de quién es y crea la nueva.
+export const pedirClaveNueva = (email) => api.post('/auth/olvide-clave', { email })
+export const verClaveNueva   = (llave) => api.post('/auth/nueva-clave/ver', { llave }, { silencioso: true })
+export const crearClaveNueva = (datos) => api.post('/auth/nueva-clave', datos, { headers: cabecerasDeEntrada() })
+
 export const logout = () =>
   api.post('/auth/logout')
 

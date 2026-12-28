@@ -2820,6 +2820,15 @@ Estados importantes:
   si va cifrada o prueba un certificado sin cambiar nada; `DB_TLS=false` vuelve a lo de antes, aunque haya certificado. Si el archivo falta o no se
   puede leer, conecta cifrado sin comprobar y deja `[base-tls]` en el log (2026-12-28: la variable puesta dejó la API sin
   base). `entrypoint.sh` copia el certificado a donde lo lea Apache. Uno que no es el de la base sí la frena, a propósito.
+- **Olvidé mi contraseña** (2026-12-28, `Services/RecuperarClave`, `Jobs/EnviarRecuperarClave`, sin tabla ni migración): en la entrada
+  se pide un enlace al correo (`/nueva-clave#…`), vence en 60 minutos y sirve una vez. No se guarda: va firmado con la contraseña y el
+  correo de ese momento, así que cambiar cualquiera de los dos lo anula. Al usarlo se cierran las demás sesiones; a quien tiene el
+  código para entrar se le sigue pidiendo. Contesta lo mismo haya o no cuenta y todo se hace en la cola; máximo 3 correos por hora por
+  persona. **Solo se manda a correos confirmados** (entró con Google o aceptó una invitación por correo): los inventados pueden ser de un extraño.
+  A los demás no les llega nada y se avisa al super admin (`olvido_clave_equipo`) para que los invite por WhatsApp. La
+  dirección del enlace sale de `FRONTEND_URL`, nunca de la petición.
+- **Pantallas de antes de entrar** (entrada, olvidé, contraseña nueva, invitación): todas van en `components/entrada/MarcoEntrada.vue`
+  (la S de la marca en grande, `PlacasMarca.vue`) y la contraseña en `CampoClave.vue`. Los correos de la cuenta, en `emails/marco_cuenta`.
 - **Correos** (2026-12-28, `config/mail.php`): el remitente (`MAIL_FROM_ADDRESS`) es del dominio propio, autenticado en Brevo, y
   puede no tener buzón. `MAIL_REPLY_TO` es el que alguien lee: ahí llegan las respuestas y el respaldo (o a `RESPALDO_CORREO`).
 - **Respaldo diario cifrado** (2026-12-21): con `RESPALDO_CLAVE` en Render, el .zip del correo
