@@ -430,6 +430,15 @@ escribiendo precios (Fase 1b).
   "Mis tiendas" (lo vendido por toda la tienda). `/inicio/indicadores` responde vacío para la app vieja. **No volver a poner
   cifras de la tienda o de la empresa en el Inicio ni en Mis estadísticas.** Por defecto mío (**falta confirmar**): la lista
   de lo que le deben (cartera) sigue en Mis estadísticas del vendedor, porque son las órdenes que él cobra.
+  **Cambiado en parte el 2026-12-28** (usuario: "no se les muestra cuánto lleva la tienda a la que perteneces", **subido a `develop`** ese día, no a `main`,
+  sin migración): en Mis estadísticas la meta de **su** tienda vuelve a salir **en pesos** (cuenta, meta, falta y lo sin la
+  mitad pagada). Las tarjetas de "Mis tiendas" (vendido, caja, cartera) siguen solo para quien ve Reportes y el Inicio sin
+  cifras. Por defecto mío (**falta confirmar**): solo la meta, no toda la tarjeta (se le preguntó y pidió subirlo tal como quedó); una
+  tienda sin meta no muestra nada; el independiente no ve la de ninguna.
+- **Ni Ayuda ni asistente nombran personas** (usuario, 2026-12-28: "no hay que dar nombre, solo cómo se calcula la suya y en
+  general", **subido a `develop`** ese día, no a `main`). `/comisiones/ayuda` explica la regla general con ejemplos de letras (A, B, C) y, de las reglas
+  distintas, solo las de quien lee o su tienda. **Un ejemplo nuevo no lleva nombres de personas ni de tiendas.** La lista de
+  excepciones que recibe el asistente de IA (quien tiene Bonificaciones) sí sigue con nombres: no se tocó.
 - **Fase 4: datos e inteligencia** (usuario, 2026-12-23: "sigue con la fase 4", **sin subir**, trae **2 migraciones**:
   `2026_12_26_000001_embudo_comercial` solo agrega `clientes.origen`, `ordenes.motivo_perdida_lista`, `perdida_at` y
   `conversacion_wa_id`; `000002_vistas_para_bi` solo crea vistas `bi_*` en MySQL y, si una falla, la anota en el log y no
@@ -2249,6 +2258,10 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   **Entrada nueva y "Olvidé mi contraseña"** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): `docs/PROYECTO.md` §7. Por defecto mío (**falta
   confirmar**): solo a correos confirmados, porque muchos son inventados (por los demás se avisa al super admin); 60 minutos; el botón dice
   "Entrar" (antes "Ingresar"). No probado con un correo real. Una pantalla nueva de antes de entrar va en `MarcoEntrada` y en `esLaEntrada` de App.vue.
+  **Cada uno corrige sus datos en Configuración** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, trae **migración**
+  `2026_12_31_000005_datos_personales_en_usuarios`, solo agrega 3 columnas): `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): se cambia
+  de una, sin aprobación, y se le avisa al super admin si fue el nombre o el documento; agregué a quién llamar en una emergencia; la
+  cuenta del banco **no** la cambia la persona (con una sesión ajena abierta le desviarían el pago).
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

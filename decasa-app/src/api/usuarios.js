@@ -17,6 +17,9 @@ export const setResumenUsuario = (id, resumen) => api.put(`/usuarios/${id}/notif
 export const setMisResumen = (resumen) => api.put('/auth/mis-notificaciones', { resumen })
 export const resetPassword =(id, password) => api.post(`/usuarios/${id}/reset-password`, { password })
 // Que entre con su correo de verdad: le llega un enlace (InvitarCuenta en el servidor).
+// Los datos de quien tiene la sesión (Configuración → Mi cuenta).
+export const getMisDatos     = () => api.get('/auth/mis-datos')
+export const guardarMisDatos = (datos) => api.patch('/auth/mis-datos', datos)
 export const invitarUsuario = (id, correo, por = 'correo') => api.post(`/usuarios/${id}/invitacion`, { correo, por })
 export const anularInvitacion = (id) => api.delete(`/usuarios/${id}/invitacion`)
 // Va a reemplazar a alguien en otra tienda, o a apoyar (Trabajadores → ficha).

@@ -26,6 +26,9 @@ class UsuarioController extends Controller
             'id'                  => $u->id,
             'nombre'              => $u->nombre,
             'cedula'              => $u->cedula,
+            'telefono'            => $u->telefono,
+            'emergencia_nombre'   => $u->emergencia_nombre,
+            'emergencia_telefono' => $u->emergencia_telefono,
             'email'               => $u->email,
             // Trabajador de fábrica: sin login, sin tienda, sin permisos. Su
             // rol hace de oficio (Lijador, Laquero...) y aparece en Nómina.
@@ -351,6 +354,7 @@ class UsuarioController extends Controller
             'nombre'            => 'sometimes|string|max:100',
             'email'             => ['sometimes', 'nullable', 'email', Rule::unique('usuarios', 'email')->ignore($usuario->id)],
             'cedula'            => ['sometimes', 'nullable', 'string', 'max:20', Rule::unique('usuarios', 'cedula')->ignore($usuario->id)],
+            'telefono'          => ['sometimes', 'nullable', 'string', 'max:30', MisDatosController::telefono()],
             // Un trabajador de fábrica al que ahora sí se le va a dar acceso:
             // hay que poderle poner correo y contraseña sin volver a crearlo,
             // porque toda su historia —nómina, pasos, calificaciones— cuelga
@@ -406,6 +410,7 @@ class UsuarioController extends Controller
             'nombre.max'               => 'El nombre no puede tener más de 100 caracteres.',
             'email.email'              => 'El email debe ser una dirección válida.',
             'email.unique'             => 'Este email ya está registrado.',
+            'cedula.unique'            => 'Ese documento ya lo tiene otra persona.',
             'rol_id.exists'            => 'El rol no es válido.',
             'tienda_default_id.exists' => 'La tienda seleccionada no existe.',
         ]);
@@ -471,6 +476,7 @@ class UsuarioController extends Controller
         if ($request->has('notif_stock')) {
             $data['notif_stock'] = $request->boolean('notif_stock');
         }
+        if (! Esquema::columna('usuarios', 'telefono')) unset($data['telefono']);
         unset($data['invitar']);
         $invitar = false;
         // ── Pasar de "no usa el programa" a que sí lo use, y al revés ──────

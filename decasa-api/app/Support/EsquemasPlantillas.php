@@ -157,7 +157,7 @@ final class EsquemasPlantillas
                     self::campo('correo', 'texto', 'Correo para temas de datos personales', '', max: 120,
                         ayuda: 'A donde escribe quien quiera ver, corregir o borrar sus datos. Vacío, sale el correo de la empresa.'),
                     self::campo('trabajadores', 'multilinea', 'Datos de los trabajadores',
-                        "De quienes trabajan con {empresa} y usan el programa se guarda:\n- Nombre, documento, teléfono, correo y tienda o área.\n- Lo que hacen en el programa: ventas, entregas, pasos del taller, mensajes y cambios.\n- Lo de su contrato y su pago: sueldo, novedades, préstamos, afiliaciones y bonificaciones.\n- Desde qué aparatos entran, para proteger su cuenta.",
+                        "De quienes trabajan con {empresa} y usan el programa se guarda:\n- Nombre, documento, teléfono, correo y tienda o área.\n- Si lo quieren anotar, a quién llamar en una emergencia.\n- Lo que hacen en el programa: ventas, entregas, pasos del taller, mensajes y cambios.\n- Lo de su contrato y su pago: sueldo, novedades, préstamos, afiliaciones y bonificaciones.\n- Desde qué aparatos entran, para proteger su cuenta.",
                         max: 3000, requerido: true),
                     self::campo('clientes', 'multilinea', 'Datos de los clientes',
                         "De quienes compran, cotizan o preguntan se guarda:\n- Nombre, documento, teléfono, correo y dirección de entrega.\n- Sus cotizaciones, órdenes, pagos, comprobantes, garantías y visitas.\n- Su firma y las fotos o videos de la entrega o del daño reportado.\n- Las conversaciones por WhatsApp o Instagram con los canales de atención, que pueden ser contestadas por un asistente automático.",

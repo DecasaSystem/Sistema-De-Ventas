@@ -230,7 +230,7 @@ ExcelJS/xlsx para exportar, `qrcode`, `dompurify`. PWA (manifest + `public/sw.js
 | `/encargos`, `/encargos/:id` | `EncargosView`, `EncargoTrabajadorView` | Herramientas a cargo y revistas |
 | `/usuarios`, `/usuarios/crear`, `/usuarios/:id` | `Usuarios*` | Trabajadores y permisos |
 | `/gestion` | `GestionView` | Módulos, herramientas, catálogos visuales, roles, tiendas |
-| `/perfil` | `PerfilView` | Cuenta, firma, perfiles alternos |
+| `/perfil` | `PerfilView` | Mis datos, avisos, firma, perfiles alternos, seguridad |
 | `/catalogo/:seccion`, `/c`, `/c/:slug`, `/firmar/:token` | Públicas (sin sesión) | Catálogo para clientes, catálogos visuales, firma del anexo |
 
 ---
@@ -1409,7 +1409,8 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Ayuda** (`/comisiones/ayuda`, `AyudaComisionesView`, 2026-10-15): explica el módulo
   en todos los casos (pool, individual, compartida, restauraciones, independientes,
   almacén, tarjeta, FV2, trimestrales, reemplazos, cuándo queda lista, pago, atrasados,
-  anticipos, preguntas). Solo reglas y ejemplos, sin datos: la abre cualquiera con
+  anticipos, preguntas). Solo reglas y ejemplos, sin datos ni nombres
+  (2026-12-28; de las reglas distintas, solo las propias o de su tienda): la abre cualquiera con
   sesión (botón Ayuda en Comisiones y enlace en las estadísticas del vendedor).
   **Si cambia una regla de comisiones, cambiar también la ayuda.**
 - Datáfono: lo pagado con tarjeta/Addi descuenta la franquicia del comisionable.
@@ -2091,10 +2092,11 @@ Cada tarjeta trae `ayuda` (cómo se calcula) del diccionario `TableroDireccion::
 abre con "?". **Un número nuevo lleva su ayuda** (`TableroDireccionTest` lo revisa) y sale de la cuenta
 que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (para la app vieja).
 
-**Mis estadísticas sin el total de la tienda** (2026-12-23). `GET /stats/vendedores/me` trae
+**Mis estadísticas y la tienda** (2026-12-23, cambiado el 2026-12-28). `GET /stats/vendedores/me` trae
 `pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
-atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Quien no ve Reportes
-recibe la meta de su tienda **solo en %** (`meta`, `total_tienda` y `sin_mitad` en null, `solo_pct`) y
+atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Todos reciben cuánto
+lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna). Quien no
+ve Reportes no ve más de la tienda:
 `/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
 viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
 
@@ -2827,6 +2829,12 @@ Estados importantes:
   persona. **Solo se manda a correos confirmados** (entró con Google o aceptó una invitación por correo): los inventados pueden ser de un extraño.
   A los demás no les llega nada y se avisa al super admin (`olvido_clave_equipo`) para que los invite por WhatsApp. La
   dirección del enlace sale de `FRONTEND_URL`, nunca de la petición.
+- **Cada uno corrige sus datos** (2026-12-28, `MisDatosController`, `GET|PATCH /auth/mis-datos`, `MisDatos.vue`): en Configuración → Mi
+  cuenta, su nombre, documento, teléfono y a quién llamar en una emergencia. Nada más: el correo y la contraseña van en Seguridad (piden la
+  contraseña) y el puesto, los permisos, el sueldo y **la cuenta donde se le paga** los pone otra persona. El documento se guarda sin
+  puntos y no se repite (no dice de quién es); el nombre tampoco se repite. Al cambiar nombre o documento les llega aviso a los super
+  admin (`datos_cambiados_equipo`) y todo queda en la bitácora. El teléfono y la emergencia no viajan con el usuario
+  (`$hidden`): solo salen ahí y en su ficha de Trabajadores, donde un supervisor cambia también documento y teléfono.
 - **Pantallas de antes de entrar** (entrada, olvidé, contraseña nueva, invitación): todas van en `components/entrada/MarcoEntrada.vue`
   (la S de la marca en grande, `PlacasMarca.vue`) y la contraseña en `CampoClave.vue`. Los correos de la cuenta, en `emails/marco_cuenta`.
 - **Correos** (2026-12-28, `config/mail.php`): el remitente (`MAIL_FROM_ADDRESS`) es del dominio propio, autenticado en Brevo, y

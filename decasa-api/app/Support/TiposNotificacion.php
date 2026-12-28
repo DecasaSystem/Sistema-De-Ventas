@@ -29,8 +29,8 @@ class TiposNotificacion
     public const GRUPOS = [
         'permisos' => [
             'nombre'      => 'Permisos delicados',
-            'descripcion' => 'Cuando un supervisor le da a alguien Facturación, Costos, Bonificaciones, Nómina, Finanzas, Compras o Despacho, y cuando un supervisor o quien maneja plata entra desde un aparato nuevo. También cuando alguien sin correo confirmado pide cambiar su contraseña. Solo al super admin.',
-            'tipos'       => ['permiso_delicado', 'aparato_nuevo_equipo', 'olvido_clave_equipo'],
+            'descripcion' => 'Cuando un supervisor le da a alguien Facturación, Costos, Bonificaciones, Nómina, Finanzas, Compras o Despacho, y cuando un supervisor o quien maneja plata entra desde un aparato nuevo. También cuando alguien sin correo confirmado pide cambiar su contraseña, y cuando alguien corrige su propio nombre o documento. Solo al super admin.',
+            'tipos'       => ['permiso_delicado', 'aparato_nuevo_equipo', 'olvido_clave_equipo', 'datos_cambiados_equipo'],
         ],
         'cuenta' => [
             'nombre'      => 'Cambios en tu cuenta',

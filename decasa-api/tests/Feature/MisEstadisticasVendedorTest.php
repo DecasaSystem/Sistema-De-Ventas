@@ -128,15 +128,21 @@ class MisEstadisticasVendedorTest extends TestCase
     }
 
     /**
-     * "Los vendedores no pueden ver el total de la tienda" (usuario,
-     * 2026-12-23): sin Reportes, ni las tarjetas de tienda ni los pesos de la
-     * meta; sí el %, y lo suyo.
+     * Sin Reportes: cuánto lleva SU tienda para la meta sí (usuario,
+     * 2026-12-28), las tarjetas de tienda con caja y cartera no.
      */
-    public function test_sin_reportes_el_vendedor_no_ve_el_total_de_su_tienda(): void
+    public function test_sin_reportes_el_vendedor_ve_cuanto_lleva_su_tienda_para_la_meta(): void
     {
         $esteMes = Carbon::now('America/Bogota')->startOfDay()->addHours(12)->setTimezone('UTC');
-        $this->orden($esteMes, 6_000_000, 1, 1);
-        $this->orden($esteMes, 4_000_000, 2, 1);
+        DB::table('metas_tienda')->insert(['tienda_id' => 1, 'mes' => Carbon::now('America/Bogota')->format('Y-m'), 'meta' => 20_000_000]);
+        // La mía con la mitad pagada cuenta; la del compañero, sin abonos, todavía no.
+        $pagada = $this->orden($esteMes, 6_000_000, 1, 1);
+        $this->abono($pagada, $esteMes, 6_000_000);
+        $sinAbono = $this->orden($esteMes, 4_000_000, 2, 1);
+        foreach ([[$pagada, 1, 6_000_000], [$sinAbono, 2, 4_000_000]] as [$orden, $vendedor, $valor]) {
+            DB::table('comisiones')->insert(['orden_id' => $orden, 'vendedor_id' => $vendedor, 'tienda_id' => 1,
+                'mes_venta' => Carbon::now('America/Bogota')->format('Y-m'), 'valor_orden' => $valor]);
+        }
 
         $yo = $this->yo();
         $yo->setAttribute('acceso_reportes', false);
@@ -144,10 +150,21 @@ class MisEstadisticasVendedorTest extends TestCase
 
         $s = $this->actingAs($yo)->getJson('/api/stats/vendedores/me?periodo=mes')->assertOk()->json();
         $this->assertEquals(6_000_000, $s['total_vendido'], 'lo suyo sí');
-        $this->assertNull($s['meta_mes']['total_tienda']);
-        $this->assertNull($s['meta_mes']['meta']);
-        $this->assertTrue($s['meta_mes']['solo_pct']);
+        $this->assertEquals(20_000_000, $s['meta_mes']['meta']);
+        $this->assertEquals(6_000_000, $s['meta_mes']['total_tienda']);
+        $this->assertEquals(4_000_000, $s['meta_mes']['sin_mitad']);
         $this->assertArrayHasKey('pendientes', $s);
+    }
+
+    /** El independiente no es de ninguna tienda: no ve la meta de ninguna. */
+    public function test_el_independiente_no_ve_la_meta_de_una_tienda(): void
+    {
+        DB::table('metas_tienda')->insert(['tienda_id' => 1, 'mes' => Carbon::now('America/Bogota')->format('Y-m'), 'meta' => 20_000_000]);
+        DB::table('usuarios')->where('id', 1)->update(['independiente' => true]);
+
+        $s = $this->actingAs($this->yo())->getJson('/api/stats/vendedores/me?periodo=mes')->assertOk()->json();
+
+        $this->assertArrayNotHasKey('meta_mes', $s);
     }
 
     public function test_el_recuadro_cuadra_y_dice_de_que_es_lo_vendido(): void
