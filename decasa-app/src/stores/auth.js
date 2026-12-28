@@ -485,9 +485,11 @@ export const useAuthStore = defineStore('auth', () => {
     _syncStorage()
   }
 
-  function setEmail(email) {
+  const setEmail  = (email)  => _cambiarDatos({ email })
+  const setNombre = (nombre) => _cambiarDatos({ nombre })
+  function _cambiarDatos(datos) {
     if (!usuario.value) return
-    usuario.value = { ...usuario.value, email }
+    usuario.value = { ...usuario.value, ...datos }
     if (_perfiles.value[_perfilActivo.value]) {
       _perfiles.value[_perfilActivo.value].usuario = usuario.value
     }
@@ -677,7 +679,7 @@ export const useAuthStore = defineStore('auth', () => {
     puedeNuevaOrden, puedeOrdenes, puedeClientes, puedeCotizaciones, puedeCaja,
     puedeConsultarCosto, puedeEstadisticas, puedeAsignarFechas, puedeEditarCatalogo, puedeEditarPrefabricados, puedeInventario, puedeCrearProductos, puedeEditarReserva, puedeTrasladar,
     tienePerfilAlternativo, puedeAgregarPerfil, perfiles, perfilesRecordados, perfilesPorActivar, perfilAlternativo, perfilActivoIdx,
-    login, loginConGoogle, aceptarInvitacion, crearClaveNueva, loginConCodigo, perfilConCodigo, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, logout, clearSession,
+    login, loginConGoogle, aceptarInvitacion, crearClaveNueva, loginConCodigo, perfilConCodigo, fetchMe, setFirma, setNavFavoritos, setVerValorInventario, setVerValorReserva, setEmail, setNombre, logout, clearSession,
     loginPerfilAlternativo, cambiarPerfil, eliminarPerfilAlternativo, sincronizarPerfiles,
   }
 })

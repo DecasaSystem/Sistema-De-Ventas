@@ -152,6 +152,8 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
     Route::post('/auth/perfiles-alternos/confirmar', [AuthController::class, 'confirmarPerfilAlterno']);
     Route::post('/auth/perfiles-alternos/sesiones',  [AuthController::class, 'sesionesDePerfilesAlternos']);
     Route::patch('/auth/mi-cuenta',  [AuthController::class, 'actualizarCuenta']);
+    Route::get('/auth/mis-datos',    [\App\Http\Controllers\MisDatosController::class, 'show']);
+    Route::patch('/auth/mis-datos',  [\App\Http\Controllers\MisDatosController::class, 'update'])->middleware('throttle:20,1');
     // Escribir otra vez la contraseña antes de algo grave (rutas con `clave`).
     Route::post('/auth/confirmar-clave', [AuthController::class, 'confirmarClave']);
     // Código para entrar (Configuración → Seguridad). Ver App\Services\SegundoPaso.

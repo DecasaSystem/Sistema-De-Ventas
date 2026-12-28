@@ -104,6 +104,8 @@ class Usuario extends Authenticatable
         'puede_fv2_sin_iva',
         // Trabajador de fábrica: sin login, sin tienda, sin permisos.
         'cedula',
+        // Los pone cada uno en Configuración (MisDatosController) o en su ficha.
+        'telefono', 'emergencia_nombre', 'emergencia_telefono',
         'no_usa_programa',
         'apto_comisiones',
         // Se puede compartir una venta con él aunque no sea vendedor (un
@@ -138,7 +140,9 @@ class Usuario extends Authenticatable
         'created_at',
     ];
 
-    protected $hidden = ['password', 'dos_pasos_secreto', 'dos_pasos_codigos', 'dos_pasos_ultimo', 'dos_pasos_plazo'];
+    protected $hidden = ['password', 'dos_pasos_secreto', 'dos_pasos_codigos', 'dos_pasos_ultimo', 'dos_pasos_plazo',
+        // Son de la persona: solo los da quien los pide a propósito, no cada orden que trae a su vendedor.
+        'telefono', 'emergencia_nombre', 'emergencia_telefono'];
 
     protected function casts(): array
     {

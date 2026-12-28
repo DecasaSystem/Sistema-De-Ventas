@@ -2249,6 +2249,10 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   **Entrada nueva y "Olvidé mi contraseña"** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): `docs/PROYECTO.md` §7. Por defecto mío (**falta
   confirmar**): solo a correos confirmados, porque muchos son inventados (por los demás se avisa al super admin); 60 minutos; el botón dice
   "Entrar" (antes "Ingresar"). No probado con un correo real. Una pantalla nueva de antes de entrar va en `MarcoEntrada` y en `esLaEntrada` de App.vue.
+  **Cada uno corrige sus datos en Configuración** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, trae **migración**
+  `2026_12_31_000005_datos_personales_en_usuarios`, solo agrega 3 columnas): `docs/PROYECTO.md` §7. Por defecto mío (**falta confirmar**): se cambia
+  de una, sin aprobación, y se le avisa al super admin si fue el nombre o el documento; agregué a quién llamar en una emergencia; la
+  cuenta del banco **no** la cambia la persona (con una sesión ajena abierta le desviarían el pago).
   **Páginas `/sodege` y `/privacidad`** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin migración): Google las pide para publicar la app de
   "Entrar con Google". El texto de la política lo escribí yo con lo que el programa guarda de verdad; **falta** que el usuario
   ponga razón social y correo en Gestión → Documentos y que lo revise un abogado o el contador. Mientras tanto, Google queda

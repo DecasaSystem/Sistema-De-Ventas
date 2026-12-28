@@ -11,6 +11,8 @@ import {
   PencilIcon,
   BanknotesIcon,
   DevicePhoneMobileIcon,
+  IdentificationIcon,
+  PhoneIcon,
 } from '@heroicons/vue/24/outline'
 import { getUsuario, toggleActivo, resetPassword, updateUsuario } from '@/api/usuarios'
 import { quitarSegundoPasoA } from '@/api/segundoPaso'
@@ -48,7 +50,7 @@ const confirmacionPassword = ref('')
 
 // Edit form
 const editForm = ref({
-  nombre: '', email: '', rol_id: '', independiente: false,
+  nombre: '', cedula: '', telefono: '', email: '', rol_id: '', independiente: false,
   ...Object.fromEntries(CAMPOS_DE_MODULOS.map(c => [c, false])),
   lleva_encargos: false, tienda_default_id: '',
   apto_comisiones: false, apto_compartir_ventas: false, apto_produccion: false,
@@ -183,6 +185,8 @@ async function quitarCodigo() {
 function openEditModal() {
   editForm.value = {
     nombre: usuario.value.nombre,
+    cedula: usuario.value.cedula ?? '',
+    telefono: usuario.value.telefono ?? '',
     email: usuario.value.email,
     rol_id: usuario.value.rol_id,
     independiente: usuario.value.independiente ?? false,
@@ -220,6 +224,8 @@ async function submitEdit() {
   try {
     const { data } = await updateUsuario(usuario.value.id, {
       nombre: editForm.value.nombre.trim(),
+      cedula: editForm.value.cedula.trim() || null,
+      telefono: editForm.value.telefono.trim() || null,
       email: correo || null,
       rol_id: editForm.value.rol_id,
       independiente: editEsIndependiente.value,
@@ -319,6 +325,29 @@ onMounted(async () => {
       <div class="bg-white rounded-xl shadow-sm p-4 space-y-3 text-sm">
         <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Información</p>
         <InvitarCorreo v-if="!usuario.no_usa_programa" :usuario="usuario" />
+        <div class="flex items-center gap-3">
+          <IdentificationIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <div>
+            <p class="text-xs text-gray-400">Documento</p>
+            <p class="font-medium text-gray-800">{{ usuario.cedula || 'Sin anotar' }}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <PhoneIcon class="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xs text-gray-400">Teléfono</p>
+            <a v-if="usuario.telefono" :href="`tel:${usuario.telefono.replace(/[^\d+]/g, '')}`" class="font-medium text-blue-600">{{ usuario.telefono }}</a>
+            <p v-else class="font-medium text-gray-800">Sin anotar</p>
+          </div>
+        </div>
+        <div v-if="usuario.emergencia_nombre || usuario.emergencia_telefono" class="flex items-center gap-3">
+          <PhoneIcon class="w-5 h-5 text-red-500 flex-shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xs text-gray-400">En una emergencia</p>
+            <p class="font-medium text-gray-800 break-words">{{ usuario.emergencia_nombre || 'Sin nombre' }}</p>
+            <a v-if="usuario.emergencia_telefono" :href="`tel:${usuario.emergencia_telefono.replace(/[^\d+]/g, '')}`" class="font-medium text-blue-600">{{ usuario.emergencia_telefono }}</a>
+          </div>
+        </div>
         <div v-if="usuario.independiente" class="flex items-center gap-3">
           <div class="w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <span class="text-sm">🧭</span>
@@ -696,6 +725,16 @@ onMounted(async () => {
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
               <input v-model="editForm.nombre" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="edit-cedula" class="block text-sm font-medium text-gray-700 mb-1">Documento</label>
+                <input id="edit-cedula" v-model="editForm.cedula" v-numero="'documento'" maxlength="20" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label for="edit-telefono" class="block text-sm font-medium text-gray-700 mb-1">Teléfono</label>
+                <input id="edit-telefono" v-model="editForm.telefono" v-numero="'tel'" maxlength="30" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
             </div>
             <div class="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
               <input

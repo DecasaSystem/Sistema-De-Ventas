@@ -25,10 +25,6 @@ de git (`git log --all -- docs/plan-cotizador-ia.md`, `docs/auditoria-erp-2026-1
 
 Lo hace el usuario o el contador.
 
-- **Correos que rebotan (2026-12-28):** el sistema manda por Brevo con remitente `@gmail.com` y Gmail los rebota.
-  `decasa.com.co` ya está autenticado en Brevo (DNS en Hostinger; no tiene buzones). Falta, **con el cambio de `MAIL_REPLY_TO` ya en
-  `main`**, poner en Render las dos a la vez: `MAIL_REPLY_TO` = un buzón que alguien lea y `MAIL_FROM_ADDRESS=ventas@decasa.com.co`.
-  Después, en el Shell, `php artisan respaldo:base` y ver que llegue.
 - **Mudanza de Render a Virginia** (Aiven está en NYC y Render en Oregón: ~200 ms por consulta).
   Es lo que más acelera todo el programa sin tocar código. Después, cambiar `decasa-app/vercel.json`
   si cambia la URL del backend.
@@ -37,7 +33,7 @@ Lo hace el usuario o el contador.
   (`MaxRequestWorkers`) + cola + programador + los dos bots.
 - **Cerrar la lista de IPs de Aiven** (hoy abierta a todo internet), después de la mudanza: solo las
   IPs de salida de Render y la de quien administra.
-- **Seguridad:** los pasos de §7.2, en orden, **antes** de subir `develop` a `main`.
+- **Seguridad:** los pasos de §7.2.
 - Confirmar en Render: `CACHE_STORE=file` y `FRONTEND_URL`.
 - Separar procesos (web, cola, Reverb) y Redis para cola y caché, si se crece.
 - Si se quiere Metabase o Looker Studio: crear en Aiven un usuario de **solo lectura** con `SELECT`
@@ -351,63 +347,28 @@ enterarse rápido.
 | S19 | Baja | Mensajes de error con detalles internos | Con sesión | Leído |
 | S20 | Baja | Despliegue: versiones sin fijar, tiempo real como root, archivos basura | — | Leído |
 
-### 7.2 Pasar todo esto a producción (v1.2.0)
+### 7.2 Lo que falta en producción
 
-Revisado el 2026-12-26 sobre `3335c38a` (sin las invitaciones por correo, que vinieron después): 10 commits, se une a `main` sin choques, la app compila y pasaron las 2.072
-pruebas. Trae **3 migraciones** que solo agregan (`2026_12_31_000001` a `000003`; con las invitaciones son 4): probadas sobre el esquema de `main`,
-corren, no quitan columnas ni cambian lo que hay y repetirlas no hace nada. No se probaron contra MySQL de verdad; el SQL
-que se le manda se revisó. No cambia nada de lo que leen los agentes. **Lo hace el usuario, en este orden:**
+Todo lo de seguridad ya está en `main` desde el 2026-12-28. Falta, y **lo hace el usuario**:
 
-**Antes** (nada de esto cambia el programa, si en Render se guarda con **"Save only"**: guardar y desplegar lo reinicia).
-1. **`RESPALDO_CLAVE` en Render**: 20 caracteres o más, guardada fuera del correo. Sin ella no vuelve a salir el respaldo.
-2. **Certificado de Aiven**: descargarlo (Aiven → CA certificate) y dejarlo en Render como Secret File `aiven-ca.pem`.
-   **Todavía no** poner `MYSQL_ATTR_SSL_CA`.
-3. **¿La base acepta la conexión cifrada?** Es lo único que podría dejar el programa sin base. En el Shell de Render, con la
-   versión de hoy (solo mira, no muestra la clave). Tiene que decir "BIEN" y un cifrado; si no, poner `DB_TLS=false` antes de subir:
-   ```
-   php -r '$v=fn($k)=>getenv($k)?:""; $u=$v("DB_URL")?parse_url($v("DB_URL")):[]; $d=fn($a,$b)=>isset($u[$a])?urldecode($u[$a]):$v($b); try{$p=new PDO("mysql:host=".$d("host","DB_HOST").";port=".$d("port","DB_PORT"),$d("user","DB_USERNAME"),$d("pass","DB_PASSWORD"),[PDO::MYSQL_ATTR_SSL_CIPHER=>"DEFAULT",PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT=>false,PDO::ATTR_TIMEOUT=>15]);echo "BIEN: ".($p->query("SHOW STATUS LIKE ".$p->quote("Ssl_cipher"))->fetch()[1]?:"conecta SIN cifrar"),"\n";}catch(Throwable $e){echo "NO CONECTA: ".$e->getMessage(),"\n";}'
-   ```
-4. **Dos super admin**, en el Shell: `php artisan usuarios:super-admin correo` (si ya lo es, lo dice). Si uno pierde el celular,
-   el otro le quita el código. Sin ninguno, los rangos no frenan nada.
-5. **Contraseñas que estuvieron en el repo:** cambiar las de las 8 cuentas (después de subir también sirve invitarlas con su
-   correo real: al aceptar, la vieja muere) y desactivar `admin@`, `vendedor@` y
-   `conductor@decasa.com` si existen. Siguen en el historial de git: lo que protege es cambiarlas. Si el usuario de base
-   `decasa_app` se creó con la clave del script, cambiarla también.
-6. **Avisar a la gente:** solo los super admin tienen que activar el código (con Google Authenticator u otra, 7 días); a los
-   demás supervisores no se les pide nada nuevo. A quien lleve 14 días sin entrar (7 si maneja plata) se le pide la contraseña; quien entra con Google y paga nómina o
-   cambia permisos necesita saber la suya.
-7. En Vercel, que el último despliegue de `develop` diga **Ready**: la compilación se frena a propósito si
-   `VITE_REVERB_HOST` no es el servidor que está en la política de `vercel.json`. En GitHub, que el CI esté en verde.
-8. Que haya llegado el respaldo de ese día.
-9. **Entrar con Google** (hoy no está configurado; sin esto la invitación pide crear contraseña). En Google Cloud → APIs y
-   servicios: configurar la pantalla de consentimiento (externa, "en prueba", con los correos de la gente en Usuarios de prueba) y crear un ID de cliente de
-   OAuth tipo *Aplicación web* con origen autorizado `https://sistema-de-ventas-olive.vercel.app`. El ID va igual en Render
-   (`GOOGLE_CLIENT_ID`) y en Vercel (`VITE_GOOGLE_CLIENT_ID`, que toma efecto en el siguiente despliegue). El secreto no se usa.
-
-**Al subir:** a una hora sin ventas (sábado por la tarde o domingo), con `release/1.2.0` y su tag. Servidor y app van en la
-misma subida; el orden en que terminen no importa, pero con la app vieja abierta algunas cosas piden recargar.
-
-**Después, el mismo día:**
-1. Entrar, abrir una orden y Nueva orden. En los logs de Render, las 4 migraciones en DONE.
-2. `php artisan base:probar-certificado`: tiene que decir que va cifrada.
-3. `php artisan base:probar-certificado /etc/secrets/aiven-ca.pem`: si dice "Bien", poner
-   `MYSQL_ATTR_SSL_CA=/etc/secrets/aiven-ca.pem` (reinicia el servidor: también a hora tranquila).
-4. `php artisan respaldo:base`: que llegue y abra con la clave. Después, borrar del buzón los viejos sin cifrar y probar una
-   restauración.
-5. Activar el código con un celular de verdad en las dos cuentas de super admin y guardar los códigos de respaldo.
-6. **Invitarse uno mismo primero** (Trabajadores → su ficha) o a una cuenta de prueba, y ver que el correo llega y abre. Después,
-   invitar a los demás: los que tienen correo inventado salen con "Correo sin confirmar".
-7. **Publicar la app de Google:** llenar razón social y correo en Gestión → Documentos → Política de privacidad y que la revise un
-   abogado o el contador. Después, en Google Cloud → Marca: página principal `https://sistema-de-ventas-olive.vercel.app/sodege`,
-   política `https://sistema-de-ventas-olive.vercel.app/privacidad`, dominio autorizado `sistema-de-ventas-olive.vercel.app`; y en
-   Público, Publicar. Desde ahí ya no hay que anotar a nadie.
-8. Subir una foto y registrar un pago de verdad. Buscar en los logs `[archivo-ajeno]` y `[front]`, ese día y los siguientes.
+1. **Certificado de la base**, a una hora sin ventas y sin otra subida a la vez. El Secret File `aiven-ca.pem` ya está en Render: poner
+   `MYSQL_ATTR_SSL_CA=/etc/secrets/aiven-ca.pem` y borrar `DB_TLS`. Después, `php artisan base:probar-certificado` en el Shell y
+   entrar al programa.
+2. **Alargar `RESPALDO_CLAVE`** a 20 caracteres o más, guardada fuera del correo junto con la vieja (la vieja abre los respaldos de
+   antes). Ver que llegue solo el de las 3 a. m., borrar del buzón los viejos sin cifrar y probar una restauración.
+3. **Activar el código para entrar** en las cuentas de super admin (7 días de plazo) y guardar los códigos de respaldo.
+4. **Contraseñas que estuvieron en el repo:** cambiar las de las 8 cuentas (o invitarlas con su correo real: al aceptar, la vieja
+   muere) y desactivar `admin@`, `vendedor@` y `conductor@decasa.com` si existen. Si el usuario de base `decasa_app` se creó con
+   la clave del script, cambiarla también.
+5. Llenar NIT, dirección y teléfono en Gestión → Documentos, y que un abogado o el contador revise la política de privacidad.
+6. Buscar en los logs `[archivo-ajeno]` y `[front]` los primeros días.
+7. Probar "Olvidé mi contraseña" con un correo de verdad cuando llegue a `main`.
 
 **Si algo sale mal** (variables de Render, sin tocar código):
 
 | Qué pasa | Qué poner |
 |---|---|
-| El programa no conecta con la base | `DB_TLS=false` **y** quitar `MYSQL_ATTR_SSL_CA` si estaba (en `main` todavía hacen falta las dos) |
+| El programa no conecta con la base | `DB_TLS=false` |
 | Nadie puede entrar por el código | `SEGUNDO_PASO=false` |
 | No deja guardar fotos o papeles | `ARCHIVOS_SOLO_NUESTROS=false` |
 | Otra cosa grave | Volver a la versión anterior en Render y en Vercel: la base sirve para las dos |

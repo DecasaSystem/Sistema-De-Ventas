@@ -24,6 +24,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import api from '@/api'
 import FirmaCanvas from '@/components/FirmaCanvas.vue'
 import AvisosUrgentes from '@/components/usuarios/AvisosUrgentes.vue'
+import MisDatos from '@/components/usuarios/MisDatos.vue'
 import MisSesiones from '@/components/usuarios/MisSesiones.vue'
 import MiSegundoPaso from '@/components/segundoPaso/MiSegundoPaso.vue'
 import PedirCodigo from '@/components/segundoPaso/PedirCodigo.vue'
@@ -45,7 +46,7 @@ const ocultarFirma = computed(() => ['conductor', 'despachador'].includes(auth.u
 // ── Secciones ────────────────────────────────────────────────────────────────
 const secciones = computed(() => [
   { clave: 'cuenta',         nombre: 'Mi cuenta',      icono: UserCircleIcon,   color: 'text-blue-600',
-    descripcion: 'Tus datos en el sistema.', resumen: auth.usuario?.email ?? 'Nombre, correo y puesto' },
+    descripcion: 'Tus datos. Corrígelos aquí si algo quedó mal.', resumen: 'Nombre, documento y teléfono' },
   { clave: 'notificaciones', nombre: 'Notificaciones', icono: BellIcon,         color: 'text-red-500',
     descripcion: 'Qué te llega como urgente, qué te llega en un resumen al día y los avisos en este aparato.',
     resumen: textoPush.value },
@@ -346,11 +347,8 @@ function rolLabel(usuario) {
 
         <!-- Mi cuenta -->
         <template v-if="abierta.clave === 'cuenta'">
+          <MisDatos :key="auth.usuario?.id" />
           <div class="bg-white rounded-xl shadow-sm divide-y divide-gray-100">
-            <div class="flex justify-between gap-4 px-4 py-3 text-sm">
-              <span class="text-gray-500">Nombre</span>
-              <span class="font-medium text-gray-800 text-right">{{ auth.usuario?.nombre }}</span>
-            </div>
             <div class="flex justify-between gap-4 px-4 py-3 text-sm">
               <span class="text-gray-500">Correo</span>
               <span class="font-medium text-gray-800 text-right break-all">{{ auth.usuario?.email ?? '—' }}</span>
@@ -361,7 +359,7 @@ function rolLabel(usuario) {
             </div>
           </div>
           <p class="text-xs text-gray-500">
-            El nombre y el puesto los cambia un supervisor en Trabajadores. El correo y la contraseña, tú en
+            El puesto lo cambia un supervisor en Trabajadores. El correo y la contraseña, tú en
             <button type="button" @click="abrir('seguridad')" class="text-blue-600 font-semibold">Seguridad</button>.
           </p>
         </template>
