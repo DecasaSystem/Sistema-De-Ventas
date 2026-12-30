@@ -246,12 +246,14 @@ decir?". Las listas que ya están en la pantalla pasan sus nombres con `:nombres
 "cliente 331" letra por letra = 1 consulta de la lista. `/productos/sugerencias` y `/ordenes/sugerencias` siguen para las
 apps viejas abiertas.
 
-**Buscar con filtros puestos** (usuario, 2026-12-30): Producción, Órdenes, Inventario, Reserva y Clientes recuerdan sus
-filtros, y la búsqueda miraba solo adentro de ellos. `composables/useBusquedaAmpliada.js` pide primero con los filtros y, si no
+**Buscar con filtros puestos** (usuario, 2026-12-30): Producción, Órdenes, Inventario, Reserva, Clientes, Cotizaciones,
+Trabajadores y los historiales de Compras y Despacho recuerdan sus filtros, y la búsqueda miraba solo adentro de ellos. `composables/useBusquedaAmpliada.js` pide primero con los filtros y, si no
 hay nada, sin ellos; `AvisoFiltrosBusqueda.vue` dice dónde se está buscando y trae "Buscar en todo" / "Quitar filtros". Las
 páginas que siguen y el Excel salen de lo mismo que se ve; en Órdenes se conserva al volver de una orden. En Inventario la
 tienda no se quita: en cualquiera salen todos los productos. En el servidor, Clientes, Inventario y Reserva buscan palabra
-por palabra y en cualquier orden (`Support/BuscarPorPalabras`), como lo que se recomienda.
+por palabra y en cualquier orden (`Support/BuscarPorPalabras`), como lo que se recomienda. Compras filtra en el aparato porque
+recibe la lista completa (`useListaAmpliada`, mismo archivo). Cotizaciones busca y pagina en el servidor, y su pestaña
+Convertidas trae las que ya son orden (`Orden::cotizacionesQueVe`, la misma regla de lo que se recomienda).
 
 **La ficha de la orden** empieza con un resumen a todo el ancho: cliente, precio total, falta por pagar (o a favor; en una
 cancelada, lo pagado), barra, Registrar pago, fecha de entrega y los descuentos y el flete. Debajo, productos y datos a la

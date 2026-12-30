@@ -1,5 +1,7 @@
 <script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import AvisoDiaCerrado from '@/components/common/AvisoDiaCerrado.vue'
@@ -349,15 +351,43 @@ const detalleExpandidoAsignado = ref(null)
 const cargandoDetalle = ref(false)
 const cargandoDetalleAsignado = ref(false)
 
-async function cargarHistorial() {
+// Se busca al conductor; el camión y las fechas pueden esconder sus viajes.
+const conductorBuscado = computed(() => filtrosHistorial.value.conductor)
+const filtrosPuestos = computed(() => {
+  const f = filtrosHistorial.value
+  const dia = (d) => d.split('-').reverse().join('/')
+  return [
+    f.camion_id && (camionesList.value.find(c => c.id === f.camion_id)?.nombre ?? `Camión ${f.camion_id}`),
+    f.desde && 'Desde ' + dia(f.desde),
+    f.hasta && 'Hasta ' + dia(f.hasta),
+  ].filter(Boolean)
+})
+const { ampliada, pedir } = useBusquedaAmpliada(conductorBuscado, filtrosPuestos)
+
+function quitarFiltrosHistorial() {
+  filtrosHistorial.value = { camion_id: '', desde: '', hasta: '', conductor: filtrosHistorial.value.conductor }
+  cargarHistorial()
+}
+
+let pedidoHistorial = 0   // al escribir rápido, la respuesta vieja se bota
+/** @param {number} page  Otra página de lo mismo que se está viendo. */
+async function cargarHistorial(page = null) {
+  const mio = ++pedidoHistorial
   cargandoHistorial.value = true
   try {
+    const f = filtrosHistorial.value
     const params = {}
-    if (filtrosHistorial.value.camion_id) params.camion_id = filtrosHistorial.value.camion_id
-    if (filtrosHistorial.value.desde) params.desde = filtrosHistorial.value.desde
-    if (filtrosHistorial.value.hasta) params.hasta = filtrosHistorial.value.hasta
-    if (filtrosHistorial.value.conductor) params.conductor = filtrosHistorial.value.conductor
-    const { data } = await historialDespacho(params)
+    if (page) params.page = page
+    if (f.conductor.trim()) params.conductor = f.conductor.trim()
+    const puestos = {}
+    if (f.camion_id) puestos.camion_id = f.camion_id
+    if (f.desde) puestos.desde = f.desde
+    if (f.hasta) puestos.hasta = f.hasta
+    const { data } = await pedir(
+      (sinFiltros) => historialDespacho(sinFiltros ? params : { ...params, ...puestos }),
+      { sigue: !!page, vigente: () => mio === pedidoHistorial },
+    )
+    if (mio !== pedidoHistorial) return
     historial.value = data.data
     historialPaginacion.value = {
       current: data.current_page,
@@ -367,7 +397,7 @@ async function cargarHistorial() {
       prev: data.prev_page_url,
     }
   } catch {} finally {
-    cargandoHistorial.value = false
+    if (mio === pedidoHistorial) cargandoHistorial.value = false
   }
 }
 
@@ -707,27 +737,9 @@ async function toggleDetalleAsignado(grupo) {
   }
 }
 
-async function cargarPagina(page) {
+function cargarPagina(page) {
   if (!page || page < 1 || page > (historialPaginacion.value?.last ?? 1)) return
-  cargandoHistorial.value = true
-  try {
-    const params = { page }
-    if (filtrosHistorial.value.camion_id) params.camion_id = filtrosHistorial.value.camion_id
-    if (filtrosHistorial.value.desde) params.desde = filtrosHistorial.value.desde
-    if (filtrosHistorial.value.hasta) params.hasta = filtrosHistorial.value.hasta
-    if (filtrosHistorial.value.conductor) params.conductor = filtrosHistorial.value.conductor
-    const { data } = await historialDespacho(params)
-    historial.value = data.data
-    historialPaginacion.value = {
-      current: data.current_page,
-      last: data.last_page,
-      total: data.total,
-      next: data.next_page_url,
-      prev: data.prev_page_url,
-    }
-  } catch {} finally {
-    cargandoHistorial.value = false
-  }
+  cargarHistorial(page)
 }
 
 function formatFecha(iso) {
@@ -1553,21 +1565,21 @@ onBeforeUnmount(() => {
         </select>
         <Buscador
           v-model="filtrosHistorial.conductor" placeholder="Buscar por nombre de conductor..."
-          :nombres="nombresConductores"
+          :nombres="nombresConductores" @buscar="cargarHistorial()"
         />
         <div class="flex gap-2">
           <input
             v-model="filtrosHistorial.desde"
             type="date"
-            class="flex-1 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            class="flex-1 min-w-0 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <input
             v-model="filtrosHistorial.hasta"
             type="date"
-            class="flex-1 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            class="flex-1 min-w-0 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <button
-            @click="cargarHistorial"
+            @click="cargarHistorial()"
             class="bg-blue-600 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700"
           >
             Filtrar
@@ -1575,10 +1587,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <AvisoFiltrosBusqueda
+        :busqueda="conductorBuscado" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!cargandoHistorial && !!historial.length"
+        donde="todo el historial" @quitar="quitarFiltrosHistorial"
+      />
+
       <div v-if="cargandoHistorial" class="flex justify-center py-10"><IconoS class="w-8 h-8 text-blue-500" /></div>
 
       <template v-else-if="historial.length === 0">
-        <EmptyState message="No hay despachos completados" />
+        <EmptyState :message="conductorBuscado.trim() ? `No hay despachos completados de “${conductorBuscado.trim()}”.` : 'No hay despachos completados'" />
       </template>
 
       <template v-else>

@@ -15,6 +15,7 @@ use App\Models\Usuario;
 use App\Mail\CotizacionEnviadaMail;
 use App\Services\ConsumoTelas;
 use App\Services\NotificacionService;
+use App\Support\BuscarPorPalabras;
 use App\Support\ConvierteImagenesPdf;
 use App\Support\StockMedida;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -42,13 +43,16 @@ class CotizacionController extends Controller
     /**
      * GET /api/cotizaciones
      * Vendedor: solo las suyas. Supervisor y facturador: todas.
-     * Filtros: cotizacion_estado, tienda_id, desde, hasta, search, vencidas.
+     * Filtros: cotizacion_estado (uno o varios con coma), tienda_id, desde, hasta,
+     * search, vencidas. La primera página trae cuántas hay activas.
      */
     public function index(Request $request)
     {
         $usuario = $request->user();
 
-        $query = Orden::cotizaciones()
+        $estados = array_filter(explode(',', (string) $request->query('cotizacion_estado')));
+
+        $query = Orden::cotizacionesQueVe($usuario, in_array('convertida', $estados, true))
             ->with([
                 'cliente:id,nombre,telefono',
                 'tienda:id,nombre',
@@ -56,12 +60,8 @@ class CotizacionController extends Controller
             ])
             ->withCount('items');
 
-        if (! $this->veTodas($usuario)) {
-            $query->where('vendedor_id', $usuario->id);
-        }
-
-        if ($v = $request->query('cotizacion_estado')) {
-            $query->where('cotizacion_estado', $v);
+        if ($estados) {
+            $query->whereIn('cotizacion_estado', $estados);
         }
         if ($v = $request->query('tienda_id')) {
             $query->where('tienda_id', $v);
@@ -82,21 +82,21 @@ class CotizacionController extends Controller
         if ($search = $request->query('search')) {
             $limpio = ltrim(trim($search), '#');
             $limpio = preg_replace('/^cot-?/i', '', $limpio);
-            $term   = '%' . mb_strtolower($limpio) . '%';
 
-            $query->where(function ($q) use ($term, $limpio) {
-                $q->whereHas('cliente', fn($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]))
-                  ->orWhereRaw('LOWER(contacto_nombre) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(contacto_telefono) LIKE ?', [$term]);
+            if ($limpio !== '') $query->where(function ($q) use ($limpio) {
+                $q->whereHas('cliente', fn ($c) => BuscarPorPalabras::en($c, $limpio, ['nombre', 'telefono']))
+                  ->orWhere(fn ($c) => BuscarPorPalabras::en($c, $limpio, ['contacto_nombre', 'contacto_telefono']));
                 if (is_numeric($limpio)) {
                     $q->orWhere('cotizacion_numero', (int) $limpio);
                 }
             });
         }
 
-        return response()->json(
-            $query->orderByDesc('created_at')->paginate(20)
-        );
+        $pagina = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
+
+        return response()->json($pagina->toArray() + ($pagina->currentPage() > 1 ? [] : [
+            'activas' => Orden::cotizacionesQueVe($usuario)->whereIn('cotizacion_estado', ['abierta', 'enviada'])->count(),
+        ]));
     }
 
     /**

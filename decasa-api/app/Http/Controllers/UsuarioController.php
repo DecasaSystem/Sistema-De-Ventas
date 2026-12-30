@@ -134,16 +134,23 @@ class UsuarioController extends Controller
             Usuario::with(['tiendaDefault:id,nombre,ciudad', 'rolAsignado', ...(InvitarCuenta::disponible() ? ['invitacionViva'] : [])])
         );
 
+        // Un rol creado por la empresa ("Gerente") guarda en `rol` la palabra del
+        // rol en que se basa: se busca también por el suyo.
         if ($rol = $request->query('rol')) {
-            $query->where('rol', $rol);
+            $query->where(fn ($q) => $q->where('rol', $rol)->orWhereHas('rolAsignado', fn ($r) => $r->where('clave', $rol)));
+        }
+
+        // La pantalla ofrecía tienda y estado, pero aquí no se miraban y salían
+        // todos (2026-12-30).
+        if ($tienda = $request->query('tienda_id')) {
+            $query->where('tienda_default_id', $tienda);
+        }
+        if (in_array($request->query('estado'), ['0', '1'], true)) {
+            $query->where('activo', $request->query('estado') === '1');
         }
 
         if ($search = $request->query('search')) {
-            $term = '%' . mb_strtolower($search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(nombre) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(email) LIKE ?', [$term]);
-            });
+            \App\Support\BuscarPorPalabras::en($query, (string) $search, ['nombre', 'email']);
         }
 
         return response()->json(

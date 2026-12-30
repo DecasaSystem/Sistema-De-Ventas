@@ -80,4 +80,13 @@ class HistorialDespachoConductorTest extends TestCase
 
         $this->assertSame(1, $r->json('total'));
     }
+
+    public function test_encuentra_al_conductor_con_palabras_salteadas(): void
+    {
+        $c = Usuario::create(['nombre' => 'Carlos Andrés Pérez', 'rol' => 'conductor', 'created_at' => now()]);
+        Despacho::create(['conductor_id' => $c->id, 'estado' => 'completado', 'tipo' => 'ruta', 'fecha_despacho' => now()]);
+
+        $this->actingAs($this->supervisor())->getJson('/api/despacho/historial?conductor=pérez+carlos')
+            ->assertOk()->assertJsonPath('total', 1);
+    }
 }

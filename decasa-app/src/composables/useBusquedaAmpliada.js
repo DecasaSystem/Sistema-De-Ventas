@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 /**
  * Buscar con filtros puestos sin que "no aparece" parezca "no existe".
@@ -36,4 +36,15 @@ export function useBusquedaAmpliada(busqueda, puestos) {
   }
 
   return { ampliada, pedir }
+}
+
+/**
+ * Lo mismo para una lista que la pantalla ya tiene completa y filtra ella.
+ * @param {import('vue').Ref<any[]>} filtrada  Lo que cumple la búsqueda y los filtros.
+ * @param {import('vue').Ref<any[]>} todas     Lo que cumple solo la búsqueda.
+ */
+export function useListaAmpliada(busqueda, puestos, filtrada, todas) {
+  const ampliada = computed(() =>
+    !!busqueda.value.trim() && puestos.value.length > 0 && !filtrada.value.length && todas.value.length > 0)
+  return { ampliada, lista: computed(() => (ampliada.value ? todas.value : filtrada.value)) }
 }

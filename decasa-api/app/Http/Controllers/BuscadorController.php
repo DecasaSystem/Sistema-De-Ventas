@@ -41,6 +41,7 @@ class BuscadorController extends Controller
             'reserva'        => $this->productos(true),
             'prefabricados'  => $this->prefabricados($usuario),
             'produccion'     => $this->produccion($usuario),
+            'cotizaciones'   => $this->cotizaciones($usuario),
             'usuarios'       => $this->usuarios($usuario),
             'clientes-redes' => $this->clientesRedes($usuario),
             'eliminadas'     => $this->eliminadas($usuario),
@@ -138,6 +139,19 @@ class BuscadorController extends Controller
         }
 
         return $productos->map(fn ($p) => [$p->nombre, $p->categoria])->concat($clientes->map(fn ($n) => [$n, 'Cliente']));
+    }
+
+    private function cotizaciones(Usuario $u)
+    {
+        $this->exigir($u->tienePermiso('acceso_cotizaciones'));
+
+        // Sin cliente registrado, el nombre es el del contacto.
+        $suyas = fn () => Orden::cotizacionesQueVe($u, true);
+
+        return $this->clientesDe($suyas())->concat(
+            $suyas()->whereNull('cliente_id')->whereNotNull('contacto_nombre')
+                ->orderByDesc('id')->limit(self::TOPE)->pluck('contacto_nombre')
+        );
     }
 
     private function usuarios(Usuario $u)

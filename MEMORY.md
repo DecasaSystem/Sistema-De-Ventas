@@ -2534,8 +2534,13 @@ Decisiones del dueño del 2026-10-08:
   escogerlo** (prueba en `CargaDeTrabajoTest`).
   **Segunda vuelta** (usuario, 2026-12-30: "sí, arréglalas", **subido a `develop`** ese día, no a `main`, sin migración): lo mismo en Órdenes,
   Inventario, Reserva y Clientes, con una pieza común (`docs/PROYECTO.md` §5b). Por defecto mío (**falta confirmar**): en
-  Inventario no se cambia de tienda. Sin tocar: Compras, Consultas, Cotizaciones, Despacho y Trabajadores, que también
-  recuerdan filtros.
+  Inventario no se cambia de tienda.
+  **Tercera vuelta** (usuario, 2026-12-30: "sí, revísalas", **subido a `develop`** ese día, no a `main`, sin migración): lo mismo en Cotizaciones, Compras
+  (historial), Despacho (historial, por conductor) y Trabajadores; Consultas no tiene buscador. De paso salieron tres fallas:
+  Cotizaciones solo traía **las 20 más recientes** (una más vieja no salía ni buscándola); su pestaña Convertidas estaba siempre
+  vacía (una convertida ya es una orden); y en Trabajadores los filtros de tienda y estado no filtraban. Por defecto mío
+  (**falta confirmar**): pestaña "Todas" en Cotizaciones; una convertida se abre como orden; en Trabajadores la tienda es la de
+  la ficha. **Trampa:** una lista paginada del servidor nunca se filtra en la pantalla: solo mira la primera página.
 
 - **"La pantalla no carga ni recargando" tras un despliegue** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, solo front). Los archivos
   daban 404 en su navegador y 200 en Vercel: Vercel contesta también los **404** de `/assets/` con

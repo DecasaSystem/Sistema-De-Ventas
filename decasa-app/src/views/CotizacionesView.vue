@@ -1,6 +1,9 @@
 <script setup>
-import { coincide } from '@/utils/nombresBuscador'
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
+import { useCargarAlFinal } from '@/composables/useCargarAlFinal'
+import IconoS from '@/components/common/IconoS.vue'
 import { ref, onMounted, computed } from 'vue'
 import { diaSinHora } from '@/utils/fechas'
 import BotonAtras from '@/components/common/BotonAtras.vue'
@@ -17,43 +20,79 @@ const router = useRouter()
 
 const cotizaciones = ref([])
 const loading      = ref(true)
-const tab          = ref('activas')   // activas | convertidas | perdidas
+const loadingMore  = ref(false)
+const hasMore      = ref(false)
+const currentPage  = ref(1)
+const activasCount = ref(0)
+const sentinel     = ref(null)
+const tab          = ref('activas')   // activas | convertidas | perdidas | todas
 const search       = ref('')
 useFiltrosRecordados('cotizaciones', { tab, search })
 
 const TABS = [
-  { value: 'activas',      label: 'Activas'    },
-  { value: 'convertidas',  label: 'Convertidas' },
-  { value: 'perdidas',     label: 'Perdidas'   },
+  { value: 'activas',      label: 'Activas',     estados: 'abierta,enviada' },
+  { value: 'convertidas',  label: 'Convertidas', estados: 'convertida' },
+  { value: 'perdidas',     label: 'Perdidas',    estados: 'perdida' },
+  { value: 'todas',        label: 'Todas',       estados: 'abierta,enviada,convertida,perdida' },
 ]
+const estadosDe = (t) => TABS.find(x => x.value === t)?.estados ?? TABS[0].estados
 
-const filtradas = computed(() => {
-  return cotizaciones.value.filter((c) => {
-    const coincideTab =
-      tab.value === 'activas'     ? ['abierta', 'enviada'].includes(c.cotizacion_estado)
-      : tab.value === 'convertidas' ? c.cotizacion_estado === 'convertida'
-      : c.cotizacion_estado === 'perdida'
+// Si no está en la pestaña que se mira, se busca en todas.
+const filtrosPuestos = computed(() => (tab.value === 'todas' ? [] : [TABS.find(t => t.value === tab.value)?.label ?? 'Activas']))
+const { ampliada, pedir } = useBusquedaAmpliada(search, filtrosPuestos)
 
-    if (!coincideTab) return false
-    return coincide(search.value, c.contacto_display, c.cotizacion_ref)
-  })
-})
-const nombres = computed(() => cotizaciones.value.map(c => c.contacto_display))
-
-const activasCount = computed(() =>
-  cotizaciones.value.filter(c => ['abierta', 'enviada'].includes(c.cotizacion_estado)).length
-)
-
-async function cargar() {
-  loading.value = true
+let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
+/**
+ * Las pestañas y la búsqueda van al servidor. Antes se pedía una sola página y
+ * se filtraba aquí: solo existían las 20 cotizaciones más recientes, y una más
+ * vieja no salía ni buscándola (2026-12-30).
+ */
+async function cargar(page = 1) {
+  const mio = page > 1 ? pedidoLista : ++pedidoLista
+  if (page > 1) loadingMore.value = true
+  // Con lista a la vista se recarga por debajo: escribiendo parpadearía.
+  else { loading.value = !cotizaciones.value.length; loadingMore.value = false }
   try {
-    const { data } = await getCotizaciones()
-    cotizaciones.value = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : [])
+    const { data } = await pedir(
+      (sinFiltros) => getCotizaciones({
+        page, cotizacion_estado: estadosDe(sinFiltros ? 'todas' : tab.value),
+        ...(search.value.trim() ? { search: search.value.trim() } : {}),
+      }),
+      { sigue: page > 1, vigente: () => mio === pedidoLista },
+    )
+    if (mio !== pedidoLista) return
+    const lista = data.data ?? []
+    cotizaciones.value = page > 1 ? [...cotizaciones.value, ...lista] : lista
+    currentPage.value  = data.current_page
+    hasMore.value      = data.current_page < data.last_page
+    if (data.activas != null) activasCount.value = data.activas
   } catch {
-    cotizaciones.value = []
+    if (mio !== pedidoLista) return
+    hasMore.value = false   // el marcador sigue a la vista: pediría sin fin
+    if (page === 1) cotizaciones.value = []
   } finally {
-    loading.value = false
+    if (mio === pedidoLista) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
+}
+
+function escogerTab(t) {
+  tab.value = t
+  cotizaciones.value = []
+  cargar()
+}
+
+useCargarAlFinal(sentinel, {
+  hayMas:    () => hasMore.value && !loading.value,
+  cargando:  () => loadingMore.value || loading.value,
+  cargarMas: () => cargar(currentPage.value + 1),
+})
+
+// Una convertida ya es una orden: se abre allá.
+function abrir(c) {
+  router.push({ name: c.cotizacion_estado === 'convertida' ? 'orden-detalle' : 'cotizacion-detalle', params: { id: c.id } })
 }
 
 function formatMoney(val) {
@@ -75,7 +114,7 @@ function badgeEstado(c) {
   return { label: 'Abierta', cls: 'bg-violet-100 text-violet-700', icon: DocumentTextIcon }
 }
 
-onMounted(cargar)
+onMounted(() => cargar())
 </script>
 
 <template>
@@ -108,7 +147,7 @@ onMounted(cargar)
     <Buscador
       v-model="search"
       placeholder="Buscar por cliente o COT-..."
-      :nombres="nombres" :sin-resultados="!loading && !filtradas.length"
+      fuente="cotizaciones" :sin-resultados="!loading && !cotizaciones.length" @buscar="cargar()"
     />
 
     <!-- Tabs -->
@@ -116,27 +155,32 @@ onMounted(cargar)
       <button
         v-for="t in TABS"
         :key="t.value"
-        @click="tab = t.value"
-        :class="['flex-1 py-1.5 text-sm font-medium rounded-lg transition-colors',
+        @click="escogerTab(t.value)"
+        :class="['flex-1 py-1.5 text-[13px] font-medium rounded-lg transition-colors whitespace-nowrap',
           tab === t.value ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']"
       >{{ t.label }}</button>
     </div>
+
+    <AvisoFiltrosBusqueda
+      :busqueda="search" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!cotizaciones.length"
+      donde="todas las cotizaciones" @quitar="escogerTab('todas')"
+    />
 
     <!-- Lista -->
     <AppSpinner v-if="loading" />
 
     <EmptyState
-      v-else-if="!filtradas.length"
-      :message="tab === 'activas'
+      v-else-if="!cotizaciones.length"
+      :message="search.trim() ? 'No se encontraron cotizaciones.' : tab === 'activas'
         ? 'Sin cotizaciones activas. Cuando un cliente pregunte cuánto le sale algo, crea una y envíale el PDF.'
         : 'No hay cotizaciones en esta pestaña.'"
     />
 
     <ul v-else class="rejilla">
       <li
-        v-for="c in filtradas"
+        v-for="c in cotizaciones"
         :key="c.id"
-        @click="router.push({ name: 'cotizacion-detalle', params: { id: c.id } })"
+        @click="abrir(c)"
         class="bg-white rounded-xl shadow-sm p-4 cursor-pointer hover:shadow transition-shadow"
       >
         <div class="flex items-start justify-between gap-2">
@@ -166,5 +210,9 @@ onMounted(cargar)
         </p>
       </li>
     </ul>
+
+    <div ref="sentinel" class="py-2 flex justify-center">
+      <IconoS v-if="loadingMore" class="w-6 h-6 text-violet-500" />
+    </div>
   </div>
 </template>

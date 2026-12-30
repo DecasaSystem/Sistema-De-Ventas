@@ -554,6 +554,19 @@ class Orden extends Model
     }
 
     /**
+     * Las cotizaciones que ve esta persona: el supervisor y quien factura, todas;
+     * los demás, las suyas. Una convertida ya es una orden (cambia de estado), así
+     * que solo entra si se pide: por eso la pestaña Convertidas salía vacía.
+     */
+    public function scopeCotizacionesQueVe($query, Usuario $usuario, bool $conConvertidas = false)
+    {
+        return $query
+            ->where(fn ($q) => $q->where('estado', 'cotizacion')
+                ->when($conConvertidas, fn ($c) => $c->orWhere('cotizacion_estado', 'convertida')))
+            ->when($usuario->rol !== 'supervisor' && ! $usuario->facturacion, fn ($q) => $q->where('vendedor_id', $usuario->id));
+    }
+
+    /**
      * Vencida se calcula, no se guarda: así una cotización nunca aparece vigente
      * por error si el job diario no corrió.
      */

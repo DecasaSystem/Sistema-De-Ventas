@@ -1,6 +1,8 @@
 <script setup>
 import { coincide } from '@/utils/nombresBuscador'
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useListaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, watch } from 'vue'
@@ -239,9 +241,19 @@ watch(tab, (t) => {
   }
 }, { immediate: true })
 
-const nombres = computed(() => [...pendientes.value, ...historial.value].map(c => c.item))
+// Cada pestaña recomienda lo suyo: antes salía algo del historial estando en
+// "Por comprar" y al escogerlo no aparecía nada (2026-12-30).
+const nombres = computed(() => (tab.value === 'historial' ? historial.value : pendientes.value).map(c => c.item))
 const pendientesFiltrados = computed(() => pendientes.value.filter(coincideBusqueda))
-const historialFiltrado   = computed(() => historial.value.filter(c => coincideBusqueda(c) && coincideFecha(c)))
+
+const filtrosPuestos = computed(() => {
+  if (!rangoFecha.value) return []
+  if (!modoCustom.value) return [PRESETS_FECHA.find(p => p.value === filtroFecha.value)?.label ?? 'Esas fechas']
+  return [`${formatoFecha(rangoFecha.value.desde)} a ${formatoFecha(rangoFecha.value.hasta)}`]
+})
+const historialBuscado = computed(() => historial.value.filter(coincideBusqueda))
+const { ampliada, lista: historialFiltrado } = useListaAmpliada(
+  busqueda, filtrosPuestos, computed(() => historialBuscado.value.filter(coincideFecha)), historialBuscado)
 
 // Sobre lo filtrado, no sobre todo el historial: si se busca "taladro" o se
 // mira solo el mes pasado, el total que se ve es lo gastado en eso, que es
@@ -460,7 +472,10 @@ async function guardarComprado() {
         <p class="text-gray-500 text-sm font-medium">No hay nada pendiente por comprar.</p>
       </div>
 
-      <p v-else-if="!pendientesFiltrados.length" class="text-center py-12 text-gray-400 text-sm">Nada pendiente coincide con "{{ busqueda }}".</p>
+      <div v-else-if="!pendientesFiltrados.length" class="text-center py-12 space-y-2">
+        <p class="text-gray-500 text-sm">Nada pendiente coincide con "{{ busqueda }}".</p>
+        <button type="button" @click="tab = 'historial'" class="text-sm font-semibold text-blue-600 hover:underline">Buscarlo en el historial</button>
+      </div>
 
       <div v-else class="rejilla">
         <div v-for="c in pendientesFiltrados" :key="c.id"
@@ -643,6 +658,11 @@ async function guardarComprado() {
         </div>
       </div>
 
+      <AvisoFiltrosBusqueda
+        class="mb-3" :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!cargandoHistorial && !!historialFiltrado.length"
+        donde="todo el historial" @quitar="elegirPreset('todo')"
+      />
+
       <div class="bg-white rounded-xl shadow-sm p-4 mb-3">
         <p class="text-xs text-gray-400">Total comprado</p>
         <p class="text-2xl font-bold text-gray-800">{{ formatoPesos(totalGastadoHistorial) }}</p>
@@ -655,7 +675,7 @@ async function guardarComprado() {
       <p v-else-if="!historial.length" class="text-center py-12 text-gray-400 text-sm">Todavía no hay compras registradas.</p>
 
       <p v-else-if="!historialFiltrado.length" class="text-center py-12 text-gray-400 text-sm">
-        Nada coincide<span v-if="busqueda"> con "{{ busqueda }}"</span><span v-if="rangoFecha"> en ese rango de fechas</span>.
+        Nada coincide<span v-if="busqueda"> con "{{ busqueda }}"</span><span v-else-if="rangoFecha"> en ese rango de fechas</span>.
       </p>
 
       <div v-else class="rejilla">
