@@ -1088,6 +1088,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   confirmar**): solo en la pantalla (los Excel y el comprobante no cambiaron); en una trimestral van
   sin cifra. Trampa al revisar capturas: en un pool los compañeros tienen los mismos totales; la
   tarjeta se reconoce por sus órdenes.
+- **En Listas, a cada uno le salen las órdenes de TODA la tienda y suman lo que gana** (usuario, 2026-12-30: "me canso de
+  decirte… si yo lo sumo me tiene que dar", **subido a `develop`** ese día, no a `main`, sin migración). Somos dos, ganamos lo mismo, y cada uno veía solo
+  las suyas con su parte entera repartida entre ellas; el bloque "Del equipo" de 2026-12-02 nunca salía porque restaba esos
+  montos ya inflados y le daba cero. Cada orden dice "Suya", "De Gladys" o "Suya y de Gladys". No cambia ninguna cifra que se
+  paga (comparado antes y después). Detalle en `docs/PROYECTO.md` §6.10. **Regla: nunca mostrar el `monto_comision` de un
+  renglón del pool como lo que da esa orden**; para eso está `cuentas_tienda`. Por defecto mío (**falta confirmar**): lo que
+  da cada orden es a prorrata de su valor (la meta es de la tienda, no de una orden); restauraciones y lo individual van
+  aparte, debajo; solo en Listas: Resumen, Excel y comprobante siguen con las de cada uno.
 - **Listas explica cada pago y por qué una tienda no comisiona** (2026-11-04, **sin subir**,
   sin migración). Pedido del dueño con el caso de Génesis (Unicentro, agosto $58.991 "por estar
   unos pocos días"; trimestral): que Listas, no solo el Excel, diga de dónde sale lo que se

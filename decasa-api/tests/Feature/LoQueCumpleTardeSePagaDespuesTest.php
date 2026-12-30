@@ -337,4 +337,42 @@ class LoQueCumpleTardeSePagaDespuesTest extends TestCase
         $this->assertSame('2026-08', $b[0]['mes']);
         $this->assertEquals(50_000, $b[0]['lista']); // 11,19M − 10M
     }
+
+    /**
+     * La que cumple tarde en una tienda con equipo: al compañero también le
+     * sale, con todas las de ese mes menos lo que ya se le pagó (2026-12-30).
+     */
+    public function test_la_de_un_companero_que_cumple_tarde_sale_con_la_cuenta_de_su_mes(): void
+    {
+        DB::table('tienda_asesores_comision')->insert([
+            'tienda_id' => self::EDEN, 'mes' => '2026-08', 'vendedor_id' => self::PAOLA,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        TiendaAsesor::olvidarCache();
+        $aTiempo = $this->orden(self::EDEN, self::JUAN, '2026-08-05', 20_000_000, 20_000_000);
+        $tarde   = $this->orden(self::EDEN, self::JUAN, '2026-08-10', 4_760_000, 1_000_000);
+
+        $this->el('2026-09-21');
+        $this->pagar(self::PAOLA, '2026-08', self::EDEN);
+        $this->pagar(self::JUAN, '2026-08', self::EDEN);
+        $this->pago($tarde, 1_500_000, '2026-10-15');
+
+        $r = $this->actingAs(Usuario::find(self::JEFE));
+        $this->el('2026-10-21');
+        $b = self::bloqueDe($r->getJson('/api/comisiones/por-pagar?detalle=1')->assertOk()->json(), self::PAOLA, '2026-09');
+
+        $this->assertEquals(100_000, $b['lista']);              // 4.760.000 ÷ 1,19 × 5 % ÷ 2
+        $this->assertCount(1, $b['cuentas_tienda']);
+        $c = $b['cuentas_tienda'][0];
+        $this->assertSame('2026-08', $c['mes']);
+        $this->assertEquals(100_000, $c['por_pagar']);
+        $this->assertEquals(0, $c['espera']);
+        $this->assertEquals($c['parte'], $c['ya_pagado'] + 100_000);
+        $this->assertEquals($c['parte'], array_sum(array_column($c['ordenes'], 'aporte')));
+
+        $por = collect($c['ordenes'])->keyBy('orden_id');
+        $this->assertTrue($por[$tarde->id]['entro_despues']);
+        $this->assertFalse($por[$aTiempo->id]['entro_despues']);
+        $this->assertSame(['Juan'], $por[$tarde->id]['de']);
+    }
 }

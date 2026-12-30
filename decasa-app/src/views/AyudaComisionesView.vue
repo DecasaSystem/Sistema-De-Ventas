@@ -569,6 +569,7 @@ const titulo = id => SECCIONES.find(s => s.id === id)?.titulo
           <p>En <b>Listas</b>, cada mes de cada persona se abre y dice <b>de dónde sale</b> lo que se le paga:</p>
           <ul>
             <li>La bonificación de la tienda con su cuenta, su parte por los días que estuvo, y si es poco, por qué (pocos días, un traslado, un reemplazo).</li>
+            <li><b>Todas las órdenes de la tienda</b> que ya cuentan, las haya vendido quien las haya vendido: cada una dice si es suya o de qué compañero y cuánto le da. Sumadas dan su parte de la bonificación de la tienda. Las restauraciones y lo que se paga por otro camino van debajo, aparte.</li>
             <li>En una tienda trimestral, cada mes del trimestre con lo que pasó o le faltó a la meta, y por qué un mes cobra aunque solo no haya llegado.</li>
             <li>Por qué cobra individual (la tienda no reparte, no tiene meta o no era de su equipo), restauraciones, lo sacado de la bonificación de la tienda y su motivo.</li>
             <li>Cada orden que todavía no entra y cuánto le falta para {{ mitadCobro }}, o si ya pagó pero la tienda no llegó a la meta.</li>

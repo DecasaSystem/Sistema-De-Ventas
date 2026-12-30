@@ -716,6 +716,7 @@ class ComisionController extends Controller
         }
 
         $grouped = $this->conLoQueFaltaPorEntrar($grouped, $enriquecidas, $metas, $mes);
+        if ($conDetalle) $grouped = $this->conLasOrdenesDeLaTienda($grouped, $enriquecidas, $comisiones, $metas, $mes);
 
         // Anticipos: lo que debe hasta este mes (o hasta el cierre del
         // trimestre) y cuánto se le descontaría de lo que ya está listo.
@@ -844,10 +845,151 @@ class ComisionController extends Controller
         });
     }
 
-    /** Lo compartido con cada tienda que todavía no le suma, con su orden y su cliente. */
-    private function compartidasPorEntrar(string $mes): \Illuminate\Support\Collection
+    /**
+     * Las órdenes de TODA la tienda que arman la bonificación de cada persona,
+     * con lo que cada una le da a ella: sumadas dan exactamente su parte.
+     *
+     * Listas mostraba a cada uno solo sus ventas, con su parte de la tienda
+     * entera repartida entre ellas. En una tienda de dos que ganan lo mismo, el
+     * que vendió menos veía pocas órdenes con montos enormes y al sumarlas no
+     * daba nada reconocible (usuario, 2026-12-30: "tiene que mostrar las de la
+     * tienda en cada una de las personas… si yo lo sumo me tiene que dar").
+     *
+     * No cambia lo que se paga ni en qué renglón se paga (libroDelPool): solo
+     * agrega a la tarjeta `cuenta_tienda`:
+     *   · `ordenes`: cada venta que cuenta, la venda quien la venda. `valor` es
+     *     lo que suma a la meta (juntas dan `ventas`) y `aporte` lo que le da a
+     *     esta persona, a prorrata del valor (juntas dan `parte`);
+     *   · `parte` − `ya_pagado` − `espera` = `por_pagar`, lo que se paga hoy.
+     * En una trimestral son las del mes, y `parte` su pedazo de ese mes.
+     *
+     * A las órdenes que van aparte (restauraciones, lo compartido) les agrega
+     * `vendio`, para decir de quién son.
+     */
+    private function conLasOrdenesDeLaTienda($tarjetas, $enriquecidas, $comisiones, $metas, string $mes)
     {
-        $filas = \App\Services\ComisionIndependientes::abonadoPorEntrar($mes);
+        $filas   = $enriquecidas->keyBy('id');
+        $modelos = $comisiones->keyBy('id');
+
+        $nombres = $enriquecidas->pluck('vendedor_nombre', 'vendedor_id')->all();
+        $faltan  = $enriquecidas->flatMap(fn ($i) => [$i['orden']['vendedor_id'] ?? null, $i['orden']['covendedor_id'] ?? null])
+            ->filter()->unique()->reject(fn ($id) => isset($nombres[$id]))->values()->all();
+        if ($faltan) $nombres += Usuario::whereIn('id', $faltan)->pluck('nombre', 'id')->all();
+
+        $porTienda = [];      // las de cada tienda, iguales para todo su equipo
+        $quedoLista = [];     // [comisión => día en que quedó lista]
+        $compartidas = null;  // una sola consulta, y solo si hay algún equipo
+
+        return $tarjetas->map(function ($fila) use ($filas, $modelos, $nombres, $metas, $mes, &$porTienda, &$quedoLista, &$compartidas) {
+            if (! empty($fila['es_independiente'])) return $fila;
+
+            $fila['ordenes'] = collect($fila['ordenes'])->map(function ($o) use ($filas, $nombres) {
+                $orden = $filas[$o['id']]['orden'] ?? [];
+
+                return $o + ['vendio' => array_values(array_filter(array_map(
+                    fn ($id) => $id ? ['id' => (int) $id, 'nombre' => $nombres[$id] ?? null] : null,
+                    [$orden['vendedor_id'] ?? null, $orden['covendedor_id'] ?? null],
+                )))];
+            })->values();
+
+            $cuenta = $fila['cuenta'] ?? null;
+            if (empty($cuenta['por_pool']) || (float) $cuenta['comision_asesor'] <= 0) return $fila;
+
+            $tid   = (int) $fila['tienda_id'];
+            $vid   = (int) $fila['vendedor_id'];
+            $libro = $this->libroDelPool($tid, $mes, (float) ($metas[$tid . '_' . $mes]->meta ?? 0));
+
+            $porTienda[$tid] ??= (function () use ($libro, $filas, $mes, $tid, &$compartidas) {
+                $propias = collect($libro['cuentan'])->filter(fn ($c) => isset($filas[$c['id']]))
+                    // Compartida entre dos de la tienda: son dos filas, una sola orden.
+                    ->groupBy('orden_id')->map(function ($partes) use ($filas) {
+                        $i = $filas[$partes[0]['id']];
+
+                        return [
+                            'comision_id'    => $partes[0]['id'],
+                            'orden_id'       => $partes[0]['orden_id'],
+                            'referencia'     => $i['orden_referencia'],
+                            'cliente'        => $i['cliente_nombre'],
+                            'fecha'          => substr((string) $i['fecha_venta'], 0, 10),
+                            'vendedores'     => $partes->mapWithKeys(fn ($p) => [$p['vendedor_id'] => $filas[$p['id']]['vendedor_nombre']])->all(),
+                            'con_la_tienda'  => false,
+                            'valor'          => $partes->sum('valor'),
+                            'valor_entera'   => (float) $i['valor_orden_entera'],
+                            'costo_datafono' => (float) $i['costo_datafono'],
+                            'pagado_tarjeta' => (float) $i['pagado_tarjeta'],
+                        ];
+                    });
+                $compartidas ??= $this->compartidasPorEntrar($mes, true);
+                $deFuera = collect($compartidas->get($tid, []))->map(fn ($o) => [
+                    'comision_id'    => null,
+                    'orden_id'       => $o['orden_id'],
+                    'referencia'     => $o['referencia'],
+                    'cliente'        => $o['cliente'],
+                    'fecha'          => $o['fecha'],
+                    'vendedores'     => [0 => $o['vendedor_nombre']],
+                    'con_la_tienda'  => true,
+                    'valor'          => $o['suma_a_ventas'],
+                    'valor_entera'   => $o['valor_total'],
+                    'costo_datafono' => 0.0,
+                    'pagado_tarjeta' => 0.0,
+                ]);
+
+                return $propias->values()->concat($deFuera)->sortBy(fn ($o) => [$o['fecha'], $o['orden_id']])->values()->all();
+            })();
+
+            // Lo que entró después de pagarle, para reconocerlo entre las demás.
+            $ultimoPago = collect($fila['ordenes'])->whereIn('forma_pago', ['pool', self::ORIGEN_PARTE_POOL])
+                ->where('estado', 'pagada')->map(fn ($o) => $modelos[$o['id']]->fecha_pago ?? null)->filter()
+                ->map(fn ($f) => Carbon::parse($f)->setTimezone(StatsController::TZ_NEGOCIO)->toDateString())->max();
+            $despues = function (?int $id) use ($ultimoPago, $modelos, &$quedoLista) {
+                if (! $ultimoPago || ! $id) return false;
+
+                return ($quedoLista[$id] ??= self::diaEnQueQuedoLista($modelos[$id])) > $ultimoPago;
+            };
+
+            $parte   = round((float) $cuenta['comision_asesor']);
+            $aportes = self::repartirSinPerder($parte, array_column($porTienda[$tid], 'valor'));
+
+            $fila['cuenta_tienda'] = self::conLoQueSePagaDeLaTienda([
+                'mes'          => $mes,
+                'periodicidad' => $fila['periodicidad'],
+                'ventas'       => round((float) $libro['ventas']),
+                'meta'         => (float) $cuenta['meta_tienda'],
+                'pool'         => (float) $cuenta['comision_pool'],
+                'parte_dias'   => $cuenta['parte_dias'],
+                'partes_dias'  => $cuenta['partes_dias'],
+                'parte'        => $parte,
+                'ya_pagado'    => round((float) ($libro['personas'][$vid]['pagado'] ?? 0)),
+                'ordenes'      => array_map(fn ($o, $aporte) => [
+                    'es_suya'       => isset($o['vendedores'][$vid]),
+                    'de'            => array_values(array_diff_key($o['vendedores'], [$vid => true])),
+                    'aporte'        => $aporte,
+                    'entro_despues' => $despues($o['comision_id']),
+                ] + collect($o)->except(['comision_id', 'vendedores'])->all(), $porTienda[$tid], $aportes),
+            ], collect($fila['ordenes'])->where('estado', 'lista'));
+
+            return $fila;
+        });
+    }
+
+    /**
+     * Cuánto de la parte de la tienda se paga con estos renglones listos y
+     * cuánto queda para otro pago (`espera`): así la cuenta siempre cierra.
+     */
+    private static function conLoQueSePagaDeLaTienda(array $cuenta, \Illuminate\Support\Collection $listas): array
+    {
+        $porPagar = round((float) $listas->whereIn('forma_pago', ['pool', self::ORIGEN_PARTE_POOL])->sum('monto_comision'));
+
+        return array_merge($cuenta, [
+            'por_pagar' => $porPagar,
+            'espera'    => $cuenta['parte'] - $cuenta['ya_pagado'] - $porPagar,
+        ]);
+    }
+
+    /** Lo compartido con cada tienda que todavía no le suma (o que ya le suma), con su orden y su cliente. */
+    private function compartidasPorEntrar(string $mes, bool $yaCuentan = false): \Illuminate\Support\Collection
+    {
+        $filas = \App\Services\ComisionIndependientes::abonadoPorEntrar($mes, $yaCuentan);
         if ($filas->isEmpty()) return collect();
 
         // conCliente() viene escrita desde la comisión ("orden.cliente:…").
@@ -861,6 +1003,7 @@ class ComisionController extends Controller
                 'orden_id'        => (int) $o->id,
                 'referencia'      => $o->referencia,
                 'cliente'         => $o->cliente?->nombre,
+                'fecha'           => $o->created_at?->copy()->setTimezone(StatsController::TZ_NEGOCIO)->toDateString(),
                 'vendedor_nombre' => $o->vendedor?->nombre,
                 'compartida'      => true,
                 'suma_a_ventas'   => (float) $f->parte,
@@ -3428,6 +3571,10 @@ class ComisionController extends Controller
                 $b['lista'] = round($b['lista'] - $fuera->sum(fn ($o) => (float) ($o['monto_comision'] ?? 0)));
                 $b['ordenes_listas'] = collect($b['ordenes_listas'])->reject(fn ($o) => in_array((int) ($o['orden_id'] ?? 0), $esperan, true))->values()->all();
                 if ($b['lista'] <= 0) continue;
+                $b['cuentas_tienda'] = array_values(array_filter(
+                    array_map(fn ($c) => self::conLoQueSePagaDeLaTienda($c, collect($b['ordenes_listas'])), $b['cuentas_tienda'] ?? []),
+                    fn ($c) => $c['por_pagar'] > 0,
+                ));
             }
 
             $i = $quedan->search(fn ($q) => $q['mes'] === $mesQueToca
@@ -3435,13 +3582,14 @@ class ComisionController extends Controller
             $destino = $i === false ? array_merge($b, [
                 'mes' => $mesQueToca, 'se_cobra_el' => $seCobra((int) $b['tienda_id']),
                 'atrasada' => $seCobra((int) $b['tienda_id']) < $diaDePago->toDateString(),
-                'lista' => 0.0, 'pendientes' => 0, 'ordenes_listas' => [], 'de_antes' => [],
+                'lista' => 0.0, 'pendientes' => 0, 'ordenes_listas' => [], 'de_antes' => [], 'cuentas_tienda' => [],
             ]) : $quedan[$i];
 
             $destino['lista'] += $b['lista'];
             $destino['debe'] = max((float) $destino['debe'], (float) $b['debe']);
             $destino['ordenes_listas'] = array_merge($destino['ordenes_listas'] ?? [],
                 array_map(fn ($o) => $o + ['de_mes' => $b['mes']], $b['ordenes_listas'] ?? []));
+            $destino['cuentas_tienda'] = array_merge($destino['cuentas_tienda'] ?? [], $b['cuentas_tienda'] ?? []);
             $destino['de_antes'] = array_merge($destino['de_antes'] ?? [], [[
                 'mes' => $b['mes'], 'lista' => $b['lista'], 'se_cobra_el' => $b['se_cobra_el'],
                 'ordenes' => count($b['ordenes_listas'] ?? []),
@@ -3558,6 +3706,8 @@ class ComisionController extends Controller
                     // Excel de pagos pendientes dice "le toca, ya se le pagó, falta".
                     'pagado_mes'    => round(self::loPagadoDe($t)),
                     'pendiente_mes' => round(self::loPendienteDe($t)),
+                    // Una por mes: lo que viene de un mes ya pagado trae la suya.
+                    'cuentas_tienda' => ($t['cuenta_tienda']['por_pagar'] ?? 0) > 0 ? [$t['cuenta_tienda']] : [],
                 ] + self::porQueDelBloque($t, $mes) : []) + [
                     'mes'              => $mes,
                     'vendedor_id'      => (int) $t['vendedor_id'],
@@ -6427,6 +6577,7 @@ class ComisionController extends Controller
         $ventas    = 0.0;
         $ventasFv2 = 0.0;
         $personas  = [];
+        $cuentan   = [];   // las filas que arman el pool, para mostrarlas una por una
 
         foreach ($filas as $f) {
             $esParte     = $f->origen === self::ORIGEN_PARTE_POOL;
@@ -6457,7 +6608,10 @@ class ComisionController extends Controller
 
             // Contra la orden: el cliente paga la orden, no el pedazo de cada uno.
             $cuenta = $esVentaPool && self::cuentaParaMeta((float) $f->pagado, (float) $f->orden_valor, $tiendaId, $mes);
-            if ($cuenta) $ventas += (float) $f->valor_orden;
+            if ($cuenta) {
+                $ventas   += (float) $f->valor_orden;
+                $cuentan[] = ['id' => (int) $f->id, 'orden_id' => (int) $f->orden_id, 'vendedor_id' => $vid, 'valor' => (float) $f->valor_orden];
+            }
             // La FV2 suma a la meta como cualquier venta, pero en el pool no
             // se le quita el IVA (regla iva_en_fv2): se lleva aparte.
             if ($cuenta && ReglasComision::fv2SinIva($f->orden_serie ?? null, $mes, $tiendaId)) {
@@ -6482,7 +6636,7 @@ class ComisionController extends Controller
 
         $pool = self::poolDe($ventas, $meta, $tiendaId, $mes, $ventasFv2);
 
-        return $this->libros[$clave] = ['ventas' => $ventas, 'ventas_fv2' => $ventasFv2, 'pool' => $pool, 'personas' => $personas];
+        return $this->libros[$clave] = ['ventas' => $ventas, 'ventas_fv2' => $ventasFv2, 'pool' => $pool, 'personas' => $personas, 'cuentan' => $cuentan];
     }
 
     /**

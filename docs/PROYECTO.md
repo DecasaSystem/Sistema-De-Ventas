@@ -1508,6 +1508,15 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   porque sin meta una sola puede no alcanzar). Lo pintan Listas y Resumen con
   `components/comisiones/PorEntrarDelEquipo.vue`. Solo informa: no cambia ningún monto. En una
   trimestral van sin cifra.
+- **En Listas cada uno ve las órdenes de toda la tienda** (2026-12-30, sin migración): el pago del pool se
+  cuelga solo de las ventas propias de cada uno (los `portadores` de `libroDelPool`), así que `monto_comision` de un
+  renglón **no** es lo que esa orden da. `ComisionController::conLasOrdenesDeLaTienda` (solo con `detalle=1`) arma
+  aparte `cuenta_tienda`: todas las ventas que cuentan (`libro['cuentan']` más las compartidas con la tienda), con
+  `es_suya`, `de` (los compañeros), `valor` (suman las ventas que cuentan) y `aporte` (a prorrata del valor; suman
+  exactamente su `parte`). `parte − ya_pagado − espera = por_pagar`. En el bloque va como `cuentas_tienda`, una por mes:
+  lo de un mes ya pagado trae la lista de ese mes y marca lo que `entro_despues` de pagarle. Lo pinta
+  `components/comisiones/OrdenesDeLaTienda.vue`; restauraciones y lo demás que no va por el pool sale debajo,
+  "Aparte", con quién la vendió (`vendio`). El Resumen, los Excel y el comprobante siguen con las órdenes de cada uno.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,
