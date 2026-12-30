@@ -297,6 +297,20 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
   nuevo pasa por el taller. En Editar orden, una lista sigue sin aceptar productos: la excepción es la marca interna
   `PedirProductosNuevos::MARCA`, que solo pone quien aprueba. El servidor manda `puede_pedir_productos`. Pruebas al
   final de `AgregarProductoAlEditarTest`.
+- **Cambiar la cantidad de un producto que ya está** (`Services/CambiarCantidad`, `CantidadDelItem.vue`): en Editar orden,
+  cada producto tiene − y + arriba en su tarjeta, también lo que se fabrica, los diseños y las restauraciones, y el total
+  de abajo cambia al momento. El precio y el descuento por unidad no se tocan. La pantalla manda `cantidad` solo si cambió.
+  - **Inventario:** se aparta o se suelta solo la diferencia, en el producto, su tela y su combinación tela × medida. Al
+    subir se revisa que alcance en la tienda de donde sale (la medida con `StockMedida`) y el cupo de la promoción.
+  - **No se baja** de lo entregado, lo que está en garantía ni lo que va en una entrega programada. Si con lo que queda el
+    cliente ya tiene todo, la orden se cierra. Un juego completo va de a juegos (la cantidad se guarda en piezas).
+  - **Taller sin empezar:** cambia el mismo renglón, y la tela y los materiales apartados lo siguen.
+  - **Taller empezado o terminado y suben:** las que faltan entran como **otro renglón** igual, con su propia pieza desde el
+    primer paso; una pieza lleva todas sus unidades juntas por los pasos y no puede ir por la mitad en unas y en cero en otras.
+  - **Taller empezado y bajan:** se deja, y lo que sobra queda escrito en el chat y les llega a los supervisores (nada se
+    mueve solo, como en las cancelaciones). Los prefabricados de más vuelven.
+  - El vendedor lo pide como cualquier cambio de plata; si no alcanza el stock se le dice al pedirlo. Pruebas al final de
+    `AgregarProductoAlEditarTest` y en `ConsumoTelasTest`.
 - **Estados** (`updateEstado`), **cancelar/anular**, **eliminar** (supervisor,
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,

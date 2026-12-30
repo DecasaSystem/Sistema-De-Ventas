@@ -9,6 +9,7 @@ use App\Models\Pago;
 use App\Models\SolicitudCambio;
 use App\Models\Usuario;
 use App\Services\AgregarItemsALaOrden;
+use App\Services\CambiarCantidad;
 use App\Services\CambiosDePlata;
 use App\Services\NotificacionService;
 use App\Services\PapelesDeLaOrden;
@@ -497,6 +498,15 @@ class SolicitudCambioController extends Controller
             foreach ($cambiosOrden['items_nuevos'] as $n => $nuevo) {
                 FechaPrometida::frenarSiYaPaso($nuevo['fecha_entrega_prom'] ?? null, [], "cambios_orden.items_nuevos.{$n}.fecha_entrega_prom");
             }
+        }
+        // Igual la cantidad: que no hay más en la tienda, o que ya se entregaron,
+        // se le dice al vendedor, no al supervisor cuando va a aprobar.
+        foreach ($cambiosOrden['items'] ?? [] as $cambio) {
+            $item = $orden->items()->with('producto:id,nombre')->find((int) $cambio['id']);
+            $cant = (int) ($cambio['cantidad'] ?? 0);
+            if (! $item || $cant < 1 || $cant === (int) $item->cantidad) continue;
+            if (! empty($cambio['producto_id']) && (int) $cambio['producto_id'] !== (int) $item->producto_id) continue;
+            if ($no = CambiarCantidad::porQueNo($orden, $item, $cant)) abort(422, $no);
         }
         if (PedirProductosNuevos::es($cambiosOrden) && ! $request->filled('pago.id')) {
             if ($no = PedirProductosNuevos::porQueNo($orden)) abort(422, $no);

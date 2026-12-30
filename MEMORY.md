@@ -532,6 +532,13 @@ escribiendo precios (Fase 1b).
   defecto mío (**falta confirmar**): motivo y foto de soporte obligatorios, como en los demás cambios; también con la orden
   lista para entregar; en una ya entregada no (va en una orden nueva); una petición a la vez por orden; al supervisor no le
   sale el botón (los agrega en Editar); una restauración no se agrega a una venta.
+- **Cambiar la cantidad de un producto que ya está en la orden** (usuario, 2026-12-30, **subido a `develop`** ese día, no a `main`, sin migración): "hicieron la orden con
+  3 sillas y en realidad eran 4 o 5". En lo que va al taller el servidor **botaba la cantidad sin decir nada** y la pantalla no
+  la ofrecía; en lo de inventario sí se podía, pero no apartaba la tela ni la combinación y dejaba bajar de lo entregado
+  (`PROYECTO.md` §6.1). **Decidido por el usuario ese día:** si el taller ya empezó o terminó las que había, las que faltan
+  entran en **otro renglón** con su propia pieza, y las otras se pueden entregar sin esperarlas. Por defecto mío
+  (**falta confirmar**): bajar algo que el taller ya empezó sí se deja, con aviso a los supervisores; en una restauración los
+  "×N" de cada trabajo están escritos en el texto y se corrigen a mano (la pantalla lo recuerda).
 - **La firma, el anexo y los comprobantes de una orden que ya salió no los cambia solo el vendedor** (usuario, 2026-12-26,
   **subido a `develop`** ese día, no a `main`, sin migración): lista para entregar, en camino o entregada, reemplazarlos o quitarlos lo aprueba un
   supervisor; agregar uno que falta sigue libre, y el papel anterior queda siempre en el historial (`PROYECTO.md` §6.1).

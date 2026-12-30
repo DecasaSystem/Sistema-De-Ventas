@@ -2678,7 +2678,7 @@ class OrdenController extends Controller
                     if (! in_array($itemData['id'], $idsDeOrden)) continue;
 
                     $item          = $orden->items->firstWhere('id', $itemData['id']);
-                    $nombreProd    = $item->producto?->nombre ?? "Ítem #{$item->id}";
+                    $nombreProd    = $item->producto?->nombre ?? $item->nombre_custom ?? "Ítem #{$item->id}";
                     $updateItem    = [];
                     $origenId      = $item->tienda_origen_id ?? $orden->tienda_id;
 
@@ -2843,11 +2843,13 @@ class OrdenController extends Controller
                         }
                     }
 
-                    // Cantidad y/o producto (solo ítems NO personalizados)
+                    // Cambiar el producto (solo ítems NO personalizados). La
+                    // cantidad sola va abajo, con el renglón ya guardado.
+                    $cambiaProducto = false;
                     if (! $item->es_personalizado) {
                         $cantNueva     = isset($itemData['cantidad'])    ? (int)   $itemData['cantidad']    : (int) $item->cantidad;
                         $prodNuevoId   = isset($itemData['producto_id']) ? (int)   $itemData['producto_id'] : null;
-                        $cambiaProducto = $prodNuevoId && $prodNuevoId !== (int) $item->producto_id;
+                        $cambiaProducto = (bool) ($prodNuevoId && $prodNuevoId !== (int) $item->producto_id);
                         $cambiaCantidad = $cantNueva !== (int) $item->cantidad;
 
                         if ($cambiaProducto) {
@@ -2904,29 +2906,21 @@ class OrdenController extends Controller
                                 $cambios[] = ['campo' => "item_{$item->id}_cantidad", 'label' => "{$nombreNuevo} — cantidad", 'antes' => (int) $item->cantidad, 'despues' => $cantNueva];
                                 $updateItem['cantidad'] = $cantNueva;
                             }
-                        } elseif ($cambiaCantidad) {
-                            $diff = $cantNueva - (int) $item->cantidad;
-                            if ($orden->estado !== 'borrador') {
-                                if ($diff > 0) {
-                                    $inv        = Inventario::where('producto_id', $item->producto_id)->where('tienda_id', $origenId)->lockForUpdate()->first();
-                                    $stockLibre = $inv ? ($inv->cantidad_disponible - $inv->cantidad_reservada) : 0;
-                                    if ($stockLibre < $diff) {
-                                        abort(422, "Stock insuficiente. Stock libre: {$stockLibre}, necesita {$diff} adicionales.");
-                                    }
-                                    Inventario::where('producto_id', $item->producto_id)->where('tienda_id', $origenId)->increment('cantidad_reservada', $diff);
-                                    InventarioMovimiento::create(['producto_id' => $item->producto_id, 'tienda_id' => $origenId, 'tipo' => 'reserva', 'cantidad' => $diff, 'motivo' => "Edición orden #{$orden->id} — ajuste cantidad", 'usuario_id' => $usuario->id]);
-                                } else {
-                                    Inventario::where('producto_id', $item->producto_id)->where('tienda_id', $origenId)->decrement('cantidad_reservada', abs($diff));
-                                    InventarioMovimiento::create(['producto_id' => $item->producto_id, 'tienda_id' => $origenId, 'tipo' => 'liberacion', 'cantidad' => abs($diff), 'motivo' => "Edición orden #{$orden->id} — ajuste cantidad", 'usuario_id' => $usuario->id]);
-                                }
-                            }
-                            $cambios[] = ['campo' => "item_{$item->id}_cantidad", 'label' => "{$nombreProd} — cantidad", 'antes' => (int) $item->cantidad, 'despues' => $cantNueva];
-                            $updateItem['cantidad'] = $cantNueva;
                         }
                     }
 
                     if (! empty($updateItem)) {
                         $item->update($updateItem);
+                    }
+
+                    // Cuántas lleva, de inventario o del taller. De último:
+                    // necesita el precio, la tela y la marca de retapizar como
+                    // quedaron en esta misma edición.
+                    if (! $cambiaProducto && isset($itemData['cantidad'])
+                        && (int) $itemData['cantidad'] !== (int) $item->cantidad) {
+                        $cambios = array_merge($cambios,
+                            \App\Services\CambiarCantidad::aplicar($orden, $item, (int) $itemData['cantidad'], $usuario));
+                        $tocoCantidad = true;
                     }
                 }
             }
@@ -3163,6 +3157,12 @@ class OrdenController extends Controller
             // Estaba lista y ahora espera algo del taller: vuelve a "en
             // producción" hasta que lo terminen. Si lo nuevo ya está hecho, no.
             if ($productosAprobados && collect($agregados['items'] ?? [])->contains(fn ($i) => $i->vaAlTaller())) {
+                \App\Services\GarantiaService::ponerOrdenAlDia($orden);
+            }
+
+            // Le bajaron la cantidad a lo único que faltaba y el cliente ya tiene
+            // todo: la orden se cierra, no se queda esperando nada.
+            if (! empty($tocoCantidad) && $orden->fresh('items')->todoEntregado()) {
                 \App\Services\GarantiaService::ponerOrdenAlDia($orden);
             }
 
