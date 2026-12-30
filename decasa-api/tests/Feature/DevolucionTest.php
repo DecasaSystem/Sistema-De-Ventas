@@ -758,30 +758,66 @@ class DevolucionTest extends TestCase
         $this->assertSame(0, \App\Models\Pago::where('tipo', 'traslado_saldo')->count());
     }
 
-    public function test_solo_a_ordenes_vivas_del_mismo_cliente_y_lo_hace_un_supervisor(): void
+    public function test_a_la_orden_de_otra_persona_lo_pasa_un_supervisor_buscandola(): void
+    {
+        [$orden] = $this->ordenConTresCosas();
+        $orden->update(['estado' => 'cancelado']);
+        $this->pagar($orden, 500000);
+        DB::table('clientes')->insert(['id' => 2, 'nombre' => 'Carlos Esposo', 'created_at' => now(), 'updated_at' => now()]);
+        $deOtro    = $this->otraOrden(1000000, 2);
+        $cancelada = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'estado' => 'cancelado',
+                                    'valor_total' => 1000000, 'serie' => 'FV2', 'serie_numero' => 102]);
+        $jefa = $this->jefa();
+        foreach (['numero_anulado', 'contacto_nombre'] as $c) {
+            if (! Schema::hasColumn('ordenes', $c)) Schema::table('ordenes', fn (Blueprint $t) => $t->string($c)->nullable());
+        }
+
+        // Sin buscar salen solo las del mismo cliente; buscando, la del esposo.
+        $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos")->assertOk()
+            ->assertJsonPath('de_otros', true)->assertJsonCount(0, 'ordenes');
+        $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos?q=esposo")->assertOk()
+            ->assertJsonPath('ordenes.0.id', $deOtro->id)
+            ->assertJsonPath('ordenes.0.cliente', 'Carlos Esposo')
+            ->assertJsonPath('ordenes.0.mismo_cliente', false);
+
+        $this->actingAs($jefa)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
+            ['destino_id' => $cancelada->id, 'monto' => 100000])->assertStatus(422);
+        $this->actingAs($jefa)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
+            ['destino_id' => $deOtro->id, 'monto' => 100000])->assertOk();
+        $this->assertEquals(900000, $deOtro->fresh()->saldoPendiente());
+        // En la orden que recibe queda dicho de quién era la plata.
+        $this->assertStringContainsString('Sra. Pérez',
+            (string) DB::table('orden_mensajes')->where('orden_id', $deOtro->id)->value('mensaje'));
+    }
+
+    public function test_el_vendedor_pasa_el_saldo_de_lo_suyo_solo_al_mismo_cliente(): void
     {
         [$orden] = $this->ordenConTresCosas();
         $orden->update(['estado' => 'cancelado']);
         $this->pagar($orden, 500000);
         DB::table('clientes')->insert(['id' => 2, 'nombre' => 'Otro cliente', 'created_at' => now(), 'updated_at' => now()]);
-        $deOtro    = $this->otraOrden(1000000, 2);
-        $cancelada = Orden::create(['cliente_id' => 1, 'tienda_id' => 1, 'estado' => 'cancelado',
-                                    'valor_total' => 1000000, 'serie' => 'FV2', 'serie_numero' => 102]);
-        $jefa = $this->jefa();
-
-        $this->actingAs($jefa)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos")->assertOk()
-            ->assertJsonCount(0, 'ordenes');
-        $this->actingAs($jefa)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
-            ['destino_id' => $deOtro->id, 'monto' => 100000])->assertStatus(422);
-        $this->actingAs($jefa)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
-            ['destino_id' => $cancelada->id, 'monto' => 100000])->assertStatus(422);
-
+        $buena  = $this->otraOrden();
+        $deOtro = $this->otraOrden(1000000, 2);
         $vendedor = Usuario::create(['nombre' => 'Vendedor', 'email' => 'v3@d.com', 'password' => 'x',
                                      'rol' => 'vendedor', 'created_at' => now()]);
-        $buena = $this->otraOrden();
-        $this->actingAs($vendedor)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
-            ['destino_id' => $buena->id, 'monto' => 100000])->assertStatus(403);
-        $this->assertSame(0, \App\Models\Pago::where('tipo', 'traslado_saldo')->count());
+        $pasar = fn ($destino) => $this->actingAs($vendedor)->postJson("/api/ordenes/{$orden->id}/aplicar-saldo",
+            ['destino_id' => $destino->id, 'monto' => 100000]);
+
+        // Una orden que no es suya ni de su tienda no la toca.
+        $pasar($buena)->assertStatus(403);
+        $this->actingAs($vendedor)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos")->assertStatus(403);
+
+        $orden->update(['vendedor_id' => $vendedor->id]);
+        $this->actingAs($vendedor)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos")->assertOk()
+            ->assertJsonPath('de_otros', false)->assertJsonCount(1, 'ordenes');
+        $this->actingAs($vendedor)->getJson("/api/ordenes/{$orden->id}/saldo-a-favor/destinos?q=otro")->assertStatus(403);
+        $pasar($deOtro)->assertStatus(403);
+        $pasar($buena)->assertOk();
+        $this->assertSame(2, \App\Models\Pago::where('tipo', 'traslado_saldo')->count());
+
+        // Devolver la plata sigue siendo solo del supervisor.
+        $this->actingAs($vendedor)->postJson("/api/ordenes/{$orden->id}/devolver-plata",
+            ['monto' => 100000, 'metodo' => 'efectivo', 'motivo' => 'x x x'])->assertStatus(403);
     }
 
     // ── La caja registra todo (usuario, 2026-11-23) ─────────────────────────

@@ -103,7 +103,7 @@ class OrdenController extends Controller
      * Todo lo demás se busca en el nombre del cliente, igual que antes. Una
      * serie no: "R" traería a todo cliente con una erre en el nombre.
      */
-    private function buscarPorClienteONumero($query, string $search): void
+    public static function buscarPorClienteONumero($query, string $search): void
     {
         $limpio = trim(ltrim(trim($search), '#'));   // "#123" = "123"
         if ($limpio === '') return;
@@ -331,7 +331,7 @@ class OrdenController extends Controller
             $query->atrasadas();
         }
         if ($search = $request->query('search')) {
-            $this->buscarPorClienteONumero($query, (string) $search);
+            self::buscarPorClienteONumero($query, (string) $search);
         }
 
         // Las que uno fijó van de primeras. El orden se arma en la consulta y no
@@ -472,6 +472,13 @@ class OrdenController extends Controller
             'anticipo_plan.monto1'                 => 'nullable|numeric|min:0',
             'anticipo_plan.metodo2'                => 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
             'anticipo_plan.referencia2'            => 'nullable|string|max:100',
+            'anticipo_plan.saldos'                 => 'nullable|array|max:10',
+            // Plata que el cliente (o alguien suyo) tiene a favor en otra orden
+            // y que entra a esta como parte del anticipo. Va aparte de
+            // `anticipo_monto`, que es solo lo que paga ahora.
+            'saldos_a_favor'                       => 'nullable|array|max:10',
+            'saldos_a_favor.*.orden_id'            => 'required|integer|distinct',
+            'saldos_a_favor.*.monto'               => 'required|numeric|min:1',
             'anticipo_metodo'                      => 'nullable|in:efectivo,transferencia,tarjeta,addi,otro',
             'anticipo_referencia'                  => 'nullable|string|max:100',
             'anticipo_pagos'                       => 'nullable|array|min:1',
@@ -849,6 +856,17 @@ class OrdenController extends Controller
                       && ! ($i['producto_unico'] ?? false)
         );
 
+        // El saldo a favor no entra a un borrador (no es venta todavía) ni a una
+        // orden que espera precio (no se sabe cuánto vale): se usa al confirmar
+        // o desde el detalle. Sumado con lo que paga hoy no puede pasar del total.
+        $saldosAFavor = ($guardarBorrador || $tieneItemsCotizacionPendiente) ? [] : ($data['saldos_a_favor'] ?? []);
+        if ($saldosAFavor && array_sum(array_column($saldosAFavor, 'monto')) + (float) $data['anticipo_monto'] > $valorTotal + 0.5) {
+            return response()->json([
+                'message' => 'El saldo a favor más lo que paga ahora es más de lo que vale la orden. Baja uno de los dos.',
+            ], 422);
+        }
+        $traslados = [];
+
         // El anexo firmado en el sistema. Tiene que ser de este cliente y no
         // estar pegado a otra orden; y si se firmó a distancia viendo el
         // resumen, la orden tiene que ser la misma que el cliente vio.
@@ -977,7 +995,7 @@ class OrdenController extends Controller
         }
 
         try {
-        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio, $esSeparado) {
+        $orden = DB::transaction(function () use ($data, $tiendaId, $anticupoPct, $valorTotal, $descuentoTotal, $request, $tieneItemsCotizacionPendiente, $guardarBorrador, $quiereEntregaInmediata, $recogeEnTienda, $esFv2, $fv2SinIva, $descuentoCondicionado, $pctCondicionado, $tiendaAbonadaId, $fechaEntregaInicial, $fotosFactura, $borradorId, $desdeCotizacion, $costoEnvio, $esSeparado, $saldosAFavor, &$traslados) {
 
             $borrador = null;
             if ($borradorId) {
@@ -1361,6 +1379,12 @@ class OrdenController extends Controller
                 }
             }
 
+            // --- 5. El saldo a favor que se usó: sale de su orden y entra aquí ---
+            $traslados = [];
+            foreach ($saldosAFavor as $sf) {
+                $traslados[] = \App\Services\TrasladoDeSaldo::mover((int) $sf['orden_id'], $orden->id, (float) $sf['monto'], $request->user());
+            }
+
             return $orden;
         });
         } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
@@ -1420,6 +1444,12 @@ class OrdenController extends Controller
             $ordenCargada->numero_orden = $orden->numero_orden;
             ComisionController::crearParaOrden($orden);
         }
+
+        // Ya con el número puesto: queda dicho en las dos órdenes y se avisa.
+        foreach ($traslados as $pagosDelTraslado) {
+            \App\Services\TrasladoDeSaldo::contar($pagosDelTraslado, $request->user());
+        }
+        if ($traslados) $ordenCargada->load('pagos');
 
         // El cliente se lleva ahora lo que marcó: se registra como una entrega
         // de mostrador —la misma puerta que el conductor— con lo que sale hoy.
@@ -5037,8 +5067,9 @@ class OrdenController extends Controller
         $devolver   = $request->boolean('devolver_entregado', true);
         $referencia = $orden->referencia;
         $corridas   = [];
+        $volvioSaldoA = [];
 
-        DB::transaction(function () use ($orden, $usuario, $correr, $devolver, $data, $referencia, $revision, &$corridas) {
+        DB::transaction(function () use ($orden, $usuario, $correr, $devolver, $data, $referencia, $revision, &$corridas, &$volvioSaldoA) {
             $estado = $orden->estado;
 
             // La foto de cómo estaba, antes de tocar nada.
@@ -5105,10 +5136,16 @@ class OrdenController extends Controller
             Produccion::borrarConLoQueCuelga($produccionIds);
             DespachoItem::where('orden_id', $orden->id)->delete();
             Comision::where('orden_id', $orden->id)->delete();
+            // Lo que había recibido de otra orden vuelve a quedar a favor allá.
+            $volvioSaldoA = \App\Services\TrasladoDeSaldo::devolverLoRecibido($orden, $usuario, $referencia);
             Pago::borrarDeLaOrden($orden->id, "Orden {$referencia} eliminada: {$data['motivo']}");
             OrdenItem::whereIn('id', $itemIds)->delete();
             $orden->delete();
         });
+
+        foreach (Orden::whereIn('id', $volvioSaldoA)->get() as $o) {
+            try { ComisionController::sincronizarValorOrden($o); } catch (\Throwable $e) { report($e); }
+        }
 
         event(new OrdenActualizada($orden->id, (int) $orden->tienda_id, 'eliminada', $orden->cliente?->nombre ?? ''));
 

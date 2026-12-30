@@ -574,14 +574,24 @@ en su tienda; un supervisor escoge. Sin migración (la columna `canal` es texto)
     (con nota). Al cruzar, el pago queda con esa cuenta.
   - **"No aparecen en el banco":** pagos por transferencia/tarjeta de los días que ya cubre algún
     extracto de esa cuenta (menos los 2 últimos) que no se cruzaron con nada.
-- **Pasar el saldo a favor a otra orden del mismo cliente** (usuario, 2026-12-22, supervisor,
-  `saldo_a_favor.aplicar`). En el detalle de la orden, junto a "Devolver plata": "Pasar a otra orden"
-  (`GET /ordenes/{id}/saldo-a-favor/destinos`, `POST /ordenes/{id}/aplicar-saldo`). Son **dos pagos
-  `tipo = traslado_saldo` sin medio de pago** (negativo aquí, positivo allá; la referencia dice de dónde y
-  a dónde): no entran a ninguna caja, no hacen perder el descuento por efectivo, no pagan franquicia y no
-  se facturan aparte (`QueSeFactura`). La otra orden tiene que ser una venta viva que deba; el tope es lo
-  menor entre el saldo a favor y lo que debe. No se corrigen como un abono. Antes se usaba "Devolver
-  plata" en efectivo y la caja bajaba una plata que nunca salió (#1275 → #1316).
+- **Usar el saldo a favor de un cliente en otra orden** (usuario, 2026-12-22 y 2026-12-30;
+  `Services/TrasladoDeSaldo`, la única puerta). Dos formas:
+  - **En el detalle de la orden**, junto a "Devolver el dinero" (solo supervisor): **"Abonar a otra orden"**, a una ya
+    creada que deba (`GET /ordenes/{id}/saldo-a-favor/destinos`, con `?q=` busca la de otra persona;
+    `POST /ordenes/{id}/aplicar-saldo`).
+  - **En Nueva orden**, en el paso del pago (`SaldoAFavorAnticipo.vue`, `GET /saldos-a-favor/para-usar`): si el cliente
+    tiene plata a favor sale sola y "Usar en esta orden" la cuenta como parte del anticipo. Lo que paga ahora baja en lo
+    mismo; si no paga nada más, no se pide comprobante. La plata se mueve al crear la orden (`saldos_a_favor` de
+    `POST /ordenes`), no antes: un borrador o un enlace de firma solo la recuerdan, y si mientras tanto se usó en otra
+    orden, no se deja crear y dice por qué. No con precio por consultar.
+  - **Quién:** el del mismo cliente, el vendedor (en el detalle, si puede cobrar esa orden); el de **otra persona**, solo
+    un supervisor (`saldo_a_favor.aplicar`).
+  - Son **dos pagos `tipo = traslado_saldo` sin medio de pago** (negativo allá, positivo aquí; la referencia dice de
+    dónde y a dónde): no entran a ninguna caja, no hacen perder el descuento por efectivo, no pagan franquicia y no se
+    facturan aparte (`QueSeFactura`). Cuentan para la mitad pagada. El tope es lo menor entre el saldo a favor y lo que
+    debe. No se corrigen como un abono. Si se **elimina** la orden que lo recibió, la plata vuelve a quedar a favor en la
+    de antes (`devolverLoRecibido`). Antes se usaba "Devolver plata" en efectivo y la caja bajaba una plata que nunca
+    salió (#1275 → #1316).
 - `FacturacionController`: lista para vendedores con `facturacion = true`.
 - **Facturación electrónica con Alegra** (2026-11-09): `FacturacionElectronicaController`,
   `Services/Facturacion/*`, `Services/Alegra/ClienteAlegra`, reglas en `Support/ReglasFacturacion`
@@ -1508,6 +1518,15 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
   porque sin meta una sola puede no alcanzar). Lo pintan Listas y Resumen con
   `components/comisiones/PorEntrarDelEquipo.vue`. Solo informa: no cambia ningún monto. En una
   trimestral van sin cifra.
+- **En Listas cada uno ve las órdenes de toda la tienda** (2026-12-30, sin migración): el pago del pool se
+  cuelga solo de las ventas propias de cada uno (los `portadores` de `libroDelPool`), así que `monto_comision` de un
+  renglón **no** es lo que esa orden da. `ComisionController::conLasOrdenesDeLaTienda` (solo con `detalle=1`) arma
+  aparte `cuenta_tienda`: todas las ventas que cuentan (`libro['cuentan']` más las compartidas con la tienda), con
+  `es_suya`, `de` (los compañeros), `valor` (suman las ventas que cuentan) y `aporte` (a prorrata del valor; suman
+  exactamente su `parte`). `parte − ya_pagado − espera = por_pagar`. En el bloque va como `cuentas_tienda`, una por mes:
+  lo de un mes ya pagado trae la lista de ese mes y marca lo que `entro_despues` de pagarle. Lo pinta
+  `components/comisiones/OrdenesDeLaTienda.vue`; restauraciones y lo demás que no va por el pool sale debajo,
+  "Aparte", con quién la vendió (`vendio`). El Resumen, los Excel y el comprobante siguen con las órdenes de cada uno.
 
 ### 6.11 Costos de fabricación y cotizador IA
 `FichaTecnicaController`, `MaterialController`, `ConfiguracionCostosController`,

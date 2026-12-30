@@ -655,6 +655,8 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
     });
     Route::post('/ordenes/{id}/aplicar-saldo',          [\App\Http\Controllers\SaldoAFavorController::class, 'aplicar'])->whereNumber('id');
     Route::post('/ordenes/{id}/devolver-plata',         [\App\Http\Controllers\SaldoAFavorController::class, 'devolver'])->whereNumber('id');
+    // El saldo a favor para usarlo de anticipo en Nueva orden.
+    Route::get('/saldos-a-favor/para-usar',             [\App\Http\Controllers\SaldoAFavorController::class, 'paraUsar'])->middleware('permiso:acceso_nueva_orden');
     Route::get('/saldos-a-favor',                       [\App\Http\Controllers\SaldoAFavorController::class, 'index']);
     // Se vendió la medida sin escoger tela: aquí se escoge después.
     Route::post('/ordenes/{id}/items/{itemId}/definir-tela', [OrdenController::class, 'definirTela'])->whereNumber(['id', 'itemId']);

@@ -26,6 +26,7 @@ import { SPECS_TEMPLATES, resolverCategoria, camposParaModo, specsToDescripcion,
 import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
 import ResumenOrdenModal from '@/components/ordenes/ResumenOrdenModal.vue'
+import SaldoAFavorAnticipo from '@/components/ordenes/SaldoAFavorAnticipo.vue'
 import { cloudinaryOpt, esUrlDePdf } from '@/utils/cloudinary'
 import { esVideo, miniatura } from '@/utils/video'
 import AgregarVideo from '@/components/common/AgregarVideo.vue'
@@ -2002,6 +2003,10 @@ const pagoSplit             = ref(false)
 const anticipo_monto1_input = ref(0)
 const anticipo_metodo2      = ref('transferencia')
 const anticipo_referencia2  = ref('')
+// La plata que el cliente (o alguien suyo) tiene a favor en otra orden y entra
+// como parte del anticipo (usuario, 2026-12-30). Va aparte de anticipo_monto,
+// que es solo lo que paga hoy: no tiene medio de pago ni comprobante.
+const saldosFavor           = ref([])
 
 function togglePagoSplit() {
   pagoSplit.value = !pagoSplit.value
@@ -2145,7 +2150,7 @@ function huellaLocal() {
  */
 function resumenParaCliente() {
   const total    = Math.round(valorTotal.value)
-  const anticipo = Math.round(Number(anticipo_monto.value) || 0)
+  const anticipo = Math.round((Number(anticipo_monto.value) || 0) + saldoUsado.value)
   return {
     items: items.value.map(i => {
       const precio = i._cotizarPrecio ? 0 : precioEfectivo(i)
@@ -2187,7 +2192,10 @@ function resumenParaCliente() {
     },
     // Lo demás que dice la orden: sus notas y cómo se paga el anticipo.
     notas:              notas.value.trim() || null,
-    abonos:             resumenOrden.value.abonos.map(a => ({ monto: Math.round(a.monto), metodo: a.metodo })),
+    abonos:             [
+      ...resumenOrden.value.abonos.filter(a => !a.saldo),
+      ...(saldoUsado.value > 0 ? [{ monto: saldoUsado.value, metodo: 'Saldo a favor' }] : []),
+    ].map(a => ({ monto: Math.round(a.monto), metodo: a.metodo })),
     lineas:             lineasDeLaOrden(),
   }
 }
@@ -2861,9 +2869,26 @@ const valorTotal = computed(() =>
   Math.max(0, baseCondicionado.value - descuentoCondicionado.value) + costoEnvio.value
 )
 
+// Con precio por consultar no se usa: todavía no se sabe cuánto vale la orden.
+const saldoUsado = computed(() => items.value.some(i => i._cotizarPrecio) ? 0
+  : saldosFavor.value.reduce((t, s) => t + (Number(s.monto) || 0), 0))
+
+// Lo que falta que pague hoy para llegar al anticipo: el saldo a favor ya cuenta.
 const minimoAnticipo = computed(() =>
-  Math.ceil(valorTotal.value * anticipo_pct.value / 100)
+  Math.max(0, Math.ceil(valorTotal.value * anticipo_pct.value / 100) - saldoUsado.value)
 )
+
+// Al usar o quitar saldo, el anticipo que estaba en el mínimo se acomoda solo; el
+// que se escribió a mano se respeta, salvo que ya no quepa.
+function ponerSaldos(lista) {
+  const minimoDeAntes = minimoAnticipo.value
+  saldosFavor.value = lista
+  if (step.value !== 3) return
+  const monto = Number(anticipo_monto.value) || 0
+  const cabe  = Math.max(0, valorTotal.value - saldoUsado.value)
+  if (monto === minimoDeAntes) anticipo_monto.value = minimoAnticipo.value
+  else if (monto > cabe)       anticipo_monto.value = cabe
+}
 
 // Si hay ítems con cotización pendiente, el anticipo mínimo es 0
 // (no se puede cobrar anticipo de un precio desconocido)
@@ -2873,8 +2898,9 @@ const minimoAnticipofEfectivo = computed(() =>
 
 // Porcentaje que representa el monto actual sobre el total (para mostrar al vendedor)
 const anticipoPctActual = computed(() => {
-  if (!valorTotal.value || !anticipo_monto.value) return 0
-  return Math.round((anticipo_monto.value / valorTotal.value) * 100)
+  const pagado = (Number(anticipo_monto.value) || 0) + saldoUsado.value
+  if (!valorTotal.value || !pagado) return 0
+  return Math.round((pagado / valorTotal.value) * 100)
 })
 
 
@@ -2962,7 +2988,7 @@ async function irAPaso3() {
   // el respaldo) se respeta si todavía alcanza y cabe; si no, el mínimo. Antes
   // se pisaba siempre y el anticipo "no quedaba guardado".
   const puesto = Number(anticipo_monto.value) || 0
-  if (!(puesto > 0 && puesto >= minimoAnticipo.value && puesto <= valorTotal.value)) {
+  if (!(puesto > 0 && puesto >= minimoAnticipo.value && puesto + saldoUsado.value <= valorTotal.value)) {
     anticipo_monto.value = minimoAnticipo.value
   }
   step.value = 3
@@ -3032,6 +3058,18 @@ async function validarParaCrear({ paraFirmaRemota = false } = {}) {
       ? 'Cambiaron los productos especiales después de que el cliente firmó: que firme otra vez o sube la foto de la declaración en papel.'
       : 'Falta la declaración de diseños especiales: que el cliente la firme con el anexo o sube la foto de la declaración en papel.')
     return false
+  }
+
+  if (!modoGuardarBorrador.value && saldoUsado.value > 0) {
+    const pasado = saldosFavor.value.find(s => Number(s.monto) > Number(s.a_favor) + 0.5)
+    if (pasado) {
+      toast.error(`En la orden ${pasado.referencia} solo hay $${pesos(pasado.a_favor)} a favor.`)
+      return false
+    }
+    if (saldoUsado.value + (Number(anticipo_monto.value) || 0) > valorTotal.value + 0.5) {
+      toast.error('El saldo a favor más lo que paga ahora es más de lo que vale la orden. Baja uno de los dos.')
+      return false
+    }
   }
 
   if (!modoGuardarBorrador.value && comprobantesRequeridos.value === 2 && faltanComprobantes.value) {
@@ -3130,7 +3168,9 @@ const pagoSinComprobante = computed(() => {
 const comprobantesRequeridos = computed(() =>
   pagosDivididos.value && !hayItemsCotizar.value && pagosDivididos.value.every(p => p.monto > 0) ? 2 : 1
 )
-const faltanComprobantes = computed(() => facturaFotos.value.length < comprobantesRequeridos.value)
+// Si hoy no paga nada y el anticipo sale del saldo a favor, no hay comprobante que pedir.
+const soloConSaldo = computed(() => saldoUsado.value > 0 && !(Number(anticipo_monto.value) > 0))
+const faltanComprobantes = computed(() => !soloConSaldo.value && facturaFotos.value.length < comprobantesRequeridos.value)
 
 // Todo sale de lo que ya calcula la pantalla (precioEfectivo, valorTotal…):
 // el resumen tiene que decir exactamente lo que se va a guardar.
@@ -3163,12 +3203,17 @@ const resumenOrden = computed(() => {
   })
 
   const conAnticipo = !hayItemsCotizar.value && Number(anticipo_monto.value) > 0
-  const abonos = !conAnticipo ? [] : pagoSplit.value
+  const pagaHoy = !conAnticipo ? [] : pagoSplit.value
     ? [
         { monto: Number(anticipo_monto1_input.value) || 0, metodo: METODO_LABEL[anticipo_metodo.value] ?? anticipo_metodo.value },
         { monto: Math.max(0, Number(anticipo_monto.value) - (Number(anticipo_monto1_input.value) || 0)), metodo: METODO_LABEL[anticipo_metodo2.value] ?? anticipo_metodo2.value },
       ].filter(a => a.monto > 0)
     : [{ monto: Number(anticipo_monto.value), metodo: METODO_LABEL[anticipo_metodo.value] ?? anticipo_metodo.value }]
+  const abonos = [
+    ...pagaHoy,
+    ...(saldoUsado.value > 0 ? saldosFavor.value.filter(s => Number(s.monto) > 0)
+      .map(s => ({ monto: Number(s.monto), metodo: `Saldo a favor de la orden ${s.referencia}`, saldo: true })) : []),
+  ]
   const anticipo = abonos.reduce((s, a) => s + a.monto, 0)
 
   return {
@@ -3474,7 +3519,11 @@ function armarPayload() {
         monto1:      Number(anticipo_monto1_input.value) || 0,
         metodo2:     anticipo_metodo2.value,
         referencia2: anticipo_referencia2.value || undefined,
+        saldos:      saldosFavor.value.length ? saldosFavor.value : undefined,
       } : undefined,
+      saldos_a_favor: (!modoGuardarBorrador.value && saldoUsado.value > 0)
+        ? saldosFavor.value.filter(s => Number(s.monto) > 0).map(s => ({ orden_id: s.orden_id, monto: Number(s.monto) }))
+        : undefined,
       anticipo_referencia:  pagoSplit.value ? undefined : (anticipo_referencia.value || undefined),
       ...(pagoSplit.value && !(modoGuardarBorrador.value || hayItemsCotizar.value) && anticipo_monto.value > 0 ? {
         anticipo_pagos: [
@@ -3791,7 +3840,7 @@ const camposBorrador = {
   items, mostrarFormRestauracion, restauracionItem, modoProductoCustom, productoCustomForm,
   descuentoModo, descuentoInput, descuentoCondModo, descuentoCondInput, costoEnvioInput,
   anticipo_pct, anticipo_monto, anticipo_metodo, anticipo_referencia,
-  pagoSplit, anticipo_monto1_input, anticipo_metodo2, anticipo_referencia2,
+  pagoSplit, anticipo_monto1_input, anticipo_metodo2, anticipo_referencia2, saldosFavor,
   notas, fechaSugeridaVendedor, esCompartida, covendedorId, tiendaAbonadaId, entregaInmediata, recogeEnTienda, esSeparado,
   departamentoEnvio, ciudadEnvio, direccionEnvio,
   facturaFotos, firmaBlob, firmaUrl, anexoFotoFile, anexoFotoUrl, anexo,
@@ -4120,6 +4169,7 @@ async function cargarBorradorServidor() {
       anticipo_monto1_input.value = Number(ap.monto1) || 0
       anticipo_metodo2.value      = ap.metodo2 || 'transferencia'
       anticipo_referencia2.value  = ap.referencia2 ?? ''
+      saldosFavor.value           = Array.isArray(ap.saldos) ? ap.saldos : []
     }
 
     notas.value                 = o.notas ?? ''
@@ -6635,6 +6685,15 @@ onBeforeUnmount(() => {
 
       <!-- Anticipo — oculto cuando hay ítems con cotización pendiente -->
       <template v-if="!hayItemsCotizar">
+        <SaldoAFavorAnticipo :model-value="saldosFavor" @update:model-value="ponerSaldos"
+          :cliente-id="clienteSeleccionado?.id ?? null" :tope="valorTotal" />
+        <div v-if="saldoUsado > 0" class="bg-gray-50 rounded-xl px-3 py-2.5 text-sm space-y-1">
+          <div class="flex justify-between gap-3"><span class="text-gray-600">Saldo a favor</span><span class="font-semibold">${{ pesos(saldoUsado) }}</span></div>
+          <div class="flex justify-between gap-3"><span class="text-gray-600">Paga ahora</span><span class="font-semibold">${{ pesos(anticipo_monto) }}</span></div>
+          <div class="flex justify-between gap-3 border-t border-gray-200 pt-1 font-bold">
+            <span>Anticipo total</span><span class="text-blue-700">${{ pesos(saldoUsado + (Number(anticipo_monto) || 0)) }} ({{ anticipoPctActual }}%)</span>
+          </div>
+        </div>
         <div v-if="!pagoSplit">
           <label class="label">Anticipo rápido</label>
           <div class="flex gap-2 flex-wrap">
@@ -6648,7 +6707,7 @@ onBeforeUnmount(() => {
             <button v-for="pct in [30, 50, 70, 100]" :key="pct"
               @click="anticipo_pct = pct; anticipo_monto = minimoAnticipo"
               :class="['px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors',
-                anticipo_monto > 0 && anticipoPctActual === pct
+                (anticipo_monto > 0 || saldoUsado > 0) && anticipoPctActual === pct
                   ? 'bg-blue-600 text-white border-blue-600'
                   : 'bg-white text-gray-700 border-gray-300']"
             >{{ pct }}%</button>
@@ -6667,12 +6726,13 @@ onBeforeUnmount(() => {
         <!-- Modo pago simple (un solo método) -->
         <template v-if="!pagoSplit">
           <div>
-            <label class="label">Monto anticipo</label>
+            <label class="label">{{ saldoUsado > 0 ? 'Cuánto paga ahora' : 'Monto anticipo' }}</label>
             <InputPesos v-model="anticipo_monto" class="input"
               />
             <p v-if="valorTotal > 0 && anticipo_monto > 0" class="mt-1 text-xs text-gray-400">
-              = {{ anticipoPctActual }}% del total
+              = {{ anticipoPctActual }}% del total{{ saldoUsado > 0 ? ', con el saldo a favor' : '' }}
             </p>
+            <p v-else-if="soloConSaldo" class="mt-1 text-xs text-gray-500">Hoy no paga nada más: el anticipo sale del saldo a favor.</p>
             <p v-else-if="anticipo_monto === 0" class="mt-1 text-xs text-amber-500">
               Sin anticipo — la orden queda pendiente de pago
             </p>
@@ -7258,7 +7318,8 @@ onBeforeUnmount(() => {
           class="mt-1.5 flex items-center justify-center gap-1.5 border border-dashed border-gray-300 rounded-lg py-2 cursor-pointer text-xs text-gray-500 hover:border-blue-400"
           @subido="onVideoComprobante"
         >o un video corto del comprobante (máx. 30 s)</AgregarVideo>
-        <p v-if="!facturaFotos.length || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
+        <p v-if="soloConSaldo" class="text-xs text-gray-500 mt-1">Con el saldo a favor no hace falta comprobante.</p>
+        <p v-else-if="!facturaFotos.length || faltanComprobantes" class="text-xs text-amber-600 flex items-center gap-1 mt-1">
           <ExclamationTriangleIcon class="w-4 h-4 text-amber-500 inline-block" />
           {{ comprobantesRequeridos === 2
             ? `Se requiere el comprobante de los dos pagos para crear la orden (llevas ${facturaFotos.length} de 2)`
@@ -7353,7 +7414,7 @@ onBeforeUnmount(() => {
        <!-- No crea de una: primero el resumen para revisar (ver revisarAntesDeCrear). -->
        <button
          @click="revisarAntesDeCrear"
-         :disabled="submitting || subiendoFactura || cooldown > 0 || clienteRequiereCompletar || (!hayItemsCotizar && !tieneFirma) || !facturaFotos.length || faltanComprobantes || anexoDesactualizado"
+         :disabled="submitting || subiendoFactura || cooldown > 0 || clienteRequiereCompletar || (!hayItemsCotizar && !tieneFirma) || (!facturaFotos.length && !soloConSaldo) || faltanComprobantes || anexoDesactualizado"
          class="btn-primary w-full text-base py-3 flex items-center justify-center gap-2"
        >
          <IconoS v-if="submitting && !modoGuardarBorrador" class="w-5 h-5" />

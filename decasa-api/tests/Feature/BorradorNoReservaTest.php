@@ -553,4 +553,126 @@ class BorradorNoReservaTest extends TestCase
         $this->assertStringContainsString('Desc. - $ 20.000 (10%)', $html);
         $this->assertStringContainsString('Descuentos por producto', $html);
     }
+
+    // ── Usar el saldo a favor como anticipo (usuario, 2026-12-30) ───────────
+    // "Este cliente tiene este saldo a favor, usar en esta orden, y que eso se
+    // sume a lo del anticipo". El de otra persona lo usa un supervisor.
+
+    /** Una orden cancelada con plata pagada: todo eso está a favor del cliente. */
+    private function conSaldoAFavor(float $monto, int $clienteId = 1, int $numero = 900): Orden
+    {
+        if (! Schema::hasTable('orden_mensajes')) Schema::create('orden_mensajes', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->text('mensaje'); $t->string('imagen_url')->nullable(); $t->json('mencionados')->nullable(); $t->timestamps();
+        });
+        if (! Schema::hasColumn('pagos', 'tienda_id')) Schema::table('pagos', fn (Blueprint $t) => $t->unsignedBigInteger('tienda_id')->nullable());
+        foreach (['numero_anulado', 'contacto_nombre'] as $c) {
+            if (! Schema::hasColumn('ordenes', $c)) Schema::table('ordenes', fn (Blueprint $t) => $t->string($c)->nullable());
+        }
+        $o = Orden::create(['cliente_id' => $clienteId, 'tienda_id' => 1, 'estado' => 'cancelado',
+                            'valor_total' => 500000, 'numero_orden' => $numero, 'grupo_secuencia' => 'armenia']);
+        $o->pagos()->create(['tipo' => 'anticipo', 'monto' => $monto, 'metodo' => 'transferencia']);
+
+        return $o;
+    }
+
+    private function otroCliente(): void
+    {
+        DB::table('clientes')->insert(['id' => 2, 'nombre' => 'Esposa', 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    private function supervisora(): Usuario
+    {
+        return Usuario::create(['nombre' => 'Jefa', 'email' => 'j@d.com', 'password' => 'x', 'rol' => 'supervisor', 'firma_url' => 'https://ejemplo/f.png',
+                                'tienda_default_id' => 1, 'created_at' => now()]);
+    }
+
+    public function test_el_saldo_a_favor_del_cliente_se_suma_al_anticipo_al_crear_la_orden(): void
+    {
+        $vieja = $this->conSaldoAFavor(70000);
+        $v = $this->vendedor();
+
+        $this->actingAs($v)->getJson('/api/saldos-a-favor/para-usar?cliente_id=1')->assertOk()
+            ->assertJsonPath('de_otros', false)
+            ->assertJsonPath('ordenes.0.orden_id', $vieja->id)
+            ->assertJsonPath('ordenes.0.a_favor', 70000);
+
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'anticipo_monto'  => 20000, 'anticipo_metodo' => 'efectivo',
+            'saldos_a_favor'  => [['orden_id' => $vieja->id, 'monto' => 60000]],
+        ]))->assertCreated();
+
+        $nueva = Orden::findOrFail($r->json('id'));
+        $this->assertEquals(80000, $nueva->totalPagado());
+        $this->assertEquals(20000, $nueva->saldoPendiente());
+        $this->assertEquals(10000, $vieja->fresh()->saldoAFavor());
+
+        // A la caja solo entra lo que pagó hoy.
+        $this->assertEquals(20000, (float) \App\Models\Pago::entraACaja()->where('orden_id', $nueva->id)->sum('monto'));
+
+        // El número se pone después de guardar los pagos: igual queda el de verdad.
+        $sale = \App\Models\Pago::where('orden_id', $vieja->id)->where('tipo', 'traslado_saldo')->first();
+        $this->assertNotNull($nueva->numero_orden);
+        $this->assertSame('A ' . $nueva->referencia, $sale->referencia);
+        $this->assertStringContainsString($nueva->referencia, (string) DB::table('orden_mensajes')->where('orden_id', $vieja->id)->value('mensaje'));
+        $this->assertSame(1, DB::table('orden_mensajes')->where('orden_id', $nueva->id)->count());
+    }
+
+    public function test_no_se_usa_mas_saldo_del_que_hay_ni_se_pasa_del_total(): void
+    {
+        $vieja = $this->conSaldoAFavor(70000);
+        $v = $this->vendedor();
+
+        // Más de lo que tiene a favor: no se crea nada.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'saldos_a_favor' => [['orden_id' => $vieja->id, 'monto' => 80000]],
+        ]))->assertStatus(422);
+        // Con lo que paga hoy se pasaría de los $100.000 que vale.
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'anticipo_monto' => 50000, 'anticipo_metodo' => 'efectivo',
+            'saldos_a_favor' => [['orden_id' => $vieja->id, 'monto' => 70000]],
+        ]))->assertStatus(422);
+
+        $this->assertSame(1, Orden::count());
+        $this->assertSame(0, $this->reservado());
+        $this->assertEquals(70000, $vieja->fresh()->saldoAFavor());
+    }
+
+    public function test_el_saldo_de_otra_persona_lo_usa_un_supervisor(): void
+    {
+        $this->otroCliente();
+        $deLaEsposa = $this->conSaldoAFavor(70000, 2);
+        $con = ['saldos_a_favor' => [['orden_id' => $deLaEsposa->id, 'monto' => 70000]]];
+
+        $v = $this->vendedor();
+        $this->actingAs($v)->getJson('/api/saldos-a-favor/para-usar?cliente_id=1')->assertOk()->assertJsonCount(0, 'ordenes');
+        $this->actingAs($v)->getJson('/api/saldos-a-favor/para-usar?q=esposa')->assertStatus(403);
+        $this->actingAs($v)->postJson('/api/ordenes', $this->payload($con))->assertStatus(403);
+        $this->assertSame(1, Orden::count());
+
+        $jefa = $this->supervisora();
+        $this->actingAs($jefa)->getJson('/api/saldos-a-favor/para-usar?q=esposa')->assertOk()
+            ->assertJsonPath('de_otros', true)->assertJsonPath('ordenes.0.cliente', 'Esposa');
+        $r = $this->actingAs($jefa)->postJson('/api/ordenes', $this->payload($con));
+        $r->assertCreated();
+        $this->assertEquals(70000, Orden::find($r->json('id'))->totalPagado());
+        $this->assertEquals(0, $deLaEsposa->fresh()->saldoAFavor());
+    }
+
+    public function test_un_borrador_guarda_el_saldo_escogido_pero_no_lo_mueve(): void
+    {
+        $vieja = $this->conSaldoAFavor(70000);
+        $v = $this->vendedor();
+        $saldos = [['orden_id' => $vieja->id, 'monto' => 60000, 'referencia' => $vieja->referencia, 'a_favor' => 70000]];
+
+        $r = $this->actingAs($v)->postJson('/api/ordenes', $this->payload([
+            'guardar_borrador' => true,
+            'anticipo_plan'    => ['monto' => 0, 'metodo' => 'efectivo', 'saldos' => $saldos],
+            'saldos_a_favor'   => [['orden_id' => $vieja->id, 'monto' => 60000]],
+        ]))->assertCreated();
+
+        $this->assertEquals(70000, $vieja->fresh()->saldoAFavor());
+        $this->actingAs($v)->getJson("/api/ordenes/{$r->json('id')}/para-continuar")->assertOk()
+            ->assertJsonPath('anticipo_borrador.saldos.0.monto', 60000);
+    }
 }

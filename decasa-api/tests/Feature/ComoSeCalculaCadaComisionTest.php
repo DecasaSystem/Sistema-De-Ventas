@@ -1411,4 +1411,100 @@ class ComoSeCalculaCadaComisionTest extends TestCase
         $this->assertEquals(2_000_000, $fila['suma_a_ventas']);
         $this->assertSame((int) round(2_000_000 / 1.19 * 0.05 / 2), $fila['le_suma']);
     }
+
+    // ─────────── Las órdenes de toda la tienda en cada persona ───────────
+
+    /*
+     * En Listas cada uno veía solo sus ventas, con su parte de la tienda entera
+     * repartida entre ellas: sumándolas no daba nada reconocible (usuario,
+     * 2026-12-30). Ahora cada uno ve las de la tienda y suman lo que gana.
+     */
+
+    private function bloqueDeListas(int $vendedor, int $tienda = self::EDEN): array
+    {
+        $datos = app(ComisionController::class)->loQueHayPorPagar(self::MES, true);
+
+        return collect(collect($datos['personas'])->firstWhere('vendedor_id', $vendedor)['bloques'])
+            ->firstWhere('tienda_id', $tienda);
+    }
+
+    /** Las órdenes suman la parte, y la parte más lo que va aparte da lo del mes. */
+    private function assertLaCuentaCierra(array $b): array
+    {
+        $c      = $b['cuentas_tienda'][0];
+        $aparte = collect($b['ordenes_listas'])->whereNotIn('forma_pago', ['pool', 'parte_pool'])->sum('monto_comision');
+
+        $this->assertEquals($c['parte'], array_sum(array_column($c['ordenes'], 'aporte')));
+        $this->assertEquals($c['ventas'], round(array_sum(array_column($c['ordenes'], 'valor'))));
+        $this->assertEquals($c['por_pagar'], $c['parte'] - $c['ya_pagado'] - $c['espera']);
+        $this->assertEquals($b['lista'], $c['por_pagar'] + $aparte);
+
+        return $c;
+    }
+
+    public function test_cada_uno_ve_todas_las_de_la_tienda_y_suman_lo_que_gana(): void
+    {
+        // Gladys vendió tres, Sebastián una sola, y los dos ganan lo mismo.
+        $deGladys = [$this->venta(self::GLADYS, 9_000_000, 9_000_000), $this->venta(self::GLADYS, 7_000_000, 7_000_000), $this->venta(self::GLADYS, 5_000_000, 5_000_000)];
+        $deSebas  = $this->venta(self::SEBASTIAN, 4_000_001, 4_000_001);
+        $sinMitad = $this->venta(self::GLADYS, 3_000_000, 100_000);
+
+        $sebas  = $this->bloqueDeListas(self::SEBASTIAN);
+        $gladys = $this->bloqueDeListas(self::GLADYS);
+        $cs = $this->assertLaCuentaCierra($sebas);
+        $cg = $this->assertLaCuentaCierra($gladys);
+
+        // (25.000.001 − 20.000.000 de meta) ÷ 1,19 × 5 % entre los dos.
+        $this->assertEquals(105_042, $sebas['lista']);
+        $this->assertEquals($sebas['lista'], $gladys['lista']);
+
+        // Las mismas cuatro, con el mismo aporte; la que no tiene la mitad no está.
+        $this->assertSame(array_column($cs['ordenes'], 'orden_id'), array_column($cg['ordenes'], 'orden_id'));
+        $this->assertSame(array_column($cs['ordenes'], 'aporte'), array_column($cg['ordenes'], 'aporte'));
+        $this->assertEqualsCanonicalizing([...$deGladys, $deSebas], array_column($cs['ordenes'], 'orden_id'));
+        $this->assertNotContains($sinMitad, array_column($cs['ordenes'], 'orden_id'));
+
+        // Cada una dice si es suya o de quién.
+        $por = collect($cs['ordenes'])->keyBy('orden_id');
+        $this->assertTrue($por[$deSebas]['es_suya']);
+        $this->assertSame([], $por[$deSebas]['de']);
+        $this->assertFalse($por[$deGladys[0]]['es_suya']);
+        $this->assertSame(['Gladys'], $por[$deGladys[0]]['de']);
+        $this->assertTrue(collect($cg['ordenes'])->firstWhere('orden_id', $deGladys[0])['es_suya']);
+    }
+
+    public function test_quien_no_vendio_tambien_ve_las_de_sus_companeros(): void
+    {
+        $this->venta(self::GLADYS, 30_000_000, 30_000_000);
+
+        $c = $this->assertLaCuentaCierra($this->bloqueDeListas(self::SEBASTIAN));
+        $this->assertCount(1, $c['ordenes']);
+        $this->assertSame(['Gladys'], $c['ordenes'][0]['de']);
+    }
+
+    public function test_entran_la_compartida_con_la_tienda_y_la_compartida_entre_los_dos_una_vez(): void
+    {
+        $this->venta(self::GLADYS, 20_000_000, 20_000_000);
+        $deFuera = $this->venta(self::PAOLA, 4_000_000, 4_000_000, self::EDEN, self::NORTE);
+        $entre   = $this->orden(self::GLADYS, self::EDEN, 6_000_000, covendedor: self::SEBASTIAN);
+        $resta   = $this->orden(self::GLADYS, self::EDEN, 1_000_000, restauracion: true);
+
+        $b = $this->bloqueDeListas(self::SEBASTIAN);
+        $c = $this->assertLaCuentaCierra($b);
+        $por = collect($c['ordenes'])->keyBy('orden_id');
+
+        $this->assertTrue($por[$deFuera]['con_la_tienda']);
+        $this->assertSame(['Paola'], $por[$deFuera]['de']);
+        $this->assertEquals(2_000_000, $por[$deFuera]['valor']);
+
+        $this->assertCount(1, collect($c['ordenes'])->where('orden_id', $entre->id));
+        $this->assertTrue($por[$entre->id]['es_suya']);
+        $this->assertSame(['Gladys'], $por[$entre->id]['de']);
+        $this->assertEquals(6_000_000, $por[$entre->id]['valor']);
+
+        // La restauración va aparte, y dice que la vendió Gladys.
+        $this->assertFalse($por->has($resta->id));
+        $aparte = collect($b['ordenes_listas'])->firstWhere('orden_id', $resta->id);
+        $this->assertSame('Gladys', $aparte['vendio'][0]['nombre']);
+    }
 }

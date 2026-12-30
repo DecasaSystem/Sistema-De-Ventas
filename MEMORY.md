@@ -393,7 +393,15 @@ escribiendo precios (Fase 1b).
 - **El efectivo que cobra el conductor no entra a ninguna caja**: "ellos no se quedan con ella, la pueden
   dar por ahí para la gasolina u otras cosas y sería ponerles trabajo extra". La caja del conductor existe
   como opción **activable y apagada de fábrica**.
-- **Aplicar saldo a favor a otra orden, solo del mismo cliente** (lo hace un supervisor; no toca la caja).
+- **Aplicar saldo a favor a otra orden**: nació solo del mismo cliente y de supervisor (no toca la caja). **Cambiado el
+  2026-12-30** (usuario: "si la esposa compró, podría abonar ese dinero a esa orden… y en Nueva orden, este cliente tiene
+  este saldo a favor, usar en esta orden, y que se sume al anticipo", **subido a `develop`** ese día, no a `main`, sin migración): también en Nueva orden y
+  también a la orden de otra persona. **Decidido por el usuario:** el del mismo cliente lo usa el vendedor de una; el de
+  otra persona, solo un supervisor; devolver la plata sigue siendo de supervisor. Por defecto mío (**falta confirmar**): el
+  saldo cuenta para el anticipo mínimo (lo que paga ahora baja en lo mismo, no se le pide encima); sirve el saldo de una
+  orden de cualquier tienda; si el anticipo sale todo del saldo no se pide comprobante; aunque en la otra orden se haya
+  pagado con tarjeta, aquí no hace perder el descuento por efectivo (ya era así). De paso: eliminar la orden que recibió el
+  saldo hacía que el cliente lo perdiera, y el PDF decía "traslado_saldo". Detalle en `docs/PROYECTO.md` §6.4.
 - **Política de descuentos por rol: no por ahora.** No volver a proponerla sin que la pida.
 - **Hecho el 2026-12-22, subido a `develop`** ese día (e172ca02), trae **3 migraciones** que solo agregan (`2026_12_25_000001_traslado_de_saldo_en_pagos`:
   valor `traslado_saldo` en el enum de `pagos.tipo`; `000002_cierres_de_caja`; `000003_efectivo_de_entregas`). Detalle
@@ -1088,6 +1096,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   confirmar**): solo en la pantalla (los Excel y el comprobante no cambiaron); en una trimestral van
   sin cifra. Trampa al revisar capturas: en un pool los compañeros tienen los mismos totales; la
   tarjeta se reconoce por sus órdenes.
+- **En Listas, a cada uno le salen las órdenes de TODA la tienda y suman lo que gana** (usuario, 2026-12-30: "me canso de
+  decirte… si yo lo sumo me tiene que dar", **subido a `develop`** ese día, no a `main`, sin migración). Somos dos, ganamos lo mismo, y cada uno veía solo
+  las suyas con su parte entera repartida entre ellas; el bloque "Del equipo" de 2026-12-02 nunca salía porque restaba esos
+  montos ya inflados y le daba cero. Cada orden dice "Suya", "De Gladys" o "Suya y de Gladys". No cambia ninguna cifra que se
+  paga (comparado antes y después). Detalle en `docs/PROYECTO.md` §6.10. **Regla: nunca mostrar el `monto_comision` de un
+  renglón del pool como lo que da esa orden**; para eso está `cuentas_tienda`. Por defecto mío (**falta confirmar**): lo que
+  da cada orden es a prorrata de su valor (la meta es de la tienda, no de una orden); restauraciones y lo individual van
+  aparte, debajo; solo en Listas: Resumen, Excel y comprobante siguen con las de cada uno.
 - **Listas explica cada pago y por qué una tienda no comisiona** (2026-11-04, **sin subir**,
   sin migración). Pedido del dueño con el caso de Génesis (Unicentro, agosto $58.991 "por estar
   unos pocos días"; trimestral): que Listas, no solo el Excel, diga de dónde sale lo que se

@@ -7,6 +7,7 @@ use App\Models\OrdenMensaje;
 use App\Models\Pago;
 use App\Services\AvisoFacturacion;
 use App\Services\NotificacionService;
+use App\Services\TrasladoDeSaldo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -68,45 +69,122 @@ class SaldoAFavorController extends Controller
     }
 
     /**
-     * Las órdenes del mismo cliente que pueden recibir el saldo a favor:
-     * ventas vivas (ni canceladas, ni cotizaciones, ni borradores) que todavía
-     * deben algo. Pasarle más de lo que debe dejaría la plata a favor en la
-     * otra orden, así que el tope de cada una es su saldo.
+     * Órdenes con plata a favor que se pueden usar para pagar otra: las del
+     * cliente, o las que se buscan (supervisor, de cualquier cliente).
      */
-    private static function ordenesQueReciben(Orden $origen)
+    private static function conSaldo()
     {
-        if (! $origen->cliente_id) return collect();
+        $sql = Orden::sqlSaldoAFavor('ordenes');
+
+        return Orden::query()
+            ->with(['cliente:id,nombre', 'tienda:id,nombre'])
+            // Esperando el precio del taller, el total todavía no es de verdad.
+            ->whereNotIn('estado', [...Orden::ESTADOS_NO_COMERCIALES, 'pendiente_cotizacion'])
+            ->whereRaw("{$sql} > 0.5")
+            ->select('ordenes.*')
+            ->selectRaw("{$sql} AS a_favor");
+    }
+
+    /**
+     * GET /api/saldos-a-favor/para-usar?cliente_id=&q=
+     *
+     * Lo que se puede usar como anticipo en Nueva orden: el saldo del mismo
+     * cliente (cualquiera que venda) y, buscando por nombre o número, el de
+     * otra persona (solo supervisor).
+     */
+    public function paraUsar(Request $request)
+    {
+        $data = $request->validate([
+            'cliente_id' => 'nullable|integer',
+            'q'          => 'nullable|string|max:100',
+        ]);
+        $q       = trim((string) ($data['q'] ?? ''));
+        $deOtros = $request->user()->puede('saldo_a_favor.aplicar');
+
+        $query = self::conSaldo();
+        if ($q !== '') {
+            if (! $deOtros) {
+                return response()->json(['message' => 'El saldo de otra persona lo usa un supervisor.'], 403);
+            }
+            OrdenController::buscarPorClienteONumero($query, $q);
+        } elseif (! empty($data['cliente_id'])) {
+            $query->where('cliente_id', $data['cliente_id']);
+        } else {
+            return response()->json(['ordenes' => [], 'de_otros' => $deOtros]);
+        }
+
+        return response()->json([
+            'de_otros' => $deOtros,
+            'ordenes'  => $query->orderByDesc('created_at')->limit(20)->get()->map(fn (Orden $o) => [
+                'orden_id'   => $o->id,
+                'referencia' => $o->referencia,
+                'estado'     => $o->estado,
+                'cliente_id' => $o->cliente_id,
+                'cliente'    => $o->cliente?->nombre ?? $o->contacto_nombre,
+                'tienda'     => $o->tienda?->nombre,
+                'a_favor'    => (float) $o->saldoAFavor(),
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Las órdenes que pueden recibir el saldo a favor: ventas vivas (ni
+     * canceladas, ni cotizaciones, ni borradores) que todavía deben algo.
+     * Pasarle más de lo que debe dejaría la plata a favor en la otra orden, así
+     * que el tope de cada una es su saldo. Sin buscar, las del mismo cliente;
+     * buscando, las de cualquiera (solo supervisor: la esposa, un familiar).
+     */
+    private static function ordenesQueReciben(Orden $origen, string $q = '')
+    {
+        if ($q === '' && ! $origen->cliente_id) return collect();
 
         $pagado = "(SELECT COALESCE(SUM(p.monto), 0) FROM pagos p WHERE p.orden_id = ordenes.id)";
 
-        return Orden::query()
-            ->where('cliente_id', $origen->cliente_id)
+        $query = Orden::query()
+            ->with('cliente:id,nombre')
             ->where('id', '!=', $origen->id)
             ->whereNotIn('estado', [...Orden::ESTADOS_NO_COMERCIALES, 'cancelado'])
             ->whereRaw("ordenes.valor_total - {$pagado} > 0.5")
             ->select('ordenes.*')
-            ->selectRaw("ordenes.valor_total - {$pagado} AS debe")
-            ->orderByDesc('created_at')
-            ->limit(50)
-            ->get();
+            ->selectRaw("ordenes.valor_total - {$pagado} AS debe");
+        $q !== ''
+            ? OrdenController::buscarPorClienteONumero($query, $q)
+            : $query->where('cliente_id', $origen->cliente_id);
+
+        return $query->orderByDesc('created_at')->limit($q !== '' ? 20 : 50)->get();
     }
 
-    /** GET /api/ordenes/{id}/saldo-a-favor/destinos */
+    /** ¿Puede pasar el saldo de esta orden? El supervisor; los demás, si la pueden cobrar. */
+    private static function puedePasar($usuario, Orden $origen): bool
+    {
+        return $usuario->puede('saldo_a_favor.aplicar') || $usuario->puede('orden.cobrar', $origen);
+    }
+
+    /** GET /api/ordenes/{id}/saldo-a-favor/destinos?q= */
     public function destinos(Request $request, int $id)
     {
-        if (! $request->user()->puede('saldo_a_favor.aplicar')) {
-            return response()->json(['message' => 'Pasar el saldo a otra orden lo hace un supervisor.'], 403);
-        }
+        $data   = $request->validate(['q' => 'nullable|string|max:100']);
         $origen = Orden::findOrFail($id);
+        if (! self::puedePasar($request->user(), $origen)) {
+            return response()->json(['message' => 'No tienes permiso para mover la plata de esta orden.'], 403);
+        }
+        $deOtros = $request->user()->puede('saldo_a_favor.aplicar');
+        $q       = trim((string) ($data['q'] ?? ''));
+        if ($q !== '' && ! $deOtros) {
+            return response()->json(['message' => 'A la orden de otra persona lo pasa un supervisor.'], 403);
+        }
 
         return response()->json([
-            'a_favor' => round($origen->saldoAFavor()),
-            'ordenes' => self::ordenesQueReciben($origen)->map(fn (Orden $o) => [
+            'a_favor'  => $origen->saldoAFavor(),
+            'de_otros' => $deOtros,
+            'ordenes'  => self::ordenesQueReciben($origen, $q)->map(fn (Orden $o) => [
                 'id'          => $o->id,
                 'referencia'  => $o->referencia,
                 'estado'      => $o->estado,
+                'cliente'     => $o->cliente?->nombre ?? $o->contacto_nombre,
+                'mismo_cliente' => $origen->cliente_id && (int) $o->cliente_id === (int) $origen->cliente_id,
                 'valor_total' => round((float) $o->valor_total),
-                'debe'        => round((float) $o->debe),
+                'debe'        => round((float) $o->debe, 2),
                 'fecha'       => $o->created_at?->toIso8601String(),
             ])->values(),
         ]);
@@ -115,26 +193,13 @@ class SaldoAFavorController extends Controller
     /**
      * POST /api/ordenes/{id}/aplicar-saldo
      *
-     * Pasa el saldo a favor de esta orden a otra del mismo cliente (usuario,
-     * 2026-12-22: "solo a órdenes del mismo cliente"). Antes se hacía con
-     * "Devolver plata" en efectivo + un abono en la otra: la caja bajaba una
-     * plata que nunca salió del cajón (#1275 → #1316, noviembre).
-     *
-     * Son dos pagos `tipo = traslado_saldo` enlazados por la referencia: uno
-     * negativo aquí y uno positivo allá, los dos sin medio de pago. Así:
-     *  - no entran a ninguna caja (la caja solo cuenta efectivo);
-     *  - no hacen perder el descuento por efectivo de la otra orden ni pagan
-     *    franquicia (no son tarjeta);
-     *  - lo cobrado de la empresa ese día no cambia (uno resta, otro suma);
-     *  - la otra orden cuenta el abono para su 50 % como cualquier pago.
+     * Pasa el saldo a favor de esta orden a otra, como abono (TrasladoDeSaldo).
+     * Antes se hacía con "Devolver plata" en efectivo + un abono en la otra: la
+     * caja bajaba una plata que nunca salió del cajón (#1275 → #1316, noviembre).
      */
     public function aplicar(Request $request, int $id)
     {
         $usuario = $request->user();
-        if (! $usuario->puede('saldo_a_favor.aplicar')) {
-            return response()->json(['message' => 'Pasar el saldo a otra orden lo hace un supervisor.'], 403);
-        }
-
         $data = $request->validate([
             'destino_id' => 'required|integer',
             'monto'      => 'required|numeric|min:1',
@@ -142,110 +207,20 @@ class SaldoAFavorController extends Controller
         ], [
             'destino_id.required' => 'Escoge la orden que recibe la plata.',
         ]);
-        if ((int) $data['destino_id'] === $id) {
-            return response()->json(['message' => 'Escoge otra orden.'], 422);
+        if (! self::puedePasar($usuario, Orden::findOrFail($id))) {
+            return response()->json(['message' => 'No tienes permiso para mover la plata de esta orden.'], 403);
         }
 
-        [$origen, $destino] = DB::transaction(function () use ($id, $data, $usuario) {
-            // Se bloquean en el mismo orden siempre (el id menor primero): dos
-            // traspasos cruzados al tiempo no se quedan esperándose.
-            $ids = [$id, (int) $data['destino_id']];
-            sort($ids);
-            $bloqueadas = Orden::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            $origen  = $bloqueadas->get($id) ?? abort(404);
-            $destino = $bloqueadas->get((int) $data['destino_id'])
-                ?? abort(response()->json(['message' => 'No se encontró la orden que recibe la plata.'], 422));
+        $motivo = trim((string) ($data['motivo'] ?? ''));
+        $pagos  = DB::transaction(fn () => TrasladoDeSaldo::mover($id, (int) $data['destino_id'], (float) $data['monto'], $usuario, $motivo));
+        TrasladoDeSaldo::contar($pagos, $usuario, $motivo);
 
-            if (! $origen->cliente_id || (int) $origen->cliente_id !== (int) $destino->cliente_id) {
-                abort(response()->json(['message' => 'El saldo a favor solo se pasa a otra orden del mismo cliente.'], 422));
-            }
-            if ($destino->estado === 'cancelado' || in_array($destino->estado, Orden::ESTADOS_NO_COMERCIALES, true)) {
-                abort(response()->json(['message' => 'La orden que recibe tiene que ser una venta que siga viva.'], 422));
-            }
-
-            $monto = round((float) $data['monto'], 2);
-            $favor = $origen->saldoAFavor();
-            if ($favor <= 0.5) {
-                abort(response()->json(['message' => 'Esta orden no tiene plata a favor del cliente.'], 422));
-            }
-            if ($monto > $favor + 0.01) {
-                abort(response()->json([
-                    'message' => 'Solo se puede pasar lo que tiene a favor: $' . number_format($favor, 0, ',', '.') . '.',
-                ], 422));
-            }
-            $debe = $destino->saldoPendiente();
-            if ($monto > $debe + 0.01) {
-                abort(response()->json([
-                    'message' => "La orden {$destino->referencia} solo debe $" . number_format(max(0, $debe), 0, ',', '.')
-                        . ': pasarle más dejaría la plata a favor allá.',
-                ], 422));
-            }
-
-            $motivo = trim((string) ($data['motivo'] ?? ''));
-            $nota   = "Saldo a favor pasado de {$origen->referencia} a {$destino->referencia}"
-                    . ($motivo !== '' ? ": {$motivo}" : '') . " — lo registró {$usuario->nombre}";
-
-            foreach ([[$origen, -$monto, "A {$destino->referencia}"], [$destino, $monto, "Desde {$origen->referencia}"]] as [$orden, $valor, $ref]) {
-                Pago::create([
-                    'orden_id'    => $orden->id,
-                    'vendedor_id' => $usuario->id,
-                    'tienda_id'   => $orden->tienda_id,
-                    'tipo'        => 'traslado_saldo',
-                    'monto'       => $valor,
-                    'metodo'      => null,
-                    'referencia'  => $ref,
-                    'notas'       => $nota,
-                ]);
-            }
-
-            $pesos = '$' . number_format($monto, 0, ',', '.');
-            OrdenMensaje::delSistema([
-                'orden_id'   => $origen->id,
-                'usuario_id' => $usuario->id,
-                'mensaje'    => "↪️ Se pasaron {$pesos} de lo que el cliente tenía a favor a la orden {$destino->referencia}."
-                              . ($motivo !== '' ? " Motivo: {$motivo}" : ''),
-            ]);
-            OrdenMensaje::delSistema([
-                'orden_id'   => $destino->id,
-                'usuario_id' => $usuario->id,
-                'mensaje'    => "↩️ Entraron {$pesos} que el cliente tenía a favor en la orden {$origen->referencia}."
-                              . ($motivo !== '' ? " Motivo: {$motivo}" : ''),
-            ]);
-
-            return [$origen, $destino];
-        });
-
-        // La comisión mira lo pagado: la otra orden puede llegar ahora a la
-        // mitad. Como en PagoController::store, si falla va al log (el
-        // traspaso ya quedó).
-        foreach ([$origen, $destino] as $o) {
-            try {
-                ComisionController::sincronizarValorOrden($o->fresh());
-            } catch (\Throwable $e) {
-                report($e);
-            }
-        }
-
-        $destino->loadMissing('cliente:id,nombre');
-        $avisados = [];
-        foreach ([$origen->vendedor_id, $destino->vendedor_id] as $vid) {
-            if (! $vid || (int) $vid === (int) $usuario->id || in_array((int) $vid, $avisados, true)) continue;
-            $avisados[] = (int) $vid;
-            NotificacionService::crear(
-                'orden_editada',
-                'Saldo a favor pasado a otra orden',
-                ($destino->cliente?->nombre ?? 'El cliente') . ": {$usuario->nombre} pasó $"
-                    . number_format((float) $data['monto'], 0, ',', '.')
-                    . " de la orden {$origen->referencia} a la {$destino->referencia}.",
-                ['orden_id' => $destino->id],
-                $vid,
-            );
-        }
+        $destino = Orden::findOrFail($data['destino_id']);
 
         return response()->json([
             'message'       => "Listo: la plata quedó como abono en la orden {$destino->referencia}.",
-            'saldo_a_favor' => $origen->fresh()->saldoAFavor(),
-            'destino'       => ['id' => $destino->id, 'referencia' => $destino->referencia, 'debe' => $destino->fresh()->saldoPendiente()],
+            'saldo_a_favor' => Orden::findOrFail($id)->saldoAFavor(),
+            'destino'       => ['id' => $destino->id, 'referencia' => $destino->referencia, 'debe' => $destino->saldoPendiente()],
         ]);
     }
 

@@ -600,17 +600,17 @@ class ComisionIndependientes
      * Las ventas compartidas con una tienda que todavía no le suman a su meta
      * porque el cliente no ha pagado la mitad, una por una: lo que el equipo
      * de esa tienda va a ver entrar después. Mismas órdenes y misma cuenta que
-     * abonadoParaMeta().
+     * abonadoParaMeta(). Con $yaCuentan, al revés: las que ya le suman.
      *
      * @return \Illuminate\Support\Collection filas {id, tienda_abonada_id, parte}
      */
-    public static function abonadoPorEntrar(string $mes): \Illuminate\Support\Collection
+    public static function abonadoPorEntrar(string $mes, bool $yaCuentan = false): \Illuminate\Support\Collection
     {
         $mesSql = self::mesDeLaOrdenSql();
 
         return self::ordenesAbonadas()
             ->whereRaw("{$mesSql} = ?", [$mes])
-            ->whereRaw('NOT (' . ComisionController::sqlCuentaParaMeta('ordenes', 'ordenes.tienda_abonada_id', $mesSql) . ')')
+            ->whereRaw(($yaCuentan ? '(' : 'NOT (') . ComisionController::sqlCuentaParaMeta('ordenes', 'ordenes.tienda_abonada_id', $mesSql) . ')')
             ->selectRaw('ordenes.id, ordenes.tienda_abonada_id, ' . self::parteDelAlmacenSql() . ' as parte')
             ->orderBy('ordenes.id')
             ->get();
