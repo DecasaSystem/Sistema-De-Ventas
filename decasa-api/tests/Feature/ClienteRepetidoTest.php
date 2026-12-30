@@ -37,6 +37,21 @@ class ClienteRepetidoTest extends TestCase
         return ClientesRepetidos::buscar($d['nombre'] ?? null, $d['cedula'] ?? null, $d['telefono'] ?? null, $d['email'] ?? null);
     }
 
+    /** La lista de Clientes encuentra lo que el buscador recomienda al escribir (usuario, 2026-12-30). */
+    public function test_la_lista_se_busca_por_palabras_en_cualquier_orden(): void
+    {
+        $this->cliente('María Elena Gómez', ['telefono' => '3001234567', 'cedula' => '41900111']);
+        $this->cliente('María Ruiz');
+        $buscar = fn (string $t) => app(\App\Http\Controllers\ClienteController::class)
+            ->index(\Illuminate\Http\Request::create('/', 'GET', ['search' => $t]))->getData(true)['data'];
+
+        $this->assertSame(['María Elena Gómez'], array_column($buscar('gómez maría'), 'nombre'));
+        $this->assertSame(['María Elena Gómez'], array_column($buscar('300 123 4567'), 'nombre'));
+        $this->assertSame(['María Elena Gómez'], array_column($buscar('41900111'), 'nombre'));
+        $this->assertCount(2, $buscar('maría'));
+        $this->assertCount(0, $buscar('maría pérez'));
+    }
+
     public function test_el_mismo_telefono_aunque_este_escrito_distinto(): void
     {
         $this->cliente('Ana Ruiz', ['telefono' => '+57 300 123-4567']);

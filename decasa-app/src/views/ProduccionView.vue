@@ -1,5 +1,7 @@
 <script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useTiposProceso } from '@/composables/useTiposProceso'
@@ -129,11 +131,7 @@ const botonesPaso = computed(() => {
 const pasoEscogido = computed(() => botonesPaso.value.find(x => x.clave === filtros.value.paso) ?? null)
 
 // ── La búsqueda y los filtros ────────────────────────────────────────────────
-// Los filtros se recuerdan al salir y volver, y la búsqueda miraba solo adentro
-// de ellos: se recomendaba al cliente (sale de todo el taller) y al escogerlo no
-// aparecía nada, porque la pieza iba en otro paso u otra tienda (usuario,
-// 2026-12-29). Ahora, si ahí no está, se busca en todo Producción y se dice.
-const ampliada = ref(false)
+// Si con los filtros no está, se busca en todo Producción (useBusquedaAmpliada).
 
 /** Los filtros puestos, en palabras: "Ebanistería", "El Edén"… */
 const filtrosPuestos = computed(() => {
@@ -146,6 +144,7 @@ const filtrosPuestos = computed(() => {
   if (porEntregar.value) lista.push('Por entregar')
   return lista
 })
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
 
 /** Lo que se le pide al servidor para lo que se está viendo (lista y Excel). */
 function paramsDeLaLista(sinFiltros = false) {
@@ -591,18 +590,11 @@ async function fetchProduccion(page = 1, append = false, porPagina = 20) {
     // Los números del filtro por paso, al día con la lista (no frena la lista).
     if (page === 1) cargarPorPaso()
 
-    // Las páginas que siguen salen de donde salió la primera.
-    let enTodo = append && ampliada.value
-    let { data } = await getProduccion({ ...pagina, ...paramsDeLaLista(enTodo) })
+    const { data } = await pedir(
+      (sinFiltros) => getProduccion({ ...pagina, ...paramsDeLaLista(sinFiltros) }),
+      { sigue: append, vigente: () => mio === pedidoLista },
+    )
     if (mio !== pedidoLista) return
-
-    // Con los filtros puestos no está: se busca en todo Producción.
-    if (!append && !data.data?.length && busqueda.value.trim() && filtrosPuestos.value.length) {
-      const otra = await getProduccion({ ...pagina, ...paramsDeLaLista(true) })
-      if (mio !== pedidoLista) return
-      if (otra.data.data?.length) { data = otra.data; enTodo = true }
-    }
-    ampliada.value = enTodo
 
     const list = data.data ?? []
     if (append) {
@@ -1245,25 +1237,10 @@ onUnmounted(() => {
       <p class="text-[11px] text-white/70">Toca las piezas de la lista para marcarlas.</p>
     </div>
 
-    <!-- Buscar con filtros puestos: se dice dónde se está buscando. Sin esto,
-         "no aparece" se lee como "no está en el taller". -->
-    <div
-      v-if="busqueda.trim() && filtrosPuestos.length && !loading"
-      class="flex items-center gap-3 bg-white rounded-xl shadow-sm px-3 py-2.5"
-    >
-      <p class="flex-1 min-w-0 text-xs text-gray-600">
-        <template v-if="ampliada">
-          No está en <b class="text-gray-800">{{ filtrosPuestos.join(' · ') }}</b>. Esto es lo que hay en todo Producción.
-        </template>
-        <template v-else>
-          Buscando solo en <b class="text-gray-800">{{ filtrosPuestos.join(' · ') }}</b>.
-        </template>
-      </p>
-      <button
-        type="button" @click="buscarEnTodo"
-        class="shrink-0 bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700"
-      >{{ ampliada ? 'Quitar filtros' : 'Buscar en todo' }}</button>
-    </div>
+    <AvisoFiltrosBusqueda
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!producciones.length"
+      donde="todo Producción" @quitar="buscarEnTodo"
+    />
 
     <!-- Loading -->
     <AppSpinner v-if="loading" />

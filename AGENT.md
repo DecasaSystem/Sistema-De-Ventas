@@ -190,6 +190,7 @@ Elena le dice a un cliente: ver `docs/contrato-agentes.md` y la regla 9.
   `<QuisisteDecir>` debajo del campo. Un filtro en la pantalla usa `coincide` de
   `utils/nombresBuscador.js` (sin tildes, palabras en cualquier orden). Una lista nueva del servidor se
   agrega a `BuscadorController` **con el mismo permiso de su pantalla**. Botar las respuestas viejas.
+  Si la pantalla tiene filtros, la lista se pide con `useBusquedaAmpliada` y lleva `<AvisoFiltrosBusqueda>` encima.
 - **Orden de importancia:** en una ficha va primero, a todo el ancho, lo que se viene a mirar (de quién es,
   cuánto vale, cuánto falta por pagar, para cuándo y el botón principal); después el contenido y las
   acciones; al final papeles, historial y lo que borra. Mientras se busca, los resúmenes no van encima

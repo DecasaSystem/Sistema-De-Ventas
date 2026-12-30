@@ -61,11 +61,7 @@ class ReservaController extends Controller
             );
 
         if ($search) {
-            $term = "%{$search}%";
-            $query->where(function ($q) use ($term) {
-                $q->where('productos.nombre', 'like', $term)
-                  ->orWhere('productos.categoria', 'like', $term);
-            });
+            \App\Support\BuscarPorPalabras::en($query, (string) $search, ['productos.nombre', 'productos.categoria']);
         }
 
         if ($categoria) {

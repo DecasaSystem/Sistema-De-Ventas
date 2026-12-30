@@ -1,5 +1,7 @@
 ﻿<script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
@@ -138,7 +140,21 @@ const EXISTENCIAS_INV = computed(() => [
   ...(tiendaId.value === 'todas' ? [] : [{ valor: 'bajo_minimo', texto: 'Bajo mínimo' }]),
 ])
 
-const filtrosInv = () => ({ orden: ordenInv.value, existencia: existenciaInv.value })
+const filtrosInv = (sinFiltros = false) => ({ orden: ordenInv.value, existencia: sinFiltros ? '' : existenciaInv.value })
+
+// La tienda no va aquí: en cualquiera salen todos los productos, con lo que haya
+// de cada uno. Lo que esconde es la categoría y la existencia.
+const filtrosPuestos = computed(() => [
+  categoriaFiltro.value && (CATEGORY_LABELS[categoriaFiltro.value] ?? categoriaFiltro.value),
+  existenciaInv.value && EXISTENCIAS_INV.value.find(e => e.valor === existenciaInv.value)?.texto,
+].filter(Boolean))
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
+
+/** Quita los filtros y deja lo que se está buscando. */
+function buscarEnTodo() {
+  existenciaInv.value = ''
+  seleccionarCategoria('')
+}
 
 function elegirOrden(valor) {
   ordenAbierto.value = false
@@ -1220,7 +1236,10 @@ async function cargarInventario(reset = false) {
   let nuevosItems = []
   try {
     const page = reset ? 1 : currentPage.value + 1
-    const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, categoriaFiltro.value, null, filtrosInv())
+    const { data } = await pedir(
+      (sinFiltros) => getInventario(tiendaId.value, busqueda.value.trim(), page, sinFiltros ? '' : categoriaFiltro.value, null, filtrosInv(sinFiltros)),
+      { sigue: !reset, vigente: () => mio === pedidoLista },
+    )
     if (mio !== pedidoLista) return
     nuevosItems = data.data
     if (reset) {
@@ -1349,7 +1368,7 @@ async function exportarExcelInventario() {
     let lastP = 1
     const todos = []
     do {
-      const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, categoriaFiltro.value, 200, { ...filtrosInv(), conValor: true })
+      const { data } = await getInventario(tiendaId.value, busqueda.value.trim(), page, ampliada.value ? '' : categoriaFiltro.value, 200, { ...filtrosInv(ampliada.value), conValor: true })
       todos.push(...(data.data ?? []))
       lastP = data.last_page ?? 1
       page++
@@ -3167,6 +3186,12 @@ onMounted(async () => {
       <p class="text-xs text-amber-700 font-medium">Solo consulta — puedes ver el stock pero no modificarlo{{ auth.puedeEditarCatalogo ? '. Los datos del producto sí, en Gestionar' : '' }}</p>
     </div>
 
+    <AvisoFiltrosBusqueda
+      v-if="tiendaId"
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!inventario.length"
+      donde="todo el inventario" @quitar="buscarEnTodo"
+    />
+
     <!-- Loading -->
     <AppSpinner v-if="tiendaId && loading" />
 
@@ -3175,7 +3200,7 @@ onMounted(async () => {
       <EmptyState
         :message="busqueda.trim() ? `No se encontró “${busqueda.trim()}”.` : existenciaInv ? 'Ningún producto cumple el filtro elegido.' : (esVistaGlobal ? 'No hay productos en ninguna tienda.' : 'No hay productos en esta tienda.')"
       />
-      <div v-if="existenciaInv" class="text-center -mt-2">
+      <div v-if="existenciaInv && !busqueda.trim()" class="text-center -mt-2">
         <button @click="limpiarFiltrosInv" class="text-sm font-semibold text-blue-600 hover:underline">Quitar filtros</button>
       </div>
     </div>

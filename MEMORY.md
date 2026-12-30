@@ -2531,8 +2531,11 @@ Decisiones del dueño del 2026-10-08:
   recomendado sale de todo el taller. El paso escogido ni siquiera prendía el punto de "Filtros". Arreglo en
   `docs/PROYECTO.md` §6.8. Por defecto mío (**falta confirmar**): los filtros no se quitan solos al buscar; si ahí no
   está, se muestra lo de todo Producción con un aviso. **Regla: lo que recomienda un buscador tiene que aparecer al
-  escogerlo** (prueba en `CargaDeTrabajoTest`). Las otras pantallas con `useFiltrosRecordados` (Órdenes, Inventario,
-  Reserva, Clientes…) también buscan adentro de lo filtrado: no se tocaron.
+  escogerlo** (prueba en `CargaDeTrabajoTest`).
+  **Segunda vuelta** (usuario, 2026-12-30: "sí, arréglalas", **subido a `develop`** ese día, no a `main`, sin migración): lo mismo en Órdenes,
+  Inventario, Reserva y Clientes, con una pieza común (`docs/PROYECTO.md` §5b). Por defecto mío (**falta confirmar**): en
+  Inventario no se cambia de tienda. Sin tocar: Compras, Consultas, Cotizaciones, Despacho y Trabajadores, que también
+  recuerdan filtros.
 
 - **"La pantalla no carga ni recargando" tras un despliegue** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, solo front). Los archivos
   daban 404 en su navegador y 200 en Vercel: Vercel contesta también los **404** de `/assets/` con

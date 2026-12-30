@@ -1,5 +1,7 @@
 ﻿<script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
@@ -59,7 +61,7 @@ const exportando = ref(false)
 async function exportar() {
   exportando.value = true
   try {
-    await exportarClientes({ tipo: filtroTipo.value, search: busqueda.value })
+    await exportarClientes({ tipo: ampliada.value ? '' : filtroTipo.value, search: busqueda.value })
   } catch (e) {
     console.error('Error al exportar:', e)
   } finally {
@@ -118,6 +120,9 @@ const tiposFiltro = [
   { value: 'interesado', label: 'Interesados' },
 ]
 
+const filtrosPuestos = computed(() => filtroTipo.value ? [tiposFiltro.find(t => t.value === filtroTipo.value)?.label ?? filtroTipo.value] : [])
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
+
 let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
 async function fetchClientes(page = 1, append = false) {
   const mio = append ? pedidoLista : ++pedidoLista
@@ -131,9 +136,11 @@ async function fetchClientes(page = 1, append = false) {
   try {
     const params = { page }
     if (busqueda.value) params.search = busqueda.value
-    if (filtroTipo.value) params.tipo = filtroTipo.value
 
-    const { data } = await getClientes(params)
+    const { data } = await pedir(
+      (sinFiltros) => getClientes(filtroTipo.value && !sinFiltros ? { ...params, tipo: filtroTipo.value } : params),
+      { sigue: append, vigente: () => mio === pedidoLista },
+    )
     if (mio !== pedidoLista) return
 
     const list = data.data ?? []
@@ -325,6 +332,11 @@ onUnmounted(() => {
       v-model="busqueda"
       placeholder="Buscar por nombre, cédula o teléfono..."
       fuente="clientes" :sin-resultados="!loading && !clientes.length" @buscar="buscar(true)"
+    />
+
+    <AvisoFiltrosBusqueda
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!clientes.length"
+      donde="todos los clientes" @quitar="cambiarFiltro('')"
     />
 
     <!-- Loading -->

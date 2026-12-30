@@ -20,6 +20,8 @@ function sitioGuardado() {
 
 <script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
@@ -230,9 +232,36 @@ async function loadTiendas() {
 // 2026-12-01: "a veces es raro"). Bajar más páginas no abre búsqueda nueva.
 let pedidoLista = 0
 
-// Los filtros puestos, como los espera el servidor.
-function parametrosDeLaLista() {
+/** Los filtros puestos, en palabras: "En producción", "El Edén"… */
+const filtrosPuestos = computed(() => {
+  const f = filtros.value
+  const dia = (d) => d.split('-').reverse().join('/')
+  const lista = []
+  if (f.serie) lista.push(APARTADOS.find(a => a.value === f.serie)?.label ?? f.serie)
+  if (f.atrasados) lista.push('Retrasadas')
+  else if (f.estado) lista.push(estadoLabel(f.estado))
+  if (f.tienda_id) lista.push(tiendas.value.find(t => t.id === f.tienda_id)?.nombre ?? 'Una tienda')
+  if (f.vendedor_id) lista.push(vendedores.value.find(v => v.id === f.vendedor_id)?.nombre ?? 'Un vendedor')
+  if (f.desde) lista.push('Desde ' + dia(f.desde))
+  if (f.hasta) lista.push('Hasta ' + dia(f.hasta))
+  if (porEntregar.value) lista.push('Por entregar')   // deja fuera lo entregado y lo cancelado
+  return lista
+})
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
+// Se vuelve de una orden que se abrió buscando sin los filtros: sigue así.
+if (sitio?.ampliada) ampliada.value = true
+
+/** Quita los filtros y deja lo que se está buscando. */
+function buscarEnTodo() {
+  filtros.value = { estado: '', tienda_id: '', vendedor_id: '', desde: '', hasta: '', serie: '', atrasados: false }
+  porEntregar.value = false
+  buscar()
+}
+
+// Los filtros puestos, como los espera el servidor (lista y Excel).
+function parametrosDeLaLista(sinFiltros = false) {
   const params = {}
+  if (sinFiltros) return busqueda.value ? { search: busqueda.value } : params
   if (filtros.value.estado) params.estado = filtros.value.estado
   if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
   if (filtros.value.vendedor_id) params.vendedor_id = filtros.value.vendedor_id
@@ -256,7 +285,10 @@ async function fetchOrdenes(page = 1, append = false) {
   }
 
   try {
-    const { data } = await getOrdenes({ ...parametrosDeLaLista(), page })
+    const { data } = await pedir(
+      (sinFiltros) => getOrdenes({ ...parametrosDeLaLista(sinFiltros), page }),
+      { sigue: append, vigente: () => este === pedidoLista },
+    )
     if (este !== pedidoLista) return
 
     const list = data.data ?? []
@@ -295,7 +327,7 @@ async function refrescarEnElSitio(cuantas = ordenes.value.length) {
   const per_page = bloques > 1 ? MAXIMO_POR_PAGINA : Math.max(1, Math.ceil(cuantas / 20)) * 20
 
   try {
-    const params = parametrosDeLaLista()
+    const params = parametrosDeLaLista(ampliada.value)
     const respuestas = await Promise.all(
       Array.from({ length: bloques }, (_, i) => getOrdenes({ ...params, page: i + 1, per_page }, { silencioso: true }))
     )
@@ -368,16 +400,7 @@ async function exportarExcelOrdenes() {
   if (exportando.value) return
   exportando.value = true
   try {
-    const baseParams = {}
-    if (filtros.value.estado)    baseParams.estado    = filtros.value.estado
-    if (filtros.value.tienda_id) baseParams.tienda_id = filtros.value.tienda_id
-    if (filtros.value.vendedor_id) baseParams.vendedor_id = filtros.value.vendedor_id
-    if (filtros.value.desde)     baseParams.desde     = filtros.value.desde
-    if (filtros.value.hasta)     baseParams.hasta     = filtros.value.hasta
-    if (filtros.value.serie)     baseParams.serie     = filtros.value.serie
-    if (filtros.value.atrasados) baseParams.atrasados = 1
-    if (busqueda.value)          baseParams.search    = busqueda.value
-    Object.assign(baseParams, ordenPorEntrega())
+    const baseParams = parametrosDeLaLista(ampliada.value)
 
     let page = 1
     let lastPage = 1
@@ -580,6 +603,7 @@ onBeforeRouteLeave((to) => {
     y:       window.scrollY,
     vistas:  mirar(),
     cuantas: ordenes.value.length,
+    ampliada: ampliada.value,
   }
   try { sessionStorage.setItem(LLAVE_SITIO, JSON.stringify(s)) } catch {}
   dondeIba = {
@@ -597,7 +621,6 @@ onUnmounted(() => {
   desmontada = true
   pedidoLista++   // lo que venga en camino ya no toca nada (ni el scroll de otra pantalla)
   if (observer) observer.disconnect()
-  clearTimeout(searchTimer)
 })
 </script>
 
@@ -794,6 +817,11 @@ onUnmounted(() => {
         >Aplicar</button>
       </div>
     </div>
+
+    <AvisoFiltrosBusqueda
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!ordenes.length"
+      donde="todas las órdenes" @quitar="buscarEnTodo"
+    />
 
     <!-- Loading inicial -->
     <AppSpinner v-if="loading" />
