@@ -1901,6 +1901,23 @@ function vcQuitarOpcionAgregada(tipoId, opcionId) {
   }
 }
 
+// Un tipo compartido ("Medidas camas") trae todas sus opciones, y casi ninguna
+// cama se vende en las cinco medidas: se quitan las que no aplican antes de
+// guardar (si no, quedaban a la venta al precio general del producto).
+const vcOpcionesSinEscoger = computed(() => {
+  const ya = new Set(vcPendingOpciones.value.map(o => o.opcion_id))
+  return (vcTipoNuevo.value?.opciones ?? []).filter(o => !ya.has(o.id))
+})
+
+function vcQuitarPendiente(opcionId) {
+  if (vcPendingOpciones.value.length <= 1) return
+  vcPendingOpciones.value = vcPendingOpciones.value.filter(o => o.opcion_id !== opcionId)
+}
+
+function vcPonerPendiente(opcion) {
+  vcPendingOpciones.value.push({ opcion_id: opcion.id, nombre: opcion.nombre, precio_adicional: 0 })
+}
+
 async function vcGuardarNuevoTipo() {
   const tipoId = parseInt(vcAddTipoId.value)
   if (!tipoId || !vcPendingOpciones.value.length) return
@@ -3960,7 +3977,7 @@ onMounted(async () => {
             <div class="flex items-center justify-between">
               <div>
                 <p class="text-sm font-medium text-gray-700">Variantes por medida</p>
-                <p class="text-xs text-gray-400">Activa para camas y colchones con precio por talla</p>
+                <p class="text-xs text-gray-400">Forma antigua. Las medidas van mejor en "Variantes personalizadas", aquí abajo</p>
               </div>
               <button
                 @click="toggleTieneTallas"
@@ -4355,7 +4372,8 @@ onMounted(async () => {
                     <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide text-blue-600 flex-shrink-0">Nuevo</span>
                   </div>
                   <p v-if="vcTipoNuevo?.afecta_precio" class="px-3 pt-2 text-xs text-gray-500">
-                    Pon el precio de venta de cada versión. Déjalo en 0 si cuesta lo mismo que el producto.
+                    Pon el precio de venta de cada versión y quita con la ✕ las que este producto no tiene.
+                    En 0 se vende al precio del producto.
                   </p>
                   <div class="divide-y divide-gray-100">
                     <div v-for="op in vcPendingOpciones" :key="op.opcion_id" class="flex items-center gap-2 px-3 py-2">
@@ -4376,6 +4394,27 @@ onMounted(async () => {
                           class="w-full min-w-0 bg-transparent px-1.5 py-1.5 text-sm text-right tabular-nums focus:outline-none"
                         />
                       </div>
+                      <button
+                        v-if="vcPendingOpciones.length > 1"
+                        type="button"
+                        @click="vcQuitarPendiente(op.opcion_id)"
+                        class="p-1 text-gray-400 hover:text-red-500 flex-shrink-0"
+                        title="No agregar"
+                        :aria-label="`No agregar ${op.nombre}`"
+                      ><XMarkIcon class="w-4 h-4" /></button>
+                    </div>
+                  </div>
+                  <!-- Las que se quitaron, por si fue sin querer -->
+                  <div v-if="vcOpcionesSinEscoger.length" class="px-3 py-2.5 border-t border-dashed border-gray-200">
+                    <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">No se agregan</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button
+                        v-for="op in vcOpcionesSinEscoger"
+                        :key="op.id"
+                        type="button"
+                        @click="vcPonerPendiente(op)"
+                        class="inline-flex items-center gap-1 text-xs font-medium text-gray-600 border border-dashed border-gray-300 rounded-full px-2.5 py-1 hover:border-blue-400 hover:text-blue-600 transition-colors"
+                      ><PlusIcon class="w-3 h-3" />{{ op.nombre }}</button>
                     </div>
                   </div>
                   <div class="flex gap-2 px-3 py-2.5 border-t border-gray-100">
