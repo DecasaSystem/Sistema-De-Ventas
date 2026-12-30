@@ -7,6 +7,7 @@
 import { ref, onMounted, nextTick } from 'vue'
 import QRCode from 'qrcode'
 import AppSpinner from '@/components/common/AppSpinner.vue'
+import ComoSeActiva from './ComoSeActiva.vue'
 import CodigosDeRespaldo from './CodigosDeRespaldo.vue'
 import { getSegundoPaso, prepararSegundoPaso, activarSegundoPaso } from '@/api/segundoPaso'
 import { guardarConfianza } from '@/utils/paseAparato'
@@ -123,6 +124,7 @@ const enClaro = (s) => s.match(/.{1,4}/g).join(' ')
   </form>
 
   <form v-else-if="paso === 'qr'" @submit.prevent="activar" class="space-y-4">
+    <ComoSeActiva />
     <ol class="space-y-4 text-sm text-gray-700">
       <li>
         <span class="font-semibold">1.</span> Instala en tu celular una app de códigos, por ejemplo <span class="font-semibold">Google Authenticator</span>. Es gratis y funciona sin internet.

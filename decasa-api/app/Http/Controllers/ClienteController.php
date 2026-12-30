@@ -22,12 +22,7 @@ class ClienteController extends Controller
         $query = Cliente::query();
 
         if ($search = $request->query('search')) {
-            $term = '%' . mb_strtolower($search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(nombre) LIKE ?',   [$term])
-                  ->orWhereRaw('LOWER(cedula) LIKE ?',   [$term])
-                  ->orWhereRaw('LOWER(telefono) LIKE ?', [$term]);
-            });
+            \App\Support\BuscarPorPalabras::en($query, (string) $search, ['nombre', 'cedula', 'telefono']);
         }
 
         if ($tipo = $request->query('tipo')) {
@@ -231,14 +226,7 @@ class ClienteController extends Controller
         $search = $request->query('search', '');
 
         $clientes = DB::table('clientes')
-            ->when($search, function ($q) use ($search) {
-                $term = '%' . mb_strtolower($search) . '%';
-                $q->where(function ($q2) use ($term) {
-                    $q2->whereRaw('LOWER(nombre) LIKE ?',   [$term])
-                       ->orWhereRaw('LOWER(cedula) LIKE ?',   [$term])
-                       ->orWhereRaw('LOWER(telefono) LIKE ?', [$term]);
-                });
-            })
+            ->when($search, fn ($q) => \App\Support\BuscarPorPalabras::en($q, (string) $search, ['nombre', 'cedula', 'telefono']))
             ->when($tipo, fn($q) => $q->where('tipo', $tipo))
             ->orderBy('nombre')
             ->get();

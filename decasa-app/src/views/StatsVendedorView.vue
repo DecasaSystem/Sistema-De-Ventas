@@ -16,7 +16,7 @@ const reglasCom = useReglasComision()
  * variación, desglose por tipo) y debajo las tarjetas de sus tiendas tal como
  * las ve el supervisor, con cuánto de cada una es suyo.
  */
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { Chart } from 'chart.js/auto'
 import { getStatsMe, getTendencia, getMisTiendas, getCartera } from '@/api/stats'
@@ -153,6 +153,9 @@ const loading   = ref(true)
 const stats     = ref(null)
 const tendencia = ref(null)
 const tiendas   = ref([])
+// Con la tarjeta de la tienda a la vista, la meta ya está ahí: no se repite.
+const metaSuelta = computed(() =>
+  stats.value?.meta_mes?.pct != null && !tiendas.value.some(t => t.meta_mes?.meta))
 
 // ── Canvas refs + instancias ──────────────────────────────────────────────────
 const lineCanvas = ref(null)
@@ -453,73 +456,6 @@ onBeforeUnmount(() => {
         </router-link>
       </div>
 
-      <div class="dos-columnas">
-      <!-- Barra de meta mensual: cuánto lleva SU tienda (usuario, 2026-12-28).
-           Lo demás de la tienda (caja, cartera) es de quien ve Reportes. -->
-      <div v-if="stats.meta_mes?.pct != null" class="bg-white rounded-xl shadow-sm p-4">
-        <div class="flex items-center justify-between mb-1">
-          <div>
-            <p class="text-sm font-semibold text-gray-700">Meta mensual · {{ stats.meta_mes.mes }}</p>
-            <!-- De qué tienda es la meta: la del equipo que cobra el pool, no
-                 la de la ficha. Sin decirlo, el vendedor compara contra otra
-                 tienda en el reporte y cree que los números están mal. -->
-            <p v-if="stats.meta_mes.tienda" class="text-[11px] text-gray-400">
-              {{ stats.meta_mes.tienda }}<span v-if="stats.meta_mes.por_que"> · {{ stats.meta_mes.por_que }}</span>
-            </p>
-          </div>
-          <span :class="['text-xs font-bold px-2 py-0.5 rounded-full', metaTono(stats.meta_mes).badge]">
-            {{ formatPct(stats.meta_mes.pct) }}%
-          </span>
-        </div>
-
-        <!-- Barra de progreso -->
-        <div class="h-3 bg-gray-100 rounded-full overflow-hidden mb-2">
-          <div
-            class="h-full rounded-full transition-all duration-700"
-            :class="metaTono(stats.meta_mes).barra"
-            :style="{ width: `${Math.min(stats.meta_mes.pct, 100)}%` }"
-          />
-        </div>
-
-        <!-- Montos -->
-        <div class="flex items-center justify-between text-xs text-gray-500">
-          <span>
-            Cuenta para la meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.total_tienda) }}</span>
-          </span>
-          <span>
-            Meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.meta) }}</span>
-          </span>
-        </div>
-        <!-- Sigue siendo venta, pero no le suma a la meta hasta que el
-             cliente pague la mitad (igual que en Bonificaciones y Reportes). -->
-        <p v-if="stats.meta_mes.sin_mitad > 0" class="mt-1.5 text-xs text-amber-700">
-          + {{ cop(stats.meta_mes.sin_mitad) }} vendido sin {{ partePagada(reglasCom.meta_req_pagado_pct) }} (todavía no cuenta)
-        </p>
-        <p class="mt-1 text-[11px] text-gray-400 leading-snug">
-          Solo cuentan las ventas cuyo cliente ya pagó al menos {{ laParte(reglasCom.meta_req_pagado_pct) }}.
-        </p>
-
-        <!-- Mensaje si ya se cumplió -->
-        <p v-if="stats.meta_mes.cumplida" class="mt-2 text-xs font-semibold text-green-600 flex items-center gap-1">
-          ✓ ¡Meta alcanzada! La bonificación del mes está activa.
-        </p>
-        <p v-else class="mt-2 text-xs text-gray-400">
-          Faltan <span class="font-semibold text-gray-600">{{ cop(stats.meta_mes.meta - stats.meta_mes.total_tienda) }}</span> para activar bonificaciones
-        </p>
-        <button type="button" @click="router.push({ name: 'comisiones-ayuda' })" class="mt-2 text-[11px] font-semibold text-blue-600">
-          ¿Cómo se calcula mi bonificación?
-        </button>
-      </div>
-
-      <!-- Gráfica tendencia -->
-      <div class="bg-white rounded-xl shadow-sm p-4">
-        <p class="text-sm font-semibold text-gray-700 mb-3">Tendencia del período</p>
-        <div class="h-48">
-          <canvas ref="lineCanvas"></canvas>
-        </div>
-      </div>
-      </div>
-
       <!-- ══════ MIS TIENDAS ══════ -->
       <!-- Las mismas tarjetas de la pestaña Tiendas de Reportes, pero solo de
            las tiendas de esta persona, y con cuánto de cada una es suyo. -->
@@ -636,10 +572,16 @@ onBeforeUnmount(() => {
                 Es lo del mes calendario que cuenta en Bonificaciones: solo ventas (sin restauraciones ni canceladas),
                 más la mitad que le abonan los independientes, y a lo pagado con tarjeta se le quita la bonificación del datáfono.
               </p>
+              <p v-if="t.meta_mes.sin_mitad > 0" class="mt-1 text-[11px] text-amber-700">
+                + {{ cop(t.meta_mes.sin_mitad) }} vendido sin {{ partePagada(reglasCom.meta_req_pagado_pct) }} (todavía no cuenta)
+              </p>
               <p v-if="t.meta_mes.cumplida" class="mt-1 text-[11px] font-semibold text-green-600">✓ ¡Meta alcanzada!</p>
               <p v-else class="mt-1 text-[11px] text-gray-400">
                 Faltan <span class="font-semibold text-gray-600">{{ cop(t.meta_mes.meta - t.meta_mes.total_tienda) }}</span>
               </p>
+              <button v-if="!t.es_independiente" type="button" @click="router.push({ name: 'comisiones-ayuda' })" class="mt-2 text-[11px] font-semibold text-blue-600">
+                ¿Cómo se calcula mi bonificación?
+              </button>
             </div>
 
             <div v-if="t.vendedor_destacado" class="mt-3 text-xs text-gray-500 flex items-center gap-1">
@@ -651,6 +593,72 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </template>
+
+      <div :class="{ 'dos-columnas': metaSuelta }">
+      <!-- Barra de meta mensual, para cuando no hay tarjeta de tienda que la traiga. -->
+      <div v-if="metaSuelta" class="bg-white rounded-xl shadow-sm p-4">
+        <div class="flex items-center justify-between mb-1">
+          <div>
+            <p class="text-sm font-semibold text-gray-700">Meta mensual · {{ stats.meta_mes.mes }}</p>
+            <!-- De qué tienda es la meta: la del equipo que cobra el pool, no
+                 la de la ficha. Sin decirlo, el vendedor compara contra otra
+                 tienda en el reporte y cree que los números están mal. -->
+            <p v-if="stats.meta_mes.tienda" class="text-[11px] text-gray-400">
+              {{ stats.meta_mes.tienda }}<span v-if="stats.meta_mes.por_que"> · {{ stats.meta_mes.por_que }}</span>
+            </p>
+          </div>
+          <span :class="['text-xs font-bold px-2 py-0.5 rounded-full', metaTono(stats.meta_mes).badge]">
+            {{ formatPct(stats.meta_mes.pct) }}%
+          </span>
+        </div>
+
+        <!-- Barra de progreso -->
+        <div class="h-3 bg-gray-100 rounded-full overflow-hidden mb-2">
+          <div
+            class="h-full rounded-full transition-all duration-700"
+            :class="metaTono(stats.meta_mes).barra"
+            :style="{ width: `${Math.min(stats.meta_mes.pct, 100)}%` }"
+          />
+        </div>
+
+        <!-- Montos -->
+        <div class="flex items-center justify-between text-xs text-gray-500">
+          <span>
+            Cuenta para la meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.total_tienda) }}</span>
+          </span>
+          <span>
+            Meta: <span class="font-semibold text-gray-700">{{ cop(stats.meta_mes.meta) }}</span>
+          </span>
+        </div>
+        <!-- Sigue siendo venta, pero no le suma a la meta hasta que el
+             cliente pague la mitad (igual que en Bonificaciones y Reportes). -->
+        <p v-if="stats.meta_mes.sin_mitad > 0" class="mt-1.5 text-xs text-amber-700">
+          + {{ cop(stats.meta_mes.sin_mitad) }} vendido sin {{ partePagada(reglasCom.meta_req_pagado_pct) }} (todavía no cuenta)
+        </p>
+        <p class="mt-1 text-[11px] text-gray-400 leading-snug">
+          Solo cuentan las ventas cuyo cliente ya pagó al menos {{ laParte(reglasCom.meta_req_pagado_pct) }}.
+        </p>
+
+        <!-- Mensaje si ya se cumplió -->
+        <p v-if="stats.meta_mes.cumplida" class="mt-2 text-xs font-semibold text-green-600 flex items-center gap-1">
+          ✓ ¡Meta alcanzada! La bonificación del mes está activa.
+        </p>
+        <p v-else class="mt-2 text-xs text-gray-400">
+          Faltan <span class="font-semibold text-gray-600">{{ cop(stats.meta_mes.meta - stats.meta_mes.total_tienda) }}</span> para activar bonificaciones
+        </p>
+        <button type="button" @click="router.push({ name: 'comisiones-ayuda' })" class="mt-2 text-[11px] font-semibold text-blue-600">
+          ¿Cómo se calcula mi bonificación?
+        </button>
+      </div>
+
+      <!-- Gráfica tendencia -->
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <p class="text-sm font-semibold text-gray-700 mb-3">Tendencia del período</p>
+        <div class="h-48">
+          <canvas ref="lineCanvas"></canvas>
+        </div>
+      </div>
+      </div>
 
       <!-- ══════ DETALLE ══════ -->
 

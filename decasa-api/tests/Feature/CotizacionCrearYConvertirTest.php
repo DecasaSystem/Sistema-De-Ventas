@@ -483,4 +483,43 @@ class CotizacionCrearYConvertirTest extends TestCase
         $this->assertTrue(DB::table('orden_ediciones')->where('orden_id', $id)->get()
             ->contains(fn ($e) => str_contains((string) $e->cambios, 'costo_envio')));
     }
+
+    // ── Buscar en Cotizaciones (usuario, 2026-12-30) ────────────────────────
+
+    public function test_buscar_una_cotizacion_la_encuentra_aunque_sea_vieja(): void
+    {
+        $v = $this->vendedor();
+        $item = [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]];
+        $vieja = $this->cotizar($v, $item, ['cliente_id' => null, 'contacto_nombre' => 'María Elena Gómez']);
+        DB::table('ordenes')->where('id', $vieja->id)->update(['created_at' => now()->subYear()]);
+        for ($i = 0; $i < 21; $i++) {
+            DB::table('ordenes')->insert(['cliente_id' => 1, 'tienda_id' => 1, 'vendedor_id' => $v->id, 'estado' => 'cotizacion',
+                'cotizacion_estado' => 'abierta', 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        // Entre las 20 más recientes no está; buscada por palabras salteadas, sí.
+        $r = $this->actingAs($v)->getJson('/api/cotizaciones?cotizacion_estado=abierta,enviada')->assertOk();
+        $this->assertNotContains($vieja->id, collect($r->json('data'))->pluck('id'));
+        $this->assertSame(22, $r->json('activas'));
+        $this->getJson('/api/cotizaciones?cotizacion_estado=abierta,enviada&search=gómez+maría')
+            ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $vieja->id);
+
+        $this->assertContains('María Elena Gómez', array_column($this->getJson('/api/buscador/cotizaciones')->assertOk()->json(), 0));
+    }
+
+    public function test_la_pestana_convertidas_trae_las_que_ya_son_orden(): void
+    {
+        $v = $this->vendedor();
+        $cot = $this->cotizar($v, [['producto_id' => 5, 'cantidad' => 1, 'precio_unitario' => 100000, 'es_personalizado' => false]]);
+        $this->convertir($v, $cot)->assertOk();
+
+        $this->actingAs($v)->getJson('/api/cotizaciones?cotizacion_estado=convertida')
+            ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $cot->id);
+        $this->getJson('/api/cotizaciones?cotizacion_estado=abierta,enviada')->assertOk()->assertJsonPath('total', 0)->assertJsonPath('activas', 0);
+
+        // Las de otra persona no se ven ni se recomiendan.
+        $otra = Usuario::create(['nombre' => 'Otra', 'email' => 'o@d.com', 'password' => 'x', 'rol' => 'vendedor', 'tienda_default_id' => 1, 'created_at' => now()]);
+        $this->actingAs($otra)->getJson('/api/cotizaciones?cotizacion_estado=abierta,enviada,convertida,perdida')->assertOk()->assertJsonPath('total', 0);
+        $this->assertNotContains('Cliente', array_column($this->getJson('/api/buscador/cotizaciones')->assertOk()->json(), 0));
+    }
 }

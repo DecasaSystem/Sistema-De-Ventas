@@ -435,6 +435,12 @@ escribiendo precios (Fase 1b).
   mitad pagada). Las tarjetas de "Mis tiendas" (vendido, caja, cartera) siguen solo para quien ve Reportes y el Inicio sin
   cifras. Por defecto mío (**falta confirmar**): solo la meta, no toda la tarjeta (se le preguntó y pidió subirlo tal como quedó); una
   tienda sin meta no muestra nada; el independiente no ve la de ninguna.
+  **Cambiado otra vez el 2026-12-28** (usuario, con las dos pantallas al lado: "tiene que mostrar el total vendido, cuánto de
+  restauración, FV2, normales, cuánto falta por cobrar… lo importante son las ventas totales", **subido a `develop`** ese día, no a `main`, sin migración):
+  el vendedor **sí ve la tarjeta completa de su tienda**, la misma de Reportes → Tiendas. Deja sin efecto, para su tienda, el
+  "los vendedores no pueden ver el total de la tienda" del 23; el Inicio sigue sin cifras. Por defecto mío (**falta
+  confirmar**): la tarjeta va completa (también caja del período y quién va primero); solo las tiendas a las que pertenece
+  (donde está hoy y la de su ficha, no una por la que entró una venta suelta); solo rol vendedor o supervisor.
 - **Ni Ayuda ni asistente nombran personas** (usuario, 2026-12-28: "no hay que dar nombre, solo cómo se calcula la suya y en
   general", **subido a `develop`** ese día, no a `main`). `/comisiones/ayuda` explica la regla general con ejemplos de letras (A, B, C) y, de las reglas
   distintas, solo las de quien lee o su tienda. **Un ejemplo nuevo no lleva nombres de personas ni de tiendas.** La lista de
@@ -520,6 +526,19 @@ escribiendo precios (Fase 1b).
   (`PROYECTO.md` §6.11). Por defecto mío (**falta confirmar**): el tope lo cambia cualquier supervisor; subir el precio no pide
   permiso; el tope es solo para consultas: el descuento de una venta nueva o de una cotización que se arma en Nueva orden
   sigue libre, como siempre.
+- **El vendedor agrega productos a su orden pidiéndolo, sin límite de días** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, sin
+  migración): "el cliente quiere una silla más y eso no lo puedo estar haciendo yo". Lo que no puede hacer pasados los días
+  sigue igual (editar); agregar va aparte, en el detalle de la orden, y lo aprueba quien escoja (`PROYECTO.md` §6.1). Por
+  defecto mío (**falta confirmar**): motivo y foto de soporte obligatorios, como en los demás cambios; también con la orden
+  lista para entregar; en una ya entregada no (va en una orden nueva); una petición a la vez por orden; al supervisor no le
+  sale el botón (los agrega en Editar); una restauración no se agrega a una venta.
+- **Cambiar la cantidad de un producto que ya está en la orden** (usuario, 2026-12-30, **subido a `develop`** ese día, no a `main`, sin migración): "hicieron la orden con
+  3 sillas y en realidad eran 4 o 5". En lo que va al taller el servidor **botaba la cantidad sin decir nada** y la pantalla no
+  la ofrecía; en lo de inventario sí se podía, pero no apartaba la tela ni la combinación y dejaba bajar de lo entregado
+  (`PROYECTO.md` §6.1). **Decidido por el usuario ese día:** si el taller ya empezó o terminó las que había, las que faltan
+  entran en **otro renglón** con su propia pieza, y las otras se pueden entregar sin esperarlas. Por defecto mío
+  (**falta confirmar**): bajar algo que el taller ya empezó sí se deja, con aviso a los supervisores; en una restauración los
+  "×N" de cada trabajo están escritos en el texto y se corrigen a mano (la pantalla lo recuerda).
 - **La firma, el anexo y los comprobantes de una orden que ya salió no los cambia solo el vendedor** (usuario, 2026-12-26,
   **subido a `develop`** ese día, no a `main`, sin migración): lista para entregar, en camino o entregada, reemplazarlos o quitarlos lo aprueba un
   supervisor; agregar uno que falta sigue libre, y el papel anterior queda siempre en el historial (`PROYECTO.md` §6.1).
@@ -2227,6 +2246,8 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   a quien ya lo activó le sale "Recarga la página". No probado con un celular real ni con Google Authenticator (los códigos
   sí cuadran con los de la norma RFC 6238). Trampa: una hoja que depende de la sesión se cierra sola cuando `fetchMe` la
   refresca al volver a la app (se perdían los códigos de respaldo a la vista): lo que se está usando se deja fijo.
+  **"¿Cómo lo hago?" al activar el código** (usuario, 2026-12-28, "para que Margarita sepa cómo hacerlo", **subido a `develop`** ese día, no a `main`, sin migración, solo
+  front): `docs/PROYECTO.md` §7. Los nombres de los botones de Google Authenticator van escritos a mano y no se vieron en un celular real.
   **Contraseña otra vez para lo grave (cierra S7) hecho el mismo día, subido a `develop`**, no a `main`, sin migración; cómo quedó en
   `docs/PROYECTO.md` §7. Pedido del usuario: roles, pagar nómina y cambiar correos. Por defecto mío (**falta confirmar**): vale
   15 minutos; "roles" incluye los permisos y la contraseña de otro, crear cuentas y quitarle a otro el código para entrar;
@@ -2511,6 +2532,22 @@ Decisiones del dueño del 2026-10-08:
   Trampa: en un `<input type="number" v-model>` Vue guarda un número, y `.trim()` revienta. Usar `String(v ?? '')`.
 
 ## 6. Trampas conocidas
+
+- **"Busco al cliente en Producción, me lo recomienda y no aparece"** (usuario, 2026-12-29, **subido a `develop`** el 2026-12-30, no a `main`, sin migración).
+  La pantalla recuerda sus filtros (paso, estado, tienda, "Por entregar") y la búsqueda miraba solo adentro de ellos; lo
+  recomendado sale de todo el taller. El paso escogido ni siquiera prendía el punto de "Filtros". Arreglo en
+  `docs/PROYECTO.md` §6.8. Por defecto mío (**falta confirmar**): los filtros no se quitan solos al buscar; si ahí no
+  está, se muestra lo de todo Producción con un aviso. **Regla: lo que recomienda un buscador tiene que aparecer al
+  escogerlo** (prueba en `CargaDeTrabajoTest`).
+  **Segunda vuelta** (usuario, 2026-12-30: "sí, arréglalas", **subido a `develop`** ese día, no a `main`, sin migración): lo mismo en Órdenes,
+  Inventario, Reserva y Clientes, con una pieza común (`docs/PROYECTO.md` §5b). Por defecto mío (**falta confirmar**): en
+  Inventario no se cambia de tienda.
+  **Tercera vuelta** (usuario, 2026-12-30: "sí, revísalas", **subido a `develop`** ese día, no a `main`, sin migración): lo mismo en Cotizaciones, Compras
+  (historial), Despacho (historial, por conductor) y Trabajadores; Consultas no tiene buscador. De paso salieron tres fallas:
+  Cotizaciones solo traía **las 20 más recientes** (una más vieja no salía ni buscándola); su pestaña Convertidas estaba siempre
+  vacía (una convertida ya es una orden); y en Trabajadores los filtros de tienda y estado no filtraban. Por defecto mío
+  (**falta confirmar**): pestaña "Todas" en Cotizaciones; una convertida se abre como orden; en Trabajadores la tienda es la de
+  la ficha. **Trampa:** una lista paginada del servidor nunca se filtra en la pantalla: solo mira la primera página.
 
 - **"La pantalla no carga ni recargando" tras un despliegue** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, solo front). Los archivos
   daban 404 en su navegador y 200 en Vercel: Vercel contesta también los **404** de `/assets/` con

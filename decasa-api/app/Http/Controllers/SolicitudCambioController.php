@@ -8,10 +8,14 @@ use App\Models\OrdenEdicion;
 use App\Models\Pago;
 use App\Models\SolicitudCambio;
 use App\Models\Usuario;
+use App\Services\AgregarItemsALaOrden;
+use App\Services\CambiarCantidad;
 use App\Services\CambiosDePlata;
 use App\Services\NotificacionService;
 use App\Services\PapelesDeLaOrden;
+use App\Services\PedirProductosNuevos;
 use App\Services\RebajaDeConsulta;
+use App\Support\FechaPrometida;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +33,8 @@ use Illuminate\Validation\ValidationException;
  * comisiones y avisa a facturación igual que siempre.
  *
  * Por aquí va también reemplazar o quitar la firma, el anexo o el comprobante
- * de una orden que ya salió (PapelesDeLaOrden).
+ * de una orden que ya salió (PapelesDeLaOrden), y agregarle productos a una
+ * venta desde su detalle, sin límite de días (PedirProductosNuevos).
  */
 class SolicitudCambioController extends Controller
 {
@@ -135,7 +140,10 @@ class SolicitudCambioController extends Controller
         NotificacionService::crear(
             'solicitud_cambio',
             'Aprobar ' . self::queCambia($solicitud) . " en {$ref}",
-            "{$usuario->nombre} pide {$cuantos} cambio" . ($cuantos === 1 ? '' : 's') . (self::esSoloPapeles($solicitud) ? ' en los papeles: ' : ' de dinero: ') . mb_strimwidth(trim($data['motivo']), 0, 120, '…'),
+            (self::esProductosNuevos($solicitud)
+                ? "{$usuario->nombre} pide agregar " . mb_strimwidth(PedirProductosNuevos::lista($cambiosOrden['items_nuevos']), 0, 120, '…') . ': '
+                : "{$usuario->nombre} pide {$cuantos} cambio" . ($cuantos === 1 ? '' : 's') . (self::esSoloPapeles($solicitud) ? ' en los papeles: ' : ' de dinero: '))
+                . mb_strimwidth(trim($data['motivo']), 0, 120, '…'),
             ['orden_id' => $orden->id, 'solicitud_id' => $solicitud->id],
             $solicitud->supervisor_id,
             true,
@@ -240,9 +248,19 @@ class SolicitudCambioController extends Controller
         return $filas && collect($filas)->every(fn ($f) => ($f['tipo'] ?? null) === 'papel');
     }
 
+    /** Solo pide agregar productos (el botón del detalle de la orden). */
+    private static function esProductosNuevos(SolicitudCambio $s): bool
+    {
+        return PedirProductosNuevos::es($s->cambios_orden, $s->cambio_pago);
+    }
+
     private static function queCambia(SolicitudCambio $s): string
     {
-        return self::esSoloPapeles($s) ? 'cambio de papeles' : 'cambio de dinero';
+        return match (true) {
+            self::esSoloPapeles($s)     => 'cambio de papeles',
+            self::esProductosNuevos($s) => 'producto nuevo',
+            default                     => 'cambio de dinero',
+        };
     }
 
     /** GET /api/solicitudes-cambio/supervisores — a quién se le puede pedir. */
@@ -305,11 +323,17 @@ class SolicitudCambioController extends Controller
                         $supervisor,
                     );
                 } elseif ($solicitud->cambios_orden) {
+                    $productosNuevos = self::esProductosNuevos($solicitud);
+                    // Pudo entregarse o montarse a un camión mientras esperaba.
+                    if ($productosNuevos && $no = PedirProductosNuevos::porQueNo($solicitud->orden)) {
+                        throw new \RuntimeException($no);
+                    }
                     $this->aplicar(
                         fn (Request $r) => app(OrdenController::class)->update($r, (int) $solicitud->orden_id),
                         "/api/ordenes/{$solicitud->orden_id}",
                         $solicitud->cambios_orden,
                         $supervisor,
+                        $productosNuevos ? [PedirProductosNuevos::MARCA => true] : [],
                     );
                 }
 
@@ -348,7 +372,9 @@ class SolicitudCambioController extends Controller
             $cancelacion ? 'Cancelación aprobada' : ucfirst(self::queCambia($solicitud)) . ' aprobado',
             $cancelacion
                 ? "{$supervisor->nombre} aprobó cancelar {$solicitud->orden->referencia}. Ya quedó cancelada."
-                : "{$supervisor->nombre} aprobó tu cambio en {$solicitud->orden->referencia}. Ya quedó aplicado.",
+                : (self::esProductosNuevos($solicitud)
+                    ? "{$supervisor->nombre} aprobó lo que pediste agregar a {$solicitud->orden->referencia}. Ya está en la orden: lo que pague el cliente va en \"Registrar pago\"."
+                    : "{$supervisor->nombre} aprobó tu cambio en {$solicitud->orden->referencia}. Ya quedó aplicado."),
             ['orden_id' => $solicitud->orden_id, 'solicitud_id' => $solicitud->id],
             $solicitud->solicitante_id,
         );
@@ -465,6 +491,28 @@ class SolicitudCambioController extends Controller
             ? $this->leerRebajaDeConsulta($request, $orden)
             : CambiosDePlata::soloPlata($orden, (array) $request->input('cambios_orden', []));
 
+        // Lo que se agrega se revisa al pedirlo, con las reglas de cuando se
+        // aplique: si no, es el supervisor quien se encuentra con que no se puede.
+        if (! empty($cambiosOrden['items_nuevos'])) {
+            $request->validate(AgregarItemsALaOrden::reglas('cambios_orden.items_nuevos'));
+            foreach ($cambiosOrden['items_nuevos'] as $n => $nuevo) {
+                FechaPrometida::frenarSiYaPaso($nuevo['fecha_entrega_prom'] ?? null, [], "cambios_orden.items_nuevos.{$n}.fecha_entrega_prom");
+            }
+        }
+        // Igual la cantidad: que no hay más en la tienda, o que ya se entregaron,
+        // se le dice al vendedor, no al supervisor cuando va a aprobar.
+        foreach ($cambiosOrden['items'] ?? [] as $cambio) {
+            $item = $orden->items()->with('producto:id,nombre')->find((int) $cambio['id']);
+            $cant = (int) ($cambio['cantidad'] ?? 0);
+            if (! $item || $cant < 1 || $cant === (int) $item->cantidad) continue;
+            if (! empty($cambio['producto_id']) && (int) $cambio['producto_id'] !== (int) $item->producto_id) continue;
+            if ($no = CambiarCantidad::porQueNo($orden, $item, $cant)) abort(422, $no);
+        }
+        if (PedirProductosNuevos::es($cambiosOrden) && ! $request->filled('pago.id')) {
+            if ($no = PedirProductosNuevos::porQueNo($orden)) abort(422, $no);
+            AgregarItemsALaOrden::revisar($orden, $cambiosOrden['items_nuevos']);
+        }
+
         $pago = null;
         $cambioPago = [];
         if ($request->filled('pago.id')) {
@@ -534,10 +582,12 @@ class SolicitudCambioController extends Controller
             return RebajaDeConsulta::filas($consulta, collect($ajuste['items'])->pluck('precio_ajustado', 'consulta_item_id')->all());
         }
 
-        return array_merge(
-            $pago ? CambiosDePlata::dePago($pago, $cambioPago) : [],
-            $cambiosOrden ? CambiosDePlata::deOrden($orden, $cambiosOrden) : [],
-        );
+        $filas = $cambiosOrden ? CambiosDePlata::deOrden($orden, $cambiosOrden) : [];
+        if (PedirProductosNuevos::es($cambiosOrden, $cambioPago)) {
+            return PedirProductosNuevos::resumen($orden, $filas, $cambiosOrden['items_nuevos']);
+        }
+
+        return array_merge($pago ? CambiosDePlata::dePago($pago, $cambioPago) : [], $filas);
     }
 
     /**
@@ -545,9 +595,10 @@ class SolicitudCambioController extends Controller
      * el supervisor que lo aprobó. Si responde con error, se lanza para que la
      * transacción se deshaga entera.
      */
-    private function aplicar(callable $accion, string $uri, array $datos, Usuario $supervisor): void
+    private function aplicar(callable $accion, string $uri, array $datos, Usuario $supervisor, array $marcas = []): void
     {
         $sub = Request::create($uri, 'PATCH', $datos);
+        $sub->attributes->add($marcas);
         $sub->headers->set('Accept', 'application/json');
         $sub->setUserResolver(fn () => $supervisor);
 

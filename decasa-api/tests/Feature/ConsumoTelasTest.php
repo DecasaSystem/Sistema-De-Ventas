@@ -472,6 +472,27 @@ class ConsumoTelasTest extends TestCase
         $this->assertSame('liberada', TelaReserva::first()->estado);
     }
 
+    public function test_cambiar_la_cantidad_al_editar_mueve_solo_la_diferencia(): void
+    {
+        $this->consumo(6);
+        $this->encender();
+        $this->vender([$this->itemAFabricar(2)])->assertCreated();
+        $item = OrdenItem::first();
+        $cambiarA = fn (int $n) => $this->actingAs($this->jefe())
+            ->patchJson("/api/ordenes/{$item->orden_id}", ['items' => [['id' => $item->id, 'cantidad' => $n]]])->assertOk();
+
+        $cambiarA(3);
+        $this->assertEquals(18, (float) $this->tela()->metros_reservados);
+        $cambiarA(1);
+        $this->assertEquals(6, (float) $this->tela()->metros_reservados);
+
+        // Ya empezada: la que se suma va en otro renglón, con su propia tela.
+        DB::table('produccion')->where('orden_item_id', $item->id)->update(['estado' => 'en_proceso']);
+        $cambiarA(2);
+        $this->assertSame([1, 1], OrdenItem::orderBy('id')->pluck('cantidad')->all());
+        $this->assertEquals(12, (float) $this->tela()->metros_reservados);
+    }
+
     public function test_cambiarle_la_tela_al_editar_mueve_la_reserva(): void
     {
         DB::table('catalogo_telas')->insert([

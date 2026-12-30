@@ -73,6 +73,31 @@ class AgregarItemsALaOrden
     }
 
     /**
+     * Lo que no se puede agregar a una venta que ya existe, antes de mover nada.
+     * Lo usan el cambio de algo entregado y el pedido de productos nuevos.
+     */
+    public static function revisar(Orden $orden, array $lista): void
+    {
+        $soloRestauracion = $lista ? $orden->esSoloRestauracion() : false;
+
+        foreach ($lista as $i) {
+            $nombre = trim((string) ($i['nombre_custom'] ?? ''))
+                ?: (Producto::find($i['producto_id'] ?? 0)?->nombre ?? 'el producto nuevo');
+
+            // Ventas y restauraciones van en órdenes separadas.
+            if (! empty($i['es_restauracion']) && ! $soloRestauracion) {
+                abort(422, "Esta orden es una venta: la restauración de \"{$nombre}\" va en una orden aparte.");
+            }
+            // Con $0 lo que se fabrica queda "esperando cotización" y la orden
+            // se traba; un obsequio sí va en $0.
+            $vaAlTaller = empty($i['producto_unico']) && (empty($i['producto_id']) || ! empty($i['es_personalizado']));
+            if ($vaAlTaller && empty($i['es_regalo']) && (float) $i['precio_unitario'] <= 0) {
+                abort(422, "Ponle precio a \"{$nombre}\": con $0 la orden quedaría esperando cotización.");
+            }
+        }
+    }
+
+    /**
      * @param array<int,array<string,mixed>> $items  validados con `reglas()`
      * @return array{items: OrdenItem[], cambios: array<int,array<string,mixed>>, origenes: array<int,string[]>}
      */

@@ -246,6 +246,15 @@ decir?". Las listas que ya están en la pantalla pasan sus nombres con `:nombres
 "cliente 331" letra por letra = 1 consulta de la lista. `/productos/sugerencias` y `/ordenes/sugerencias` siguen para las
 apps viejas abiertas.
 
+**Buscar con filtros puestos** (usuario, 2026-12-30): Producción, Órdenes, Inventario, Reserva, Clientes, Cotizaciones,
+Trabajadores y los historiales de Compras y Despacho recuerdan sus filtros, y la búsqueda miraba solo adentro de ellos. `composables/useBusquedaAmpliada.js` pide primero con los filtros y, si no
+hay nada, sin ellos; `AvisoFiltrosBusqueda.vue` dice dónde se está buscando y trae "Buscar en todo" / "Quitar filtros". Las
+páginas que siguen y el Excel salen de lo mismo que se ve; en Órdenes se conserva al volver de una orden. En Inventario la
+tienda no se quita: en cualquiera salen todos los productos. En el servidor, Clientes, Inventario y Reserva buscan palabra
+por palabra y en cualquier orden (`Support/BuscarPorPalabras`), como lo que se recomienda. Compras filtra en el aparato porque
+recibe la lista completa (`useListaAmpliada`, mismo archivo). Cotizaciones busca y pagina en el servidor, y su pestaña
+Convertidas trae las que ya son orden (`Orden::cotizacionesQueVe`, la misma regla de lo que se recomienda).
+
 **La ficha de la orden** empieza con un resumen a todo el ancho: cliente, precio total, falta por pagar (o a favor; en una
 cancelada, lo pagado), barra, Registrar pago, fecha de entrega y los descuentos y el flete. Debajo, productos y datos a la
 izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el historial y Eliminar al final.
@@ -279,6 +288,29 @@ izquierda; acciones, firma, pagos y lo demás a la derecha, con los papeles, el 
   historial el archivo anterior y el nuevo (`fotos_antes` / `fotos_despues`, `PapelAntesDespues.vue`); los de antes de ese
   día no los tienen ahí. La foto del anexo que se toma al entregar no pisa la que ya había. Pruebas al final de
   `SolicitudCambioTest`.
+- **Agregar producto, pedido por el vendedor** (`Services/PedirProductosNuevos`, `PedirProductosModal.vue`): botón al
+  final de los ítems en el detalle, **sin límite de días** (también cuando Editar ya venció). Se arma con
+  `FormularioProducto` y sale como `SolicitudCambio` con solo `items_nuevos`; se escoge a qué supervisor, con motivo y
+  soporte. Quien aprueba ve cada producto completo (tela, tienda, descuento, obsequio, fecha, fotos) y en cuánto queda
+  la orden. Al aprobar entra por `OrdenController::update`, como cualquier edición; hasta entonces no se aparta nada.
+  En espera, en producción o lista para entregar (sin ruta en curso). Una lista vuelve a "en producción" solo si lo
+  nuevo pasa por el taller. En Editar orden, una lista sigue sin aceptar productos: la excepción es la marca interna
+  `PedirProductosNuevos::MARCA`, que solo pone quien aprueba. El servidor manda `puede_pedir_productos`. Pruebas al
+  final de `AgregarProductoAlEditarTest`.
+- **Cambiar la cantidad de un producto que ya está** (`Services/CambiarCantidad`, `CantidadDelItem.vue`): en Editar orden,
+  cada producto tiene − y + arriba en su tarjeta, también lo que se fabrica, los diseños y las restauraciones, y el total
+  de abajo cambia al momento. El precio y el descuento por unidad no se tocan. La pantalla manda `cantidad` solo si cambió.
+  - **Inventario:** se aparta o se suelta solo la diferencia, en el producto, su tela y su combinación tela × medida. Al
+    subir se revisa que alcance en la tienda de donde sale (la medida con `StockMedida`) y el cupo de la promoción.
+  - **No se baja** de lo entregado, lo que está en garantía ni lo que va en una entrega programada. Si con lo que queda el
+    cliente ya tiene todo, la orden se cierra. Un juego completo va de a juegos (la cantidad se guarda en piezas).
+  - **Taller sin empezar:** cambia el mismo renglón, y la tela y los materiales apartados lo siguen.
+  - **Taller empezado o terminado y suben:** las que faltan entran como **otro renglón** igual, con su propia pieza desde el
+    primer paso; una pieza lleva todas sus unidades juntas por los pasos y no puede ir por la mitad en unas y en cero en otras.
+  - **Taller empezado y bajan:** se deja, y lo que sobra queda escrito en el chat y les llega a los supervisores (nada se
+    mueve solo, como en las cancelaciones). Los prefabricados de más vuelven.
+  - El vendedor lo pide como cualquier cambio de plata; si no alcanza el stock se le dice al pedirlo. Pruebas al final de
+    `AgregarProductoAlEditarTest` y en `ConsumoTelasTest`.
 - **Estados** (`updateEstado`), **cancelar/anular**, **eliminar** (supervisor,
   queda en `ordenes_eliminadas`), **cambiar producto** después de entregado,
   **revertir entrega**, **fechas de entrega** por ítem, **PDF** de una hoja,
@@ -968,6 +1000,11 @@ descontar).
   `GET /produccion?paso=clave&paso_modo=ahora|despues` (o `paso=sin_arrancar`) y
   `GET /produccion/por-paso?tienda_id=` (los conteos). De paso, el buscador ya encuentra
   las piezas para la Reserva por el nombre del producto (antes solo buscaba en la orden).
+- **Buscar en Producción** (usuario, 2026-12-29, sin migración): por cliente, producto o número de orden
+  (`Produccion::scopeBuscar`), palabra por palabra y repartidas entre los dos ("sofá pérez"); también diseños
+  especiales y el nombre del contacto. Con filtros puestos la pantalla dice dónde está buscando ("Buscando solo en
+  Ebanistería", con "Buscar en todo"); si ahí no hay nada, muestra lo que haya en todo Producción y lo avisa. El Excel
+  "con los filtros" saca lo mismo que se ve.
 - **Programación de producción** (usuario, 2026-12-23; migración
   `2026_12_26_000001_programacion_de_produccion`, solo agrega: tabla `programaciones_produccion`
   y en `produccion` las columnas `programacion_id`, `programada_para` y `plan` JSON). Producir
@@ -2095,10 +2132,12 @@ que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (p
 **Mis estadísticas y la tienda** (2026-12-23, cambiado el 2026-12-28). `GET /stats/vendedores/me` trae
 `pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
 atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Todos reciben cuánto
-lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna). Quien no
-ve Reportes no ve más de la tienda:
-`/stats/mis-tiendas` le responde vacío (traía lo vendido por toda la tienda); el independiente sigue
-viendo su propia tarjeta. Tests en `MisEstadisticasVendedorTest`.
+lleva **su** tienda para la meta, en pesos (`meta_mes`; el independiente no, no es de ninguna).
+`GET /stats/mis-tiendas` le da al vendedor la tarjeta de Reportes → Tiendas de **su** tienda (donde está
+hoy y la de su ficha): vendido, cobrado y por cobrar, de qué es (ventas, restauraciones, FV2), caja, meta
+y cuánto es suyo. Quien ve Reportes además ve las otras tiendas por donde entraron sus ventas; quien no es
+vendedor ni supervisor y no ve Reportes recibe vacío; el independiente ve su propia tarjeta. En la
+pantalla, con la tarjeta a la vista no se repite la meta suelta. Tests en `MisEstadisticasVendedorTest`.
 
 **Resumen por correo** (2026-12-23). `reportes:resumen-correo semana` los lunes 7:00 (lunes a domingo de
 la semana pasada) y `reportes:resumen-correo mes` el día 1 a las 7:05 (mes anterior), con lo vendido y
@@ -2528,6 +2567,9 @@ con `empresa_id` en cada dato. Se hace por pasos chicos; lo que falta está en `
   - *Plazo:* 7 días desde la primera vez que el servidor ve a la persona cuando ya le toca (`usuarios.dos_pasos_plazo`); la
     app lo recuerda una vez al día con "Después". Vencido, el middleware `segundo.paso` contesta 403 `falta_segundo_paso` a
     todo menos activarlo, ver quién es, sus sesiones y salir, y la app muestra solo eso (`PlazoSegundoPaso.vue`).
+  - *"¿Cómo lo hago?"* (usuario, 2026-12-28, para quien nunca ha usado una app de códigos): botón junto a Activar, en el
+    recordatorio y al lado del QR; abre los pasos encima, sin borrar lo que se lleva (`ComoSeActiva.vue`), distintos en el celular
+    y en el computador, y qué hacer si algo no sale. Si cambia un botón de la activación, cambiar también ese texto.
   - *Entrar:* si toca, `/auth/login` y `/auth/google` contestan 409 con un `reto` cifrado (10 minutos, se cae al cambiar la
     contraseña) y sin sesión; `POST /auth/segundo-paso` recibe el código. Cada código sirve una vez, y tiene el freno de 5
     fallos con su aviso.

@@ -1,8 +1,10 @@
 ﻿<script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useFiltrosRecordados } from '@/composables/useFiltrosRecordados'
 import { useRouter } from 'vue-router'
 import {
@@ -47,6 +49,17 @@ async function cargarTiendas() {
   ])
 }
 
+/** Los filtros puestos, en palabras: "Vendedor", "El Edén"… */
+const filtrosPuestos = computed(() => {
+  const f = filtros.value
+  return [
+    f.rol && (roles.value.find(r => r.clave === f.rol)?.nombre ?? f.rol),
+    f.tienda_id && (tiendas.value.find(t => t.id === f.tienda_id)?.nombre ?? 'Una tienda'),
+    f.estado && (f.estado === '1' ? 'Activos' : 'Inactivos'),
+  ].filter(Boolean)
+})
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
+
 let pedidoLista = 0   // al escribir rápido, la respuesta vieja se bota
 async function cargarUsuarios(reset = true) {
   const mio = reset ? ++pedidoLista : pedidoLista
@@ -59,11 +72,15 @@ async function cargarUsuarios(reset = true) {
     const params = { page: paginaActual.value }
     if (!reset) params.page = paginaActual.value + 1
     if (busqueda.value.trim()) params.search = busqueda.value.trim()
-    if (filtros.value.rol) params.rol = filtros.value.rol
-    if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
-    if (filtros.value.estado) params.estado = filtros.value.estado
+    const puestos = {}
+    if (filtros.value.rol) puestos.rol = filtros.value.rol
+    if (filtros.value.tienda_id) puestos.tienda_id = filtros.value.tienda_id
+    if (filtros.value.estado) puestos.estado = filtros.value.estado
 
-    const { data } = await getUsuarios(params)
+    const { data } = await pedir(
+      (sinFiltros) => getUsuarios(sinFiltros ? params : { ...params, ...puestos }),
+      { sigue: !reset, vigente: () => mio === pedidoLista },
+    )
     if (mio !== pedidoLista) return
     if (reset) {
       usuarios.value = data.data
@@ -163,9 +180,10 @@ onBeforeUnmount(() => {
       </div>
       <button
         @click="showFilters = !showFilters"
-        class="text-sm text-blue-600 font-medium px-3 py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-colors"
+        class="relative text-sm text-blue-600 font-medium px-3 py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 transition-colors"
       >
         {{ showFilters ? 'Cerrar' : 'Filtros' }}
+        <span v-if="filtrosPuestos.length" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-white" title="Hay filtros puestos"></span>
       </button>
       <button
         @click="goToCrear"
@@ -211,6 +229,11 @@ onBeforeUnmount(() => {
         <button @click="applyFilters" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-blue-700">Aplicar</button>
       </div>
     </div>
+
+    <AvisoFiltrosBusqueda
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!usuarios.length"
+      donde="todos los trabajadores" @quitar="clearFilters"
+    />
 
     <!-- Loading -->
     <AppSpinner v-if="loading" />

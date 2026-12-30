@@ -1,5 +1,7 @@
 ﻿<script setup>
 import Buscador from '@/components/common/Buscador.vue'
+import AvisoFiltrosBusqueda from '@/components/common/AvisoFiltrosBusqueda.vue'
+import { useBusquedaAmpliada } from '@/composables/useBusquedaAmpliada'
 import IconoS from '@/components/common/IconoS.vue'
 import BotonAtras from '@/components/common/BotonAtras.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
@@ -116,6 +118,22 @@ function limpiarFiltros() {
   existenciaRes.value = ''
   categoriaFiltro.value = ''
   busqueda.value      = ''
+  cargarInventario(true)
+}
+
+// Si con la categoría, la existencia o el apartado no está, se busca en toda la Reserva.
+const filtrosPuestos = computed(() => [
+  apartado.value === 'sin' ? 'Sin apartado' : apartado.value && (secciones.value.find(s => s.id === apartado.value)?.nombre ?? 'Apartado'),
+  categoriaFiltro.value,
+  existenciaRes.value && EXISTENCIAS_RES.find(e => e.valor === existenciaRes.value)?.texto,
+].filter(Boolean))
+const { ampliada, pedir } = useBusquedaAmpliada(busqueda, filtrosPuestos)
+
+/** Quita los filtros y deja lo que se está buscando. */
+function buscarEnTodo() {
+  apartado.value        = ''
+  categoriaFiltro.value = ''
+  existenciaRes.value   = ''
   cargarInventario(true)
 }
 
@@ -560,8 +578,11 @@ async function cargarInventario(reset = false) {
   if (reset) { loading.value = true; loadingMore.value = false }
   try {
     const page = reset ? 1 : currentPage.value + 1
-    const { data } = await getReservaInventario(busqueda.value.trim(), page, categoriaFiltro.value,
-      { orden: ordenRes.value, existencia: existenciaRes.value, seccion: apartado.value })
+    const { data } = await pedir(
+      (sinFiltros) => getReservaInventario(busqueda.value.trim(), page, sinFiltros ? '' : categoriaFiltro.value,
+        { orden: ordenRes.value, ...(sinFiltros ? {} : { existencia: existenciaRes.value, seccion: apartado.value }) }),
+      { sigue: !reset, vigente: () => mio === pedidoLista },
+    )
     if (mio !== pedidoLista) return // respuesta vieja: se bota
     if (reset) {
       inventario.value = data.data
@@ -1064,6 +1085,11 @@ function abrirCompletar(item) { completarProd.value = item.producto; completarAb
         </div>
       </template>
     </div>
+
+    <AvisoFiltrosBusqueda
+      :busqueda="busqueda" :puestos="filtrosPuestos" :ampliada="ampliada" :hay="!loading && !!inventario.length"
+      donde="toda la Reserva" @quitar="buscarEnTodo"
+    />
 
     <AppSpinner v-if="loading" />
 

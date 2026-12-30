@@ -16,6 +16,8 @@ import { TRABAJOS_FABRICA, trabajoDe, trabajoInfo, esCambioTela, elegirTrabajoIt
 import { subirFoto } from '@/utils/subirFoto'
 import { useTelas } from '@/composables/useTelas'
 import TelaPicker from '@/components/ordenes/TelaPicker.vue'
+import CantidadDelItem from '@/components/ordenes/CantidadDelItem.vue'
+import { cantidadValida, minimoDeCantidad, pasoDeCantidad, tallerEmpezado } from '@/utils/cantidadItem'
 import InputPesos from '@/components/common/InputPesos.vue'
 import { pctDeMonto, montoDePct, formatPct } from '@/utils/descuentos'
 import { PencilSquareIcon, XMarkIcon, SparklesIcon, MagnifyingGlassIcon, TrashIcon, PlusIcon, PhotoIcon, GiftIcon, BuildingStorefrontIcon, ExclamationTriangleIcon, PlayIcon } from '@heroicons/vue/24/outline'
@@ -209,8 +211,9 @@ const descuentoInputEdit = ref(0)
 
 const subtotalEstimado = computed(() => {
   const existentes = items.value
-    .filter(i => !itemsEliminar.value.includes(i.id))
-    .reduce((s, i) => s + precioEfectivo(i) * (i.cantidad || 1), 0)
+    // Lo que el cliente devolvió ya no se cobra (igual que en el servidor).
+    .filter(i => !itemsEliminar.value.includes(i.id) && !i._devuelto)
+    .reduce((s, i) => s + precioEfectivo(i) * (parseInt(i.cantidad) || i._cantidadOriginal || 1), 0)
   const nuevos = itemsNuevos.value
     .reduce((s, i) => s + (parseFloat(i.precio_unitario) || 0) * (parseInt(i.cantidad) || 1), 0)
   // Y lo que está escrito sin tocar "Agregar": al guardar también entra.
@@ -564,6 +567,14 @@ watch(() => props.show, (v) => {
       // que se muestra como "tela actual" al marcarlo.
       variante_texto: item.variante_texto ?? '',
       cantidad: item.cantidad,
+      // Para cambiarla (CantidadDelItem): de cuántas viene y de cuánto no baja.
+      _cantidadOriginal: item.cantidad,
+      _productoOriginal: item.producto?.id ?? item.producto_id,
+      _entregadas:       Number(item.cantidad_entregada) || 0,
+      _enGarantia:       Number(item.cantidad_en_garantia) || 0,
+      _piezasJuego:      item.es_pieza_suelta ? 0 : (Number(item.piezas_juego) || 0),
+      _tallerEmpezado:   tallerEmpezado(item.produccion),
+      _devuelto:         !!item.devuelto_en,
       precio_unitario: item.precio_unitario,
       _descuento_modo: 'monto',
       _descuento_valor: 0,
@@ -778,6 +789,16 @@ async function guardar() {
       return
     }
   }
+  const malCantidad = props.soloPapeles ? null : items.value.find(i =>
+    !i._devuelto && !itemsEliminar.value.includes(i.id)
+    && parseInt(i.cantidad) !== Number(i._cantidadOriginal) && !cantidadValida(i))
+  if (malCantidad) {
+    const nombre = malCantidad.producto_nombre || 'este producto'
+    toast.error((parseInt(malCantidad.cantidad) || 0) < minimoDeCantidad(malCantidad)
+      ? `La cantidad de "${nombre}" no puede ser menos de ${minimoDeCantidad(malCantidad)}.`
+      : `"${nombre}" se vendió en juego de ${pasoDeCantidad(malCantidad)}: la cantidad tiene que ser de juegos completos.`)
+    return
+  }
   // Un cambio de tela sin la tela nueva no le dice nada al taller.
   const sinTelaNueva = items.value.find(i =>
     i._retapizar && esCambioTela(i) && !itemsEliminar.value.includes(i.id)
@@ -948,12 +969,13 @@ async function guardar() {
               out.boceto_urls = ahora
             }
           }
-          // Cantidad y producto: lo de stock, retapizado incluido — sigue
-          // siendo el sofá apartado en la tienda.
-          if (! item.es_personalizado && ! props.soloPapeles) {
-            out.cantidad    = parseInt(item.cantidad)
-            out.producto_id = item.producto_id
-          }
+          // La cantidad, solo si la cambiaron: así no pisa lo que otra
+          // persona (o una entrega) haya movido mientras esto estaba abierto.
+          const cambiaCantidad = parseInt(item.cantidad) !== Number(item._cantidadOriginal)
+          if (! props.soloPapeles && ! item._devuelto && cambiaCantidad) out.cantidad = parseInt(item.cantidad)
+          // El producto: lo de stock, retapizado incluido — sigue siendo el
+          // sofá apartado en la tienda.
+          if (! item.es_personalizado && ! props.soloPapeles) out.producto_id = item.producto_id
           return out
         }),
       items_eliminar: (! props.soloPapeles && itemsEliminar.value.length) ? itemsEliminar.value : undefined,
@@ -1503,6 +1525,9 @@ function solicitudEnviada() {
                 </template>
               </div>
 
+              <!-- Cuántas: de todo producto, venga del inventario o del taller -->
+              <CantidadDelItem v-if="!soloPapeles && !item._devuelto" :item="item" :precio="Number(precioEfectivo(item)) || 0" />
+
               <!-- Precio + fecha -->
               <div v-if="puedeTocarPrecio" class="grid grid-cols-2 gap-3">
                 <div>
@@ -1592,19 +1617,8 @@ function solicitudEnviada() {
                 </div>
               </div>
 
-              <!-- No personalizado: producto + cantidad -->
+              <!-- No personalizado: cambiar el producto -->
               <template v-if="!item.es_personalizado && !soloPapeles">
-                <div>
-                  <label class="block text-xs font-medium text-gray-600 mb-1">Cantidad</label>
-                  <input
-                    v-numero="'entero'"
-                    v-model="item.cantidad"
-                    type="number"
-                    min="1"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-
                 <!-- Búsqueda de producto -->
                 <div class="relative">
                   <label class="block text-xs font-medium text-gray-600 mb-1">Producto</label>

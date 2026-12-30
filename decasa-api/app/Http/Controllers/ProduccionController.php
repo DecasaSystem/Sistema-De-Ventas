@@ -112,14 +112,7 @@ class ProduccionController extends Controller
         }
 
         if ($search = $request->query('search')) {
-            $term = '%' . mb_strtolower($search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->whereHas('ordenItem.producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
-                  // Las piezas para la Reserva no tienen orden: el producto cuelga
-                  // de la pieza. Antes no salían al buscarlas (2026-12-23).
-                  ->orWhereHas('producto', fn($p) => $p->whereRaw('LOWER(nombre) LIKE ?', [$term]))
-                  ->orWhereHas('ordenItem.orden.cliente', fn($c) => $c->whereRaw('LOWER(nombre) LIKE ?', [$term]));
-            });
+            $query->buscar((string) $search);
         }
 
         // Lo que uno fijó va de primeras, por encima del orden por estado. Se

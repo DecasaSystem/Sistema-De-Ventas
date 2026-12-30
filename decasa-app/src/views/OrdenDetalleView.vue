@@ -21,6 +21,7 @@ import SolicitudesCambioPanel from '@/components/ordenes/SolicitudesCambioPanel.
 import SolicitarCambioModal from '@/components/ordenes/SolicitarCambioModal.vue'
 import PapelAntesDespues from '@/components/ordenes/PapelAntesDespues.vue'
 import PedirCambioDineroModal from '@/components/ordenes/PedirCambioDineroModal.vue'
+import PedirProductosModal from '@/components/ordenes/PedirProductosModal.vue'
 import { revisarCambiosDePlata } from '@/api/ordenes'
 import { devolverPlata as devolverPlataApi, destinosSaldoAFavor, aplicarSaldoAFavor } from '@/api/ordenes'
 import ListaEscoger from '@/components/common/ListaEscoger.vue'
@@ -837,6 +838,8 @@ function abrirCorregirMedio(pago) {
 const panelSolicitudes = ref(null)
 const solicitudPago    = ref(null)   // { cambios, pedido } para SolicitarCambioModal
 const showPedirDinero  = ref(false)  // orden vencida para el vendedor
+// El vendedor pide agregarle un producto (`puede_pedir_productos` lo dice el servidor).
+const showPedirProductos = ref(false)
 function cargarSolicitudes() { panelSolicitudes.value?.cargar() }
 
 // El vendedor que subió la orden pide cancelarla (usuario, 2026-11-17): le
@@ -2922,6 +2925,25 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </div>
           </div>
         </div>
+
+        <!-- "El cliente quiere una silla más" (usuario, 2026-12-28): se arma como
+             en Nueva orden y sale como solicitud, sin límite de días. -->
+        <div v-if="orden.puede_pedir_productos" class="space-y-1.5">
+          <button
+            type="button"
+            @click="showPedirProductos = true"
+            :disabled="panelSolicitudes?.hayPendiente"
+            class="w-full flex items-center justify-center gap-1.5 text-sm font-semibold text-blue-700 bg-white border border-blue-200 rounded-xl py-2.5 hover:bg-gray-100 disabled:opacity-50 transition-colors"
+          >
+            <PlusCircleIcon class="w-4 h-4" />
+            Agregar producto
+          </button>
+          <p class="text-xs text-gray-500">
+            {{ panelSolicitudes?.hayPendiente
+              ? 'Ya hay un cambio esperando aprobación en esta orden. Cuando lo respondan, puedes pedir otro.'
+              : 'Lo aprueba el supervisor que escojas; entra a la orden cuando lo apruebe.' }}
+          </p>
+        </div>
       </div>
 
       <!-- Info general -->
@@ -4823,6 +4845,13 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       :orden="orden"
       @close="showPedirDinero = false"
       @enviada="cargarSolicitudes()"
+    />
+
+    <PedirProductosModal
+      v-if="showPedirProductos && orden"
+      :orden="orden"
+      @cerrar="showPedirProductos = false"
+      @enviada="showPedirProductos = false; cargarSolicitudes()"
     />
 
     <!-- Fecha de la venta (solo super admin): vendida el 31, subida el 1. -->

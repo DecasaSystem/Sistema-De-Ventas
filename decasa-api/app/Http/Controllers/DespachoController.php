@@ -738,7 +738,7 @@ class DespachoController extends Controller
         // todas las entregas de una cuenta de prueba y confirmar cuáles
         // fueron reales.
         if ($v = $request->query('conductor')) {
-            $query->whereHas('conductor', fn ($q) => $q->where('nombre', 'like', "%{$v}%"));
+            $query->whereHas('conductor', fn ($q) => \App\Support\BuscarPorPalabras::en($q, (string) $v, ['nombre']));
         }
 
         return response()->json($query->orderByDesc('fecha_despacho')->paginate(20));

@@ -69,8 +69,10 @@ class AvisoProduccion
         // urgente de verdad: cada hora que pase se trabaja sobre lo que ya no es.
         $urgente = ! empty($delTaller);
 
+        // En la cantidad, de cuántas a cuántas: "Silla — cantidad" no dice si son más.
         $detalle = $urgente
-            ? collect($delTaller)->map(fn($c) => $c['label'] ?? $c['campo'])->take(3)->implode(' · ')
+            ? collect($delTaller)->map(fn($c) => ($c['label'] ?? $c['campo'])
+                . (str_ends_with($c['campo'] ?? '', '_cantidad') ? " de {$c['antes']} a {$c['despues']}" : ''))->take(3)->implode(' · ')
             : collect($cambios)->map(fn($c) => $c['label'] ?? $c['campo'])->take(3)->implode(' · ');
 
         $sobran = ($urgente ? count($delTaller) : count($cambios)) - 3;

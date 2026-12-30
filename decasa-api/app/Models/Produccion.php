@@ -229,6 +229,53 @@ class Produccion extends Model
             ->whereHas('pasos', fn ($p) => $p->where('tipo_proceso', $clave)->where('estado', $estadoPaso));
     }
 
+    /**
+     * Buscar una pieza como la nombra la gente: por el cliente, el producto o el
+     * número de la orden (usuario, 2026-12-29: buscaba al cliente y no salía).
+     *
+     * Palabra por palabra, en cualquier orden y repartidas entre el cliente y el
+     * producto: "sofá pérez" es el sofá de Pérez, que con tantos productos que se
+     * llaman igual es lo que uno quiere. Antes se buscaba el texto pegado, no
+     * salían los diseños especiales (su nombre va en el renglón, no en el
+     * catálogo) ni las órdenes con solo el nombre del contacto.
+     *
+     *   1328 / #1328     la orden, y las que empiezan así.
+     *   R-1098, FV2-45   la de esa serie.
+     */
+    public function scopeBuscar($query, string $texto)
+    {
+        $limpio = mb_strtolower(trim(ltrim(trim($texto), '#')));
+        if ($limpio === '') return $query;
+
+        $serie = preg_match('/^(fv2|[a-z]+)[\s-]*(\d+)$/', $limpio, $m) ? [mb_strtoupper($m[1]), (int) $m[2]] : null;
+
+        return $query->where(function ($q) use ($limpio, $serie) {
+            $q->where(function ($todas) use ($limpio) {
+                foreach (preg_split('/\s+/u', $limpio) as $palabra) {
+                    $como = ["%{$palabra}%"];
+                    $todas->where(fn ($una) => $una
+                        // Las piezas para la Reserva no tienen orden: el producto
+                        // cuelga de la pieza (2026-12-23).
+                        ->whereHas('producto', fn ($p) => $p->whereRaw('LOWER(nombre) LIKE ?', $como))
+                        ->orWhereHas('ordenItem', fn ($i) => $i->where(fn ($r) => $r
+                            ->whereRaw("LOWER(COALESCE(orden_items.nombre_custom, '')) LIKE ?", $como)
+                            ->orWhereHas('producto', fn ($p) => $p->whereRaw('LOWER(nombre) LIKE ?', $como))
+                            ->orWhereHas('orden', fn ($o) => $o->where(fn ($c) => $c
+                                ->whereRaw("LOWER(COALESCE(ordenes.contacto_nombre, '')) LIKE ?", $como)
+                                ->orWhereHas('cliente', fn ($n) => $n->whereRaw('LOWER(nombre) LIKE ?', $como)))))));
+                }
+            });
+
+            if (ctype_digit($limpio)) {
+                $q->orWhereHas('ordenItem.orden', fn ($o) => $o->where(fn ($n) => $n
+                    ->whereRaw('CAST(numero_orden AS CHAR) LIKE ?', ["{$limpio}%"])
+                    ->orWhereRaw('CAST(serie_numero AS CHAR) LIKE ?', ["{$limpio}%"])));
+            } elseif ($serie) {
+                $q->orWhereHas('ordenItem.orden', fn ($o) => $o->where('serie', $serie[0])->where('serie_numero', $serie[1]));
+            }
+        });
+    }
+
     /** ¿Está programada y todavía no le llega su día (o no ha arrancado)? */
     public function esperaSuDia(): bool
     {

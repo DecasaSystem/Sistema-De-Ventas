@@ -358,4 +358,24 @@ class ElRolTraeSusModulosTest extends TestCase
         $this->assertSame([], $this->prendidos($no));
         $this->assertNull(DB::table('usuarios')->where('id', $no->id)->value('modulos_ajustados'));
     }
+
+    public function test_los_filtros_de_trabajadores_filtran_de_verdad(): void
+    {
+        // La pantalla ofrecía tienda y estado y el servidor no los miraba (2026-12-30).
+        Schema::create('paso_trabajadores', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('usuario_id'); $t->integer('calidad')->nullable(); $t->decimal('horas', 6, 2)->nullable();
+        });
+        DB::table('tiendas')->insert([['id' => 1, 'nombre' => 'El Edén'], ['id' => 2, 'nombre' => 'Norte']]);
+        $gerente = Rol::create(['clave' => 'gerente', 'nombre' => 'Gerente', 'arquetipo' => 'supervisor']);
+        Usuario::create(['nombre' => 'Ana María Ruiz', 'rol_id' => $this->vendedor->id, 'tienda_default_id' => 1, 'activo' => true]);
+        Usuario::create(['nombre' => 'Beto Díaz', 'rol_id' => $this->vendedor->id, 'tienda_default_id' => 2, 'activo' => false]);
+        Usuario::create(['nombre' => 'Gina', 'rol_id' => $gerente->id, 'activo' => true]);
+
+        $quienes = fn (string $q) => collect($this->actingAs($this->jefe->fresh())->getJson('/api/usuarios?' . $q)->assertOk()->json('data'))->pluck('nombre')->all();
+        $this->assertSame(['Ana María Ruiz'], $quienes('tienda_id=1'));
+        $this->assertSame(['Beto Díaz'], $quienes('estado=0'));
+        $this->assertNotContains('Beto Díaz', $quienes('estado=1'));
+        $this->assertSame(['Gina'], $quienes('rol=gerente'));
+        $this->assertSame(['Ana María Ruiz'], $quienes('search=ruiz+ana'));
+    }
 }

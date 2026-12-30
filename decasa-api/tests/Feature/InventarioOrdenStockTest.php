@@ -70,6 +70,19 @@ class InventarioOrdenStockTest extends TestCase
             ->pluck('producto.nombre')->all();
     }
 
+    public function test_se_busca_por_palabras_en_cualquier_orden(): void
+    {
+        $this->assertSame(['Base cama'], $this->nombres('1', '&search=cama+base'));
+        $this->assertSame(['Base cama'], array_values(array_unique($this->buscarEnTodas('camas base'))), 'Repartidas entre el nombre y la categoría');
+        $this->assertSame([], $this->buscarEnTodas('base zapato'));
+    }
+
+    private function buscarEnTodas(string $texto): array
+    {
+        return collect($this->getJson('/api/inventario?tienda_id=todas&search=' . urlencode($texto))->assertOk()->json('data'))
+            ->pluck('producto.nombre')->all();
+    }
+
     public function test_en_una_tienda_va_de_mas_a_menos_stock(): void
     {
         // Empates (Avioneta y Base 2k con 1; Banca y Base cama con 0) por nombre.

@@ -334,6 +334,46 @@ class CargaDeTrabajoTest extends TestCase
         $this->assertSame([4], $ids('paso=ebanisteria&search=cama'));
     }
 
+    /** Usuario, 2026-12-29: "busco el nombre del cliente y no me aparece nada, y yo sé que está ahí". */
+    public function test_la_busqueda_de_produccion_encuentra_la_pieza(): void
+    {
+        $this->crearLoQueLeeLaLista();
+        DB::table('clientes')->where('id', 2)->update(['nombre' => 'Alberto José  Pérez']);   // doble espacio
+        DB::table('ordenes')->where('id', 3)->update(['cliente_id' => null, 'contacto_nombre' => 'Carla Ruiz']);
+        DB::table('ordenes')->where('id', 4)->update(['numero_orden' => null, 'serie' => 'R', 'serie_numero' => 1098]);
+        $jefa = $this->jefaDelTaller();
+        $ids = function (string $texto) use ($jefa) {
+            $r = $this->actingAs($jefa)->getJson('/api/produccion?search=' . urlencode($texto))->assertOk()->json('data');
+            return collect($r)->pluck('id')->sort()->values()->all();
+        };
+
+        $this->assertSame([1], $ids('Alberto José Pérez'));
+        $this->assertSame([1], $ids('alberto pérez'), 'Sin el segundo nombre');
+        $this->assertSame([1], $ids('bali pérez'), 'El sofá de ese cliente, no los demás');
+        $this->assertSame([2], $ids('Carla'), 'La orden sin cliente registrado');
+        $this->assertSame([2], $ids('mesa medida'), 'Un diseño especial no está en el catálogo');
+        $this->assertSame([4], $ids('Cama Roma'), 'Lo de la Reserva');
+        $this->assertSame([1], $ids('4402'));
+        $this->assertSame([1], $ids('#4402'));
+        $this->assertSame([3], $ids('R-1098'));
+        $this->assertSame([], $ids('zapato pérez'));
+    }
+
+    /** Lo que se recomienda en Producción tiene que encontrarse al escogerlo. */
+    public function test_todo_lo_que_recomienda_el_buscador_se_encuentra(): void
+    {
+        $this->crearLoQueLeeLaLista();
+        DB::table('ordenes')->where('id', 3)->update(['cliente_id' => null, 'contacto_nombre' => 'Carla Ruiz']);
+        $jefa = $this->jefaDelTaller();
+
+        $nombres = array_column($this->actingAs($jefa)->getJson('/api/buscador/produccion')->assertOk()->json(), 0);
+        foreach (['Beto', 'Carla Ruiz', 'Sofá Bali', 'Mesa a medida', 'Cama Roma'] as $n) $this->assertContains($n, $nombres);
+
+        foreach ($nombres as $n) {
+            $this->assertNotEmpty($this->getJson('/api/produccion?search=' . urlencode($n))->assertOk()->json('data'), "Se recomienda «{$n}» y no aparece");
+        }
+    }
+
     /** Supervisora con el tablero del taller (acceso_produccion), como en producción. */
     private function jefaDelTaller(): Usuario
     {

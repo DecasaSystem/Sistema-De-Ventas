@@ -41,6 +41,7 @@ class BuscadorController extends Controller
             'reserva'        => $this->productos(true),
             'prefabricados'  => $this->prefabricados($usuario),
             'produccion'     => $this->produccion($usuario),
+            'cotizaciones'   => $this->cotizaciones($usuario),
             'usuarios'       => $this->usuarios($usuario),
             'clientes-redes' => $this->clientesRedes($usuario),
             'eliminadas'     => $this->eliminadas($usuario),
@@ -118,11 +119,18 @@ class BuscadorController extends Controller
 
         $clientes = (clone $piezas)
             ->join('ordenes as o', 'o.id', '=', 'i.orden_id')
-            ->join('clientes as c', 'c.id', '=', 'o.cliente_id')
-            ->distinct()->limit(self::TOPE)->pluck('c.nombre');
+            ->leftJoin('clientes as c', 'c.id', '=', 'o.cliente_id')
+            // Sin cliente registrado, el nombre es el del contacto.
+            ->selectRaw('DISTINCT COALESCE(c.nombre, o.contacto_nombre) AS nombre')
+            ->limit(self::TOPE)->pluck('nombre');
         $productos = (clone $piezas)
             ->join('productos as x', 'x.id', '=', 'i.producto_id')
             ->distinct()->get(['x.nombre', 'x.categoria']);
+        // Un diseño especial no está en el catálogo: su nombre va en el renglón.
+        $productos = $productos->concat((clone $piezas)
+            ->whereNull('i.producto_id')->whereNotNull('i.nombre_custom')
+            ->selectRaw("DISTINCT i.nombre_custom AS nombre, 'Diseño especial' AS categoria")
+            ->limit(self::TOPE)->get());
         // Lo que se hace para la Reserva no tiene orden: el producto va en la pieza.
         if (! $suyas) {
             $productos = $productos->concat(DB::table('produccion as p')
@@ -131,6 +139,19 @@ class BuscadorController extends Controller
         }
 
         return $productos->map(fn ($p) => [$p->nombre, $p->categoria])->concat($clientes->map(fn ($n) => [$n, 'Cliente']));
+    }
+
+    private function cotizaciones(Usuario $u)
+    {
+        $this->exigir($u->tienePermiso('acceso_cotizaciones'));
+
+        // Sin cliente registrado, el nombre es el del contacto.
+        $suyas = fn () => Orden::cotizacionesQueVe($u, true);
+
+        return $this->clientesDe($suyas())->concat(
+            $suyas()->whereNull('cliente_id')->whereNotNull('contacto_nombre')
+                ->orderByDesc('id')->limit(self::TOPE)->pluck('contacto_nombre')
+        );
     }
 
     private function usuarios(Usuario $u)

@@ -3,6 +3,7 @@
 import { ref, computed, onMounted } from 'vue'
 import AppSpinner from '@/components/common/AppSpinner.vue'
 import HojaSegundoPaso from './HojaSegundoPaso.vue'
+import ComoSeActiva from './ComoSeActiva.vue'
 import CodigosDeRespaldo from './CodigosDeRespaldo.vue'
 import { getSegundoPaso, nuevosRespaldos, quitarSegundoPaso, olvidarAparatos } from '@/api/segundoPaso'
 import { useAuthStore } from '@/stores/auth'
@@ -95,8 +96,11 @@ function terminada() {
 
     <template v-else>
       <p class="text-xs text-gray-500">{{ estado }}</p>
-      <button v-if="!datos.activo" type="button" @click="hoja = true"
-        class="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold">Activar</button>
+      <template v-if="!datos.activo">
+        <button type="button" @click="hoja = true"
+          class="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold">Activar</button>
+        <ComoSeActiva />
+      </template>
 
       <template v-else>
         <div class="divide-y divide-gray-100 text-sm">
