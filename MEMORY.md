@@ -2153,6 +2153,14 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   recomendado mudar Render a Virginia (pasos en el plan, Fase 2). Aiven tiene
   la allowlist de IPs **abierta a todo internet**: cerrarla tras la mudanza.
   Falta saber el valor de `CACHE_STORE` en el panel de Render.
+- **Una sola variante de medidas para camas y otra para colchones** (usuario, 2026-12-30, **subido a `develop`** ese día, no a `main`, trae **migración**
+  de datos `2026_12_31_000006`): "como a cada una se le puede poner su propio precio por su medida, no veo la necesidad de
+  hacer todos esos". Detalle en `docs/PROYECTO.md` §6.5. **Una cama o colchón nuevo usa "Medidas camas" / "Medidas
+  colchones"; no se crea un tipo por producto.** Decidido por el usuario: cada producto conserva solo las medidas que ya tenía,
+  con su precio; las demás las pone él desde Gestionar. Por defecto mío (**falta confirmar**): "baul 1.40" de la Bethel queda
+  como "1.40 x 1.90 con baúl"; el 1.00 x 1.80 del Sophia se conserva (la #4488 lo espera); la 1.80 deja de ofrecerse; el Protector
+  de colchón también pasó; el Sofá cama Roma no (es el ancho del sofá). Simulado con una copia de producción: ningún precio,
+  unidad ni valor del inventario cambió. "Empezar por las camas": los demás tipos repetidos (sofás, bases, "Oulet") siguen igual.
 - **Cliente repetido en Nueva orden** (usuario, 2026-12-15, **subido a `main`** el 2026-12-17, sin migración). "Que revise si ya existe, le lance una alerta y una
   sugerencia; si está seguro de que es otro, continúa." Ya había un aviso, pero arriba del formulario
   (en el celular no se veía), Guardar no se detenía y solo encontraba datos escritos igual. Detalle en

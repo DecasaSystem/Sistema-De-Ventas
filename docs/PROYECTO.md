@@ -660,6 +660,18 @@ vez leían el mismo saldo y entre las dos se pasaban del total. El descuento por
     (`producto_variante_configs` + `inventario_variante_configs`).
   - **Combinaciones** de opciones (`inventario_variante_combinaciones`).
   - El desglose nunca supera el total (`Support/StockVariantes`).
+- **Medidas de camas y colchones: una sola variante** (usuario, 2026-12-30, migración
+  `2026_12_31_000006_medidas_de_camas_y_colchones_unificadas`, solo datos). Cada cama tenía su propio
+  tipo ("Cama Miami medidas"…) con las mismas medidas escritas distinto. Ahora todas usan **Medidas
+  camas** y **Medidas colchones** (también el Protector de colchón): 1.00, 1.20, 1.40 y 1.60 x 1.90 y
+  2.00 x 2.00. Es la misma fila de `producto_variante_configs` (cambian tipo y opción), así que precio,
+  stock, telas, recetas y órdenes siguen con ella. Sophia, Montecarlo y Atenas llevaban la medida en
+  `producto_variantes.medida` y pasaron a opciones con su precio, su stock y sus órdenes. Cada producto
+  tiene solo sus medidas; las que falten se agregan en Gestionar → "Agregar a este producto", y al poner
+  el tipo a una cama que no tenía se quitan con la ✕ las que no aplican (antes entraban todas, a la
+  venta al precio general). Lo que la migración no entiende completo lo deja igual y lo anota en el log
+  (`[medidas]`): dos tipos de medida en un producto sumarían sus precios. Tests en
+  `MedidasDeCamasUnificadasTest`.
 - **Eliminar una opción o un tipo** (Configuración de variantes, usuario 2026-12-07, copia de
   "Archivar material" de Costos; `components/inventario/VarianteEliminar.vue`). Antes se borraba
   de una. Ahora abre una hoja que dice en qué productos está (`GET /tipos-variante/opciones/{id}/usos`
