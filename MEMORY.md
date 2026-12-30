@@ -2526,6 +2526,14 @@ Decisiones del dueño del 2026-10-08:
 
 ## 6. Trampas conocidas
 
+- **"Busco al cliente en Producción, me lo recomienda y no aparece"** (usuario, 2026-12-29, **subido a `develop`** el 2026-12-30, no a `main`, sin migración).
+  La pantalla recuerda sus filtros (paso, estado, tienda, "Por entregar") y la búsqueda miraba solo adentro de ellos; lo
+  recomendado sale de todo el taller. El paso escogido ni siquiera prendía el punto de "Filtros". Arreglo en
+  `docs/PROYECTO.md` §6.8. Por defecto mío (**falta confirmar**): los filtros no se quitan solos al buscar; si ahí no
+  está, se muestra lo de todo Producción con un aviso. **Regla: lo que recomienda un buscador tiene que aparecer al
+  escogerlo** (prueba en `CargaDeTrabajoTest`). Las otras pantallas con `useFiltrosRecordados` (Órdenes, Inventario,
+  Reserva, Clientes…) también buscan adentro de lo filtrado: no se tocaron.
+
 - **"La pantalla no carga ni recargando" tras un despliegue** (usuario, 2026-12-28, **subido a `develop`** ese día, no a `main`, solo front). Los archivos
   daban 404 en su navegador y 200 en Vercel: Vercel contesta también los **404** de `/assets/` con
   `Cache-Control: immutable` de un año (la cabecera de `vercel.json` no distingue el estado), así que quien pidió uno en medio

@@ -128,6 +128,50 @@ const botonesPaso = computed(() => {
 })
 const pasoEscogido = computed(() => botonesPaso.value.find(x => x.clave === filtros.value.paso) ?? null)
 
+// ── La búsqueda y los filtros ────────────────────────────────────────────────
+// Los filtros se recuerdan al salir y volver, y la búsqueda miraba solo adentro
+// de ellos: se recomendaba al cliente (sale de todo el taller) y al escogerlo no
+// aparecía nada, porque la pieza iba en otro paso u otra tienda (usuario,
+// 2026-12-29). Ahora, si ahí no está, se busca en todo Producción y se dice.
+const ampliada = ref(false)
+
+/** Los filtros puestos, en palabras: "Ebanistería", "El Edén"… */
+const filtrosPuestos = computed(() => {
+  const f = filtros.value
+  const lista = []
+  if (f.paso === 'sin_arrancar') lista.push('Sin arrancar')
+  else if (f.paso) lista.push((f.paso_modo === 'despues' ? 'Le llegan después a ' : '') + (pasoEscogido.value?.nombre ?? nombreProceso(f.paso)))
+  if (f.estado) lista.push('Estado: ' + (estadosOpts.find(e => e.value === f.estado)?.label ?? f.estado))
+  if (f.tienda_id) lista.push(tiendas.value.find(t => t.id === f.tienda_id)?.nombre ?? 'Una tienda')
+  if (porEntregar.value) lista.push('Por entregar')
+  return lista
+})
+
+/** Lo que se le pide al servidor para lo que se está viendo (lista y Excel). */
+function paramsDeLaLista(sinFiltros = false) {
+  const params = {}
+  if (busqueda.value.trim()) params.search = busqueda.value.trim()
+  if (sinFiltros) return params
+  const f = filtros.value
+  if (f.estado) params.estado = f.estado
+  if (f.tienda_id) params.tienda_id = f.tienda_id
+  if (f.paso) {
+    params.paso = f.paso
+    if (f.paso_modo === 'despues') params.paso_modo = 'despues'
+  }
+  // Por lo que se entrega primero, sin agrupar por estado: la pregunta es
+  // qué sale esta semana. El backend deja fuera lo ya entregado.
+  if (porEntregar.value) params.orden = 'entrega'
+  return params
+}
+
+/** Quita los filtros y deja lo que se está buscando. */
+function buscarEnTodo() {
+  filtros.value = { estado: '', tienda_id: '', paso: '', paso_modo: 'ahora' }
+  porEntregar.value = false
+  recargarConFiltros()
+}
+
 function recargarConFiltros() {
   currentPage.value = 1
   fetchProduccion(1, false)
@@ -541,24 +585,24 @@ async function fetchProduccion(page = 1, append = false, porPagina = 20) {
   }
 
   try {
-    const params = { page }
-    if (porPagina !== 20) params.per_page = porPagina
-    if (filtros.value.estado) params.estado = filtros.value.estado
-    if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
-    if (filtros.value.paso) {
-      params.paso = filtros.value.paso
-      if (filtros.value.paso_modo === 'despues') params.paso_modo = 'despues'
-    }
-    if (busqueda.value) params.search = busqueda.value
-    // Por lo que se entrega primero, sin agrupar por estado: la pregunta es
-    // qué sale esta semana. El backend deja fuera lo ya entregado.
-    if (porEntregar.value) params.orden = 'entrega'
+    const pagina = { page }
+    if (porPagina !== 20) pagina.per_page = porPagina
 
     // Los números del filtro por paso, al día con la lista (no frena la lista).
     if (page === 1) cargarPorPaso()
 
-    const { data } = await getProduccion(params)
+    // Las páginas que siguen salen de donde salió la primera.
+    let enTodo = append && ampliada.value
+    let { data } = await getProduccion({ ...pagina, ...paramsDeLaLista(enTodo) })
     if (mio !== pedidoLista) return
+
+    // Con los filtros puestos no está: se busca en todo Producción.
+    if (!append && !data.data?.length && busqueda.value.trim() && filtrosPuestos.value.length) {
+      const otra = await getProduccion({ ...pagina, ...paramsDeLaLista(true) })
+      if (mio !== pedidoLista) return
+      if (otra.data.data?.length) { data = otra.data; enTodo = true }
+    }
+    ampliada.value = enTodo
 
     const list = data.data ?? []
     if (append) {
@@ -940,15 +984,7 @@ async function excelConFiltros() {
   if (exportando.value) return
   exportando.value = true
   try {
-    const params = {}
-    if (filtros.value.estado)    params.estado    = filtros.value.estado
-    if (filtros.value.tienda_id) params.tienda_id = filtros.value.tienda_id
-    if (filtros.value.paso)      params.paso      = filtros.value.paso
-    if (filtros.value.paso && filtros.value.paso_modo === 'despues') params.paso_modo = 'despues'
-    if (busqueda.value)          params.search    = busqueda.value
-    if (porEntregar.value)       params.orden     = 'entrega'
-
-    if (bajarExcel(await traerTodo(params))) mostrarExportar.value = false
+    if (bajarExcel(await traerTodo(paramsDeLaLista(ampliada.value)))) mostrarExportar.value = false
   } catch {
     toast.error('No se pudo generar el Excel. Intenta de nuevo.')
   } finally {
@@ -1076,7 +1112,7 @@ onUnmounted(() => {
     <!-- Buscador -->
     <Buscador
       v-model="busqueda"
-      placeholder="Buscar por producto o cliente..."
+      placeholder="Cliente, producto o número de orden..."
       fuente="produccion" :sin-resultados="!loading && !producciones.length" @buscar="buscar"
     />
 
@@ -1207,6 +1243,26 @@ onUnmounted(() => {
         </button>
       </div>
       <p class="text-[11px] text-white/70">Toca las piezas de la lista para marcarlas.</p>
+    </div>
+
+    <!-- Buscar con filtros puestos: se dice dónde se está buscando. Sin esto,
+         "no aparece" se lee como "no está en el taller". -->
+    <div
+      v-if="busqueda.trim() && filtrosPuestos.length && !loading"
+      class="flex items-center gap-3 bg-white rounded-xl shadow-sm px-3 py-2.5"
+    >
+      <p class="flex-1 min-w-0 text-xs text-gray-600">
+        <template v-if="ampliada">
+          No está en <b class="text-gray-800">{{ filtrosPuestos.join(' · ') }}</b>. Esto es lo que hay en todo Producción.
+        </template>
+        <template v-else>
+          Buscando solo en <b class="text-gray-800">{{ filtrosPuestos.join(' · ') }}</b>.
+        </template>
+      </p>
+      <button
+        type="button" @click="buscarEnTodo"
+        class="shrink-0 bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700"
+      >{{ ampliada ? 'Quitar filtros' : 'Buscar en todo' }}</button>
     </div>
 
     <!-- Loading -->

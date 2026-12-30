@@ -977,6 +977,11 @@ descontar).
   `GET /produccion?paso=clave&paso_modo=ahora|despues` (o `paso=sin_arrancar`) y
   `GET /produccion/por-paso?tienda_id=` (los conteos). De paso, el buscador ya encuentra
   las piezas para la Reserva por el nombre del producto (antes solo buscaba en la orden).
+- **Buscar en Producción** (usuario, 2026-12-29, sin migración): por cliente, producto o número de orden
+  (`Produccion::scopeBuscar`), palabra por palabra y repartidas entre los dos ("sofá pérez"); también diseños
+  especiales y el nombre del contacto. Con filtros puestos la pantalla dice dónde está buscando ("Buscando solo en
+  Ebanistería", con "Buscar en todo"); si ahí no hay nada, muestra lo que haya en todo Producción y lo avisa. El Excel
+  "con los filtros" saca lo mismo que se ve.
 - **Programación de producción** (usuario, 2026-12-23; migración
   `2026_12_26_000001_programacion_de_produccion`, solo agrega: tabla `programaciones_produccion`
   y en `produccion` las columnas `programacion_id`, `programada_para` y `plan` JSON). Producir
