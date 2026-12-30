@@ -205,7 +205,7 @@ class AvisoFacturacion
                 tipo:      'cambio_dinero',
                 titulo:    "Saldo a favor del cliente — {$orden->referencia}",
                 mensaje:   "Orden {$orden->referencia} de " . ($orden->cliente?->nombre ?? 'cliente') . ": {$porque} ({$autor->nombre}). "
-                         . 'Le quedan ' . self::pesos($aFavor) . ' a favor: devuélveselos con "Devolver plata" en la orden o abónalos a otra compra.'
+                         . 'Le quedan ' . self::pesos($aFavor) . ' a favor: en la orden se le devuelven o se abonan a otra.'
                          . ($fe ? ' Tiene factura electrónica: revisa la nota crédito.' : ''),
                 datos:     ['orden_id' => $orden->id, 'a_favor' => $aFavor],
                 usuarioId: $d->id,

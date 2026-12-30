@@ -1458,9 +1458,10 @@ async function confirmarDevolverPlata() {
   }
 }
 
-// ── Pasar el saldo a favor a otra orden (solo supervisor, 2026-12-22) ──────
-// Solo a otra orden del mismo cliente que todavía deba. Son dos pagos
-// enlazados sin medio de pago: no toca ninguna caja (antes se hacía con
+// ── Abonar el saldo a favor a otra orden (2026-12-22 y 2026-12-30) ─────────
+// A otra orden que todavía deba: del mismo cliente (quien puede cobrar esta
+// orden) o de otra persona, buscándola (supervisor: "si la esposa compró,
+// podría abonar ese dinero a esa orden"). Son dos pagos enlazados sin medio de pago: no toca ninguna caja (antes se hacía con
 // "Devolver plata" en efectivo y la caja bajaba sin que saliera plata).
 const showPasarSaldo  = ref(false)
 const psCargando      = ref(false)
@@ -1474,10 +1475,31 @@ const psTope          = computed(() => Math.min(Number(orden.value?.saldo_a_favo
 const psOpciones      = computed(() => psOrdenes.value.map(o => ({
   id: o.id,
   nombre: o.referencia,
-  detalle: `Debe ${pesos(o.debe)} de ${pesos(o.valor_total)}${o.fecha ? ' · ' + new Date(o.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}`,
+  detalle: `${o.mismo_cliente === false && o.cliente ? o.cliente + ' · ' : ''}Debe ${pesos(o.debe)} de ${pesos(o.valor_total)}${o.fecha ? ' · ' + new Date(o.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}`,
   chip: estadosLabel[o.estado] ?? String(o.estado || '').replace(/_/g, ' '),
   buscar: o.referencia,
 })))
+const psDeOtros       = computed(() => auth.puede('saldo_a_favor.aplicar', auth.isSupervisor))
+const puedePasarSaldo = computed(() => psDeOtros.value || esParteDeLaOrden('puede_cobrar'))
+const psDeQuien       = ref('mismo')   // 'mismo' | 'otro'
+const psTexto         = ref('')
+const psBusco         = ref(false)
+let psEspera, psPedido = 0
+// Al cambiar de pestaña o al escribir se pide otra vez; una respuesta vieja no pisa la nueva.
+watch([psDeQuien, psTexto], () => {
+  if (!showPasarSaldo.value) return
+  clearTimeout(psEspera)
+  psPedido++
+  psDestino.value = ''
+  psOrdenes.value = []
+  psBusco.value   = false
+  psCargando.value = false
+  if (psDeQuien.value === 'mismo') return cargarDestinos()
+  const q = psTexto.value.trim()
+  if (q.length < 2) return
+  psCargando.value = true
+  psEspera = setTimeout(() => cargarDestinos(q), 350)
+})
 const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO')
 
 watch(psDestino, () => { psMonto.value = psTope.value })
@@ -1487,19 +1509,38 @@ async function abrirPasarSaldo() {
   psMonto.value   = 0
   psMotivo.value  = ''
   psOrdenes.value = []
+  psDeQuien.value = 'mismo'
+  psTexto.value   = ''
   showPasarSaldo.value = true
+  await cargarDestinos()
+}
+
+async function cargarDestinos(q = '') {
+  const n = ++psPedido
   psCargando.value = true
   try {
-    const { data } = await destinosSaldoAFavor(orden.value.id)
+    const { data } = await destinosSaldoAFavor(orden.value.id, q)
+    if (n !== psPedido) return
     psOrdenes.value = data?.ordenes ?? []
-    if (psOrdenes.value.length === 1) psDestino.value = psOrdenes.value[0].id
+    psBusco.value   = true
+    if (!q && psOrdenes.value.length === 1) psDestino.value = psOrdenes.value[0].id
   } catch (e) {
-    toast.error(e.response?.data?.message ?? 'No se pudieron traer las órdenes del cliente.')
-    showPasarSaldo.value = false
+    if (n === psPedido) toast.error(e.response?.data?.message ?? 'No se pudieron traer las órdenes.')
   } finally {
-    psCargando.value = false
+    if (n === psPedido) psCargando.value = false
   }
 }
+
+// Al quitar un producto o cancelar queda plata a favor: se avisa ahí mismo, que
+// es cuando hay que decidir qué se hace con ella (usuario, 2026-12-30).
+let favorDeAntes = null
+watch(() => [orden.value?.id, Number(orden.value?.saldo_a_favor) || 0], ([id, favor]) => {
+  if (!id) return
+  if (favorDeAntes?.id === id && favorDeAntes.favor <= 0 && favor > 0 && puedePasarSaldo.value) {
+    toast.info(`Al cliente le quedaron ${pesos(favor)} a favor. Arriba escoges qué hacer con esa plata.`, 7000)
+  }
+  favorDeAntes = { id, favor }
+})
 
 async function confirmarPasarSaldo() {
   psGuardando.value = true
@@ -1881,7 +1922,7 @@ const tipoPagoLabel = {
   // Pago negativo: la plata que se le devolvió por una garantía.
   reembolso: 'Reembolso (garantía)',
 }
-// Saldo a favor pasado entre dos órdenes del mismo cliente: sale de una, entra a la otra.
+// Saldo a favor pasado entre dos órdenes: sale de una, entra a la otra.
 const etiquetaPago = (p) => p.tipo === 'traslado_saldo'
   ? (Number(p.monto) < 0 ? 'Saldo pasado a otra orden' : 'Saldo a favor de otra orden')
   : (tipoPagoLabel[p.tipo] ?? p.tipo)
@@ -2570,26 +2611,27 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         >
           Registrar pago
         </button>
-        <p v-if="Number(orden.saldo_pendiente) < 0 && orden.estado !== 'cancelado'" class="text-[11px] text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1.5">
-          Ya pagó de más por lo que devolvió. Ese valor se le descuenta de lo que agregue, o se le devuelve.
-        </p>
-        <!-- La plata que tiene a favor (en una cancelada, todo lo pagado):
-             devolvérsela queda como pago negativo y cuadra la caja. -->
-        <div v-if="Number(orden.saldo_a_favor) > 0" class="flex flex-wrap items-center justify-between gap-2 border border-gray-200 rounded-lg px-2.5 py-2">
-          <span class="text-xs text-gray-600">
-            {{ orden.estado === 'cancelado' ? 'Orden cancelada: el cliente tiene' : 'Tiene a favor' }}
-            <strong class="text-blue-700"><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong>
-          </span>
-          <div v-if="auth.isSupervisor" class="flex gap-1.5 ml-auto">
+        <!-- La plata que tiene a favor (en una cancelada, todo lo pagado) y qué
+             se puede hacer con ella (usuario, 2026-12-30). -->
+        <div v-if="Number(orden.saldo_a_favor) > 0" class="border border-blue-200 bg-blue-50 rounded-xl px-3 py-3 space-y-2.5">
+          <p class="text-sm text-blue-900">
+            {{ orden.estado === 'cancelado' ? 'La orden se canceló y el cliente tiene' : 'El cliente pagó de más: tiene' }}
+            <strong><MoneyDisplay :amount="Number(orden.saldo_a_favor)" /></strong> a favor.
+            <template v-if="puedePasarSaldo">¿Qué se hace con esa plata?</template>
+          </p>
+          <div v-if="puedePasarSaldo" class="flex flex-wrap gap-2">
             <button @click="abrirPasarSaldo"
-              class="bg-white border border-blue-200 text-blue-700 rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-50">
-              Pasar a otra orden
+              class="flex-1 min-w-[9rem] bg-blue-600 text-white rounded-lg px-3 py-2.5 text-xs font-semibold hover:bg-blue-700">
+              Abonar a otra orden
             </button>
-            <button @click="abrirDevolverPlata"
-              class="bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-blue-700">
-              Devolver plata
+            <button v-if="auth.isSupervisor" @click="abrirDevolverPlata"
+              class="flex-1 min-w-[9rem] bg-white border border-blue-200 text-blue-700 rounded-lg px-3 py-2.5 text-xs font-semibold hover:bg-blue-50">
+              Devolver el dinero
             </button>
           </div>
+          <p class="text-xs text-blue-700">
+            Si va a comprar otra cosa, en Nueva orden sale este saldo al momento del pago para usarlo como anticipo.
+          </p>
         </div>
       </div>
 
@@ -5201,7 +5243,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
         <div class="absolute inset-0 bg-black/40" @click="showDevolverPlata = false" />
         <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">
           <div>
-            <p class="text-sm font-bold text-gray-900">Devolver plata — {{ orden?.referencia }}</p>
+            <p class="text-sm font-bold text-gray-900">Devolver el dinero — {{ orden?.referencia }}</p>
             <p class="text-xs text-gray-500 mt-1">
               Tiene a favor <MoneyDisplay :amount="Number(orden?.saldo_a_favor)" />. Queda como un reembolso en los pagos de la orden.
             </p>
@@ -5247,26 +5289,37 @@ onMounted(() => { cargarTipos(); cargarOrden() })
       </div>
     </Transition>
 
-    <!-- Pasar el saldo a favor a otra orden del mismo cliente -->
+    <!-- Abonar el saldo a favor a otra orden -->
     <Transition name="fade">
       <div v-if="showPasarSaldo" class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-6">
         <div class="absolute inset-0 bg-black/40" @click="showPasarSaldo = false" />
         <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">
           <div>
-            <p class="text-sm font-bold text-gray-900">Pasar a otra orden — {{ orden?.referencia }}</p>
+            <p class="text-sm font-bold text-gray-900">Abonar a otra orden — {{ orden?.referencia }}</p>
             <p class="text-xs text-gray-500 mt-1">
-              Tiene a favor <MoneyDisplay :amount="Number(orden?.saldo_a_favor)" />. Entra como abono en otra orden
-              de {{ orden?.cliente?.nombre || 'este cliente' }}; no toca ninguna caja.
+              Tiene a favor <MoneyDisplay :amount="Number(orden?.saldo_a_favor)" />. Entra como abono en la otra orden
+              y no toca ninguna caja.
             </p>
           </div>
+          <template v-if="psDeOtros">
+            <div class="flex bg-gray-100 rounded-xl p-1 gap-1">
+              <button v-for="t in [['mismo', 'De este cliente'], ['otro', 'De otra persona']]" :key="t[0]"
+                type="button" @click="psDeQuien = t[0]"
+                :class="['flex-1 text-xs font-semibold rounded-lg py-2', psDeQuien === t[0] ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500']">
+                {{ t[1] }}
+              </button>
+            </div>
+            <input v-if="psDeQuien === 'otro'" v-model="psTexto" type="search" placeholder="Nombre del cliente o número de la orden"
+              class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+          </template>
           <div v-if="psCargando" class="flex justify-center py-6"><AppSpinner /></div>
           <template v-else-if="psOrdenes.length">
             <fieldset class="min-w-0 space-y-1.5">
               <legend class="block text-xs font-semibold text-gray-500 mb-1.5">¿A qué orden? *</legend>
-              <ListaEscoger v-model="psDestino" :opciones="psOpciones" placeholder="Buscar por número…" etiqueta="Orden que recibe la plata" />
+              <ListaEscoger v-model="psDestino" :opciones="psOpciones" :buscar-desde="psDeQuien === 'otro' ? 99 : 5" placeholder="Buscar por número…" etiqueta="Orden que recibe la plata" />
             </fieldset>
             <div v-if="psElegida">
-              <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cuánto se pasa? *</label>
+              <label class="block text-xs font-semibold text-gray-500 mb-1.5">¿Cuánto se abona? *</label>
               <InputPesos v-model="psMonto" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
               <p class="text-xs mt-1" :class="Number(psMonto) > psTope + 0.5 ? 'text-red-600' : 'text-gray-500'">
                 Máximo <MoneyDisplay :amount="psTope" />
@@ -5280,15 +5333,19 @@ onMounted(() => { cargarTipos(); cargarOrden() })
             </div>
             <p class="text-xs text-gray-500">Queda escrito en las dos órdenes y se avisa a los vendedores.</p>
           </template>
-          <p v-else class="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-3">
-            Este cliente no tiene otra orden que deba plata. Si se la va a devolver, usa "Devolver plata".
+          <p v-else-if="psDeQuien === 'mismo' && psBusco" class="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-3">
+            Este cliente no tiene otra orden que deba plata.
+            {{ psDeOtros ? 'Si es para la orden de otra persona, búscala en "De otra persona".' : 'Si es para la orden de otra persona, pídeselo a un supervisor.' }}
+          </p>
+          <p v-else-if="psDeQuien === 'otro'" class="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-3">
+            {{ psBusco ? 'No hay una orden que deba plata con ese nombre o número.' : 'Escribe a nombre de quién está la orden, o su número.' }}
           </p>
           <div class="flex gap-3">
             <button @click="showPasarSaldo = false" class="flex-1 bg-gray-100 text-gray-700 rounded-lg py-2.5 text-sm font-semibold">Cancelar</button>
             <button v-if="psOrdenes.length" @click="confirmarPasarSaldo"
               :disabled="psGuardando || !psElegida || !(Number(psMonto) > 0) || Number(psMonto) > psTope + 0.5"
               class="flex-1 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
-              {{ psGuardando ? 'Guardando...' : 'Pasar' }}
+              {{ psGuardando ? 'Guardando...' : 'Abonar' }}
             </button>
           </div>
         </div>
@@ -5327,7 +5384,7 @@ onMounted(() => { cargarTipos(); cargarOrden() })
               <p class="font-semibold text-gray-500 mb-1">Se queda (ya lo tiene)</p>
               <p v-for="(x, i) in cancelarPreview.lo_que_falta.se_queda" :key="'q' + i" class="text-gray-800">{{ x.cantidad }} × {{ x.nombre }}</p>
             </div>
-            <p class="text-gray-500">Si pagó de más, le queda a favor: se le devuelve con "Devolver plata".</p>
+            <p class="text-gray-500">Si pagó de más, le queda a favor: en la orden escoges si se le devuelve o se abona a otra.</p>
           </div>
 
           <template v-else-if="cancelarPreview">

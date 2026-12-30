@@ -187,6 +187,33 @@ class EliminarOrdenTest extends TestCase
         $this->assertSame('hueco', DB::table('ordenes_eliminadas')->value('numeracion'));
     }
 
+    /**
+     * La orden borrada había recibido saldo a favor de otra: la plata vuelve a
+     * quedar a favor allá. Si no, el cliente la perdía (2026-12-30).
+     */
+    public function test_al_eliminar_la_que_recibio_saldo_la_plata_vuelve_a_quedar_a_favor(): void
+    {
+        foreach (['tienda_id' => 'integer', 'referencia' => 'string', 'notas' => 'string', 'tipo' => 'string', 'vendedor_id' => 'integer'] as $c => $tipo) {
+            if (! Schema::hasColumn('pagos', $c)) Schema::table('pagos', fn (Blueprint $t) => $t->{$tipo}($c)->nullable());
+        }
+        if (! Schema::hasTable('orden_mensajes')) Schema::create('orden_mensajes', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('orden_id'); $t->unsignedBigInteger('usuario_id')->nullable();
+            $t->text('mensaje'); $t->string('imagen_url')->nullable(); $t->json('mencionados')->nullable(); $t->timestamps();
+        });
+        $cancelada = $this->venta(4290, 'cancelado');   // pagó $250.000
+        $nueva     = $this->venta(4291);                 // debe $250.000
+        $jefa      = $this->usuario('supervisor');
+
+        $this->actingAs($jefa)->postJson("/api/ordenes/{$cancelada->id}/aplicar-saldo",
+            ['destino_id' => $nueva->id, 'monto' => 200000])->assertOk();
+        $this->assertEquals(50000, $cancelada->fresh()->saldoAFavor());
+
+        $this->actingAs($jefa)->deleteJson("/api/ordenes/{$nueva->id}", ['motivo' => 'Se subió dos veces'])->assertOk();
+
+        $this->assertEquals(250000, $cancelada->fresh()->saldoAFavor());
+        $this->assertSame(0, DB::table('pagos')->where('tipo', 'traslado_saldo')->count());
+    }
+
     /** Una venta de catálogo ya entregada: 2 sillas salieron de la bodega. */
     private function entregadaDeCatalogo(int $numero): Orden
     {

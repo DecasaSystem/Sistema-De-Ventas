@@ -393,7 +393,15 @@ escribiendo precios (Fase 1b).
 - **El efectivo que cobra el conductor no entra a ninguna caja**: "ellos no se quedan con ella, la pueden
   dar por ahí para la gasolina u otras cosas y sería ponerles trabajo extra". La caja del conductor existe
   como opción **activable y apagada de fábrica**.
-- **Aplicar saldo a favor a otra orden, solo del mismo cliente** (lo hace un supervisor; no toca la caja).
+- **Aplicar saldo a favor a otra orden**: nació solo del mismo cliente y de supervisor (no toca la caja). **Cambiado el
+  2026-12-30** (usuario: "si la esposa compró, podría abonar ese dinero a esa orden… y en Nueva orden, este cliente tiene
+  este saldo a favor, usar en esta orden, y que se sume al anticipo", **subido a `develop`** ese día, no a `main`, sin migración): también en Nueva orden y
+  también a la orden de otra persona. **Decidido por el usuario:** el del mismo cliente lo usa el vendedor de una; el de
+  otra persona, solo un supervisor; devolver la plata sigue siendo de supervisor. Por defecto mío (**falta confirmar**): el
+  saldo cuenta para el anticipo mínimo (lo que paga ahora baja en lo mismo, no se le pide encima); sirve el saldo de una
+  orden de cualquier tienda; si el anticipo sale todo del saldo no se pide comprobante; aunque en la otra orden se haya
+  pagado con tarjeta, aquí no hace perder el descuento por efectivo (ya era así). De paso: eliminar la orden que recibió el
+  saldo hacía que el cliente lo perdiera, y el PDF decía "traslado_saldo". Detalle en `docs/PROYECTO.md` §6.4.
 - **Política de descuentos por rol: no por ahora.** No volver a proponerla sin que la pida.
 - **Hecho el 2026-12-22, subido a `develop`** ese día (e172ca02), trae **3 migraciones** que solo agregan (`2026_12_25_000001_traslado_de_saldo_en_pagos`:
   valor `traslado_saldo` en el enum de `pagos.tipo`; `000002_cierres_de_caja`; `000003_efectivo_de_entregas`). Detalle
