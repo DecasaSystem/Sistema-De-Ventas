@@ -1004,6 +1004,8 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
         Route::get('/resumen',            [FinanzasController::class, 'resumen']);
         Route::get('/estado-resultados',  [FinanzasController::class, 'estadoResultados']);
         Route::get('/flujo-caja',         [FinanzasController::class, 'flujoCaja']);
+        // Lo que entra por cada medio y el registro de cada entrada (también en Reportes).
+        Route::get('/entradas',           [\App\Http\Controllers\EntradasController::class, 'finanzas']);
         Route::get('/calendario',         [FinanzasController::class, 'calendario']);
         Route::get('/proyeccion',         [FinanzasController::class, 'proyeccion']);
         Route::get('/por-tienda',         [FinanzasController::class, 'porTienda']);
@@ -1051,6 +1053,7 @@ Route::middleware(['auth:sanctum', 'segundo.paso'])->group(function () {
             Route::get('/pendientes',                [ReporteController::class, 'pendientes']);
             Route::get('/interesados',               [ReporteController::class, 'interesados']);
             Route::get('/canales',                   [ReporteController::class, 'canalVentas']);
+            Route::get('/entradas',                  [\App\Http\Controllers\EntradasController::class, 'reportes']);
             // El Tablero: los números del negocio (antes en el Inicio, usuario 2026-12-23).
             Route::get('/tablero',                   [\App\Http\Controllers\InicioController::class, 'tablero']);
             Route::get('/tablero/correo',            [\App\Http\Controllers\InicioController::class, 'correo']);

@@ -15,6 +15,7 @@ import TiendasFinanzas from '@/components/finanzas/TiendasFinanzas.vue'
 import GastoForm from '@/components/finanzas/GastoForm.vue'
 import AjustesFinanzas from '@/components/finanzas/AjustesFinanzas.vue'
 import ConciliacionBancaria from '@/components/finanzas/ConciliacionBancaria.vue'
+import EntradasDePlata from '@/components/common/EntradasDePlata.vue'
 import FilaDesliza from '@/components/common/FilaDesliza.vue'
 
 const route = useRoute()
@@ -22,6 +23,7 @@ const router = useRouter()
 
 const PESTANAS = [
   { id: 'resumen',    label: 'Resumen' },
+  { id: 'entradas',   label: 'Entradas' },
   { id: 'gastos',     label: 'Gastos' },
   { id: 'resultados', label: 'Resultados' },
   { id: 'flujo',      label: 'Flujo de caja' },
@@ -43,7 +45,7 @@ const mostrarAjustes = ref(false)
 watch(pestana, (p) => router.replace({ query: { ...route.query, pestana: p } }))
 
 // La proyección y el flujo miran hacia adelante: el mes de arriba no aplica.
-const usaMes = computed(() => ['resumen', 'gastos', 'tiendas'].includes(pestana.value))
+const usaMes = computed(() => ['resumen', 'entradas', 'gastos', 'tiendas'].includes(pestana.value))
 
 function nuevoGasto(o = null) {
   obligacion.value = o
@@ -102,6 +104,7 @@ function guardado() {
 
     <ResumenFinanzas v-if="pestana === 'resumen'" :mes="mes" :version="version"
       @ir="pestana = $event" @pagar="nuevoGasto" />
+    <EntradasDePlata v-else-if="pestana === 'entradas'" ruta="/finanzas/entradas" :params="{ mes }" elegir-tienda />
     <GastosFinanzas v-else-if="pestana === 'gastos'" :mes="mes" :version="version"
       @pagar="nuevoGasto" @cambio="version++" />
     <ResultadosFinanzas v-else-if="pestana === 'resultados'" :version="version" />

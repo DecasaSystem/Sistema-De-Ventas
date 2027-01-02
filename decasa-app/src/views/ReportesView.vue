@@ -25,6 +25,7 @@ import CarteraLista from '@/components/reportes/CarteraLista.vue'
 import ProduccionAtrasos from '@/components/reportes/ProduccionAtrasos.vue'
 import SaldosAFavorLista from '@/components/reportes/SaldosAFavorLista.vue'
 import TableroReportes from '@/components/reportes/TableroReportes.vue'
+import EntradasDePlata from '@/components/common/EntradasDePlata.vue'
 import { formatPct } from '@/utils/descuentos'
 import { tono } from '@/utils/tonoGrafica'
 import { useAuthStore } from '@/stores/auth'
@@ -58,6 +59,9 @@ function paramsFiltro() {
   if (tiendaFiltro.value) p.tienda_id = tiendaFiltro.value
   return p
 }
+// Lo que está aplicado de verdad: Entradas se pide sola cuando esto cambia, y
+// con paramsFiltro() se pediría mientras se escriben las fechas a mano.
+const filtroAplicado = ref(paramsFiltro())
 function selPreset(v) { periodoActivo.value = v; modoCustom.value = false; cargarTodo() }
 function aplicarCustom() { if (desdeCustom.value && hastaCustom.value) { modoCustom.value = true; cargarTodo() } }
 
@@ -66,6 +70,8 @@ const todosTabs = [
   // Los números del negocio (antes en el Inicio, usuario 2026-12-23).
   { id: 'tablero',          label: 'Tablero' },
   { id: 'resumen',          label: 'Resumen' },
+  // Lo que entra por cada medio, no solo el efectivo de Caja (usuario 2027-01-02).
+  { id: 'entradas',         label: 'Entradas' },
   { id: 'vendedores',       label: 'Vendedores' },
   { id: 'tiendas',          label: 'Tiendas' },
   { id: 'productos',        label: 'Productos' },
@@ -320,6 +326,7 @@ function varLabel(pct) {
 // ── Carga de datos ────────────────────────────────────────────────────────────
 async function cargarTodo() {
   loading.value = true
+  filtroAplicado.value = paramsFiltro()
   categoriaFiltro.value = ''
   busquedaProducto.value = ''
   claseFiltro.value = ''
@@ -732,9 +739,10 @@ onBeforeUnmount(() => {
     </FilaDesliza>
 
     <TableroReportes v-if="tabActivo === 'tablero'" />
+    <EntradasDePlata v-if="tabActivo === 'entradas' && auth.puedeReportes" ruta="/reportes/entradas" :params="filtroAplicado" />
 
-    <!-- Loading (con el Tablero a la vista, lo demás carga por detrás) -->
-    <div v-if="loading" v-show="tabActivo !== 'tablero'"><AppSpinner /></div>
+    <!-- Loading (con el Tablero o Entradas a la vista, lo demás carga por detrás) -->
+    <div v-if="loading" v-show="!['tablero', 'entradas'].includes(tabActivo)"><AppSpinner /></div>
 
     <template v-else>
 

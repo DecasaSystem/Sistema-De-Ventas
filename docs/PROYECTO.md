@@ -2160,6 +2160,18 @@ Cada tarjeta trae `ayuda` (cómo se calcula) del diccionario `TableroDireccion::
 abre con "?". **Un número nuevo lleva su ayuda** (`TableroDireccionTest` lo revisa) y sale de la cuenta
 que ya tiene su módulo. `GET /api/inicio/indicadores` responde sin secciones (para la app vieja).
 
+**Entradas: lo que entra por cada medio** (2027-01-02, en Reportes y en Finanzas). Caja solo lleva el
+efectivo; aquí queda también lo que entra por transferencia, tarjeta, Addi u otro: el total, lo que no es
+efectivo, cada medio, en qué tienda entró y el **registro** de cada entrada por día (cliente, orden, cuenta,
+referencia, quién la registró, comprobante), con filtro por medio y Excel. `Services/EntradasDePlata`,
+`EntradasController`, `components/common/EntradasDePlata.vue`: una sola cuenta y una sola pantalla para
+`GET /reportes/entradas` (`acceso_reportes`, con los filtros de arriba) y `GET /finanzas/entradas?mes=`
+(`acceso_finanzas`, con su selector de tienda). Solo lee. Mismo criterio de "cobrado" que Reportes (fecha del
+pago en Bogotá, tienda que recibió, con canceladas; las devoluciones restan). El saldo a favor pasado entre
+órdenes (`traslado_saldo`) no es entrada y va aparte (`saldo_pasado`): por eso, mirando una sola tienda, puede
+diferir de "Cobranza del período". El efectivo cobrado al entregar se dice aparte porque no pasa por Caja.
+Tests en `EntradasDePlataTest`.
+
 **Mis estadísticas y la tienda** (2026-12-23, cambiado el 2026-12-28). `GET /stats/vendedores/me` trae
 `pendientes` (`TableroDireccion::pendientesDe`: sus cotizaciones por vencer y vencidas, sus órdenes
 atrasadas y lo suyo para entregar esta semana; lo que vendió o le compartieron). Todos reciben cuánto
@@ -2196,6 +2208,8 @@ dueño: `docs/PLAN.md` §6. Solo quien tiene
   (`FuenteVentas`, prueba "cuadra con Reportes"), nómina de `nomina_pagos` +
   `NominaLiquidador` + `CostoEmpleador` (`FuenteNomina`), comisiones leyendo
   `comisiones.monto_comision` sin escribir (`FuenteComisiones`).
+- **Entradas** (2027-01-02): lo que entró en el mes por cada medio y el registro de cada pago, igual que
+  Reportes → Entradas (§6.18).
 - **Dos lentes:** estado de resultados devengado (`EstadoResultados`: cada peso a su
   mes; materiales estimados con fichas, con cobertura) y flujo de caja (`FlujoDeCaja`:
   el mes en que entró o salió; saldo si hay saldo de partida).

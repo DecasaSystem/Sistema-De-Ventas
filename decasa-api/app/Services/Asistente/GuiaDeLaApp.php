@@ -219,6 +219,7 @@ class GuiaDeLaApp
             'pasos'    => [
                 'Escoge el período y la tienda.',
                 'Recorre las pestañas: ventas, tiendas, vendedores, productos y cartera (saldos por cobrar y a favor).',
+                'Entradas muestra lo que entró por transferencia, tarjeta, Addi y efectivo, con cada pago.',
             ],
         ],
         'redes' => [
@@ -268,6 +269,7 @@ class GuiaDeLaApp
             'para_que' => 'Cómo va la empresa en plata: resultados, flujo de caja y próximos pagos.',
             'pasos'    => [
                 'El resumen muestra el mes; abajo están los próximos pagos.',
+                'Entradas muestra lo que entró en el mes por cada medio de pago, con cada pago.',
                 'Con "+ Gasto" registras un gasto fijo o variable.',
             ],
         ],

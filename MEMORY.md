@@ -700,6 +700,11 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   venta; el pago viene con la caja de donde está; a quien cubren no le cambia nada; el asistente de IA sigue con la ficha.
   Antes de subir: mirar en producción (solo lectura, con permiso) qué reemplazos están vigentes ese día, porque a esas
   personas les cambia la pantalla de una. No visto en el navegador.
+- **Entradas: también lo que no es efectivo** (usuario, 2027-01-02, **subido a `develop`** ese día, no a `main`, sin migración): "la caja solo cuenta el
+  efectivo y está bien… que quede también el registro de la entrada cuando no es efectivo", en Reportes y en Finanzas. Caja no
+  cambió. Detalle en `docs/PROYECTO.md` §6.18. Por defecto mío (**falta confirmar**): la lista arranca en "Sin efectivo" (el
+  efectivo ya tiene su registro en Caja); las devoluciones restan y salen en la lista; es el valor que pagó el cliente, sin quitar
+  la franquicia de tarjeta/Addi; el saldo a favor pasado entre órdenes no cuenta como entrada.
 - **Filtro por paso en Producción** (usuario, 2026-12-23: "saber cuáles están en ebanistería o tapicería", sin
   migración). Detalle en `docs/PROYECTO.md` §6.8. **Regla:** "qué es trabajo del taller" vive en
   `Produccion::scopeEnElTaller()` y la usan Carga de trabajo y este filtro; no volver a escribirla aparte o los números
