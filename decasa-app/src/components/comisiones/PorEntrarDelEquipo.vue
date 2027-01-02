@@ -8,7 +8,7 @@
  * un futuro va a contar?"). Se usa en Listas y en Resumen. No calcula plata:
  * las cifras vienen del servidor (conLoQueFaltaPorEntrar).
  */
-import { useRouter } from 'vue-router'
+import FilaOrden from '@/components/comisiones/FilaOrden.vue'
 import { laParte } from '@/utils/reglasComision'
 
 const props = defineProps({
@@ -20,8 +20,6 @@ const props = defineProps({
   // Lo que ya dice la tarjeta como total del mes; null si no lo muestra.
   total: { type: [Number, String], default: null },
 })
-
-const router = useRouter()
 
 const pesos = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(v || 0)
 
@@ -35,32 +33,25 @@ function leFalta(o) {
   <div v-if="ordenes.length || falta" class="space-y-1.5">
     <template v-if="ordenes.length">
       <p class="text-[11px] font-semibold text-amber-700 uppercase tracking-wide pt-1">Del equipo · todavía no cuentan</p>
-      <div
+      <FilaOrden
         v-for="o in ordenes"
         :key="'equipo' + o.orden_id + (o.vendedor_nombre ?? '')"
-        class="flex items-start justify-between gap-2 text-xs rounded-lg px-3 py-2 border border-amber-200"
+        :orden-id="o.orden_id"
+        :referencia="o.referencia ?? 'Orden'"
+        :cliente="o.cliente"
+        :valor="o.valor_total"
+        :monto="Number(o.le_suma) > 0 ? o.le_suma : null"
+        signo="+"
+        monto-clase="text-gray-500"
+        class="border border-amber-200"
       >
-        <div class="min-w-0 flex-1">
-          <div class="flex items-baseline gap-1.5 min-w-0">
-            <button
-              type="button"
-              class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
-              @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
-            >{{ o.referencia ?? 'Orden' }}</button>
-            <span v-if="o.cliente" class="text-gray-600 min-w-0 break-words">{{ o.cliente }}</span>
-          </div>
-          <div class="flex flex-wrap gap-1 mt-1">
-            <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-              {{ o.compartida ? `${o.vendedor_nombre} la compartió con la tienda` : `Venta de ${o.vendedor_nombre}` }}
-            </span>
-            <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">{{ leFalta(o) }}</span>
-          </div>
-        </div>
-        <div class="text-right shrink-0">
-          <p v-if="Number(o.le_suma) > 0" class="font-semibold text-gray-500">+{{ pesos(o.le_suma) }}</p>
-          <p class="text-[11px] text-gray-400">de {{ pesos(o.valor_total) }}</p>
-        </div>
-      </div>
+        <template #marcas>
+          <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+            {{ o.compartida ? `${o.vendedor_nombre} la compartió con la tienda` : `Venta de ${o.vendedor_nombre}` }}
+          </span>
+          <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">{{ leFalta(o) }}</span>
+        </template>
+      </FilaOrden>
     </template>
 
     <!-- La suma que se hacía a mano, con las propias y las del equipo juntas. -->

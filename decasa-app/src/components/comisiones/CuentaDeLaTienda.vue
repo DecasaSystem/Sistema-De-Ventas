@@ -29,24 +29,15 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
     <!-- Trimestral: los tres meses juntos -->
     <template v-if="q">
       <p class="text-[11px] font-semibold text-gray-500 px-2.5 pt-2">Trimestre {{ q.trimestre }} de {{ tienda.tienda_nombre }}</p>
-      <table class="w-full text-[11px] mt-1">
-        <thead>
-          <tr class="text-gray-400 text-left">
-            <th class="font-medium px-2.5 py-1">Mes</th>
-            <th class="font-medium px-1 py-1 text-right">Meta</th>
-            <th class="font-medium px-1 py-1 text-right">Cuenta</th>
-            <th class="font-medium px-2.5 py-1 text-right">Saldo</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="m in q.meses" :key="m.mes" class="border-t border-gray-100">
-            <td class="px-2.5 py-1 capitalize text-gray-700">{{ mesCorto(m.mes) }}</td>
-            <td class="px-1 py-1 text-right text-gray-600">{{ cop(m.meta) }}</td>
-            <td class="px-1 py-1 text-right text-gray-800">{{ cop(m.cuenta) }}</td>
-            <td :class="['px-2.5 py-1 text-right font-semibold', Number(m.saldo) >= 0 ? 'text-green-700' : 'text-red-600']">{{ cop(m.saldo) }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <!-- Un mes por renglón y no una tabla: cuatro columnas de plata no caben en
+           un celular y el saldo quedaba cortado (2027-01-02). -->
+      <div v-for="m in q.meses" :key="m.mes" class="mt-1 px-2.5 py-1 border-t border-gray-100 text-[11px]">
+        <div class="flex justify-between gap-2">
+          <span class="capitalize font-semibold text-gray-700">{{ mesCorto(m.mes) }}</span>
+          <span :class="['shrink-0 font-semibold', Number(m.saldo) >= 0 ? 'text-green-700' : 'text-red-600']">Saldo {{ cop(m.saldo) }}</span>
+        </div>
+        <p class="text-gray-500">Cuenta <span class="text-gray-800">{{ cop(m.cuenta) }}</span> · meta {{ cop(m.meta) }}</p>
+      </div>
       <div class="px-2.5 py-1.5 border-t border-gray-100 text-[11px] text-gray-500 space-y-0.5">
         <p>"Cuenta" es lo vendido con la mitad pagada; el saldo va sumando (cuenta − meta) mes a mes.</p>
         <p v-if="Number(q.deficit_inicial) > 0">Deuda que traía del trimestre anterior: {{ cop(q.deuda_en_ventas) }} en ventas.</p>
@@ -56,7 +47,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
 
     <!-- Mensual: la meta y el reparto por días -->
     <template v-else>
-      <div class="grid grid-cols-3 gap-1 px-2.5 py-2 text-center">
+      <div class="cifras px-2 py-2 text-center">
         <div>
           <p class="text-[11px] text-gray-400">Meta</p>
           <p class="text-[11px] font-semibold text-gray-700">{{ cop(pool.meta) }}</p>
@@ -78,9 +69,9 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
         <div
           v-for="x in pool.reparto"
           :key="x.vendedor_id"
-          :class="['flex justify-between text-[11px] py-0.5', x.vendedor_id === vendedorId ? 'font-semibold text-gray-800' : 'text-gray-600']"
+          :class="['flex items-start justify-between text-[11px] py-0.5', x.vendedor_id === vendedorId ? 'font-semibold text-gray-800' : 'text-gray-600']"
         >
-          <span class="truncate">{{ x.nombre }} · {{ x.dias }} días</span>
+          <span class="min-w-0">{{ x.nombre }} · {{ x.dias }} días</span>
           <span class="shrink-0 ml-2">{{ cop(x.parte) }}</span>
         </div>
         <p v-for="(x, i) in pool.reemplazos ?? []" :key="i" class="text-[11px] text-gray-500 mt-0.5">
@@ -90,3 +81,7 @@ const cop = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: '
     </template>
   </div>
 </template>
+
+<style scoped>
+.cifras { display: grid; gap: 0.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr)); }
+</style>

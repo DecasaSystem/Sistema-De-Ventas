@@ -1292,6 +1292,10 @@ en Reglas. **Lo que sigue es el historial**: cada cambio con su fecha, su porqu�
 - **Independientes**: 5 % fijo (ver `MEMORY.md`).
 - Pagos por persona (`pagar-listas`), deshacer pago, anticipos mensuales que se
   descuentan, bitácora de cambios, recalcular, y `comisiones:poner-al-dia` diario 06:30.
+- **Cómo se pinta una orden** (2027-01-02, solo front): siempre con `components/comisiones/FilaOrden.vue` (antes eran 8
+  copias distintas). En tarjeta angosta van número, valor y monto en un renglón y el cliente debajo, a todo el ancho; con
+  espacio, el cliente va al lado del número. Mira el ancho de la tarjeta, no el de la pantalla. El cliente ocupa máximo dos
+  renglones y las marcas bajan solas. La cuenta del trimestre va un mes por renglón, no en tabla.
 - **Comprobante para firmar** (2026-12-24, sin migración): botón en cada tarjeta de Listas, en el recibo al
   pagar y en cada bonificación de Pagadas (`components/comisiones/ComprobantePago.vue`). Hoja carta con los
   meses que se pagan (bonificación, anticipos y abonos, a entregar), total en número y letras, lo que se le

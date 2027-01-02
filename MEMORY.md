@@ -1101,6 +1101,15 @@ Estado y decisiones de cada trabajo. **Lo que falta hacer se lleva en `docs/PLAN
   confirmar**): solo en la pantalla (los Excel y el comprobante no cambiaron); en una trimestral van
   sin cifra. Trampa al revisar capturas: en un pool los compañeros tienen los mismos totales; la
   tarjeta se reconoce por sus órdenes.
+- **Bonificaciones sin desbordes, en celular y PC** (usuario, 2027-01-02: "en celular se sigue desbordando… las listas se hacen más largas
+  por los nombres largos de los clientes… ya he tenido bastantes fallos", **subido a `develop`** ese día, no a `main`, sin migración, solo front). Revisado todo el módulo
+  (Listas, Pendientes, Pagadas, Resumen, Metas, Anticipos, Historial, Excel, hojas, Reglas, Ayuda) con nombres larguísimos de 320 a 1920 px.
+  No cambió ninguna cifra ni regla. **Una orden en Bonificaciones se pinta con `FilaOrden`** (`docs/PROYECTO.md` §6.10), no con otra copia.
+  Por defecto mío (**falta confirmar**): el nombre del cliente va máximo en dos renglones (completo al abrir la orden); el trimestre va un mes por
+  renglón en vez de tabla; en Reglas, un valor en palabras va debajo del nombre. **Trampas:** en una fila con plata, el texto lleva `min-w-0`
+  y la cifra `shrink-0`; para que una palabra larga baje se usa `break-words` en la raíz, **nunca** `overflow-wrap: anywhere` (deja columnas de
+  una letra) ni `min-content` en una grilla (desborda). Al probar con Chrome sin ventana, una pestaña de fondo no corre animaciones: la pantalla sale
+  lavada y la barra de abajo encima de las hojas; ponerla al frente (`Page.bringToFront`) antes de creer que es una falla.
 - **En Listas, a cada uno le salen las órdenes de TODA la tienda y suman lo que gana** (usuario, 2026-12-30: "me canso de
   decirte… si yo lo sumo me tiene que dar", **subido a `develop`** ese día, no a `main`, sin migración). Somos dos, ganamos lo mismo, y cada uno veía solo
   las suyas con su parte entera repartida entre ellas; el bloque "Del equipo" de 2026-12-02 nunca salía porque restaba esos

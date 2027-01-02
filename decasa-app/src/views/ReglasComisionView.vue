@@ -44,6 +44,9 @@ onMounted(cargar)
 const catalogo = computed(() => Object.fromEntries((datos.value?.catalogo ?? []).map(r => [r.clave, r])))
 const puedeEditar = computed(() => !!datos.value?.puede_editar)
 
+/** El valor se dice con palabras ("Por días", "Tarjeta y Addi") y no con una cifra. */
+const esTexto = (clave) => ['opcion', 'lista', 'tramos'].includes(catalogo.value[clave].tipo)
+
 /** Las filas de una regla: primero las de todos, luego tiendas y personas; de la más nueva a la más vieja. */
 function filasDe(clave) {
   const orden = { general: 0, tienda: 1, usuario: 2 }
@@ -250,7 +253,7 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
 </script>
 
 <template>
-  <div class="p-4 pantalla space-y-4 pb-24">
+  <div class="p-4 pantalla space-y-4 pb-24 break-words">
     <div class="flex items-center gap-2">
       <BotonAtras />
       <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
@@ -280,15 +283,14 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
         <p class="col-span-full text-xs font-semibold text-gray-500 uppercase tracking-wide px-1">{{ g.titulo }}</p>
 
         <div v-for="clave in g.claves" :key="clave" class="bg-white rounded-xl shadow-sm p-4 space-y-2">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-gray-800">{{ catalogo[clave].nombre }}</p>
-              <p class="text-xs text-gray-500 mt-0.5 leading-snug">{{ catalogo[clave].explica }}</p>
-            </div>
-            <div class="text-right shrink-0 max-w-[45%]">
+          <!-- Una cifra corta va a la derecha del nombre; una respuesta en palabras, debajo.
+               La explicación siempre a todo el ancho: al lado quedaba en diez renglones. -->
+          <div :class="esTexto(clave) ? '' : 'flex items-start justify-between gap-3'">
+            <p class="min-w-0 text-sm font-semibold text-gray-800">{{ catalogo[clave].nombre }}</p>
+            <div :class="esTexto(clave) ? 'mt-0.5 flex flex-wrap items-center gap-x-2' : 'text-right shrink-0'">
               <p
                 class="font-bold text-gray-800 tabular-nums leading-tight"
-                :class="['opcion', 'lista', 'tramos'].includes(catalogo[clave].tipo) ? 'text-sm' : 'text-base'"
+                :class="esTexto(clave) ? 'text-sm' : 'text-base'"
               >{{ fmtValor(catalogo[clave], catalogo[clave].vigente) }}</p>
               <span
                 v-if="esCambiada(catalogo[clave])"
@@ -296,6 +298,7 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
               >Cambiada</span>
             </div>
           </div>
+          <p class="text-xs text-gray-500 leading-snug">{{ catalogo[clave].explica }}</p>
 
           <p v-if="esCambiada(catalogo[clave])" class="text-[11px] text-gray-400">
             Antes de cambiarla: {{ fmtValor(catalogo[clave], catalogo[clave].defecto) }}
@@ -342,7 +345,7 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
     <!-- Hoja para cambiar una regla -->
     <Teleport to="body">
       <div v-if="form" class="fixed inset-0 bg-black/40 z-[60] flex items-end sm:items-center justify-center" @click.self="cerrar">
-        <div class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto">
+        <div class="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto break-words">
           <div class="flex items-start justify-between gap-2">
             <div>
               <h3 class="text-base font-bold text-gray-800">{{ reglaForm.nombre }}</h3>
@@ -486,13 +489,13 @@ const opcionesAlcance = computed(() => (reglaForm.value?.alcances ?? []).map(a =
           <!-- Simulador -->
           <div class="border border-gray-200 rounded-xl p-3 space-y-2">
             <div class="flex items-end gap-2">
-              <label class="flex-1">
+              <label class="flex-1 min-w-0">
                 <span class="text-xs font-semibold text-gray-600">Simular con el mes</span>
                 <input v-model="form.mesSimular" type="month" class="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white" @change="simulacion = null" />
               </label>
               <button
                 type="button" @click="simular" :disabled="simulando"
-                class="flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 bg-white rounded-lg px-2.5 py-2 hover:bg-gray-50 disabled:opacity-50"
+                class="shrink-0 flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 bg-white rounded-lg px-2.5 py-2 hover:bg-gray-50 disabled:opacity-50"
               >
                 <BeakerIcon class="w-3.5 h-3.5" />
                 {{ simulando ? 'Calculando…' : 'Simular' }}

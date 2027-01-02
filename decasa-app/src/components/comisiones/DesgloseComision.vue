@@ -124,7 +124,7 @@ const cobro = computed(() => {
 <template>
   <div v-if="partes.length" class="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2.5">
     <!-- ── De dónde sale la bonificación ───────────────────────────────────── -->
-    <div class="flex items-baseline justify-between mb-1.5">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-2 mb-1.5">
       <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">De dónde sale</p>
       <p class="text-xs font-bold text-gray-700">{{ cop(total) }}</p>
     </div>
@@ -144,23 +144,23 @@ const cobro = computed(() => {
 
     <!-- La cifra al lado del color: el color solo nunca alcanza. -->
     <div class="mt-1.5 space-y-0.5">
-      <div v-for="p in partes" :key="p.clave" class="flex items-center gap-1.5 text-[11px]">
-        <span class="w-2 h-2 rounded-sm shrink-0" :style="{ background: p.color }" />
-        <span class="text-gray-600 flex-1 min-w-0 truncate">
+      <div v-for="p in partes" :key="p.clave" class="flex items-start gap-1.5 text-[11px]">
+        <span class="mt-1 w-2 h-2 rounded-sm shrink-0" :style="{ background: p.color }" />
+        <span class="text-gray-600 flex-1 min-w-0">
           {{ p.label }}
-          <span v-if="p.base > 0" class="text-gray-400">
-            · {{ p.ordenes }} {{ p.ordenes === 1 ? 'orden' : 'órdenes' }} sobre {{ cop(p.base) }}
+          <span v-if="p.base > 0" class="block text-gray-400">
+            {{ p.ordenes }} {{ p.ordenes === 1 ? 'orden' : 'órdenes' }} sobre {{ cop(p.base) }}
           </span>
         </span>
         <!-- El porcentaje solo cuando hay con qué compararlo. -->
         <span v-if="partes.length > 1" class="text-gray-400 tabular-nums">{{ Math.round(p.pct) }}%</span>
-        <span class="font-semibold text-gray-700 tabular-nums shrink-0 w-20 text-right">{{ cop(p.monto) }}</span>
+        <span class="font-semibold text-gray-700 tabular-nums shrink-0 min-w-20 text-right">{{ cop(p.monto) }}</span>
       </div>
     </div>
 
     <!-- ── De qué son las órdenes ──────────────────────────────────────── -->
     <div v-if="tipos.length" class="mt-2.5 pt-2.5 border-t border-gray-200">
-      <div class="flex items-baseline justify-between mb-1.5">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-2 mb-1.5">
         <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Por tipo de orden</p>
         <p class="text-[11px] text-gray-400">de {{ cop(ventas) }} vendidos</p>
       </div>
@@ -175,20 +175,20 @@ const cobro = computed(() => {
       </div>
 
       <div class="mt-1.5 space-y-0.5">
-        <div v-for="t in tipos" :key="t.clave" class="flex items-center gap-1.5 text-[11px]">
-          <span class="w-2 h-2 rounded-sm shrink-0" :style="{ background: t.color }" />
-          <span class="text-gray-600 flex-1 min-w-0 truncate">
+        <div v-for="t in tipos" :key="t.clave" class="flex items-start gap-1.5 text-[11px]">
+          <span class="mt-1 w-2 h-2 rounded-sm shrink-0" :style="{ background: t.color }" />
+          <span class="text-gray-600 flex-1 min-w-0">
             {{ t.label }}
-            <span class="text-gray-400">· {{ t.ordenes }} {{ t.ordenes === 1 ? 'orden' : 'órdenes' }} sobre {{ cop(t.monto) }}</span>
+            <span class="block text-gray-400">{{ t.ordenes }} {{ t.ordenes === 1 ? 'orden' : 'órdenes' }} sobre {{ cop(t.monto) }}</span>
           </span>
-          <span class="font-semibold text-gray-700 tabular-nums shrink-0 w-20 text-right" title="Lo que bonifica por estas órdenes">{{ cop(t.comision) }}</span>
+          <span class="font-semibold text-gray-700 tabular-nums shrink-0 min-w-20 text-right" title="Lo que bonifica por estas órdenes">{{ cop(t.comision) }}</span>
         </div>
       </div>
     </div>
 
     <!-- ── Cómo se cobró lo vendido ────────────────────────────────────── -->
     <div v-if="cobro" class="mt-2.5 pt-2.5 border-t border-gray-200">
-      <div class="flex items-baseline justify-between mb-1.5">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-2 mb-1.5">
         <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Cómo se cobró</p>
         <p class="text-[11px] text-gray-400">de {{ cop(ventas) }} vendidos</p>
       </div>
@@ -201,18 +201,18 @@ const cobro = computed(() => {
       <div class="mt-1.5 space-y-0.5 text-[11px]">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-sm shrink-0" :style="{ background: COLOR_EFECTIVO }" />
-          <span class="text-gray-600 flex-1">Efectivo o transferencia</span>
-          <span class="text-gray-700 tabular-nums">{{ cop(cobro.efectivo) }}</span>
+          <span class="text-gray-600 flex-1 min-w-0">Efectivo o transferencia</span>
+          <span class="text-gray-700 tabular-nums shrink-0">{{ cop(cobro.efectivo) }}</span>
         </div>
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-sm shrink-0" :style="{ background: COLOR_TARJETA }" />
-          <span class="text-gray-600 flex-1">Con {{ medios }}</span>
-          <span class="text-gray-700 tabular-nums">{{ cop(cobro.tarjeta) }}</span>
+          <span class="text-gray-600 flex-1 min-w-0">Con {{ medios }}</span>
+          <span class="text-gray-700 tabular-nums shrink-0">{{ cop(cobro.tarjeta) }}</span>
         </div>
         <div class="flex items-center gap-1.5 pt-0.5">
           <span class="w-2 h-2 shrink-0" />
-          <span class="text-gray-400 flex-1">Se lo llevó la franquicia ({{ num(r.franquicia_pct) }}%)</span>
-          <span class="text-gray-400 tabular-nums">− {{ cop(cobro.costo) }}</span>
+          <span class="text-gray-400 flex-1 min-w-0">Se lo llevó la franquicia ({{ num(r.franquicia_pct) }}%)</span>
+          <span class="text-gray-400 tabular-nums shrink-0">− {{ cop(cobro.costo) }}</span>
         </div>
       </div>
 

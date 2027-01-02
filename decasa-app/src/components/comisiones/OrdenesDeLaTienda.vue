@@ -11,7 +11,7 @@
  * No calcula plata: `cuenta` viene del servidor (conLasOrdenesDeLaTienda).
  */
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import FilaOrden from '@/components/comisiones/FilaOrden.vue'
 
 const props = defineProps({
   cuenta: { type: Object, required: true },
@@ -20,8 +20,6 @@ const props = defineProps({
   // Hay más de un mes en el bloque: se dice de cuál es cada lista.
   mesTexto: { type: String, default: '' },
 })
-
-const router = useRouter()
 
 const pesos = v => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(v) || 0)
 const nombres = l => new Intl.ListFormat('es').format((l ?? []).filter(Boolean))
@@ -48,35 +46,26 @@ const suyas = computed(() => props.cuenta.ordenes.filter(o => o.es_suya).length)
       </p>
     </div>
 
-    <div
+    <FilaOrden
       v-for="o in cuenta.ordenes"
       :key="o.orden_id"
-      :class="['flex items-start justify-between gap-2 text-xs rounded-lg px-3 py-2', o.es_suya ? 'bg-gray-50' : 'border border-gray-200']"
+      :orden-id="o.orden_id"
+      :referencia="o.referencia ?? 'Orden'"
+      :cliente="o.cliente"
+      :valor="o.valor"
+      :monto="o.aporte"
+      :class="o.es_suya ? 'bg-gray-50' : 'border border-gray-200'"
     >
-      <div class="min-w-0 flex-1">
-        <div class="flex items-baseline gap-1.5 min-w-0">
-          <button
-            type="button"
-            class="font-semibold text-blue-600 hover:text-blue-800 shrink-0"
-            @click="router.push({ name: 'orden-detalle', params: { id: o.orden_id } })"
-          >{{ o.referencia ?? 'Orden' }}</button>
-          <span v-if="o.cliente" class="text-gray-600 min-w-0 break-words">{{ o.cliente }}</span>
-        </div>
-        <div class="flex flex-wrap gap-1 mt-1">
-          <span :class="['text-[11px] font-semibold px-1.5 py-0.5 rounded', o.es_suya ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600']">{{ deQuien(o) }}</span>
-          <span v-if="o.entro_despues" class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-700">Entró después de pagarle</span>
-          <span
-            v-if="Number(o.costo_datafono) > 0"
-            class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600"
-            :title="`Pagó ${pesos(o.pagado_tarjeta)} con tarjeta o Addi: la franquicia se lleva ${pesos(o.costo_datafono)} y sobre eso no se bonifica`"
-          >Tarjeta −{{ pesos(o.costo_datafono) }}</span>
-        </div>
-      </div>
-      <div class="text-right shrink-0">
-        <p class="font-semibold text-green-700">{{ pesos(o.aporte) }}</p>
-        <p class="text-[11px] text-gray-400">de {{ pesos(o.valor) }}</p>
-      </div>
-    </div>
+      <template #marcas>
+        <span :class="['text-[11px] font-semibold px-1.5 py-0.5 rounded', o.es_suya ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600']">{{ deQuien(o) }}</span>
+        <span v-if="o.entro_despues" class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-700">Entró después de pagarle</span>
+        <span
+          v-if="Number(o.costo_datafono) > 0"
+          class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600"
+          :title="`Pagó ${pesos(o.pagado_tarjeta)} con tarjeta o Addi: la franquicia se lleva ${pesos(o.costo_datafono)} y sobre eso no se bonifica`"
+        >Tarjeta −{{ pesos(o.costo_datafono) }}</span>
+      </template>
+    </FilaOrden>
 
     <p v-if="!cuenta.ordenes.length" class="text-[11px] text-gray-500 leading-snug">
       En este mes la tienda no tiene ventas que ya cuenten: lo suyo sale de los otros meses del trimestre.
